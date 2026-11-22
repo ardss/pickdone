@@ -163,8 +163,14 @@ test('[A6] habits/setCheck sets an explicit day value; HabitView undo uses it', 
   const src = read('renderer/js/views/HabitView.vue')
   const m = src.match(/check \(h\) \{[\s\S]*?\n {4}\},/)
   assert.ok(m, 'check method found')
-  assert.match(m[0], /habits\/setCheck', \{ id: h\.id, day: this\.todayKey, on: was \}/)
-  assert.ok(!/onClick[\s\S]{0,220}toggleCheck', \{ id: h\.id, day: this\.todayKey \}/.test(m[0]),
+  // [W47-F1] the day is captured ONCE into a local (re-reading this.todayKey inside the undo
+  // closure wrote the pre-action snapshot into the NEW day after midnight). The check toggles
+  // the captured day; the undo restores the pre-action snapshot through the explicit setCheck
+  // setter with the SAME captured day.
+  assert.match(m[0], /const day = this\.todayKey/, 'the day is captured once (W47-F1)')
+  assert.match(m[0], /habits\/toggleCheck', \{ id: h\.id, day \}/, 'the check toggles the captured day')
+  assert.match(m[0], /habits\/setCheck', \{ id: h\.id, day, on: was \}/, 'undo restores the pre-action snapshot via the explicit setter')
+  assert.ok(!/onClick[\s\S]{0,220}toggleCheck', \{ id: h\.id, day[},]/.test(m[0]),
     'the undo closure must not re-toggle the current state')
 })
 

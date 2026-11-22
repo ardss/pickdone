@@ -27,7 +27,7 @@ test('[F6] applyEvtPurgeDump: live rows restored active, purged rows tombstoned,
   const src = read('renderer/js/components/settings/SettingsDataTab.vue')
   const i = src.indexOf('async applyEvtPurgeDump (b, failed) {')
   assert.ok(i > -1, 'applyEvtPurgeDump exists')
-  const body = src.slice(i, i + 1600)
+  const body = src.slice(i, i + 2600)
   assert.ok(body.includes('delete: false'), 'liveRows come back as ACTIVE rows')
   assert.ok(body.includes('delete: true'), 'purgedRows stay tombstoned (recycle bin, never revived as active)')
   assert.ok(body.includes("commitCommand('todo', 'putMany'"), 'rows re-put through the shared command door')

@@ -186,20 +186,25 @@ test('[Esc] ui.tomatoRecordAddVisible joined the EditPanel Esc whitelist', () =>
 /* ================= [delFile] EditPanel deleteFromDisk surfaces the structured error ========= */
 
 test('[delFile] deleteFile rejection reaches reportError (no bare catch(() => {}) swallow)', async () => {
-  const src = read('renderer/js/components/EditPanel.vue')
-  const m = src.match(/const deleteFromDisk = \(\) => \{([\s\S]*?)\r?\n\s{6}\}/)
+  // anchors follow the move: removeFile/deleteFromDisk was extracted verbatim to
+  // edit-panel/attachments.js (structure-size ratchet); EditPanel delegates via removeFileWithUndo.
+  const src = read('renderer/js/components/edit-panel/attachments.js')
+  const m = src.match(/const deleteFromDisk = \(\) => \{([\s\S]*?)\r?\n {2}\}/)
   assert.ok(m, 'deleteFromDisk found')
   assert.doesNotMatch(m[0], /\.catch\(\(\) => \{\}\)/, 'the empty swallow is gone')
   assert.match(m[0], /reportError\('delete-file:/, 'the failure is reported via the shared path')
   const reported = []
   const rejections = []
   globalThis.window.todoAPI = { deleteFile: url => Promise.reject(new Error('delete-file failed: EPERM ' + url)) }
-  // w56 F1: deleteFromDisk now reads the owner-task id frozen at delete time (closure var),
-  // so the extracted body receives it as an explicit parameter
-  const fn = new Function('undone', 'item', 'attachmentUrlPresent', 'reportError', 'ownerTaskId', m[1])
+  // deleteFromDisk is a closure over the removeFileWithUndo locals (undone/item/ctx/
+  // ownerTaskId); the harness rebuilds it with those as explicit parameters — same shape as the
+  // pre-extraction harness.
+  const fn = new Function('undone', 'item', 'ctx', 'attachmentUrlPresent', 'reportError', 'ownerTaskId', m[1])
   await fn.call(
+    {},
+    false, { url: 'att://x' },
     { $store: { state: { todo: { todoList: [{ taskId: 't1' }], recycleList: [] } } } },
-    false, { url: 'att://x' }, () => false,
+    () => false,
     (where, err) => reported.push([where, err]),
     't1'
   )
@@ -285,13 +290,15 @@ test('[C5] the 60s day-rollover/computeViews interval runs in the main shell onl
 /* ================= [C15] purgeIds reports attachment-file cleanup failures ================== */
 
 test('[C15] deleteTodoFilesRelevant failures are reported, not swallowed by an empty catch', () => {
-  const todo = read('renderer/js/store/todo.js')
-  // Reconciled with the batched IPC (4fd083b6): both purge paths now call the batch twin
+  // anchors follow the move: the purge paths (and their attachment-cleanup sweeps) now live in
+  // store/helpers/todoPurge.js; store/todo.js delegates into them.
+  const purge = read('renderer/js/store/helpers/todoPurge.js')
+  // Reconciled with the batched IPC (4fd083b6): both purge paths call the batch twin
   // deleteTodoFilesMany (one readdir per purge) instead of per-item deleteTodoFilesRelevant.
   // The invariant is unchanged — EVERY purge-path attachment-cleanup call reports its failure;
   // none may hide behind an empty catch.
-  assert.doesNotMatch(todo, /deleteTodoFiles(?:Relevant|Many)\?\.\(ids?\) \} catch \{\}/, 'no purge cleanup call hides behind an empty catch')
-  const hits = todo.match(/reportError\('deleteTodoFilesMany', err\)/g) || []
+  assert.doesNotMatch(purge, /deleteTodoFiles(?:Relevant|Many)\?\.\(ids?\) \} catch \{\}/, 'no purge cleanup call hides behind an empty catch')
+  const hits = purge.match(/reportError\('deleteTodoFilesMany', err\)/g) || []
   assert.equal(hits.length, 2, 'both purge paths (batch + empty-bin) report cleanup failures')
 })
 
@@ -325,6 +332,8 @@ async function loadTagsModal () {
     'const extractTags = (c, d) => ((String(c || "") + " " + String(d || "")).match(/#([^\\s#,，。.!?！？]+)/g) || []).map(s => s.slice(1))\n' +
     // D15-A8: removeTag now ends in the app-wide undo toast (stubbed; recorded on globalThis.__undoToasts)
     'const showUndoToast = (messageFn, children) => { (globalThis.__undoToasts = globalThis.__undoToasts || []).push(children); return messageFn({ type: "success", message: children }) }\n' +
+    // [W50 F1] the undo link is the shared undoLink helper — stub it (keyboard-reachable vnode)
+    'const undoLink = (h, text, onClick) => h("a", { onClick })\n' +
     script.replace('export default', 'export default')
   const mod = await import('data:text/javascript,' + encodeURIComponent(code))
   return mod.default

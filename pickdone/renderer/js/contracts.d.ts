@@ -130,6 +130,8 @@ interface TodoAPI {
   tomatoRunningSession: (...args: any[]) => any
   tomatoClaimPhase: (...args: any[]) => any
   tomatoReleasePhase: (...args: any[]) => any
+  // W52 F2b: preload exposes tomatoMarkPhaseDone (success path permanently marks the phase done)
+  tomatoMarkPhaseDone: (...args: any[]) => any
   quickAddHide: (...args: any[]) => any
   quitAndInstall: (...args: any[]) => any
   readAutoBackup: (...args: any[]) => any

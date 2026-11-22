@@ -215,7 +215,9 @@ test('[F7] generate() isolates per-date failures and merges toasts into one summ
   const src = read('renderer/js/components/RepeatModal.vue')
   // D18-DOM2 re-anchor: the payload gained the converged B6 carry fields (priority/deadlineTs/
   // important/urgent/reminderExtra), so the try→catch window grew from 1200 to 1600 chars.
-  assert.ok(/for \(let i = 0; i < dates\.length; i\+\+\)[\s\S]{0,600}try \{[\s\S]{0,1600}catch \(e\) \{[\s\S]{0,400}failed\+\+/.test(src),
+  // [W74-F1] deadlineTs/reminderExtra re-anchoring by the per-day diff grew the for→try window
+  // again (~1500 chars of carry-day math) — widen it; the try/catch/failed++ shape is unchanged.
+  assert.ok(/for \(let i = 0; i < dates\.length; i\+\+\)[\s\S]{0,1800}try \{[\s\S]{0,1800}catch \(e\) \{[\s\S]{0,400}failed\+\+/.test(src),
     'each addTodo is wrapped in try/catch counting failures')
   assert.ok(src.includes('statsD.RepeatModal.partialFail'), 'summary reports failed/total')
   assert.ok(src.includes('statsD.RepeatModal.renewalDisabledWarn'), 'rule-save failure appends the renewal-disabled warning')
@@ -277,24 +279,31 @@ test('i18n parity: EditPanel saveRetry in BOTH zh and en J shards', () => {
 /* ---------- [F10] statistics custom range: inverted picks swap in place (anchor) ---------- */
 
 test('[F10] applyCustomRange swaps an inverted pick in the visible draft before applying', () => {
-  const src = read('renderer/js/views/StatisticsView.vue')
-  const start = src.indexOf('applyCustomRange () {')
+  // extracted to statistics/uiActions.js as applyCustomRange(ctx) (size ratchet)
+  const src = read('renderer/js/views/statistics/uiActions.js')
+  const start = src.indexOf('export function applyCustomRange (ctx) {')
   assert.ok(start >= 0, 'applyCustomRange found')
   const body = src.slice(start, start + 1400)
-  assert.ok(/isBefore[\s\S]{0,200}customDraft = \[this\.customDraft\[1\], this\.customDraft\[0\]\]/.test(body),
+  assert.ok(/isBefore[\s\S]{0,200}customDraft = \[ctx\.customDraft\[1\], ctx\.customDraft\[0\]\]/.test(body),
     'inverted draft is swapped in place (visible selection matches the applied range)')
   assert.ok(body.indexOf('isBefore') < body.indexOf('customDraftDays > CUSTOM_MAX_DAYS'), 'swap happens BEFORE the cap check')
 })
 
 /* ---------- [F12] quick-add window: draft survives Esc-hide (anchor) ---------- */
 
-test('[F12] QuickAddPage persists the draft on Esc and restores it on reopen', () => {
+test('[F12] QuickAddPage persists the draft on accidental hide, discards on Esc, restores on reopen', () => {
   const src = read('renderer/js/views/QuickAddPage.vue')
   assert.ok(src.includes("const DRAFT_KEY = 'quickAddDraft'"), 'draft storage key defined')
+  // [D14-A9] contract superseded: Esc is an EXPLICIT cancel — it DISCARDS the draft (parity with
+  // the main window QuickAdd J1) instead of persisting it; persistence stays for ACCIDENTAL
+  // hides only (the blur path), and the restore-on-summon clears it.
   const iEsc = src.indexOf('Escape')
-  // Review P3 2026-09-22: persistence extracted into persistDraft(); Esc still persists before hiding
-  assert.ok(iEsc > -1 && iEsc < src.indexOf('window.todoAPI.quickAddHide()') && /persistDraft \(\) \{/.test(src), 'Esc persists the draft before hiding')
-  assert.ok(/getItem\(DRAFT_KEY\)[\s\S]{0,200}qa\.text = draft/.test(src), 'reopen restores the draft into the input')
+  assert.ok(iEsc > -1 && src.slice(iEsc, src.indexOf('window.todoAPI.quickAddHide()')).includes('removeItem(DRAFT_KEY)'),
+    'Esc discards the draft before hiding')
+  assert.ok(/persistDraft \(\) \{/.test(src), 'persistence lives in the idempotent persistDraft helper')
+  // [W76 F6] the draft and its date chip persist/restore TOGETHER ({text, pickedDate}); a legacy
+  // plain-string payload restores as text-only.
+  assert.ok(/getItem\(DRAFT_KEY\)[\s\S]{0,900}qa\.text = text/.test(src), 'reopen restores the draft into the input')
   assert.ok(/onQuickAddFocus[\s\S]{0,450}restoreDraft\(\)/.test(src), 'focus callback restores the draft (window is hidden-not-destroyed; D21 added the auto-hide cancel between)')
   assert.ok(/addEventListener\('blur', this\.persistDraft\)/.test(src), 'blur-hide also persists the draft')
   assert.ok(/onCreated[\s\S]{0,200}removeItem\(DRAFT_KEY\)/.test(src), 'a successful creation consumes the draft')

@@ -45,6 +45,8 @@ test('#7 DayDeck overdue items are draggable', () => {
   const i = src.indexOf('pd-day-deck__list--overdue')
   assert.ok(i > -1, 'the overdue list exists')
   const li = src.slice(i, src.indexOf('</ul>', i))
-  assert.match(li, /draggable="true"[^>]*@dragstart="onDragStart\(t, \$event\)"/,
-    'the overdue <li> carries draggable="true" alongside its dragstart (parity with the normal list)')
+  // later hardening refined the literal draggable="true" into the bound :draggable="!t.complete"
+  // (a completed overdue row is not draggable); the drag affordance + handler are unchanged.
+  assert.match(li, /:draggable="!t\.complete"[^>]*@dragstart="onDragStart\(t, \$event\)"/,
+    'the overdue <li> is draggable while incomplete, wired to the shared dragstart (parity with the normal list)')
 })

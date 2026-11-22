@@ -176,5 +176,8 @@ test('TodoGroups: tg-week color uses text-2 token', () => {
 test('SearchView: sort applies regardless of keyword presence', () => {
   const src = read('renderer/js/views/SearchView.vue')
   assert.ok(!src.includes("if (this.q.trim()) list.sort"), 'keyword-gated sort removed')
-  assert.match(src, /\n\s*list\.sort\(\(a, b\) => b\.todoTime - a\.todoTime\)/, 'sort runs unconditionally')
+  // the unconditional sort is now NaN-safe (missing todoTime treated as 0, createTime as the
+  // tiebreaker — bare subtraction made NaN and Array.sort shuffled those rows)
+  assert.match(src, /\n\s*list\.sort\(\(a, b\) => \(numOr\(b\.todoTime, 0\) - numOr\(a\.todoTime, 0\)\) \|\| \(numOr\(a\.createTime, 0\) - numOr\(b\.createTime, 0\)\)\)/,
+    'sort runs unconditionally (NaN-safe, createTime tiebreak)')
 })

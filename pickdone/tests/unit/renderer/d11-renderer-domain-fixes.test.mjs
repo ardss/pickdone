@@ -320,28 +320,33 @@ test('SnManageCategoriesModal: drag handle is focusable + Alt+Arrow keyboard reo
   assert.match(src, /class="cat-mgr-drag"[^>]*tabindex="0"/, 'handle is keyboard-focusable')
   assert.match(src, /@keydown\.up\.prevent="e => \{ if \(e\.altKey\) mgrMove\(c, -1\) \}"/)
   assert.match(src, /@keydown\.down\.prevent="e => \{ if \(e\.altKey\) mgrMove\(c, 1\) \}"/)
-  assert.match(src, /mgrMove \(c, dir\) \{[\s\S]*?category\/reorder/, 'keyboard path commits the same store mutation as drag')
+  // [W57 F1] mgrMove goes through the shared awaited reorder+rollback helper instead of a
+  // bare commit: reorderWithRollback dispatches category/reorderCategories and rolls the
+  // in-memory order back (category/reorder) when the persist resolves false.
+  assert.match(src, /mgrMove \(c, dir\) \{[\s\S]*?reorderWithRollback\(this, ids/, 'keyboard path uses the shared awaited reorder helper (W57 F1)')
 
-  // Behavior: mgrMove reorders both ways and no-ops at the boundaries
+  // Behavior: mgrMove reorders both ways and no-ops at the boundaries. The harness injects a
+  // reorderWithRollback double (the SFC resolves it as a module import at runtime).
   const a = src.indexOf('mgrMove (c, dir) {')
   const b = src.indexOf('dragMgrOver (c, e) {', a)
   const chunk = src.slice(a, b).trim().replace(/,\s*$/, '')
-  const mgrMove = new Function(`const o = { ${chunk} }; return o.mgrMove`)()
-  const commits = []
+  const dispatches = []
+  const mgrMove = new Function('reorderWithRollback', `const o = { ${chunk} }; return o.mgrMove`)(
+    (vm, ids) => { dispatches.push(ids); vm.categories = ids.map(id => ({ categoryId: id })) }
+  )
   const comp = {
-    categories: [{ categoryId: 1 }, { categoryId: 2 }, { categoryId: 3 }],
-    $store: { commit (m, ids) { commits.push([m, ids]); comp.categories = ids.map(id => ({ categoryId: id })) } }
+    categories: [{ categoryId: 1 }, { categoryId: 2 }, { categoryId: 3 }]
   }
   mgrMove.call(comp, { categoryId: 3 }, -1)
-  assert.deepEqual(commits[0], ['category/reorder', [1, 3, 2]], 'Alt+Up moves the last row up')
+  assert.deepEqual(dispatches[0], [1, 3, 2], 'Alt+Up moves the last row up')
   mgrMove.call(comp, { categoryId: 1 }, 1)
-  assert.deepEqual(commits[1], ['category/reorder', [3, 1, 2]], 'Alt+Down moves the first row down')
+  assert.deepEqual(dispatches[1], [3, 1, 2], 'Alt+Down moves the first row down')
   // boundary moves on a FRESH 3-row order: first row up / last row down are no-ops
   comp.categories = [{ categoryId: 1 }, { categoryId: 2 }, { categoryId: 3 }]
-  const before = commits.length
+  const before = dispatches.length
   mgrMove.call(comp, { categoryId: 1 }, -1) // already first
   mgrMove.call(comp, { categoryId: 3 }, 1) // already last
-  assert.equal(commits.length, before, 'boundary moves are no-ops')
+  assert.equal(dispatches.length, before, 'boundary moves are no-ops')
 })
 
 /* ---------- finding 1: restoreSnapshot LWW re-stamp ---------- */

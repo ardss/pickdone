@@ -114,13 +114,15 @@ test('F5: deleteWithUndo delegates its undo link to restoreAndToast', () => {
 /* ---------------- source-extraction tests (repo idiom for .vue files) ---------------- */
 
 test('F1: EditPanel.restoreFromBin dispatches todo/restoreFromRecycle (single-path restore)', () => {
+  // anchors follow the move: the SFC body was extracted verbatim to editpanel/binRestore.js
+  // (Lane4 SFC slimming); EditPanel keeps only a one-line delegation.
   const src = read('renderer/js/components/EditPanel.vue')
-  const m = src.match(/async restoreFromBin \(\) \{[\s\S]*?\n {4}\},/)
-  assert.ok(m, 'restoreFromBin found')
-  const body = m[0]
+  assert.match(src, /restoreFromBin \(\) \{ return binRestore\.restoreFromBin\(this\) \}/u,
+    'the SFC delegates to the extracted binRestore module')
+  const body = read('renderer/js/components/editpanel/binRestore.js')
   assert.match(body, /dispatch\('todo\/restoreFromRecycle'/, 'single restore entry')
-  assert.ok(!body.includes('todo/updateTodoFields'), 'bare updateTodoFields restore eliminated')
-  assert.match(body, /repeatId: this\.e\.repeatId/, 'repeatId feeds the B5 dangling-rule guard')
+  assert.ok(!body.includes("dispatch('todo/updateTodoFields"), 'bare updateTodoFields restore eliminated')
+  assert.match(body, /repeatId: isRepeatTask\(ctx\.e\) \? ctx\.e\.repeatId/, 'repeatId feeds the B5 dangling-rule guard')
   assert.match(body, /dayPatch: all/, 'dirty-field flush rides the atomic restore patch')
   assert.ok(!/all\.delete = false/.test(body), 'stale manual delete-flag patch removed')
 })
@@ -182,12 +184,13 @@ test('F10: EpReminders refuses to silently anchor a dateless row to today', () =
 /* ---------------- F3: purge paths commit historyBarrier, not historyClear ---------------- */
 
 test('F3: purgeIds/purgeAllRecycle commit historyBarrier; no historyClear on purge paths', () => {
-  const src = read('renderer/js/store/todo.js')
-  const purgeIds = src.match(/async purgeIds \([\s\S]*?async purgeAllRecycle/)
+  // purge cores extracted to helpers/todoPurge.js (size ratchet): anchor both files
+  const src = read('renderer/js/store/todo.js') + read('renderer/js/store/helpers/todoPurge.js')
+  const purgeIds = src.match(/async function purgeIdsCore \([\s\S]*?async function purgeAllRecycleCore/)
   assert.ok(purgeIds, 'purgeIds found')
   assert.match(purgeIds[0], /commit\('historyBarrier'\)/)
   assert.ok(!purgeIds[0].includes("commit('historyClear')"), 'no whole-stack wipe on purgeIds')
-  const purgeAll = src.match(/async purgeAllRecycle \([\s\S]*?\n {6}return true/)
+  const purgeAll = src.match(/async function purgeAllRecycleCore \([\s\S]*?\n {4}return true \/\/ QC r1/)
   assert.ok(purgeAll, 'purgeAllRecycle found')
   assert.match(purgeAll[0], /commit\('historyBarrier'\)/)
   assert.ok(!purgeAll[0].includes("commit('historyClear')"), 'no whole-stack wipe on purgeAllRecycle')

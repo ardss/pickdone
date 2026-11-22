@@ -118,7 +118,11 @@ test('A7+B8: tag rename guards the bookkeeping dispatch; the rewrite corpus incl
 test('A8: tag delete is undoable via the app-wide undo toast (content snapshot restored)', () => {
   const src = read('renderer/js/components/side-nav/SnManageTagsModal.vue')
   assert.match(src, /showUndoToast/)
-  assert.match(src, /snapshot = targets\.map/, 'snapshot taken before the destructive rewrite')
+  // [W50 F1] the snapshot source moved from the PRE-confirm query (`targets`) to the POST-confirm
+  // re-query (`fresh`): a task tagged while the confirm dialog was open is rewritten by the loop
+  // but was absent from the old snapshot — rewritten and unrecoverable. Both queries feed the
+  // same snapshot before the destructive rewrite.
+  assert.match(src, /const snapshot = fresh\.map/, 'snapshot taken before the destructive rewrite (post-confirm re-query)')
   assert.match(src, /statsA\.core\.undo/)
 })
 

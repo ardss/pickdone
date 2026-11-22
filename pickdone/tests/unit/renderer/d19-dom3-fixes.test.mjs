@@ -135,7 +135,9 @@ test('[F7] deck task rows carry tabindex so Shift+Delete and the trash focus pat
 test('[F8] onDragOver skips the drop-ok outline when the dragged task already sits on that day', () => {
   const src = read('renderer/js/components/DayDeck.vue')
   assert.match(src, /this\._dragTaskId = t\.taskId/, 'drag start remembers the task id')
-  assert.match(src, /onDragOver \(idx, e\) \{[\s\S]{0,400}?dragged && dayStart\(dragged\.dayStart \|\| 0\) === this\.days\[idx\]\) return/)
+  // [W54 F1/W62 F1] the drag-id resolution grew (cross-view fallback + hot-path row cache)
+  // ahead of the same-day guard — widen the window to keep pinning the guard's presence.
+  assert.match(src, /onDragOver \(idx, e\) \{[\s\S]{0,1800}?dragged && dayStart\(dragged\.dayStart \|\| 0\) === this\.days\[idx\]\) return/)
 })
 
 /* ---------- [F9] ProjectDocs cross-project undo ---------- */

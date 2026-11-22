@@ -141,7 +141,7 @@ test('B11: loadState strips the dead keys out of old persisted blobs (no sync/pe
 
 /* ---------------- B14: updateRecordTask keeps the denormalized name in the same write ---------------- */
 
-test('B14: relinking a record updates focusTaskId AND the focus name text in one write', () => {
+test('B14: relinking a record updates focusTaskId AND the focus name text in one write', async () => {
   const s = { tomatoRecordList: [{ tomatoId: 'tmt_b14', focusTaskId: 'old', focus: 'Old Task Name', endTime: Date.now(), succeed: true }] }
   _setTodoPoolStore({ state: { todo: { todoList: [{ taskId: 'new', taskContent: 'New Task Name', delete: false }], recycleList: [] } } })
   try {
@@ -150,6 +150,9 @@ test('B14: relinking a record updates focusTaskId AND the focus name text in one
     const rec = s.tomatoRecordList[0]
     assert.equal(rec.focusTaskId, 'new')
     assert.equal(rec.focus, 'New Task Name', 'denormalized name text updated in the SAME write')
+    // TQ-6/W66-F2: the ledger write is deferred into a resolved-promise tick, so the dbCall lands
+    // after the mutation returns — await the tick before asserting the write.
+    await new Promise(r => setTimeout(r, 0))
     const patch = callsOf('tomatoUpdateById').at(-1)
     assert.ok(patch, 'ledger write issued')
     assert.equal(patch.patch.focusTaskId, 'new')

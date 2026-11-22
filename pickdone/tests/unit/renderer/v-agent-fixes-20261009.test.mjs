@@ -147,10 +147,12 @@ test('[V3] saveCatEdit (sidebar): duplicate-name commit keeps the edit state, wa
     $message: { warning: m => warnings.push(m) },
     $el: { querySelector: () => ({ focus: () => focusCalls.push('focus') }) },
     $nextTick: fn => { fn() },
-    $store: { commit: () => { const e = new Error('already exists'); e.code = 'CATEGORY_EXISTS'; throw e } }
+    // [W50 F1] the rename goes through the awaited category/updateCategory ACTION (dispatch),
+    // not commit; a duplicate name rejects with CATEGORY_EXISTS.
+    $store: { dispatch: () => { const e = new Error('already exists'); e.code = 'CATEGORY_EXISTS'; return Promise.reject(e) } }
   }
   try {
-    handlers.saveCatEdit(vm, { categoryId: 3 })
+    await handlers.saveCatEdit(vm, { categoryId: 3 })
   } catch (e) { threw = true }
   assert.equal(threw, false, 'the CATEGORY_EXISTS throw must not escape')
   assert.equal(vm.catEditing, 3, 'the edit state is kept')
