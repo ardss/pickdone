@@ -1,16 +1,19 @@
 /**
- * [w27 P2 2026-11-01] editSave.js multi-task debounce batch — partial failure must NOT replay
- * already-persisted entries.
+ * Domain: renderer/js/utils/editSave.js — the EditPanel save queue.
  *
- * Live finding: in the debounce callback's multi-task branch each entry is dispatched inside its
- * own try/catch (failedEntries), but the dirty-field dispatch afterwards can still throw into the
- * OUTER catch, which did restore(drainedKeys)+requeue(entries) wholesale. Entries that had already
- * landed were re-queued and later replayed as a stale-value LWW write — silently overwriting newer
- * edits made in another window. Fix: track per-entry success; on failure only the unsuccessful
- * remainder is requeued, and the drained dirty keys are only re-flagged when the dirty dispatch
- * itself never landed.
+ * Merged from the former `d7-utils-fixes.test.mjs` (editSave half) and
+ * `w27-editsave-partial-batch-failure.test.mjs` (w27 P2 2026-11-01).
  *
- * Run: node --test tests/unit/utils/w27-editsave-partial-batch-failure.test.mjs
+ * Contracts locked here:
+ *  - the debounce callback aligns with flushSave: a queued patch commits to its enqueue-time
+ *    task even when the current taskId changed or went null mid-debounce, and dirty fields
+ *    drained after a task switch go to the CURRENT task (no cross-task contamination);
+ *  - partial batch failure must NOT replay already-persisted entries: on failure only the
+ *    unsuccessful remainder is requeued, and drained dirty keys are re-flagged only when the
+ *    dirty dispatch itself never landed (a replayed stale value is an LWW overwrite of newer
+ *    edits made in another window);
+ *  - a fully-successful batch performs no restore/requeue.
+ * Run: node --test tests/unit/utils/edit-save.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -34,7 +37,43 @@ function makeStore (failTaskIds) {
 const dirtyPatchFor = k => ({ [k]: 'dirty-' + k })
 const flush = (ms = 450) => new Promise(r => setTimeout(r, ms))
 
-test('w27 editSave: succeeded entries are never replayed after a batch failure (no stale LWW write)', async () => {
+// ------------- enqueue-time task alignment (former d7-utils-fixes half) ---------------
+
+test('debounce callback commits the queued patch to its enqueue-time task; switched dirty fields go to the current task', async () => {
+  const calls = []
+  const store = { async dispatch (type, payload) { calls.push(payload) } }
+  let current = 'a'
+  const q = createSaveQueue(store, {
+    getTaskId: () => current,
+    debounceMs: 5,
+    dirtyPatchFor: k => ({ subtasks: { subtasks: '["x"]' } }[k])
+  })
+  q.boot()
+  q.queueSave({ title: 'A' }) // enqueued while task 'a' is open
+  current = 'b' // task switched inside the debounce window
+  q.markDirty('subtasks')
+  await new Promise(r => setTimeout(r, 30))
+  assert.deepEqual(calls, [
+    { taskId: 'a', patch: { title: 'A' } }, // queued patch -> its enqueue-time task only
+    { taskId: 'b', patch: { subtasks: '["x"]' } } // dirty fields -> the CURRENT task
+  ], 'no cross-task contamination, queued patch never dropped')
+})
+
+test('queued patch survives the current taskId going null mid-debounce', async () => {
+  const calls = []
+  const store = { async dispatch (type, payload) { calls.push(payload) } }
+  let current = 'a'
+  const q = createSaveQueue(store, { getTaskId: () => current, debounceMs: 5, dirtyPatchFor: () => ({}) })
+  q.boot()
+  q.queueSave({ title: 'A' })
+  current = null // panel closed before the debounce fired
+  await new Promise(r => setTimeout(r, 30))
+  assert.deepEqual(calls, [{ taskId: 'a', patch: { title: 'A' } }], 'queued patch still commits to its enqueue-time task')
+})
+
+// ------------- partial batch failure (former w27-editsave half) -----------------------
+
+test('succeeded entries are never replayed after a batch failure (no stale LWW write)', async () => {
   let current = 'A'
   const { writes, store } = makeStore(new Set(['cur']))
   const q = createSaveQueue(store, { getTaskId: () => current, dirtyPatchFor, onFail: () => {} })
@@ -63,7 +102,7 @@ test('w27 editSave: succeeded entries are never replayed after a batch failure (
     'already-persisted A title must be written EXACTLY ONCE — a second write is the stale replay')
 })
 
-test('w27 editSave: drained dirty keys are restored only when the dirty dispatch itself failed', async () => {
+test('drained dirty keys are restored only when the dirty dispatch itself failed', async () => {
   let current = 'cur'
   const { writes, store } = makeStore(new Set(['A']))
   const q = createSaveQueue(store, { getTaskId: () => current, dirtyPatchFor, onFail: () => {} })
@@ -84,7 +123,7 @@ test('w27 editSave: drained dirty keys are restored only when the dirty dispatch
   assert.ok(descWrites.length >= 1, 'restored dirty key must be retried by a later queueSave')
 })
 
-test('w27 editSave: fully-successful batch performs no restore/requeue (failedEntries empty path intact)', async () => {
+test('fully-successful batch performs no restore/requeue (failedEntries empty path intact)', async () => {
   let current = 'A'
   const { writes, store } = makeStore(new Set())
   let fails = 0

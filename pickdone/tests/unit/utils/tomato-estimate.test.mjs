@@ -1,22 +1,24 @@
 /**
- * perf-ensure-estimate-unbatched-ipc-first-paint — regression test.
+ * Domain: renderer/js/utils/tomatoEstimate.js — the estimate mirror, IPC batching and GC.
  *
- * Root cause: ensureEstimate trusted only the volatile `fetched` Set, and initFromDb ENDS with
- * invalidateEstimateCache() — so any value seeded before boot was re-fetched. N cold task ids on
- * first paint produced N individual getMeta IPCs.
+ * Merged from the former `domainA-estimate-batch.test.mjs` (perf-ensure-estimate-unbatched-ipc-
+ * first-paint regression) and `h1-tomato-estimate-gc.test.mjs` (H1 2026-09-16: the map grew
+ * forever — purged tasks left stale keys; a recycled id could resurrect a stale estimate).
  *
- * Fix: (1) epoch-guarded mirror — values landing via ensureEstimate/setEstimate record the cache
- * epoch; a `state` hit whose epoch is current memoizes without an IPC (invalidateEstimateCache
- * bumps the epoch, so inbound meta rounds still re-fetch). (2) cold ids coalesce through a
- * microtask-batched queue issuing ONE getMetaManyWithFallback(ids) call.
- *
- * Red before the fix: 300 seeded ids → 300 getMeta calls, 0 getMetaMany.
- * Green after: 0 getMeta, exactly 1 getMetaMany batch per generation.
- * Run: node --test tests/unit/utils/domainA-estimate-batch.test.mjs
+ * Batching contract: ensureEstimate must not fire N per-key getMeta IPCs on first paint —
+ * cold ids coalesce through a microtask-batched queue issuing ONE getMetaManyWithFallback
+ * call per generation (epoch-guarded mirror; invalidateEstimateCache bumps the epoch so
+ * inbound meta rounds re-fetch). Red before the fix: 300 seeded ids -> 300 getMeta, 0
+ * getMetaMany. Green: 0 getMeta, exactly 1 batch per generation.
+ * GC contract: pruneEstimates(aliveIds) drops purged keys; setEstimate bounds the map at
+ * 5000 keys, oldest-first trimming. Main-process MetaGC owns the DB-meta twin; not covered here.
+ * Run: node --test tests/unit/utils/tomato-estimate.test.mjs
  */
+import '../../setup.mjs'
 import { test, beforeEach } from '../../pilot/runner-shim.mjs'
 import assert from 'node:assert/strict'
 
+// --- shared harness: a Map-backed localStorage + counting todoAPI stub ---------------
 const store = new Map()
 let getMetaCount = 0
 let getMetaManyCalls = 0
@@ -40,10 +42,44 @@ globalThis.window = {
   }
 }
 
-const { ensureEstimate, getEstimate, setEstimate, invalidateEstimateCache } =
+const { ensureEstimate, getEstimate, setEstimate, invalidateEstimateCache, pruneEstimates } =
   await import('../../../renderer/js/utils/tomatoEstimate.js')
 
 const drain = () => new Promise(r => setTimeout(r, 0))
+
+// ------------------------- GC (former h1 regression) ---------------------------------
+
+test('pruneEstimates drops estimates of purged task ids and keeps alive ones', () => {
+  setEstimate('dead-1', 3)
+  setEstimate('alive-1', 5)
+  setEstimate('dead-2', 7)
+  assert.equal(getEstimate('dead-1'), 3)
+  const changed = pruneEstimates(['alive-1'])
+  assert.equal(changed, true, 'something was removed')
+  assert.equal(getEstimate('dead-1'), 0, 'purged id estimate dropped')
+  assert.equal(getEstimate('dead-2'), 0, 'purged id estimate dropped')
+  assert.equal(getEstimate('alive-1'), 5, 'alive id estimate kept')
+  assert.equal(pruneEstimates(['alive-1']), false, 'second prune is a no-op')
+})
+
+test('setEstimate trims the map to the 5000-key capacity, oldest first', () => {
+  const CAP = 5000
+  // Fill beyond capacity
+  for (let i = 0; i < CAP + 50; i++) setEstimate('cap-' + i, 1)
+  const keys = Object.keys(JSON.parse(globalThis.localStorage.getItem('tomatoEstimateState')))
+  assert.ok(keys.length <= CAP, 'map bounded at ' + CAP + ', got ' + keys.length)
+  assert.ok(!keys.includes('cap-0'), 'oldest entries trimmed first')
+  assert.ok(keys.includes('cap-' + (CAP + 49)), 'newest entry survives')
+})
+
+test('pruneEstimates persists the trimmed state to localStorage', () => {
+  setEstimate('p1', 2)
+  pruneEstimates([])
+  const stored = JSON.parse(globalThis.localStorage.getItem('tomatoEstimateState'))
+  assert.ok(!('p1' in stored), 'pruned key absent from the persisted blob')
+})
+
+// --------------------- IPC batching (former domainA regression) ----------------------
 
 beforeEach(() => {
   store.clear()
