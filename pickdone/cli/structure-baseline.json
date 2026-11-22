@@ -4,33 +4,17 @@
       "lines": 811,
       "net": null
     },
-    "renderer/js/store/category.js": {
-      "lines": 741,
-      "net": 23946
-    },
-    "renderer/js/store/habits.js": {
-      "lines": 709,
-      "net": null
+    "renderer/js/components/settings/SettingsSyncTab.vue": {
+      "lines": 811,
+      "net": 22766
     },
     "renderer/js/store/todo.js": {
-      "lines": 837,
-      "net": 30158
+      "lines": 747,
+      "net": 26389
     },
     "renderer/js/store/tomato.js": {
-      "lines": 719,
-      "net": 21613
-    },
-    "renderer/js/views/StatisticsView.vue": {
-      "lines": 503,
-      "net": 10480
-    },
-    "renderer/js/views/TomatoFloatPage.vue": {
-      "lines": 816,
-      "net": null
-    },
-    "src/main/db.js": {
-      "lines": 801,
-      "net": 27196
+      "lines": 706,
+      "net": 21182
     },
     "src/main/index.js": {
       "lines": 865,
@@ -40,27 +24,10 @@
       "lines": 815,
       "net": 22465
     },
-    "src/main/lan-sync-bootstrap.js": {
-      "lines": 815,
-      "net": 22437
-    },
     "src/main/sync-apply.js": {
       "lines": 803,
       "net": 21544
-    },
-    "renderer/js/components/settings/SettingsSyncTab.vue": {
-      "lines": 811,
-      "net": 22766
-    },
-    "renderer/js/main.js": {
-      "lines": 821,
-      "net": 27619
-    },
-    "src/main/lan-sync/transport.js": {
-      "lines": 849,
-      "net": 22219
     }
   },
-  "commitments": {},
-  "entries": {}
+  "commitments": {}
 }
