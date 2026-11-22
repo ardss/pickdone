@@ -33,9 +33,12 @@ const require = createRequire(import.meta.url)
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const MODAL = path.join(ROOT, 'renderer/js/components/SettingsModal.vue')
+const MODAL_CSS = path.join(ROOT, 'renderer/js/components/settings/settingsModal.css')
 const BAR = path.join(ROOT, 'renderer/js/components/TomatoBar.vue')
 
-const modalSrc = fs.readFileSync(MODAL, 'utf8')
+// [re-anchor] the modal's global styles were extracted verbatim to settings/settingsModal.css
+// (structure-size ratchet); assert against the parent + the extracted stylesheet together.
+const modalSrc = fs.readFileSync(MODAL, 'utf8') + '\n' + fs.readFileSync(MODAL_CSS, 'utf8')
 const barSrc = fs.readFileSync(BAR, 'utf8')
 const barTemplate = barSrc.match(/<template>([\s\S]*)<\/template>/)[1]
 

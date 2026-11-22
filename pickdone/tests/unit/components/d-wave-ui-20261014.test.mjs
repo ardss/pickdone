@@ -106,6 +106,9 @@ async function mountRecycleBin (storeStub) {
   const cdm = await import('../../../renderer/js/utils/crossDayMove.js')
   const tb = await import('../../../renderer/js/utils/todayBounds.js')
   const rbk = await import('../../../renderer/js/utils/roleButtonKey.js')
+  // [w36 F1] the SFC now imports isRepeatTask for the restore payload's 'null'-sentinel guard —
+  // bind the real helper or pickDate's dispatch throws inside its try/catch and never fires
+  const confirm = await import('../../../renderer/js/utils/confirm.js')
   const Comp = loadScript(RB_SFC, {
     dayjs: core.dayjs,
     FMT: core.FMT,
@@ -113,6 +116,7 @@ async function mountRecycleBin (storeStub) {
     dayStart: tb.dayStart,
     taskContextMenu: () => {},
     toggleCompleteWithUndo: () => {},
+    isRepeatTask: confirm.isRepeatTask,
     EmptyState: { name: 'EmptyState', template: '<div/>' },
     roleCheckboxActivate: rbk.roleCheckboxActivate,
     roleButtonActivate: rbk.roleButtonActivate,

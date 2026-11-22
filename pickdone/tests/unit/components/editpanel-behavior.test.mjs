@@ -94,8 +94,12 @@ test('P0 snapshot: openEdit carries deadlineTs/priority/important (deadline row 
   assert.equal(e.deadlineTs, 3333333, 'deadline pill / clear button used to be dead (v-if on e.deadlineTs)')
   assert.equal(e.priority, 3, 'prio buttons read task.priority')
   assert.equal(e.important, 1, 'quadrant importance ledger')
-  // the actual P0: own-save-echo fingerprint parity — panel snapshot and live row must agree
-  const row = { taskContent: 'a', taskDescribe: 'b', todoTime: 111, reminderTime: 222, deadlineTs: 3333333, priority: 3, important: 1, categoryId: 5, repeatId: 'r' } // repeatId joined the fingerprint vocabulary (uiux-2026-10-01 J3: the template stamp must re-hydrate the open panel), so the live-row side of the parity fixture carries it too
+  // the actual P0: own-save-echo fingerprint parity — panel snapshot and live row must agree.
+  // [contract update — w46 F1] list-style fields (subtasks/imgs/files/reminderOffsets/reminderExtra)
+  // joined the fingerprint via listFieldDigest: the store row carries JSON STRINGS (the raw db
+  // vocabulary) and the digest normalizes them onto the panel's parsed arrays, so the parity
+  // fixture now carries the same list payloads the store row would.
+  const row = { taskContent: 'a', taskDescribe: 'b', todoTime: 111, reminderTime: 222, deadlineTs: 3333333, priority: 3, important: 1, categoryId: 5, repeatId: 'r', subtasks: '[{"text":"s","checked":false}]', image: '["i1"]', files: '["f1"]', reminderOffsets: [1], reminderExtra: [2] } // repeatId joined the fingerprint vocabulary (uiux-2026-10-01 J3: the template stamp must re-hydrate the open panel), so the live-row side of the parity fixture carries it too
   assert.equal(RMS.contentFingerprint(e), RMS.contentFingerprint(row),
     'panel-side fingerprint must equal the DB-row-side fingerprint, or shouldRefreshRemote cry-wolves')
 })
@@ -264,14 +268,16 @@ test('P2 drop: non-image files land in the file list instead of being silently s
 })
 
 test('P2 undo placement: delSub/removeFile undo relocates by stable _key/reference, not a captured index', () => {
-  const src = read('renderer/js/components/EditPanel.vue')
-  // [W26] delSub now receives the row object from EpSubtasks and locates it by the stable `_key`
+  // [re-anchor] delSub/moveSub bodies moved to editpanel/subtaskOps.js and removeFile to
+  // edit-panel/attachments.js (structure-size ratchet); the parent delegates one-line each.
+  const ops = read('renderer/js/components/editpanel/subtaskOps.js')
+  // [W26] delSub receives the row object from EpSubtasks and locates it by the stable `_key`
   // (stronger than object-reference indexOf: survives a LAN re-hydrate that rebuilds every row)
-  const delSub = src.slice(src.indexOf('delSub (sub)'), src.indexOf('moveSub (sub, dir)'))
-  assert.match(delSub, /_subIndexByKey\(sub\)/, 'undo must locate the row by stable _key')
+  const delSub = ops.slice(ops.indexOf('delSubWithUndo'), ops.indexOf('moveSubInList'))
+  assert.match(delSub, /subIndexByKey\(vm, sub\)/, 'undo must locate the row by stable _key')
   assert.ok(!/splice\(i,/.test(delSub), 'captured index splices misplace out-of-order undos')
-  const rm = src.slice(src.indexOf('removeFile (arrName, idx)'), src.indexOf('delTask ()'))
-  assert.match(rm, /this\[arrName\]\.indexOf\(item\)/, 'attachment undo must locate by reference too')
+  const rm = read('renderer/js/components/edit-panel/attachments.js')
+  assert.match(rm, /ctx\[arrName\]\.indexOf\(item\)/, 'attachment undo must locate by reference too')
 })
 
 test('P2 hydrate dedup: same taskId+visible skips the second hydrate; close clears the key; internal refresh forces', () => {
@@ -279,7 +285,8 @@ test('P2 hydrate dedup: same taskId+visible skips the second hydrate; close clea
   assert.match(src, /hydrate \(force\) \{[\s\S]*?if \(!force && this\._hydKey === key\) return/, 'dedup guard present')
   assert.match(src, /this\._hydKey = null/, 'panel close forgets the key (reopen re-hydrates)')
   assert.match(src, /refreshFromStore \(\) \{[\s\S]*?this\.hydrate\(true\)/, 'manual refresh forces past the dedup')
-  assert.match(src, /this\.hydrate\(true\) \/\/ pristine/, 'silent peer-adoption hydrate forces past the dedup')
+  // [re-anchor] the silent peer-adoption re-hydrate moved to editpanel/remoteGuard.js
+  assert.match(read('renderer/js/components/editpanel/remoteGuard.js'), /ctx\.hydrate\(true\)[^\n]*pristine/, 'silent peer-adoption hydrate forces past the dedup')
 })
 
 test('P2 FilterView: filter deletion failure surfaces $message.error and does not navigate away', () => {

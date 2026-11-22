@@ -35,9 +35,12 @@ const dayDeckSrc = read('renderer/js/components/DayDeck.vue')
 
 // ---------- Bug 1: Esc ownership ----------
 test('EditPanel global Esc whitelist includes the DayDateStrip calendar popover', () => {
+  // [re-anchor] the window-level Esc whitelist moved from EditPanel.vue to main.js
+  // (consolidated overlay-ownership probe); the .ds-cal-pop entry rides along verbatim.
+  const windowEscSrc = read('renderer/js/main.js')
   assert.match(
-    editPanelSrc,
-    /document\.querySelector\('\.el-picker-panel[^']*\.ds-cal-pop[^']*'\)/,
+    windowEscSrc,
+    /document\.querySelector\('[^']*\.el-picker-panel[^']*\.ds-cal-pop[^']*'\)/,
     'the .ds-cal-pop popover must own Esc in the window-level whitelist'
   )
 })

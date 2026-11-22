@@ -95,7 +95,9 @@ test('weekHeaderOrder: header columns rotate with the week start, staying in syn
 /* ---------- structural locks for template/CSS/a11y fixes (visual-only) ---------- */
 
 test('EditPanel: Esc exemption list covers all top-level overlays', () => {
-  const src = read('renderer/js/components/EditPanel.vue')
+  // [re-anchor] the panel-level Esc routing moved verbatim to editpanel/panelSetup.js
+  // (structure-size ratchet); the exemption condition rides along unchanged.
+  const src = read('renderer/js/components/editpanel/panelSetup.js')
   const m = src.match(/if \(ui\.showSettingsModal[\s\S]*?\) return/)
   assert.ok(m, 'exemption condition not found')
   for (const key of ['showRepeatDeleteConfirm', 'accountTaskId', 'tomatoAbandonVisible', 'tomatoFocusRecordVisible']) {

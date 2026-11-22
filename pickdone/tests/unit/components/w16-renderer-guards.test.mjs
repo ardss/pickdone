@@ -25,10 +25,12 @@ import { attachmentUrlPresent } from '../../../renderer/js/utils/attachmentRefs.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 
 test('W16 EditPanel: deleteFromDisk re-checks the row in todoList AND recycleList', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'renderer/js/components/EditPanel.vue'), 'utf8')
-  const block = src.match(/const deleteFromDisk = \(\) => \{[\s\S]*?\n {6}\}/)
+  // [re-anchor] removeFile/deleteFromDisk moved verbatim to edit-panel/attachments.js (structure-size
+  // ratchet); the row lookup now goes through the `ctx` component reference instead of `this`.
+  const src = fs.readFileSync(path.join(ROOT, 'renderer/js/components/edit-panel/attachments.js'), 'utf8')
+  const block = src.match(/const deleteFromDisk = \(\) => \{[\s\S]*?\n {4}\}/)
   assert.ok(block, 'deleteFromDisk block not found')
-  assert.ok(/todoList\.concat\(this\.\$store\.state\.todo\.recycleList\)\.find/.test(block[0]),
+  assert.ok(/todoList\.concat\(ctx\.\$store\.state\.todo\.recycleList\)\.find/.test(block[0]),
     'the row lookup must cover recycleList too (task deleted to bin during the undo window)')
   assert.ok(/attachmentUrlPresent\(row, item\.url\)/.test(block[0]),
     'the attachmentUrlPresent guard must stay')
