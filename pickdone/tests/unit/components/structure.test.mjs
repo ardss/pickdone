@@ -430,11 +430,33 @@ function mixinDeclared (file, script) {
   return out
 }
 
+/* [re-anchor] option-object SPREADS (`computed: { ...tomatoFloatComputed }`) declare template
+ * identifiers via the imported module's exported members — same silent-undefined risk class the
+ * mixin walk already covers (TomatoFloatPage float-computed extraction, lane4). Resolve every
+ * `...<name>` whose <name> is a RELATIVE import and merge that module's declared surface. */
+function spreadDeclared (file, script) {
+  const out = new Set()
+  const spec = new Map()
+  for (const m of script.matchAll(/import\s+(?:\{([^}]*)\}|(?:\*\s+as\s+)?(\w+))\s+from\s+['"]([^'"]+)['"]/g)) {
+    if (m[1]) m[1].split(',').forEach(x => { const n = x.trim().split(/\s+as\s+/).pop().trim(); if (n) spec.set(n, m[3]) })
+    if (m[2]) spec.set(m[2], m[3])
+  }
+  for (const m of script.matchAll(/\.\.\.([a-zA-Z_$][\w$]*)/g)) {
+    const target = spec.get(m[1])
+    if (!target || !target.startsWith('.')) continue
+    const abs = path.resolve(path.dirname(rel(file)), target)
+    if (!fs.existsSync(abs)) continue
+    for (const d of collectDeclared(fs.readFileSync(abs, 'utf8'))) out.add(d)
+  }
+  return out
+}
+
 test('structure: template bound identifiers all declared on the component (silent-undefined render guard)', () => {
   const broken = []
   for (const { file, tpl, script } of walkVue('renderer/js')) {
     const declared = collectDeclared(script)
     for (const d of mixinDeclared(file, script)) declared.add(d)
+    for (const d of spreadDeclared(file, script)) declared.add(d)
     const missing = [...collectUsed(tpl)].filter(u => !GLOBAL_TEMPLATE_OK.has(u) && !declared.has(u))
     if (missing.length) broken.push(`${file}: ${missing.join(', ')}`)
   }

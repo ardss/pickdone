@@ -50,11 +50,16 @@ test('enable-guard intact: no stored password still blocks enabling (lockNeedsPa
 })
 
 test('replay-onboarding comment matches live behavior (runJourney hands-on tour, not a spotlight)', () => {
-  const fn = modal.match(/replayOnboarding \(\) \{[\s\S]*?\n {4}\},/)
+  // [re-anchor] replayOnboarding moved to settings/settingsMisc.js (structure-size ratchet); the
+  // parent keeps a one-line delegation. Same contract: full hands-on runJourney(true), never a
+  // spotlight.
+  const misc = read('renderer/js/components/settings/settingsMisc.js')
+  const fn = misc.match(/export function replayOnboarding \(ctx\) \{[\s\S]*?\n\}/)
   assert.ok(fn, 'replayOnboarding found')
   assert.match(fn[0], /runJourney\(true\)/)
-  const comment = modal.match(/\/\* Replay onboarding:[\s\S]*?\*\//)
+  const comment = misc.match(/\/\*\*? Replay onboarding:[\s\S]*?\*\//)
   assert.ok(comment, 'replay comment found')
   assert.match(comment[0], /runJourney/)
   assert.ok(!/today-page spotlight \*\//.test(comment[0]), 'stale "spotlight" wording replaced')
+  assert.match(modal, /replayOnboarding \(\) \{ return replayOnboarding\(this\) \}/, 'the parent delegates to the shared helper')
 })

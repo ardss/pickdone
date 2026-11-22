@@ -225,14 +225,19 @@ test('feed session hint is always rendered under the feed', () => {
 test('sync i18n keys are symmetric across zh-CN and en-US shards', async () => {
   const zh = (await import(pathToFileURL(path.join(ROOT, 'renderer/js/i18n/zh-CN.js')))).default.sync
   const en = (await import(pathToFileURL(path.join(ROOT, 'renderer/js/i18n/en-US.js')))).default.sync
+  // [contract update] `connectSent` left the vocabulary: the 2026-10-10 sync-ux fix replaced the
+  // interim "request sent" toast with success feedback tied to the peer's ack (fix-20261010-syncv2-ux
+  // pins the ABSENCE of sync.connectSent in the tab body), and the W64 F1 fossil sweep removed the
+  // then-orphan key from both shards. It must NOT come back.
   const newKeys = ['devicesSection', 'thisDevice', 'portLabel', 'onlineTip', 'offlineTip', 'errTip',
     'synced', 'behindN', 'relJustNow', 'relMinutes', 'relHours', 'relDays', 'addDeviceLabel',
-    'connectBtn', 'connectSent', 'pairRejectedMsg', 'pairRequestTitle', 'pairRequestFrom',
+    'connectBtn', 'pairRejectedMsg', 'pairRequestTitle', 'pairRequestFrom',
     'pairCountdown', 'acceptBtn', 'rejectBtn', 'manualPairLabel', 'activitySection', 'feedEmpty',
     'kindPush', 'kindPull', 'kindError', 'kindPair', 'securityWarn', 'securityDetail',
     'pairExpiredMsg', 'pairWaiting', 'pairTimeoutMsg', 'pairThrottledMsg', 'pairFailGenericMsg',
     'pairExpiredHint', 'kindSnapshot', 'feedSessionHint',
     'conflictRestoreTitle', 'conflictRestoreConfirm']
+  assert.ok(!('connectSent' in zh) && !('connectSent' in en), 'the orphaned connectSent key stays removed from both shards')
   for (const k of newKeys) {
     assert.ok(zh[k], `zh-CN sync.${k} missing`)
     assert.ok(en[k], `en-US sync.${k} missing`)

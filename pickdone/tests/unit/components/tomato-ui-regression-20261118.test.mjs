@@ -42,7 +42,9 @@ test('pomodoro focus is visibly red, idle remains brand green, break remains ora
 // overdue rows never received the active class at all (selected state was invisible).
 test('deck and rail tomato controls are square and centered', () => {
   const deck = read('renderer/js/components/DayDeck.vue')
-  const rail = read('renderer/js/components/DayRail.vue')
+  // [re-anchor] DayRail's V1 stylesheet was extracted verbatim to day-rail/v1Css.js
+  // (structure-size ratchet) — the .dr-plan-tom rule lives there now.
+  const rail = read('renderer/js/components/day-rail/v1Css.js')
   for (const [css, sel] of [[deck, '.pd-day-deck__tomato'], [rail, '.day-rail .dr-plan-tom']]) {
     const box = styleBlock(css, sel)
     assert.match(box, /align-items:\s*center/, sel + ' must center the icon vertically')

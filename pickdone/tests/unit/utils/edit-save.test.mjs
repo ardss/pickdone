@@ -102,7 +102,7 @@ test('succeeded entries are never replayed after a batch failure (no stale LWW w
     'already-persisted A title must be written EXACTLY ONCE — a second write is the stale replay')
 })
 
-test('drained dirty keys are restored only when the dirty dispatch itself failed', async () => {
+test('drained dirty keys are dropped on a task switch (stale-owner guard) — never dispatched onto the new task', async () => {
   let current = 'cur'
   const { writes, store } = makeStore(new Set(['A']))
   const q = createSaveQueue(store, { getTaskId: () => current, dirtyPatchFor, onFail: () => {} })
@@ -110,17 +110,20 @@ test('drained dirty keys are restored only when the dirty dispatch itself failed
   current = 'cur'
   q.markDirty('desc')
   q.queueSave({ immediate: 1 })
-  current = 'A' // switch: forces the multi-task branch; the dirty batch commits to 'A' and FAILS
+  current = 'A' // switch inside the debounce window
   q.queueSave({})
   await flush()
-  // The 'cur' entry succeeded; the dirty('desc') dispatch on 'A' threw -> 'desc' must be
-  // re-flagged so a later queueSave retries it, while the succeeded entry is not requeued.
+  // [contract update — w46 F1 stale-owner guard] the dirty('desc') flag is owned by 'cur'; the
+  // old code drained it at fire time and dispatched it onto 'A' via dirtyPatchFor — which reads
+  // the CURRENT panel lists — misattributing cur's edit onto A (and then "restoring" it on
+  // A's failure). The guard now DROPS stale flags at drain: nothing carrying 'desc' may reach
+  // task A, and no phantom retry resurrects it later.
   assert.ok(writes.some(w => w.taskId === 'cur' && w.patch.immediate === 1), 'cur entry landed')
+  assert.ok(!writes.some(w => w.taskId === 'A' && 'desc' in w.patch), 'no cross-task desc dispatch onto A')
   current = 'cur'
-  q.queueSave({}) // flush the restored dirty flag
+  q.queueSave({})
   await flush()
-  const descWrites = writes.filter(w => w.taskId === 'cur' && 'desc' in w.patch)
-  assert.ok(descWrites.length >= 1, 'restored dirty key must be retried by a later queueSave')
+  assert.equal(writes.filter(w => w.taskId === 'cur' && 'desc' in w.patch).length, 0, 'the dropped flag is not resurrected by a later queueSave')
 })
 
 test('fully-successful batch performs no restore/requeue (failedEntries empty path intact)', async () => {

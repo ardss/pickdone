@@ -63,7 +63,10 @@ test('w27 stats: achievements computed registers the nowTick dependency (same as
 test('w27 weather: beforeUnmount sets the _dead tombstone; every fetchWeather re-entry checks it', () => {
   const unmount = weatherVue.match(/beforeUnmount \(\) \{[\s\S]*?\n {2}\},/)[0]
   assert.match(unmount, /this\._dead = true/, 'unmount must tombstone the widget')
-  const fetch = weatherVue.match(/async fetchWeather \(\) \{[\s\S]*?return \/\/ re-entry guard/)[0]
+  // [re-anchor; regex window widened] the entry guard line's trailing comment was reworded when
+  // W55-F1 rewrote the loading re-entry path — the guard itself (`this._dead || !this.enabled`)
+  // is the contract; slice to the first post-guard line instead of the stale comment text.
+  const fetch = weatherVue.match(/async fetchWeather \(\) \{[\s\S]*?if \(this\.loading\)/)[0]
   assert.match(fetch, /this\._dead/, 'fetchWeather entry must bail when dead')
   const retry = weatherVue.match(/this\._retryTimer = setTimeout\(\(\) => \{[\s\S]*?30 ?000\)/)[0]
   assert.match(retry, /!this\._dead/, 'retry chain must not re-enter after unmount')
