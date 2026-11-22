@@ -89,6 +89,47 @@ const SURFACE_MAP = [
 // Changes that cannot affect code behavior. Only these may produce the "skip" verdict.
 const DOCS_ONLY = /(^|\/)(docs\/.*|[^/]*\.md|[^/]*\.png|[^/]*\.jpe?g|[^/]*\.gif|[^/]*\.svg|\.gitignore|\.editorconfig|LICENSE.*)$/i
 
+/* ---- wave-named NEW test files (anti-pattern 2, lane1 M2) --------------------------------
+ * 600+ tests are named after work-order waves (w29-*, d17-*, round6-*, batch-*, fix-*,
+ * maint-*, qc-*). The name encodes WHEN the assertion was written, not WHAT it pins, so the
+ * suite tree rots into an unfindable timeline. NEW (git status A) test files matching the
+ * wave shape are BLOCKED outright: assertions belong in the domain test file they exercise
+ * (tests/unit/<domain>/<subject>.test.mjs); static architecture contracts belong in
+ * .contracts.mjs scanned by check-source-contracts.cjs. Modified/renamed EXISTING wave files
+ * are not touched by this rule (deleting/merging them is Lane 5's job, not this gate's).
+ * Pure + exported so tests/unit/gates pins the behavior without a git fixture. */
+
+const WAVE_TEST_NAME_RE = /^(w\d+|d\d+|round\d+|batch|fix|maint|qc)[-_]/i
+
+const IS_TEST_FILE = /(?:^|\/)(?:tests|test)\/|\.test\.(?:mjs|js|cjs)$/i
+
+/** Pure: given [status, repoRootRelativePath] pairs from `git diff --cached --name-status`,
+ *  return the ADDED ('A') test files whose basename matches the wave-name shape. */
+function waveNameViolations (entries = []) {
+  const out = []
+  for (const entry of entries) {
+    if (!entry) continue
+    const [status, file] = Array.isArray(entry) ? entry : String(entry).split('\t', 2)
+    if (status !== 'A' || !file) continue
+    const f = file.split(path.sep).join('/').replace(/^pickdone\//, '')
+    const base = f.split('/').pop()
+    if (IS_TEST_FILE.test(f) && WAVE_TEST_NAME_RE.test(base)) out.push(f)
+  }
+  return out
+}
+
+/** Git-backed wrapper: the staged ADDED set from `git diff --cached --name-status`. */
+function stagedWaveViolations () {
+  try {
+    const out = execFileSync('git', ['-c', 'core.quotePath=false', 'diff', '--cached', '--name-status', '--diff-filter=A'], {
+      cwd: ROOT, encoding: 'utf8', env: gitEnv(),
+    })
+    return waveNameViolations(out.split(/\r?\n/).filter(Boolean))
+  } catch {
+    return [] // git unavailable → nothing to enforce here (scoping already fails wide elsewhere)
+  }
+}
+
 // Git is the ONLY staged-file source for in-process imports (W16-SCOPE-ARGV-P1).
 function stagedFilesFromGit () {
   try {
@@ -252,10 +293,17 @@ function scopeFor (files = stagedFiles()) {
 }
 
 if (require.main === module) {
+  // Hard block first (lane1 M2): newly ADDED wave-named test files are refused outright.
+  const violations = stagedWaveViolations()
+  if (violations.length) {
+    console.error('✗ 测试命名门禁:以下 NEWLY ADDED 测试文件命中工单波次命名(w\\d+|d\\d+|round\\d+|batch|fix|maint|qc + -/_)，拒绝入库:\n  ' + violations.join('\n  '))
+    console.error('  修复:断言写入被测领域的既有测试文件(tests/unit/<domain>/<subject>.test.mjs);静态架构契约写入 .contracts.mjs 交由 check-source-contracts.cjs 扫描。')
+    process.exit(1)
+  }
   const cliFiles = stagedFilesFromArgv(process.argv.slice(2))
   const result = scopeFor(cliFiles.length ? cliFiles : stagedFilesFromGit())
   console.log(JSON.stringify(result))
   process.exit(0)
 }
 
-module.exports = { scopeFor, stagedFiles, stagedFilesFromGit, stagedFilesFromArgv, SURFACE_MAP, DOCS_ONLY, versionOnlyChange }
+module.exports = { scopeFor, stagedFiles, stagedFilesFromGit, stagedFilesFromArgv, SURFACE_MAP, DOCS_ONLY, versionOnlyChange, waveNameViolations, stagedWaveViolations, WAVE_TEST_NAME_RE }

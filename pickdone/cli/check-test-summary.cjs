@@ -192,7 +192,14 @@ if (arg) {
   const core = process.argv.includes('--core')
   let affectedDirs = null
   if (process.argv.includes('--affected')) {
-    const { scopeFor } = require('./check-test-scope.cjs')
+    const { scopeFor, stagedWaveViolations } = require('./check-test-scope.cjs')
+    // lane1 M2: the wave-name block rides every consumer of the staged scope, not just the
+    // direct check-test-scope CLI gate — a NEW wave-named test file must not slip through a
+    // tier that happens to skip the scoping script.
+    const waveHits = stagedWaveViolations()
+    if (waveHits.length) {
+      red(`新增测试文件命中工单波次命名(拒绝入库):\n  ${waveHits.join('\n  ')}\n  断言须写入被测领域的领域测试文件;静态契约写入 .contracts.mjs`)
+    }
     const verdict = scopeFor() // no args: reads git staged set itself
     if (verdict.verdict === 'skip') {
       console.log(`✓ [check-test-summary] SKIPPED: ${verdict.reason}`)

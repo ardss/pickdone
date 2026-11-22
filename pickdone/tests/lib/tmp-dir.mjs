@@ -163,36 +163,61 @@ function pidDead (name) {
  * @returns {{ scanned: number, removed: number }} best-effort counts for logging
  */
 export function sweepStaleTmpDirs (rootDir = os.tmpdir()) {
+  // lane1 M3: when invoked on the default os.tmpdir() surface (run-all.mjs preflight), the
+  // namespaced pickdone-tests/ base is swept too — EVERY entry under it is suite-owned by
+  // construction, so no family matcher applies there. Any other root (a caller-provided
+  // fixture root, or a legacy root-level scan) keeps the prefix-family filter so user files
+  // sitting next to the sweep root can never match.
+  const surfaces = [{ dir: rootDir, scoped: false }]
+  if (rootDir === os.tmpdir()) surfaces.unshift({ dir: TESTS_TMP_ROOT, scoped: true })
   let scanned = 0
   let removed = 0
-  let entries = []
-  try { entries = fs.readdirSync(rootDir, { withFileTypes: true }) } catch { return { scanned, removed } }
   const isFamily = familyMatcher()
   const now = Date.now()
-  for (const e of entries) {
-    if (!e.isDirectory() || !isFamily(e.name)) continue
-    scanned++
-    const full = path.join(rootDir, e.name)
-    let st = null
-    try { st = fs.statSync(full) } catch { continue }
-    if (now - st.mtimeMs < STALE_MS) continue // guard 1: fresh — maybe an in-flight run
-    if (!pidDead(e.name)) continue // guard 2: owning pid alive — never delete
-    try {
-      fs.rmSync(full, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
-      removed++
-    } catch { /* locked by another process — leave it for the next sweep */ }
+  for (const { dir, scoped } of surfaces) {
+    let entries = []
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { continue }
+    for (const e of entries) {
+      if (!e.isDirectory() || (!scoped && !isFamily(e.name))) continue
+      scanned++
+      const full = path.join(dir, e.name)
+      let st = null
+      try { st = fs.statSync(full) } catch { continue }
+      if (now - st.mtimeMs < STALE_MS) continue // guard 1: fresh — maybe an in-flight run
+      if (!pidDead(e.name)) continue // guard 2: owning pid alive — never delete
+      try {
+        fs.rmSync(full, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+        removed++
+      } catch { /* locked by another process — leave it for the next sweep */ }
+    }
   }
   return { scanned, removed }
+}
+
+/* ---- lane1 M3 (anti-pattern 4): every test temp dir lives under
+ * os.tmpdir()/pickdone-tests/ — NEVER inside the repository tree. The old layout dropped
+ * mkdtemp dirs straight into os.tmpdir() root (thousands of `todo-*-pid*` siblings next to
+ * the user's own files) and some suites hand-rolled `.tmp-*` dirs inside the repo (gitignored,
+ * but still SMB-share noise and one .gitignore edit away from pollution). One namespaced base
+ * dir keeps the sweep surface small and self-documenting; sweepStaleTmpDirs below scans it
+ * WITHOUT the prefix-family filter (everything under pickdone-tests/ is ours by construction)
+ * while still sweeping the legacy root-level family for pre-migration orphans. */
+export const TESTS_TMP_ROOT = path.join(os.tmpdir(), 'pickdone-tests')
+
+function ensureTestsTmpRoot () {
+  try { fs.mkdirSync(TESTS_TMP_ROOT, { recursive: true }) } catch { /* exists / racing suite */ }
+  return TESTS_TMP_ROOT
 }
 
 /**
  * 创建隔离临时目录并注册自动清理(测试结束/进程退出兜底 rmSync)。
  * 目录名编码 owning pid(`<prefix>...pid<pid>-<随机>`)供 sweepStaleTmpDirs 判活。
+ * 基目录固定为 os.tmpdir()/pickdone-tests/ —— 严禁在仓库树内创建临时目录。
  * @param {string} prefix mkdtemp 前缀
  * @returns {string} 目录绝对路径
  */
 export function isolatedTmpDir (prefix = 'todo-tmp-') {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix + 'pid' + process.pid + '-'))
+  const dir = fs.mkdtempSync(path.join(ensureTestsTmpRoot(), prefix + 'pid' + process.pid + '-'))
   created.add(dir)
   installExitHooks()
   return dir
@@ -206,7 +231,7 @@ export function isolatedTmpDir (prefix = 'todo-tmp-') {
  * @returns {Promise<T>|T}
  */
 export async function withTmpDir (prefix, fn) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix + 'pid' + process.pid + '-'))
+  const dir = fs.mkdtempSync(path.join(ensureTestsTmpRoot(), prefix + 'pid' + process.pid + '-'))
   try {
     return await fn(dir)
   } finally {
