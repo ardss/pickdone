@@ -26,7 +26,7 @@ description: Use when the user or an agent needs to read, create, edit, complete
 - **`add` 不带 `--date` = 待办箱（无日期任务），不进今日清单**——这是最常见的误用（CLI 输出会就地提示）。
   想让任务出现在今日页/浮窗选择列表，必须 `add ... --date today`；事后补排期用 `edit <taskId> --date today`。
 - `list` 默认只列**今日**。待办箱（无日期）任务要用 `list --no-date`，全量用 `list --all`；`overview` 一屏看四格计数。
-- `list`/`search` 默认最多返回 200 条（`--limit` 可调，上限 500），先缩小范围再查询。
+- `list`/`search` 默认最多返回 200 条（`--limit` 可调，上限 5000），先缩小范围再查询。
 - 完成父任务默认连带勾选全部子任务（对齐 UI 的 isCompleteWithSubtasks 设置，CLI 侧默认开、`--no-sub-cascade` 关闭）。
 - 完成重复组（repeatId）内最晚一条实例时，按 meta `repeatRule:<rid>` 规则自动续期生成下一实例（对齐 UI 语义）；JSON 响应带 `renewed` 字段指向新实例。
 - **每次 CLI 写操作自动落审计流水**（数据目录 `cli-audit.jsonl`，超 5MB 轮转）：`{time, action, argv, targets, changes[{before, after 语义快照}]}`。`purge` 清空前逐条留痕。`log` 命令可查询——向用户汇报"AI 改了什么"时引用它，不要凭记忆。
@@ -171,3 +171,61 @@ import <file.csv> [--format auto|ticktick|dida365|todoist] [--dry-run] [--catego
 - 运行中 App 通过 db 文件 mtime 监听（`src/main/index.js` watchDbForExternalWrites）感知 CLI 写入并自动刷新。
 - `TODO_DB_DIR` 环境变量把 CLI 指向隔离数据目录；**对 AI/脚本而言它是写命令的必要前置**（无隔离 env 时写命令被拒，见上文门禁说明）。确需写真实库：显式 `--yes-i-know`。
 - 对标来源与设计取舍见 `analysis/AI管理接口-CLI对标与设计.md`。
+
+## MCP Server（Claude Desktop / Cursor / Windsurf 一键接入）
+
+除 CLI 外，仓库自带零第三方依赖的 MCP Server（`cli/mcp-server.mjs`，JSON-RPC 2.0 over stdio，
+遵循 MCP 规范的 initialize / tools/list / tools/call 握手）。数据访问完全复用 CLI 的 lib.js
+（同一 SQLite 单一真源），默认**只读**；写工具需要 `--allow-writes`（或 `MCP_ALLOW_WRITES=1`）
+且必须配置隔离的 `TODO_DB_DIR`——与 CLI 写命令的隔离门完全一致，绝不触碰真实用户数据库。
+
+暴露 7 个工具：
+| 工具 | 读/写 | 用途 |
+| :-- | :-- | :-- |
+| `pickdone_overview` | 读 | 今日/逾期/待办箱/未来7天/回收站总览 |
+| `pickdone_list_tasks` | 读 | 列任务（range/quad/noDate/keyword/limit） |
+| `pickdone_search_tasks` | 读 | 关键词搜索 |
+| `pickdone_add_task` | 写 | 建任务（无 --date 落待办箱） |
+| `pickdone_complete_task` | 写 | 完成任务（重复组自动续期） |
+| `pickdone_update_task` | 写 | 改标题/描述/日期/分类/优先级 |
+| `pickdone_weekly_review_context` | 读 | 周复盘上下文包（7天统计+概览+ready池） |
+
+接入配置（`<repo>` 换成仓库绝对路径；写工具需要额外加 `"env": {"MCP_ALLOW_WRITES":"1","TODO_DB_DIR":"<隔离目录>"}`）：
+
+Claude Desktop（`claude_desktop_config.json`）：
+```json
+{
+  "mcpServers": {
+    "pickdone": {
+      "command": "node",
+      "args": ["<repo>/pickdone/cli/mcp-server.mjs"]
+    }
+  }
+}
+```
+
+Cursor（`~/.cursor/mcp.json`）：
+```json
+{
+  "mcpServers": {
+    "pickdone": {
+      "command": "node",
+      "args": ["<repo>/pickdone/cli/mcp-server.mjs"]
+    }
+  }
+}
+```
+
+Windsurf（`~/.codeium/windsurf/mcp_config.json`）：
+```json
+{
+  "mcpServers": {
+    "pickdone": {
+      "command": "node",
+      "args": ["<repo>/pickdone/cli/mcp-server.mjs"]
+    }
+  }
+}
+```
+
+也可以用 CLI 子命令启动（等价）：`node <repo>/pickdone/cli/pickdone.js mcp [--allow-writes]`。
