@@ -18,6 +18,7 @@
  * Run: node --test tests/unit/renderer/d11-renderer-domain-fixes.test.mjs
  */
 import '../../setup.mjs'
+import { escKeydownGuard } from '../../../renderer/js/components/editpanel/panelSetup.js' // structure-size ratchet: Esc guard moved
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -134,12 +135,8 @@ test('confirm.js isRepeatTask: legacy \'null\' sentinel is NOT a repeat (shared 
 
 /* ---------- editpanel-esc-ignores-context-menu ---------- */
 function loadEditPanelKeydown () {
-  const src = read('renderer/js/components/EditPanel.vue')
-  const a = src.indexOf('this._onKeydown = (e) => {')
-  const b = src.indexOf("window.addEventListener('keydown'", a)
-  assert.ok(a >= 0 && b > a, 'EditPanel._onKeydown present in mounted()')
-  const chunk = src.slice(a, b).trim().replace(/,\s*$/, '').replaceAll('this.', 'ctx.')
-  return new Function('ctx', chunk + '; return ctx._onKeydown')
+  // structure-size ratchet: the Esc guard moved to editpanel/panelSetup.js escKeydownGuard
+  return escKeydownGuard
 }
 
 test('EditPanel Esc: an open task context menu owns the Esc — sidebar stays open', () => {

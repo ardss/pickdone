@@ -138,8 +138,8 @@ test('A15 TomatoPanel header shows the TRUE record count and appends a "+N more"
 /* ---------- B13/B4: EditPanel applyDate clears offsets with the reminder ---------- */
 
 test('B13 applyDate(0) clears reminderOffsets/reminderExtra and persists the cleared arrays', () => {
-  const src = read('renderer/js/components/EditPanel.vue')
-  const fn = src.slice(src.indexOf('applyDate (ts) {'), src.indexOf('onPickDate (ts)'))
+  // structure-size ratchet: the re-anchoring computation moved to edit-panel/dateShift.js
+  const fn = read('renderer/js/components/EditPanel.vue').slice(read('renderer/js/components/EditPanel.vue').indexOf('applyDate (ts) {'), read('renderer/js/components/EditPanel.vue').indexOf('onPickDate (ts)')) + read('renderer/js/components/edit-panel/dateShift.js')
   assert.match(fn, /offsetsCleared = true/, 'zeroing the reminder flags the clear')
   assert.match(fn, /this\.e\.reminderOffsets = \[\]/, 'component state honors the offsets-die invariant')
   assert.match(fn, /next = \[\]/, 'extra reminders die with the main reminder (sibling contract)')

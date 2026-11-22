@@ -36,7 +36,8 @@ const src = {
   acct: read('renderer/js/components/TaskAccountModal.vue'),
   epSub: read('renderer/js/components/edit-panel/EpSubtasks.vue'),
   quick: read('renderer/js/components/QuickAdd.vue'),
-  editPanel: read('renderer/js/components/EditPanel.vue'),
+  editPanel: read('renderer/js/components/EditPanel.vue') + read('renderer/js/components/editpanel/panelSetup.js'), // structure-size ratchet: Esc guard body moved
+  panelSetup: read('renderer/js/components/editpanel/panelSetup.js'), // structure-size ratchet
   mgrModal: read('renderer/js/components/side-nav/SnManageCategoriesModal.vue'),
   handlers: read('renderer/js/components/side-nav/sideNavHandlers.js'),
   confirm: read('renderer/js/utils/confirm.js')
@@ -279,13 +280,14 @@ test('[V10] restoreAndToast warns and closes the stale toast when the recycle ro
 /* ===== [V11] EditPanel Esc picker-panel guard ===== */
 
 test('[V11] the Esc handler returns early while a .el-picker-panel overlay is in the DOM', () => {
-  const i = src.editPanel.indexOf('this._onKeydown = (e) => {')
+  // structure-size ratchet: the guard body moved to editpanel/panelSetup.js escKeydownGuard
+  const body = src.panelSetup.slice(src.panelSetup.indexOf('export function escKeydownGuard'))
+  const i = body.indexOf('if (e.key !== \'Escape\') return')
   assert.ok(i > -1)
-  const body = src.editPanel.slice(i, src.editPanel.indexOf("window.addEventListener('keydown', this._onKeydown)", i))
   // [fix 2026-10-27] the whitelist now also covers DayDateStrip's .ds-cal-pop calendar popover
   // (same early-return contract; guard must still precede the closeEditCleanup dispatch)
-  const iGuard = body.indexOf("document.querySelector('.el-picker-panel, .ds-cal-pop')")
-  const iClose = body.indexOf("dispatch('ui/closeEditCleanup'")
+  const iGuard = body.indexOf('document.querySelector(\'.el-picker-panel, .ds-cal-pop\')')
+  const iClose = body.indexOf('dispatch(\'ui/closeEditCleanup')
   assert.ok(iGuard > -1 && iClose > -1 && iGuard < iClose,
     'the picker-panel guard precedes the closeEditCleanup dispatch')
   assert.ok(body.includes('return'), 'the guard is an early return (the panel handles its own Esc)')

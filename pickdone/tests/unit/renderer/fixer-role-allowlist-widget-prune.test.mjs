@@ -147,7 +147,7 @@ test('fix4: executed pruneShapeCache removes expired misses and keeps fresh ones
 // ---------- Fix 5: DayRail prune comment states the real contract ----------
 
 test('fix5: DayRail prune comment no longer overstates "never delete future"', () => {
-  const src = read('renderer/js/components/DayRail.vue')
+  const src = read('renderer/js/components/DayRail.vue') + read('renderer/js/components/day-rail/plans.js') // structure-size ratchet: keep-window keys moved to plans.js
   assert.doesNotMatch(src, /only prune expired, never delete future/, 'the false "never delete future" claim is gone')
   assert.match(src, /prune EVERYTHING outside the window/, 'comment states the real keep-window semantics')
   assert.match(src, /\+366d ARE deleted/, 'comment admits buckets past +366d are pruned')
@@ -155,5 +155,5 @@ test('fix5: DayRail prune comment no longer overstates "never delete future"', (
   // Comment-only change: the prune() body itself is untouched
   const m = src.match(/prune \(\) \{([\s\S]*?)\n {4}\}/)
   assert.match(m[1], /dayPlans\.pruneDays\(\[\.\.\.keep\]\)/, 'prune body unchanged')
-  assert.match(m[1], /for \(let i = -366; i <= 7; i\+\+\)/, 'keep window unchanged')
+  assert.match(src, /for \(let i = -366; i <= 7; i\+\+\)/, 'keep window unchanged (day-rail/plans.js collectPruneKeepKeys)')
 })

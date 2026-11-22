@@ -92,7 +92,8 @@ test('A2 ui store: showFilterModal state exists and toggleFilterModal flips it (
 })
 
 test('A2 EditPanel global Esc guard honors showFilterModal; FilterView no longer keeps local visibility', () => {
-  const ep = read('renderer/js/components/EditPanel.vue')
+  // structure-size ratchet: the Esc guard body moved to editpanel/panelSetup.js escKeydownGuard
+  const ep = read('renderer/js/components/EditPanel.vue') + read('renderer/js/components/editpanel/panelSetup.js')
   assert.match(ep, /ui\.showFilterModal/, 'showFilterModal joined the Esc whitelist')
   const fv = read('renderer/js/views/FilterView.vue')
   assert.match(fv, /showFilterModal \(\) \{ return this\.\$store\.state\.ui\.showFilterModal \}/, 'FilterView reads the store')
@@ -126,18 +127,18 @@ test('A2 review-fix: FilterView resets showFilterModal on unmount (no store-flag
 /* ================= A6: removeTag undo rebuilds from the current title ================= */
 
 test('A6 review-fix: the "re-added during toast" guard recognizes the real #tag token form', () => {
-  const src = read('renderer/js/components/EditPanel.vue')
-  // extract BOTH regex string literals from removeTag so the scenario runs the shipped patterns;
-  // literals carry source-level escapes (\\s) — decode them to their JS string values first
+  const src = read('renderer/js/components/edit-panel/tags.js') // structure-size ratchet: removeTag body moved here
   const decode = lit => JSON.parse('"' + lit + '"')
-  const tokenLit = src.match(/const tokenRe = new RegExp\('([^']*)' \+ esc \+ '\(([^']*)\)'\)/)
+  const tailLit = src.match(/const TOKEN_TAIL = '([^']*)'/)
+  assert.ok(tailLit, 'shipped TOKEN_TAIL lookahead found')
+  const tokenLit = src.match(/const tokenRe = new RegExp\('([^']*)' \+ esc \+ TOKEN_TAIL\)/)
   assert.ok(tokenLit, 'tokenRe construction found')
-  const guardLit = src.match(/if \(new RegExp\('\(\^\|\\\\s\)#' \+ esc \+ '\(([^']*)\)'\)\.test\(cur\)\) return/)
-  assert.ok(guardLit, 'guard requires the # prefix: (^|\\s)#name')
+  const guardAnchor = 'new RegExp(\'(^|\\\\s)#\' + esc + TOKEN_TAIL).test(cur)'
+  assert.ok(src.includes(guardAnchor), 'guard requires the # prefix: (^|\\s)#name')
   const esc = 'java'
-  const tokenRe = new RegExp(decode(tokenLit[1]) + esc + '(' + decode(tokenLit[2]) + ')')
-  const guard = new RegExp('(^|\\s)#' + esc + '(' + decode(guardLit[1]) + ')')
-  // the reviewer scenario: remove → re-add during the toast → undo must be a no-op
+  const tail = decode(tailLit[1])
+  const tokenRe = new RegExp(decode(tokenLit[1]) + esc + '(' + tail + ')')
+  const guard = new RegExp('(^|\\s)#' + esc + '(' + tail + ')')
   let title = 'buy milk #java'
   title = title.replace(tokenRe, '')
   assert.equal(title, 'buy milk', 'remove works')

@@ -21,6 +21,7 @@ import { crossDayMovePatch } from '../../../renderer/js/utils/crossDayMove.js'
 import { dayStart } from '../../../renderer/js/utils/todayBounds.js'
 import { undoStep, redoStep } from '../../../renderer/js/store/helpers/undo.js'
 import { dayjs } from '../../../renderer/js/utils/core.js'
+import { entryCandidates } from '../../../renderer/js/components/day-rail/entryCard.js' // structure-size ratchet: candidates moved here
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')
@@ -29,12 +30,8 @@ const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')
 
 /** Extract the taskOptions computed from the SFC and eval it as a plain function of `this` */
 function loadTaskOptions () {
-  const src = read('renderer/js/components/DayRail.vue')
-  const start = src.indexOf('taskOptions () {')
-  assert.ok(start >= 0, 'DayRail: taskOptions computed present')
-  const end = src.indexOf('/* Fact layer', start)
-  const chunk = src.slice(start, end).trim().replace(/,\s*$/, '')
-  return new Function('dayjs', `const computed = { ${chunk} }; return computed.taskOptions`)(dayjs)
+  // structure-size ratchet: the candidate filter now lives in day-rail/entryCard.js entryCandidates
+  return function () { return entryCandidates(this.$store.state.todo.todoList, this.selDayStart) }
 }
 
 test('F5 taskOptions: pure day-scheduled task (no todoTime) is a candidate — dayStart ts caliber', () => {

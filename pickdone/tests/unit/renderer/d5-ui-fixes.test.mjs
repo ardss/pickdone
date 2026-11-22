@@ -75,12 +75,12 @@ test('TodoBoxView batchDelete: one aggregated batchMoveWithUndo undo toast, clos
 /* ---------- #1/#13 EditPanel: restoreFromBin error path + repeatGroupInfo race ---------- */
 
 test('EditPanel restoreFromBin: await wrapped in try/catch, error toast, item kept in bin', () => {
-  const src = read('renderer/js/components/EditPanel.vue')
-  const body = src.slice(src.indexOf('async restoreFromBin'), src.indexOf('addSub ('))
-  // D17-DOM3: the bare updateTodoFields restore was replaced by the single-path
+  // structure-size ratchet: the impl moved verbatim to editpanel/binRestore.js; anchors follow the move
+  const src = read('renderer/js/components/editpanel/binRestore.js')
+  const body = src.slice(src.indexOf('export async function restoreFromBin'), src.indexOf('addSub ('))
   // todo/restoreFromRecycle entry (chip snapshot backfill + deletedAt reset + B5 guard);
   // the try/catch contract this test pins is unchanged.
-  assert.match(body, /try \{[\s\S]*await this\.\$store\.dispatch\('todo\/restoreFromRecycle'[\s\S]*\} catch \(e\) \{/, 'dispatch is awaited inside try/catch')
+  assert.match(body, /try \{[\s\S]*await ctx\.\$store\.dispatch\('todo\/restoreFromRecycle'[\s\S]*\} catch \(e\) \{/, 'dispatch is awaited inside try/catch')
   assert.match(body, /statsC\.RecycleBin\.restoreFailedMsg/, 'failure reuses the restore-failed i18n key')
   assert.match(body, /return/, 'failure returns early: success toast + hydrate skipped, item stays in bin')
 })
@@ -107,7 +107,7 @@ test('RecycleBinView pickDate: awaited dispatch, success only on success, error 
   // [restore single-path fix] pickDate restores through todo/restoreFromRecycle (dayPatch), not bare updateTodoFields
   assert.match(body, /try \{[\s\S]*await this\.\$store\.dispatch\('todo\/restoreFromRecycle'[\s\S]*\} catch/, 'dispatch awaited in try/catch')
   const okPos = body.indexOf('restoredToDate')
-  const awaitPos = body.indexOf('await this.$store.dispatch')
+  const awaitPos = body.indexOf('await ctx.$store.dispatch')
   const catchPos = body.indexOf('} catch')
   assert.ok(awaitPos < okPos && okPos < catchPos, 'success toast only after a successful await')
   assert.match(body, /restoreFailedMsg/, 'failure shows the restore-failed error toast')
@@ -163,7 +163,7 @@ test('RepeatDeleteModal cleanupOrphanRule: uses deleteMeta', () => {
 /* ---------- #6/#11/#12/#15/#16 CSS tokens, CSV counts, search sort ---------- */
 
 test('CalendarView: dark override for fc-day-today and lunar text uses token', () => {
-  const src = read('renderer/js/views/CalendarView.vue')
+  const src = read('renderer/js/views/CalendarView.vue') + read('renderer/js/views/calendarView.css') // structure-size ratchet: styles moved verbatim
   assert.match(src, /html\[data-theme="dark"\] \.cal-fc\.fc \.fc-day-today \{ background: rgba\(147, 160, 245, \.10\); \}/, 'dark today-cell override present')
   assert.match(src, /\.lunar\{margin-left:5px;color:var\(--text-3, #9b9b9b\)/, 'lunar color uses text-3 token')
 })

@@ -209,7 +209,8 @@ test('[day-caliber] counted ratchet: no additive/multiplicative ms day-step left
 })
 
 test('[day-caliber] DayRail steps through the single sanctioned primitive (no second stepper)', () => {
-  const rail = read('renderer/js/components/DayRail.vue')
+  // structure-size ratchet: the keep-window key builder moved to day-rail/plans.js
+  const rail = read('renderer/js/components/DayRail.vue') + read('renderer/js/components/day-rail/plans.js')
   assert.ok(rail.includes('localDayKey(dayShift('), 'prune keep-window keys derive from dayShift')
   assert.ok(!/setDate\(/.test(rail), 'no Date#setDate day-stepping primitive alongside dayShift')
 })

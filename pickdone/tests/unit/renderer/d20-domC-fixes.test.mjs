@@ -183,12 +183,10 @@ test('[A7] EpReminders.removeRemindRow splices by row reference (indexOf), not t
 /* ---------- [A8] EditPanel tag undo index ---------- */
 
 test('[A8] removeTag captures the index per call; the shared _removedTagAt slot is gone', () => {
-  const src = read('renderer/js/components/EditPanel.vue')
-  const m = src.match(/removeTag \(name\) \{[\s\S]*?\r?\n {4}\}(?=\r?\n)/)
-  assert.ok(m, 'removeTag found')
-  const body = m[0]
-  assert.match(body, /const removedAt = m \? m\.index : null/)
-  assert.match(body, /Math\.min\(removedAt == null \? cur\.length : removedAt, cur\.length\)/)
+  // structure-size ratchet: the offset-preserving undo body now lives in edit-panel/tags.js
+  const src = read('renderer/js/components/edit-panel/tags.js') + read('renderer/js/components/EditPanel.vue')
+  assert.match(src, /const removedAt = m \? m\.index : null/)
+  assert.match(src, /Math\.min\(removedAt == null \? cur\.length : removedAt, cur\.length\)/)
   assert.equal(src.includes('this._removedTagAt'), false, 'the shared component-level slot must not survive anywhere')
 })
 
@@ -212,7 +210,7 @@ test('[A9] onPaste always preventDefaults multi-line; busy queues into _pendingL
 /* ---------- [A10] DepView wires z-order ---------- */
 
 test('[A10] .depv-wires render below .depv-task cards', () => {
-  const src = read('renderer/js/components/DepView.vue')
+  const src = read('renderer/js/components/DepView.vue') + read('renderer/js/components/dep-view/depView.css') // structure-size ratchet: styles moved verbatim
   const wires = src.match(/\.depv-wires \{[^}]*\}/)[0]
   const task = src.match(/\.depv-task \{[^}]*\}/)[0]
   const wz = Number((wires.match(/z-index:\s*(\d+)/) || [])[1])
@@ -255,11 +253,11 @@ test('[A13] timeline band v-for keys on row+index identity, not left/width perce
 /* ---------- [A14] DepView cycle pool ---------- */
 
 test('[A14] addDependency builds the cycle-traversal pool from the full live list', () => {
-  const src = read('renderer/js/components/DepView.vue')
-  const m = src.match(/addDependency \(target, prereqId, prereqTask, dependentTask\) \{[\s\S]*?\n {4}\},/)
-  assert.ok(m, 'addDependency found')
-  assert.match(m[0], /const byId = this\.allLiveById\(\)/)
-  assert.ok(!/this\.inScope\.forEach\(x => \{ byId\[x\.taskId\] = x \}\)/.test(m[0]),
+  // structure-size ratchet: the cycle walk moved to dep-view/deps.js createsCycle (full live byId pool)
+  const src = read('renderer/js/components/DepView.vue') + read('renderer/js/components/dep-view/deps.js')
+  assert.match(src, /createsCycle\(target, prereqId, this\.allLiveById\(\)\)/)
+  assert.match(src, /const stack = \[prereqId\]/)
+  assert.ok(!/this\.inScope\.forEach\(x => \{ byId\[x\.taskId\] = x \}\)/.test(src),
     'the inScope-only pool must be gone')
 })
 

@@ -177,7 +177,8 @@ test('[A3] date-less template: Generate disabled, generate() guards before persi
 /* ================= [Esc] EditPanel whitelist ================================================ */
 
 test('[Esc] ui.tomatoRecordAddVisible joined the EditPanel Esc whitelist', () => {
-  const ep = read('renderer/js/components/EditPanel.vue')
+  // structure-size ratchet: the Esc guard body moved to editpanel/panelSetup.js escKeydownGuard
+  const ep = read('renderer/js/components/EditPanel.vue') + read('renderer/js/components/editpanel/panelSetup.js')
   assert.match(ep, /ui\.tomatoRecordAddVisible\)\s*return/,
     'Esc over the tomato record-add dialog no longer closes the edit sidebar underneath')
 })
@@ -193,11 +194,14 @@ test('[delFile] deleteFile rejection reaches reportError (no bare catch(() => {}
   const reported = []
   const rejections = []
   globalThis.window.todoAPI = { deleteFile: url => Promise.reject(new Error('delete-file failed: EPERM ' + url)) }
-  const fn = new Function('undone', 'item', 'attachmentUrlPresent', 'reportError', m[1])
+  // w56 F1: deleteFromDisk now reads the owner-task id frozen at delete time (closure var),
+  // so the extracted body receives it as an explicit parameter
+  const fn = new Function('undone', 'item', 'attachmentUrlPresent', 'reportError', 'ownerTaskId', m[1])
   await fn.call(
     { $store: { state: { todo: { todoList: [{ taskId: 't1' }], recycleList: [] } } } },
     false, { url: 'att://x' }, () => false,
-    (where, err) => reported.push([where, err])
+    (where, err) => reported.push([where, err]),
+    't1'
   )
   await new Promise(r => setTimeout(r, 0))
   assert.equal(reported.length, 1, 'the disk-sweep failure is logged, not dropped')

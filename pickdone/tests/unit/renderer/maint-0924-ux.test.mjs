@@ -69,8 +69,8 @@ test('A6 TodoBoxView: batchToday/batchCat guarded by batchBusy; busy disables th
 })
 
 test('A7 EditPanel: Esc close returns focus like collapse()', () => {
-  const src = read('renderer/js/components/EditPanel.vue')
-  assert.match(src, /ui\/closeEditCleanup'\)[\s\S]{0,120}this\.refocusRow\(st\.taskId\)/, 'Esc path refocuses the edited row')
+  const src = read('renderer/js/components/EditPanel.vue') + read('renderer/js/components/editpanel/panelSetup.js') // structure-size ratchet: Esc guard body moved to panelSetup.js
+  assert.match(src, /ui\/closeEditCleanup'\)[\s\S]{0,120}(?:this|ctx)\.refocusRow\(st\.taskId\)/, 'Esc path refocuses the edited row')
   const collapseFn = src.slice(src.indexOf('collapse () {'), src.indexOf('refocusRow (id)'))
   assert.match(collapseFn, /this\.refocusRow\(/, 'collapse() funnels through the same helper')
   assert.match(src, /refocusRow \(id\) \{[\s\S]*?findTaskRowEl\(id\)/, 'helper targets the task row (shared Vue2/Vue3-aware locator)')
