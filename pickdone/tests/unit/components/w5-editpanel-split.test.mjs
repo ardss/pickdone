@@ -52,16 +52,23 @@ test('split: EditPanel owns the unified save pipeline via utils/editSave.js', ()
 })
 
 test('split: restoreFromBin drains only subtasks/imgs/files through takeDirty (original flag wipe semantics)', () => {
-  const src = read(PARENT)
+  // [re-anchor] restoreFromBin now delegates to editpanel/binRestore.js (structure-size ratchet);
+  // the takeDirty key list lives verbatim there, the parent keeps the one-line delegation.
+  const src = read('renderer/js/components/editpanel/binRestore.js')
   assert.match(src, /takeDirty\(\['subtasks', 'imgs', 'files'\]\)/)
+  assert.match(read(PARENT), /binRestore\.restoreFromBin\(this\)/)
 })
 
-test('split: the attachmentUrlPresent pure block stays in EditPanel.vue (a11y test anchor position)', () => {
-  // Moved verbatim to utils/attachmentRefs.js (structure-size ratchet); the parent imports it
-  // and the pure-helper a11y test imports the util module directly.
+test('split: the attachmentUrlPresent pure block + its consumer stay in the edit-panel family', () => {
+  // [re-anchor] the block moved verbatim to utils/attachmentRefs.js (structure-size ratchet) and
+  // its consumer (removeFileWithUndo's deleteFromDisk guard) to edit-panel/attachments.js; the
+  // parent imports both and delegates.
   const util = read('renderer/js/utils/attachmentRefs.js')
   assert.match(util, /export function attachmentUrlPresent \(row, url\)/)
-  assert.match(read(PARENT), /import \{ attachmentUrlPresent \} from '\.\.\/utils\/attachmentRefs\.js'/)
+  const impl = read('renderer/js/components/edit-panel/attachments.js')
+  assert.match(impl, /import \{ attachmentUrlPresent \} from '\.\.\/\.\.\/utils\/attachmentRefs\.js'/)
+  assert.match(impl, /attachmentUrlPresent\(row, item\.url\)/)
+  assert.match(read(PARENT), /attachments\.removeFileWithUndo\(this, arrName, idx\)/)
 })
 
 test('split: parent still gates the deps block on the two-condition devMode and composes the children', () => {

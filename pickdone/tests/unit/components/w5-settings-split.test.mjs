@@ -96,9 +96,13 @@ test('w5 SettingsModal split: cross-tab search core is a pure exported function 
 test('w5 SettingsModal split: parent slimmed and styles retained in the parent', () => {
   const parentLines = parent.split('\n').length
   assert.ok(parentLines < 800, `SettingsModal.vue should be ~750 lines after wave 1, got ${parentLines}`)
-  // generic form-control + sc-capture styles stay global in the parent (shared across tabs, non-scoped)
-  assert.match(parent, /\.sc-capture \{/)
-  assert.match(parent, /\.form-item \{/)
+  // [re-anchor] the generic form-control + sc-capture styles were extracted verbatim to
+  // settings/settingsModal.css (structure-size ratchet) and stay GLOBAL via the parent's
+  // unscoped <style> block @import — same cross-tab sharing, one indirection added.
+  const css = read('renderer/js/components/settings/settingsModal.css')
+  assert.match(css, /\.sc-capture \{/)
+  assert.match(css, /\.form-item \{/)
+  assert.match(parent, /@import "\.\/settings\/settingsModal\.css";/)
   assert.ok(!shortcutsTab.includes('<style'), 'shortcuts child must not carry styles')
   assert.ok(!dataTab.includes('<style'), 'data child must not carry styles')
 })

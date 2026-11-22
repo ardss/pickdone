@@ -29,13 +29,17 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const SUB_SRC = readFileSync(path.join(ROOT, 'renderer/js/components/edit-panel/EpSubtasks.vue'), 'utf8')
 const PANEL_SRC = readFileSync(path.join(ROOT, 'renderer/js/components/EditPanel.vue'), 'utf8')
 const REMIND_SRC = readFileSync(path.join(ROOT, 'renderer/js/components/edit-panel/EpReminders.vue'), 'utf8')
+// the extracted module the panel subtask handlers now delegate to (W21 split)
+const subtaskOps = await import(pathToFileURL(path.join(ROOT, 'renderer/js/components/editpanel/subtaskOps.js')).href)
 
 /** Extract a method body from an SFC <script> source. Handles one-liners
  *  (`delSub (s) { ... },`) AND multi-line methods (closing `    },` at 4-space indent):
  *  alt 1 = same-line `},` before any newline; alt 2 = a lone `    },` line. Nested 6+-space
  *  `},` lines inside extracted bodies (EditPanel delSub's undo callbacks) don't match alt 2. */
 function extractMethod (src, name, sig, inject = []) {
-  const m = src.match(new RegExp('    ' + name + ' \\(([^)]*)\\) \\{(?:([^\\n]*?)\\},\\r?\\n|([\\s\\S]*?)\\r?\\n    \\},)'))
+  // alt 1 tolerates a trailing `// module path` comment after the one-liner `},` (EditPanel now
+  // delegates delSub/moveSub/renameSub to editpanel/subtaskOps.js and annotates the site)
+  const m = src.match(new RegExp('    ' + name + ' \\(([^)]*)\\) \\{(?:([^\\n]*?)\\},[^\\S\\n]*(?://[^\\n]*)?\\r?\\n|([\\s\\S]*?)\\r?\\n    \\},)'))
   assert.ok(m, `method ${name} not found in source`)
   assert.equal(m[1].trim(), sig.join(', '), `signature drift on ${name}`)
   // eslint-disable-next-line no-new-func
@@ -56,11 +60,14 @@ function makePanelHost (subs) {
     markDirty () {},
     queueSave (p) { patches.push(p) }
   }
+  // the real subtaskOps module is bound as a trailing arg: the panel methods now delegate to it
+  // (editpanel/subtaskOps.js — W21 structure-size split)
+  const withOps = function (f) { return function (...a) { return f.apply(this, [...a, subtaskOps]) } }
   const fns = {
-    _subIndexByKey: extractMethod(PANEL_SRC, '_subIndexByKey', ['sub']),
-    delSub: extractMethod(PANEL_SRC, 'delSub', ['sub'], ['removeWithUndo']),
-    moveSub: extractMethod(PANEL_SRC, 'moveSub', ['sub', 'dir']),
-    renameSub: extractMethod(PANEL_SRC, 'renameSub', ['sub', 'text'])
+    _subIndexByKey: withOps(extractMethod(PANEL_SRC, '_subIndexByKey', ['sub'], ['subtaskOps'])),
+    delSub: withOps(extractMethod(PANEL_SRC, 'delSub', ['sub'], ['removeWithUndo', 'subtaskOps'])),
+    moveSub: withOps(extractMethod(PANEL_SRC, 'moveSub', ['sub', 'dir'], ['subtaskOps'])),
+    renameSub: withOps(extractMethod(PANEL_SRC, 'renameSub', ['sub', 'text'], ['subtaskOps']))
   }
   const hostWithHelpers = host
   hostWithHelpers._subIndexByKey = fns._subIndexByKey

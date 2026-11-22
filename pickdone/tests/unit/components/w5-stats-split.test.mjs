@@ -44,7 +44,10 @@ test('w5 stats: parent computeds delegate to the pure module', () => {
   assert.match(parent, /return buildWeekdayModel\(this\.metrics/)
   assert.match(parent, /return buildTrendModel\(this\.metrics/)
   assert.match(parent, /return buildFocusTrendModel\(this\.metrics/)
-  assert.match(parent, /giveUps7 \(\) \{ return countGiveUps7\(this\.tomatoRecordList\) \}/)
+  // [re-anchor; regex window widened] giveUps7 gained a reactive nowTick dep (W43-F1 fix2): the
+  // bare Date.now() default inside countGiveUps7 had no reactive dependency, so the trailing-7-day
+  // window froze across midnight — the delegation now passes nowTick through.
+  assert.match(parent, /giveUps7 \(\) \{ void this\.nowTick; return countGiveUps7\(this\.tomatoRecordList, this\.nowTick\) \}/)
 })
 
 test('w5 stats: share dialog moved verbatim into StatsShareCard.vue; parent only wires props + close', () => {
@@ -82,8 +85,12 @@ test('w5 stats: hover tips stay mounted at the parent page root (.page transform
 })
 
 test('w5 stats: URL query sync stays in the parent; EmptyState usage untouched', () => {
-  assert.match(parent, /syncQuery \(\) \{/)
-  assert.match(parent, /this\.\$router\.replace\(\{ query: q \}\)/)
+  // [re-anchor] the method stays in the parent; its body (the $router.replace call) moved to
+  // statistics/uiActions.js with the other ui actions (structure-size ratchet).
+  assert.match(parent, /syncQuery \(\) \{ return syncQuery\(this\) \}/)
+  assert.match(parent, /import \{ onStatTabKey, syncQuery, initCustomDraft, applyCustomRange \} from '\.\/statistics\/uiActions\.js'/)
+  const ui = read('renderer/js/views/statistics/uiActions.js')
+  assert.match(ui, /\$router\.replace\(\{ query: q \}\)/)
   assert.match(parent, /<empty-state v-if="!hasAnyData"><template #text>/)
 })
 
