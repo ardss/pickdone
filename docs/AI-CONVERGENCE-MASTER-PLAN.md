@@ -59,7 +59,7 @@
   - **Tier 3 (Release / Nightly `npm run check:all`)**：跑完整 32 道检查（含 Electron 活体 UI 旅程 `smoke:ui`、`e2e`、`journey-sync`、覆盖率棘轮）。
 
 ### 反模式 4：终结“`.tmp-*` 污染仓库树 + 局域网 SMB 盘 I/O 瓶颈”
-- **现状病灶**：`pickdone/` 下堆积了 490+ 个 `.tmp-w42f3-*`、`.tmp-gate-*` 目录；工作树挂在 `//192.168.31.232/K/...` SMB 网络共享盘上。
+- **现状病灶**：`pickdone/` 下堆积了 490+ 个 `.tmp-w42f3-*`、`.tmp-gate-*` 目录；工作树挂在 `//<lan-host>/K/...` SMB 网络共享盘上。
 - **强制治理方案**：
   1. 修改 `pickdone/tests/lib/tmp-dir.mjs` 及 `pickdone/tests/unit/gates/` 下所有 `mkdtempSync` 调用，强制使用系统临时目录：`path.join(os.tmpdir(), 'pickdone-tests', ...)`，**严禁在仓库目录树下创建 `.tmp-*`**。
   2. 所有并行工位 Worktree 一律创建在本机高速磁盘 `C:/PickDone-Ops/wt/lane-*`。

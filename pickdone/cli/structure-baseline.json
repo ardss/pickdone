@@ -28,7 +28,11 @@
       "lines": 719,
       "net": 21613
     },
-    "renderer/js/views/TomatoFloatPage.vue": {
+    "renderer/js/views/StatisticsView.vue": {
+      "lines": 503,
+      "net": 10480
+    },
+        "renderer/js/views/TomatoFloatPage.vue": {
       "lines": 816,
       "net": null
     },
