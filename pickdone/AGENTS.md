@@ -5,6 +5,17 @@
 
 完整规范见仓库根 `../docs/开发规范.md`（相对本文件，即 `<repo>/docs/开发规范.md`）；本文件是给人和 AI 的最小铁律集。与规范冲突时以该规范为准。
 
+**Dual pointer:** the repo-root `../AGENTS.md` is the repository-wide entry point. Its **Four Iron Laws** section applies to every change in this package too — the two files must stay in sync (edit both or neither).
+
+## Four Iron Laws (mirrored from root AGENTS.md, keep identical)
+
+1. **No wave-test files** — never create `wXX-*` wave-numbered test files; new tests join the tiered suites with behavior-descriptive names.
+2. **No source-regex tests** — never assert on source code via regex/string matching; test observable behavior.
+3. **No size-gate gaming** — never squash lines/minify or create flat parasitic files to duck the 800-line structural gate; split by real responsibility or record the debt.
+4. **Parallel-lane magnet-file freeze** — never touch the 7 magnet files (CHANGELOG.md, CHANGELOG.zh.md, pickdone/package.json, pickdone/package-lock.json, pickdone/cli/structure-baseline.json, pickdone/tests/dualwrite-ledger.json, pickdone/renderer/index.html / pickdone/browser-dev/index.html); lane notes go to `docs/changelog.d/lane-<N>.md`.
+
+Architecture boundary: Core Tier (desktop Electron + SQLite + AI CLI/MCP) vs frozen Quarantine Tier — see `../docs/ARCHITECTURE-BOUNDARIES.md`.
+
 ## 工程形态（2026-09-05 起）
 
 - 渲染端 = 真实 `.vue` SFC（`<script lang="ts">` options API）+ Vite 构建（`npm run build:renderer` → `renderer-dist/`，gitignored）。

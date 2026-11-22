@@ -1,6 +1,6 @@
 # SOP: LAN Sync Live Drill (3 machines)
 
-> Canonical copy: `pickdone/docs/lan-sync-live-drill.md` (in git). This `sop/` copy is
+> Canonical copy: `docs/lan-sync-live-drill.md` (in git). This `sop/` copy is
 > for internal ops use only (`sop/` is git-ignored). Keep the two in sync.
 >
 > Automated companion: `pickdone/tests/integration/lan-sync-loopback.test.mjs`

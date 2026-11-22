@@ -16,6 +16,9 @@ const { createRequire } = require('module')
 const req = createRequire(__filename)
 
 const args = process.argv.slice(2)
+// W72 F3 (ported from archive/w76 snapshot 7955e90c): formal release gate contract —
+// fail closed instead of degrading quietly; shared by the linux loop and the Windows trio block.
+const requireInstaller = args.includes('--require-installer')
 const dirIdx = args.indexOf('--dir')
 const unpacked = path.resolve(args[dirIdx >= 0 ? dirIdx + 1 : 0] && !args[dirIdx >= 0 ? dirIdx + 1 : 0].startsWith('--') ? args[dirIdx + 1] : 'dist/win-unpacked')
 
@@ -166,11 +169,31 @@ function shaSizeMismatch(crypto, filePath, expectSha, expectSize) {
 try {
   const resPkgVersion = JSON.parse(fs.readFileSync(resPkg, 'utf8')).version
   let yaml = null
-  try { yaml = req('js-yaml') } catch { /* fall back to line parsing below */ }
+  let yamlUnavailable = false
+  try { yaml = req('js-yaml') } catch { yamlUnavailable = true /* fall back to line parsing below */ }
   for (const ymlName of ['latest-linux.yml', 'latest-linux-arm64.yml']) {
-    const ymlPath = path.join(unpacked, ymlName)
-    if (!fs.existsSync(ymlPath)) { console.log('SKIP: ' + ymlName + ' 不存在（非 Linux 构建或未生成更新元数据）'); continue }
+    // W63 F3 (ported from archive/w76 snapshot be4f6ab5): electron-builder emits these yml
+    // files at the dist root (the parent of the unpacked dir), same as the Windows latest.yml
+    // side. The old lookup inside `unpacked` never matched in real dist layouts, so this
+    // reconcile had been permanently SKIP-green and never caught a dangling auto-update
+    // pointer. Both locations are audited when present (legacy in-unpacked layout included).
+    const ymlCandidates = [path.join(path.dirname(unpacked), ymlName), path.join(unpacked, ymlName)]
+    const ymlPaths = ymlCandidates.filter(p => fs.existsSync(p))
+    if (!ymlPaths.length) { console.log('SKIP: ' + ymlName + ' 不存在（非 Linux 构建或未生成更新元数据）'); continue }
+    for (const ymlPath of ymlPaths) {
     const text = fs.readFileSync(ymlPath, 'utf8')
+    // W72 F3: without js-yaml the sha512/size reconcile silently degraded to
+    // existence-only while the OK line still claimed "reconciled" — say so explicitly.
+    if (yamlUnavailable) {
+      const weak = 'SKIP-weak: js-yaml unavailable — sha512 reconcile disabled for ' + ymlName + ' (existence-only verification)'
+      if (requireInstaller) {
+        // --require-installer is the formal release gate: a gate that cannot actually
+        // reconcile must fail, not degrade quietly.
+        console.error('FAIL: ' + weak + ' — --require-installer refuses weakened verification')
+        process.exit(1)
+      }
+      console.log(weak)
+    }
     let meta = null
     if (yaml) { try { meta = yaml.load(text) } catch { meta = null } }
     const ymlVersion = meta && meta.version || (text.match(/^version:\s*(\S+)/m) || [])[1]
@@ -206,6 +229,7 @@ try {
       }
     }
     console.log(`OK: ${ymlName} version=${ymlVersion || '?'} ${refs.size} artifact ref(s) reconciled` + (shaVerified ? `（sha512/size 实测通过 ${shaVerified} 个）` : ''))
+    }
   }
 } catch (e) {
   console.error('FAIL: linux 更新元数据校验异常: ' + (e && e.message))
@@ -254,7 +278,6 @@ if (perFileMissing.length) {
 try {
   const releaseDir = path.dirname(unpacked)
   const ymlPath = path.join(releaseDir, 'latest.yml')
-  const requireInstaller = args.includes('--require-installer')
   if (!fs.existsSync(ymlPath)) {
     const message = '当前构建目录 ' + releaseDir + ' 无 latest.yml / Setup 安装器，仅 unpacked 资源已验收'
     if (requireInstaller) { console.error('FAIL: ' + message); process.exit(1) }
@@ -282,6 +305,22 @@ try {
     if (mm) {
       console.error('FAIL: latest.yml 与 ' + urlM[1] + ' 实测不符（' + mm + '）——重打包后未同步重生成元数据')
       process.exit(1)
+    }
+    // W76 F3: version must reconcile against resources/package.json, same caliber as the
+    // linux latest-linux loop above — a stale latest.yml pointing the updater at a
+    // wrong-version installer must fail here, not slip through sha/size-only checks.
+    const winResPkgVersion = JSON.parse(fs.readFileSync(resPkg, 'utf8')).version
+    const winYmlVersion = (yml.match(/^version:\s*(\S+)/m) || [])[1]
+    if (winYmlVersion && winYmlVersion !== winResPkgVersion) {
+      console.error(`FAIL: latest.yml version ${winYmlVersion} != resources/package.json version ${winResPkgVersion}（更新元数据与产物不一致）`)
+      process.exit(1)
+    }
+    if (requireInstaller) {
+      const repoVersion = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version
+      if (repoVersion !== winResPkgVersion) {
+        console.error(`FAIL: repo package.json version ${repoVersion} != resources/package.json version ${winResPkgVersion}（打包产物与源码版本漂移）`)
+        process.exit(1)
+      }
     }
     console.log('OK: 当前构建目录 latest.yml ↔ ' + urlM[1] + ' sha512/size 对账一致')
   }

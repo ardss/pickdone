@@ -21,7 +21,7 @@ to desktop feature sources, no changes to `shared/` (verified via pathspec commi
    - Verified visually: light and dark themes, settings modal (left tab rail) and sync tab
      all render correctly.
 
-2. **UX contract** — `pickdone/docs/design/ux-contract-20261110.md`
+2. **UX contract** — `docs/design/ux-contract-20261110.md`
    - SHA-256: `ad5ef2674b9c9e5b832116f669d23d8ef1387e39cd549ef6167abbdd72cbddfe`
    - Contains: extracted (not invented) design-token inventory from `assets/css/base.css`
      (2298 ln) + `theme-dark.css` (365 ln) incl. dark-theme fallback gaps (text-4,

@@ -72,7 +72,7 @@
 
 ## 交付物与 cherry-pick
 
-- 本报告：`pickdone/docs/pd20-independent-qa-20261106.md`
+- 本报告：`docs/archive/pd20-independent-qa-20261106.md`
 - 独立契约测试：`pickdone/tests/unit/components/pd20-independent-qa-contract.test.mjs`
 - 报告与测试作为单一 QA-only commit 提交；可安全 cherry-pick 到集成分支（不含产品实现，不含测试依赖变更）。提交 SHA 见审计提交记录/终端回执。
 - cherry-pick 仅带来审计证据；它不会把 P0/P1 状态提升为 Pass，也不代表 ZCode 未提交改动已验收。
