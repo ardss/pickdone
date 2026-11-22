@@ -318,12 +318,13 @@
 /** Settings center -- structure aligned with the reference: full-screen base-modal (modal-container/modal-tablecloth--body)
  *  + el-tabs.setting_tabs tabs in the header + .tab-panel>.form>.form-label+.form-item rows in the body.
  *  All feature bindings are preserved (visual rework only, no functional change). */
-import { appVersion } from '../utils/core.js'; import { buildFingerprint as buildFingerprintOf, channelFromVersion } from '../../../shared/build-fingerprint.mjs' // W31 P1: same builder as the 'app:build-info' diagnostic payload
+import { appVersion } from '../utils/core.js' // W31 P1: the template's {{ appVersion }} string comes from the computed below
 import { CONFIRM_SOUNDS, confirmUrl } from '../utils/mediaRegistry.js'
 import { SETTING_ENUMS } from '../store/settings.js'
 import dialogA11y from '../utils/dialogA11y.js'
 import floatToggle from '../utils/floatToggleMixin.js'
 import { CITY_OPTIONS, CITY_PATH_MAP } from '../utils/chinaRegions.js'
+import { restoreSettingsTab, customAudioLabel, replayOnboarding } from './settings/settingsMisc.js' // structure-size ratchet: small pure helpers
 import { SUPPORTED, getLocale, setLocale } from '../i18n/index.js'
 import SettingsShortcutsTab from './settings/SettingsShortcutsTab.vue'
 import SettingsDataTab from './settings/SettingsDataTab.vue'
@@ -331,16 +332,15 @@ import SettingsSyncTab from './settings/SettingsSyncTab.vue'
 import SettingsCaptureTab from './settings/SettingsCaptureTab.vue'
 import SettingsCrossTab from './settings/SettingsCrossTab.vue'
 import { filterSettingsPanels } from './settings/settingsSearch.js'
+import { resolveBuildFingerprint } from './settings/buildInfo.js' // structure-size ratchet: vite-define fingerprint resolver
 
 export default {
   name: 'SettingsModal',
   mixins: [dialogA11y, floatToggle],
   components: { SettingsShortcutsTab, SettingsDataTab, SettingsSyncTab, SettingsCaptureTab, SettingsCrossTab },
   data () {
-    let tab0 = 'general'
-    try { tab0 = localStorage.getItem('settingsTab') || 'general' } catch (e) { /* privacy mode etc. */ }
     return {
-      tab: ['general', 'appearance', 'calendar', 'shortcuts', 'tomato', 'sync', 'cross', 'capture', 'data', 'about'].indexOf(tab0) >= 0 ? tab0 : 'general',
+      tab: restoreSettingsTab(), // tab persistence in settings/settingsMisc.js (structure-size ratchet)
       searchQ: '',
       searching: false,
       searchEmpty: false,
@@ -363,7 +363,7 @@ export default {
     /** Note: the computed name collides with the appVersion function in utils/core.js -- {{ appVersion }} in the template is a string;
      *  writing appVersion() would recursively call itself and report "appVersion is not a function" (this once broke the settings modal render) */
     appVersion () { return appVersion() },
-    buildFingerprint () { /* W31 P1: version+SHA+channel; __APP_BUILD_SHA__/__APP_BUILD_CHANNEL__ are vite-define injected (vite.config.mjs) — undeclared outside vite, try/catch degrades to 'unknown' */ let sha = 'unknown'; let channel = channelFromVersion(appVersion()); try { sha = __APP_BUILD_SHA__ } catch (e) { /* plain node */ } try { channel = __APP_BUILD_CHANNEL__ } catch (e) { /* plain node */ } return buildFingerprintOf({ version: appVersion(), gitSha: sha, channel }) },
+    buildFingerprint () { /* W31 P1: version+SHA+channel — resolver in settings/buildInfo.js (structure-size ratchet) */ return resolveBuildFingerprint() },
     confirmSoundOptions () { return CONFIRM_SOUNDS },
     /** Settings enum options: derived from the SETTING_ENUMS schema in store/settings.js (do not hardcode options in the template) */
     enumOptions () { return key => SETTING_ENUMS[key] || [] },
@@ -382,12 +382,7 @@ export default {
     sEnableNoti () { return this.$store.state.tomato.enableNotification !== false },
     isCustomNoise () { const f = this.st.whiteNoiseAudio || ''; return f.startsWith('file:') || f.startsWith('local:') },
     noiseVolumePct () { return Math.round((Number(this.st.whiteNoiseVolume) || 0) * 100) },
-    customAudioLabel () {
-      const f = this.st.whiteNoiseAudio
-      if (f && f.startsWith('file:')) return decodeURIComponent(f.slice(5))
-      if (f && f.startsWith('local:')) return this._customNoiseName || this.$t('statsE.SettingsModal.selectedCount')
-      return ''
-    }
+    customAudioLabel () { return customAudioLabel(this.st.whiteNoiseAudio, this._customNoiseName || this.$t('statsE.SettingsModal.selectedCount')) }
   },
   beforeUnmount () {
     this._isDestroyed = true
@@ -396,18 +391,8 @@ export default {
     document.removeEventListener('click', this.maskClickHide)
   },
   methods: {
-    /* Replay onboarding: clear the tour ledger and run the FULL hands-on first journey
-       (onboardingTours.runJourney — seeds a sample task, then walks create -> pick -> drag ->
-       focus -> done). NOT a today-page spotlight: the journey's first stage has no visible UI
-       until the user creates a task (live-verified 2026-10-22, journey audit). */
-    replayOnboarding () {
-      import('../utils/onboardingTours.js').then(m => {
-        m.resetToursSeen()
-        this.$store.commit('ui/toggleSettings', false)
-        this.$router.push('/todo-list/today').catch(() => {})
-        setTimeout(() => m.runJourney(true), 600)
-      })
-    },
+    /* Replay onboarding — settings/settingsMisc.js (structure-size ratchet) */
+    replayOnboarding () { return replayOnboarding(this) },
     /* Settings search: filters setting rows across all tabs (aligned with the VS Code/TickTick settings-search convention).
        Implementation = DOM-level filtering: while searching, all tab panels are expanded and rows are matched on "label + control text + owning section";
        clearing restores the current tab view. The pure filtering core lives in settings/settingsSearch.js. */
@@ -607,179 +592,6 @@ export default {
 }
 </script>
 <style>
-/* ==================== 3. 设置中心（全屏 base-modal + setting_tabs + form） ==================== */
-/* 设计稿设置 = 全屏弹窗：header 为 el-tabs 页签，body 内 .tab-panel>.form>.form-label+.form-item */
-.setting_tabs { height: 100%; width: 100%; }
-.setting_tabs .el-tabs__header { margin: 0 !important; }
-/* W23 清理：旧 20px nav padding / nth-child(2)、last-child 20px 补偿 / 全宽下划线 ::after
-   均已被下方 40px 段（6px nav padding + 左侧竖条 ::after，!important）取代，删除死规则。
-   .el-tabs__item 的 position:relative 保留：它是下方竖条 ::after 的定位锚。 */
-/* 去掉打开设置时活动标签自带的焦点高亮（element-ui 的蓝色内发光 + 浏览器 outline），激活态由竖条表达 */
-.setting_tabs .el-tabs__item:focus,
-.setting_tabs .el-tabs__item:focus-visible,
-.setting_tabs .el-tabs__item:focus.is-active.is-focus:not(:active) { outline: none !important; box-shadow: none !important; }
-.setting_tabs .el-tabs__item.is-active,
-.setting_tabs .el-tabs__item:hover { color: var(--brand-dark); }
-/* EP 的活动条 translateX 计算在本布局下恒定偏右 20px（JS 内部测量），弃用之；
-   改用活动页签自身 ::after 画左侧竖条（见下方 40px 段） */
-.setting_tabs .el-tabs__active-bar { display: none !important; }
-.setting_tabs .el-tabs__item { position: relative; }
-.form-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4);
-  margin-bottom: 16px;
-}
-/* 标签左对齐自然宽度：原 180px 定宽+右对齐使短标签悬在列中间，观感割裂 */
-.form-item__label {
-  flex: 0 1 auto;
-  min-width: 0;
-  color: var(--text-1);
-  font-weight: 500;
-  font-size: var(--fs-md);
-  line-height: 1.5;
-  text-align: left;
-}
-.form-item__control {
-  display: flex;
-  margin-left: auto;
-  min-width: 0;
-  max-width: 60%;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  justify-content: flex-end;
-}
-.form-item__control input, .form-item__control select {
-  display: block;
-  height: 24px;
-  padding: 0 10px;
-  font-size: var(--fs-base, 14px);
-  line-height: 1;
-  border: 1px solid var(--line-strong, #e4e7ed);
-  border-radius: var(--radius-sm, 4px);
-  background: transparent;
-  color: inherit;
-}
-.form-item__control input:focus, .form-item__control select:focus {
-  border-color: var(--brand);
-  outline: 0;
-  box-shadow: 0 0 0 3px var(--brand-focus-ring, rgba(15, 157, 143, .15));
-}
-/* 空标签行（.form-item--bare）：无 label 文本的行（纯提示/入口按钮），label 不占位、
-   control 靠左——否则空 span 参与布局，控件被 margin-left:auto 推到右缘悬空 */
-.form-item--bare .form-item__label { display: none; }
-.form-item--bare .form-item__control { margin-left: 0; justify-content: flex-start; max-width: 100%; }
-/* —— 设置卡片标签行紧凑化（卡片弹窗形态）：行高 44（.modal--settings 为设置弹窗唯一形态，
-      该 !important 值即最终生效值；40px 旧档已删，不再有双值打架）。去掉 Element 默认灰底线
-      改用发丝线分隔 —— */
-.modal--settings .setting_tabs .el-tabs__nav { height: 44px !important; }
-.modal--settings .setting_tabs .el-tabs__item { height: 44px !important; line-height: 44px !important; }
-.modal--settings .setting_tabs .el-tabs__nav-wrap::after { display: none; }
-.modal--settings .setting_tabs .el-tabs__header { border-bottom: 1px solid #f3f3f3; }
-.setting_tabs .el-tabs__item { text-align: left; padding: 0 18px !important; }
-.setting_tabs .el-tabs__item:nth-child(2) { padding-left: 18px !important; }
-.setting_tabs .el-tabs__item:last-child { padding-right: 18px !important; }
-.setting_tabs .el-tabs__nav { padding-left: 6px !important; }
-.setting_tabs .el-tabs__nav-wrap::after { display: none !important; }
-.setting_tabs .el-tabs__item.is-active::after { left: 0 !important; right: auto !important; content: ''; position: absolute; top: 9px; bottom: 9px; width: 2px; height: auto; background: var(--brand-dark); border-radius: var(--radius-xs); } /* W23 修正：清理旧下划线时误删 content/position/background 基础声明致竖条消失（e2e 抓到），补回完整自绘 */
-.setting_tabs .el-tabs__active-bar { display: none !important; }
-html[data-theme="dark"] .form-item__label { color: var(--text-1); }
-html[data-theme="dark"] .form-item__control input,
-html[data-theme="dark"] .form-item__control select {
-  background: var(--gray-bg); border-color: var(--line-strong); color: var(--text-1);
-}
-/* 页签底部分隔线：亮色硬编码 #f3f3f3 在暗色下是刺眼亮白线 */
-html[data-theme="dark"] .modal--settings .setting_tabs .el-tabs__header { border-bottom-color: var(--line); }
-
-.tab-panel { padding: var(--space-4); }
-/* W23：顶距对齐——tab 内容顶距与搜索条、左列统一到 16px（此前 20/0/24 三处各不相同） */
-/* 分组卡片:每张卡一个设置组(Notion/Linear 式),替代长列表堆叠 */
-.tab-panel .form {
-  background: var(--panel, #fff);
-  border: 1px solid var(--line-strong, #e4e7ed);
-  border-radius: var(--radius-lg, 10px);
-  padding: 6px 18px 14px;
-  margin-bottom: 16px;
-}
-/* 分区标题：节奏走 spacing token（16/12），去掉与 .hr 的双重叠加 */
-.tab-panel .form-label { margin: var(--space-4) 0 var(--space-3); color: var(--brand); font-weight: 500; font-size: var(--fs-base, 14px); }
-/* 快捷键捕获按钮 */
-.sc-capture {
-  min-width: 120px; height: 28px; border: 1px solid var(--line, #ddd); border-radius: var(--radius-sm);
-  background: var(--gray-bg, #f5f5f5); color: var(--text-1); cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center;
-  font-size: var(--fs-sm); transition: border-color .15s, background .15s;
-}
-.sc-capture:hover { border-color: var(--brand, #008d8e); }
-.sc-capture.listening { border-color: var(--brand, #008d8e); background: var(--brand-light, #e7f7f7); color: var(--brand); }
-.sc-capture.listening .sc-kbd { animation: scBlink 1s infinite; }
-.sc-capture.conflict { border-color: #f56c6c; }
-html[data-theme="dark"] .el-cascader-node { color: var(--text-2); }
-html[data-theme="dark"] .el-cascader-node:hover,
-html[data-theme="dark"] .el-cascader-node:focus { background: #2a3038; }
-html[data-theme="dark"] .el-cascader-node.is-active { color: var(--brand); }
-html[data-theme="dark"] .el-cascader-node.in-active-path { color: var(--text-1); }
-html[data-theme="dark"] .el-cascader-node:hover, html[data-theme="dark"] .el-cascader-node:focus { background: var(--el-fill-color-light); }
-html[data-theme="dark"] .el-cascader-node.is-active { color: var(--el-color-primary); }
-/* 关闭按钮：化石的灰圆点 background-image 已删——它盖住 ::after 的 ✕，导致静止态只见圆点不见叉；
-   ✕ 文字色经 html[data-theme="dark"] .modal__close 已适配主题，悬停仅加底色 */
-/* 分组小标题：品牌青暗色提亮 */
-html[data-theme="dark"] .tab-panel .form-label { color: var(--brand-bright, #35c2ae); }
-.sc { border-radius: var(--radius-xl); padding: 30px 32px; color: #fff; overflow: hidden; }
-.settings-modal-body { color: var(--text-1); }
-/* 控件宽度档位（设置页统一三档，替代原 8 档内联 px） */
-.ctl-sm { width: 110px; }
-.ctl-md { width: 160px; }
-.ctl-lg { width: 260px; }
-.tip { color: var(--text-3); font-size: var(--fs-sm, 12px); word-break: break-word; }
-/* W23：模板里的提示一律用 .tip，换行行为却只定义在 .form-item__tip 上——提示被当作 flex 项
-   挤在控件右侧而不是整行换行。补齐 .tip 在控件容器内的换行规则（与 .form-item__tip 同观感）。 */
-.form-item__control .tip { flex-basis: 100%; margin-top: 8px; text-align: left; }
-/* —— 控件高度档位统一（全局）：.mini/.mini-lg/.danger-btn 收敛到 24px 档。
-      base.css 不便改动，此处后加载覆盖生效；全局生效属预期（统一档位正是目的） —— */
-.mini { padding: var(--space-1) var(--space-3); }
-.mini-lg { padding: var(--space-1) var(--space-4); }
-.danger-btn { padding: var(--space-1) var(--space-3); background: var(--danger-soft, #fef0f0); }
-/* ===== 设置页软件更新区块 ===== */
-.upd-version { font-size: var(--fs-sm); color: var(--text-2); }
-.upd-hint { margin-left: var(--space-2, 8px); font-size: var(--fs-sm); color: var(--text-3); }
-.sc-kbd { font-family: monospace; font-size: var(--fs-sm); letter-spacing: 1px; }
-/* ============ 设置搜索（跨页签过滤） ============ */
-.settings-search {
-  display: flex; align-items: center; gap: 8px;
-  /* W23：顶距统一到 --space-4（与左列 16px、tab 内容 16px 对齐，此前搜索条顶距为 0） */
-  margin: var(--space-4) 0; padding: 7px 12px;
-  /* 右侧让出关闭钮(close 锚在弹窗右上角,竖直方向与搜索行同高):整条输入带右缩 40px,不钻到钮底下 */
-  margin-right: 40px;
-  background: var(--gray-bg, #f8f8f8); border-radius: var(--radius-md);
-}
-.settings-search .app-icon { color: var(--text-3); flex-shrink: 0; }
-.settings-search__input {
-  flex: 1; border: 0; background: none; outline: none;
-  color: var(--text-1); font-size: var(--fs-md); line-height: 1.5;
-}
-.settings-search__input::placeholder { color: var(--text-3); }
-.settings-search__clear {
-  border: 0; background: none; color: var(--text-3); cursor: pointer;
-  font-size: var(--fs-sm); padding: 2px 6px; border-radius: var(--radius-sm);
-}
-.settings-search__clear:hover { color: var(--text-1); background: var(--hover-bg, rgba(0,0,0,.05)); }
-.settings-search-empty { text-align: center; color: var(--text-3); font-size: var(--fs-md); padding: 40px 0; }
-/* 设置弹窗：el-input-number 去步进按钮后统一宽度 */
-.modal .el-input-number--small { width: 100px; }
-
-
-
-
-.modal .el-input-number--small .el-input__inner { text-align: left; }
-
-
-
-
-.side-nav--collapsed .w-temp,
-.side-nav--collapsed .w-desc,
-.side-nav--collapsed .w-shape,
-.side-nav--collapsed .w-city { display: none; }
+/* Global (unscoped) styles extracted verbatim to settings/settingsModal.css (structure-size ratchet) */
+@import "./settings/settingsModal.css";
 </style>

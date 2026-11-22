@@ -1,0 +1,72 @@
+/* 依赖层级(实验性):列 = 依赖深度,横向滚动;卡片两行(标题+等谁);连线层绝对覆盖 */
+.depv-wrap { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; position: relative; }
+.depv-topbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.depv-filter { display: flex; gap: 8px; flex-wrap: wrap; }
+.depv-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px;
+  border: 1px solid var(--line-2, #e3e6ea); background: transparent; color: var(--text-2, #555); cursor: pointer; font-size: 12px; }
+.depv-chip.on { border-color: var(--brand); color: var(--brand); background: var(--brand-light, rgba(15, 157, 143, .08)); }
+.depv-chip-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.depv-hint { font-size: 11px; color: var(--text-3, #999); margin-left: auto; }
+
+.depv-proj { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 8px 12px; border: 1px solid var(--line, #e6e8eb); border-radius: 10px; background: var(--panel, #fff); }
+.depv-proj__name { font-weight: 600; font-size: 13px; color: var(--text-1, #222); }
+.depv-proj__ms { font-size: 12px; padding: 2px 10px; border-radius: 999px; background: var(--brand-light, rgba(15, 157, 143, .08)); color: var(--brand); }
+.depv-proj__ms--today { background: var(--warn-light, rgba(217, 147, 47, .12)); color: var(--warn, #d9932f); }
+.depv-proj__noms { font-size: 12px; color: var(--text-3, #999); }
+.depv-proj__dl { font-size: 12px; color: var(--text-2, #555); }
+.depv-proj__dl--over { color: var(--danger, #c25649); }
+.depv-proj__bar { flex: 1; min-width: 80px; max-width: 180px; height: 5px; border-radius: 999px; background: var(--gray-bg, #eee); overflow: hidden; }
+.depv-proj__bar i { display: block; height: 100%; background: var(--brand); border-radius: 999px; transition: width .3s; }
+.depv-proj__pct { font-size: 11px; color: var(--text-3, #999); flex-shrink: 0; }
+
+.depv-cols { flex: 1; min-height: 0; overflow: auto; border-radius: 10px; border: 1px solid var(--line, #e6e8eb);
+  background: var(--panel, #fff); }
+/* 自由画布:点阵底纹给"这是可摆放的画布"的心智;卡片绝对定位,x/y 持久化在 meta */
+.depv-track { position: relative;
+  background-image: radial-gradient(var(--line, #e6e8eb) 1px, transparent 1px);
+  background-size: 24px 24px; background-position: 12px 12px; }
+.depv-task { position: absolute; width: 236px; border: 1px solid var(--line, #e6e8eb); border-radius: 8px; padding: 6px 8px 6px 6px; cursor: pointer; background: var(--panel, #fff); z-index: 2; }
+.depv-task:hover { border-color: var(--brand); box-shadow: 0 2px 8px rgba(0, 0, 0, .08); }
+.depv-task__grip { position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; padding: 0; border: 0; background: none; color: var(--text-3, #999); cursor: grab; opacity: 0; transition: opacity .15s; }
+.depv-task:hover .depv-task__grip, .depv-task--moving .depv-task__grip { opacity: 1; }
+/* [F4] keyboard parity: reveal the grip when focus is anywhere inside the card — same contract as base.css .td-item:focus-within */
+.depv-task:focus-within .depv-task__grip { opacity: 1; }
+.depv-task__grip:hover { color: var(--brand); }
+.depv-task--moving { cursor: grabbing; box-shadow: 0 8px 20px rgba(0, 0, 0, .22);
+  border-color: var(--brand); z-index: 10; }
+.depv-task--ready { border-left: 3px solid var(--brand, var(--brand, #0f9d8f)); }
+.depv-task--blocked { border-left: 3px solid var(--warn, #d9932f); }
+.depv-task--done { opacity: .62; }
+/* 拖拽选中态:拖起的卡=品牌青描边+浅底+浮起阴影+微放大(明显选中感,不只是半透明);
+   落点指示(用户定稿 2026-09-06):只亮目标卡的左缘或右缘——落在左半=拖的卡是前置(A 指向 B),
+   落在右半=目标卡是前置(B 指向 A),方向一目了然;边缘 3px 品牌条+半侧浅底渐变 */
+.depv-task--dragging { opacity: .6; border-color: var(--brand); background: var(--brand-light, rgba(15, 157, 143, .1));
+  box-shadow: 0 6px 16px rgba(0, 0, 0, .28); transform: scale(1.015); }
+.depv-task--drop-left, .depv-task--drop-right { border-color: var(--brand); }
+.depv-task--drop-left { box-shadow: inset 3px 0 0 var(--brand, var(--brand, #0f9d8f));
+  background: linear-gradient(90deg, var(--brand-light, rgba(15, 157, 143, .12)) 0%, rgba(15, 157, 143, 0) 45%); }
+.depv-task--drop-right { box-shadow: inset -3px 0 0 var(--brand, var(--brand, #0f9d8f));
+  background: linear-gradient(270deg, var(--brand-light, rgba(15, 157, 143, .12)) 0%, rgba(15, 157, 143, 0) 45%); }
+.depv-task__main { display: flex; align-items: center; gap: 8px; }
+.depv-task__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-1, #222); }
+.depv-task__text--done { text-decoration: line-through; color: var(--text-3, #999); }
+.depv-task__wait { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding-left: 22px; flex-wrap: wrap; }
+.depv-task__wait-label { font-size: 11px; color: var(--warn, #d9932f); flex-shrink: 0; }
+.depv-miss { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--warn-light, rgba(217, 147, 47, .12));
+  color: var(--warn, #d9932f); cursor: pointer; }
+.depv-miss:hover { text-decoration: underline; }
+/* D14-A5: +N truncation chip (no click, title explains) */
+.depv-miss--more { cursor: default; }
+.depv-miss--more:hover { text-decoration: none; }
+.depv-task__due { flex-shrink: 0; font-size: 11px; color: var(--text-3, #999); }
+.depv-empty { padding: 18px 10px; text-align: center; font-size: 12px; color: var(--text-3, #999); }
+/* [A10 fix] wires sit BELOW cards now (cards carry z-index:2; was wires z-index:5 over card content) */
+.depv-wires { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 1; }
+/* Connect mode (keyboard wiring): additive styles only - normal rendering untouched */
+.depv-connect { padding: 4px 12px; border-radius: 8px; border: 1px solid var(--brand);
+  background: var(--brand-light, rgba(15, 157, 143, .08)); color: var(--brand); font-size: 12px; }
+.depv-task--connect-src { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand);
+  background: var(--brand-light, rgba(15, 157, 143, .1)); z-index: 6; }
+.depv-task--connect-target { outline: 2px dashed var(--brand); outline-offset: 2px; }
