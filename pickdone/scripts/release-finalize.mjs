@@ -14,6 +14,10 @@ import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { isReleaseVersion } from './release-version.mjs'
+// W72 F3 (ported from archive/w76 snapshot 7955e90c): the PR #232 refactor dropped this
+// import — release:finalize crashed with ReferenceError: patchJsonLd is not defined the
+// moment it reached the website metadata patch step.
+import { patchJsonLd } from './site-jsonld.mjs'
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const sh = (cmd) => execFileSync(cmd[0], cmd.slice(1), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const die = msg => { console.error('✗ finalize: ' + msg); process.exit(1) }
@@ -116,7 +120,9 @@ if (fs.existsSync(SITE)) {
       const before = h
       // patchJsonLd (scripts/site-jsonld.mjs) interpolates both values as quoted JSON strings; the old
       // inline replace wrote the raw JS expression text for dateModified, corrupting the JSON-LD block.
-      h = patchJsonLd(h, version, new Date().toISOString().slice(0, 10))
+      // W72 F3: toISOString() is UTC — between 16:00Z and 24:00Z it stamps dateModified with
+      // the previous day vs the pinned UTC+8 release contract. Use Asia/Shanghai local date.
+      h = patchJsonLd(h, version, new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' }))
       if (h !== before) { fs.writeFileSync(f, h); patched++ }
     }
     say(patched ? `官网元数据已补丁 ${patched} 页(版本 ${version})——记得 commit + npx wrangler pages deploy(SOP-11 §6)` : '官网元数据无需补丁(已是当前版本)')
