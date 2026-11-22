@@ -9,7 +9,7 @@
  *
  * Run: node --test tests/unit/utils/renderer-utils.contracts.mjs
  */
-import { test } from 'node:test'
+import { test } from '#contracts'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

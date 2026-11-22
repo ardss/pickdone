@@ -3,6 +3,7 @@
 // Full-tree lint remains part of check:all; pre-commit checks only this commit.
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import process from 'node:process'
@@ -72,7 +73,7 @@ if (selected.length === 0) {
   // cache keys stable; the dir is cleared BEFORE the run so a crashed previous run cannot
   // feed stale blobs (concurrent pre-commit runs are accepted-serial: git's index.lock
   // already serializes hooks).
-  const tmpDir = join(root, '.tmp-staged-lint')
+  const tmpDir = join(os.tmpdir(), 'pickdone-tests', 'staged-lint') // repo tree must stay clean (anti-pattern 4)
   try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch { /* first run */ }
   let tmpMade = false
   const lintTargets = selected.map((name, i) => {
