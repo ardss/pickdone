@@ -106,21 +106,9 @@ const epLocaleCfg = Vue.computed(() => ({ locale: EP_LOCALES[i18n.global.locale]
 ElementPlus.provideGlobalConfig(epLocaleCfg, app, true)
 Vue.watch(() => i18n.global.locale, () => { ElementPlus.provideGlobalConfig(epLocaleCfg, app, true) })
 
-// UX walk 2026-10-12: default toasts (top:16) covered the quick-add bar and the search filter row —
-// the undo toast even hid the filters while a search was active. Drop every toast 64px by default
-// so it lands below the chrome; callers passing an explicit offset still win.
-const _epMessage = ElementPlus.ElMessage
-function toastBelowChrome (opts, ctx) {
-  const o = typeof opts === 'string' ? { message: opts } : { ...(opts || {}) }
-  if (o.offset == null) o.offset = 64
-  return _epMessage(o, ctx)
-}
-for (const k of ['success', 'warning', 'info', 'error']) {
-  toastBelowChrome[k] = (opts, ctx) =>
-    toastBelowChrome(typeof opts === 'string' ? { message: opts, type: k } : { ...(opts || {}), type: k }, ctx)
-}
-toastBelowChrome.closeAll = _epMessage.closeAll
-app.config.globalProperties.$message = toastBelowChrome
+// UX walk 2026-10-12 toast offset + [d21-A10] fallback chime live in utils/uiFeedback.js (size ratchet).
+import { installToastBelowChrome, playFallbackBeep } from './utils/uiFeedback.js'
+const toastBelowChrome = installToastBelowChrome(ElementPlus, app)
 
 // v-click-outside="fn": callback when clicking outside the element (unified capture, auto cleanup, replacing hand-written document listeners in each component)
 app.directive('click-outside', {
@@ -166,25 +154,6 @@ if (window.todoAPI && window.todoAPI.onPlaySound) {
   })
 }
 // [d21-A10] fallback chime: two quick oscillator blips, fully local (no new IPC, no assets)
-function playFallbackBeep () {
-  try {
-    const Ctx = window.AudioContext || window.webkitAudioContext
-    if (!Ctx) return
-    const ctx = new Ctx()
-    const t0 = ctx.currentTime
-    ;[880, 660].forEach((freq, i) => {
-      const osc = ctx.createOscillator()
-      const gain = ctx.createGain()
-      osc.frequency.value = freq
-      gain.gain.setValueAtTime(0.08, t0 + i * 0.15)
-      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.15 + 0.12)
-      osc.connect(gain).connect(ctx.destination)
-      osc.start(t0 + i * 0.15)
-      osc.stop(t0 + i * 0.15 + 0.13)
-    })
-    setTimeout(() => { try { ctx.close() } catch { /* already closed */ } }, 500)
-  } catch (e) { /* no audio available — nothing further to do */ }
-}
 
 /** Global a11y: fills in click activation for Space on role="button"/"checkbox"/"switch"/"menuitem"/"menuitemradio"/"menuitemcheckbox"
  *  (the HTML spec requires both Enter and Space to activate; the project uses roles instead of <button> in many places, so adding @keydown.space one by one is unmaintainable.
