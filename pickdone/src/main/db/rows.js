@@ -174,7 +174,20 @@ function deviceTz () {
 // every row written before this column existed, carry NULL = "unknown" — the merge treats
 // unknown as always-divergent (conservative: it can mint a junk copy, it can never lose one).
 let currentSyncAuthor = null
-function setSyncAuthor (deviceId) { currentSyncAuthor = String(deviceId || '') || null }
+/** Stored sync.deviceId unwrap: the settings_rows door (db-sync-schema putRow) JSON-ENCODES
+ *  every value, so the persisted form is '"<uuid>"'. Readers that feed the raw stored string
+ *  into the author stamp would split the syncAuthor namespace (quoted vs bare forms — the
+ *  exact bug W78 fixed on the db.js boot read). Unwrap the JSON string form; tolerate legacy
+ *  raw (never-JSON-encoded) values defensively. Returns the bare id or null. */
+function coerceDeviceId (v) {
+  let raw = v == null ? '' : String(v).trim()
+  if (!raw) return null
+  try { const p = JSON.parse(raw); if (typeof p === 'string' && p.trim()) raw = p.trim() } catch { /* raw was not JSON-encoded: legacy bare value */ }
+  return raw || null
+}
+// Defensive chokepoint: even a caller that forgot to unwrap (boot read, mid-session restore)
+// can no longer stamp a quoted '"<uuid>"' author — the namespace stays single-form.
+function setSyncAuthor (deviceId) { currentSyncAuthor = coerceDeviceId(deviceId) }
 function selfSyncAuthor () { return currentSyncAuthor || null }
 
 function todoToRow (t) {
@@ -270,8 +283,6 @@ function todoToRow (t) {
   }
 }
 
-module.exports = { normalizeContent, parseOffsets, parseReminders, packReminders, rowToTodo, rowToCategory, todoToRow, setSyncAuthor, selfSyncAuthor }
-
 /* ---------- B8 (2026-10-02): --keyword matcher (queryTodos post-filter) ----------
  * Aligns the CLI/db search surface with the renderer's utils/search.js matchTodo contract
  * (NFKC folding, whitespace-split multi-term AND, subtask scope). Pinyin/fuzzy matching stays
@@ -319,4 +330,6 @@ function keywordLimitWindow (keywordTerms, limit) {
   return { sqlLimit: Math.max(n, KEYWORD_SCAN_CEILING), outLimit: n }
 }
 
-module.exports = { normalizeContent, parseOffsets, parseReminders, packReminders, rowToTodo, rowToCategory, todoToRow, setSyncAuthor, selfSyncAuthor, matchTodoKeywordTerms, matchTodoKeyword, keywordLimitWindow, KEYWORD_SCAN_CEILING }
+// Single superset export (W78: the earlier duplicate module.exports above the keyword section
+// was silently dead — merge both lists so every name is exported exactly once).
+module.exports = { normalizeContent, parseOffsets, parseReminders, packReminders, rowToTodo, rowToCategory, todoToRow, setSyncAuthor, selfSyncAuthor, coerceDeviceId, matchTodoKeywordTerms, matchTodoKeyword, keywordLimitWindow, KEYWORD_SCAN_CEILING }

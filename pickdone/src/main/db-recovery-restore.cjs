@@ -83,6 +83,14 @@ function restoreMetaEntriesFromCriticalBackup (raw, metaPut, settingsPut) {
         // undefined → the call throws → caught below: an honest skip (a meta-table write would be
         // silently inert)
         ;(identity ? settingsPut : metaPut)([e.key, e.value])
+        // W78 re-stamp: restoring sync.deviceId mid-session used to leave setSyncAuthor on
+        // the DEAD pre-restore id, so every subsequent local row kept authoring with an
+        // identity this device no longer owns. Re-stamp with the restored (unwrapped — the
+        // settings door stores JSON-encoded values) id on the successful restore path.
+        // Best-effort: rows.js is pure (no db handle) so this require cannot cycle.
+        if (e.key === 'sync.deviceId') {
+          try { require('./db/rows').setSyncAuthor(e.value) } catch { /* stamping is best-effort */ }
+        }
         n++
       } catch { /* one bad entry (or absent settingsPut) must not drag the batch */ }
     }

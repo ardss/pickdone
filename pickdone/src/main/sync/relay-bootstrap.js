@@ -67,7 +67,9 @@ function resolveNodeId () {
     if (id && id.deviceId) return id.deviceId
   } catch { /* lan-sync lazy-not-initialized: fall through to the shared settings_rows id */ }
   try {
-    const dbm = require('./db')
+    // W78: this file lives in src/main/sync/, so the db module is '../db' — the old './db'
+    // path never resolved and silently dropped every lookup into the legacy META fallback.
+    const dbm = require('../db')
     const row = dbm.call('settingsRowsAll', {}).find(r => r.key === 'sync.deviceId' && !r.deleted)
     if (row && row.value) return String(row.value)
     const id = randomUUID()
@@ -83,6 +85,15 @@ function resolveNodeId () {
     settingsPut('nodeId', id)
     log.info('[RelaySync] fallback device identity created:', id)
   }
+  // W78 write-through: a META-only identity is a SECOND identity nothing reconciles — the
+  // next clean boot (loadClock / ensureIdentity) would adopt a different settings_rows id
+  // and the relay would judge its own frames foreign again. Best-effort push the id through
+  // the same single-writer command-bus door so settings_rows adopts it; the closed-db
+  // failure path stays intact (the try just falls through and returns the legacy id).
+  try {
+    require('../command-bus').commit('setting', 'put', { key: 'sync.deviceId', value: id })
+    log.info('[RelaySync] fallback device identity written through to settings_rows:', id)
+  } catch { /* db still closed/uninitialized: keep the legacy META id for this process */ }
   return id
 }
 

@@ -255,7 +255,12 @@ function initInner (userDataPath) {
   // where the identity already exists but sync has not been enabled yet this session.
   try {
     const idr = db.prepare("SELECT value FROM settings_rows WHERE key='sync.deviceId'").get()
-    if (idr && idr.value) setSyncAuthor(idr.value)
+    // W78: the settings door stores values JSON-encoded ('"<uuid>"'); feeding the raw stored
+    // string here stamped every local row with a QUOTED syncAuthor, splitting the author
+    // namespace vs the clean forms loadClock/relay-bootstrap author with. Unwrap first
+    // (setSyncAuthor also unwraps defensively — this keeps the bare id visible at the read).
+    const deviceId = idr && idr.value != null ? require('./db/rows').coerceDeviceId(idr.value) : null
+    if (deviceId) setSyncAuthor(deviceId)
   } catch { /* settings_rows not ready: writes stay author-NULL until ensureIdentity */ }
   // PA-3: the SCHEMA/MIGRATIONS dual-manifest self-healing backstop (probe + silent ALTER of
   // missing todoToRow columns) was DELETED, not replaced by another runtime guard. A missed

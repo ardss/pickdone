@@ -28,6 +28,9 @@
  */
 
 const { randomUUID } = require('node:crypto')
+// W78: shared stored-deviceId unwrap (JSON-encoded '"<uuid>"' → bare id). rows.js is pure
+// (no db handle) so this require cannot cycle.
+const { coerceDeviceId } = require('./rows')
 const { Hlc, cmpHlc } = require('../../../shared/sync-core/clock/hlc.mjs')
 const { createEnvelope, hashPayload } = require('../../../shared/sync-core/revision/envelope.mjs')
 const { mergeContexts, nextDvv } = require('../../../shared/sync-core/causality/dvv.mjs')
@@ -186,19 +189,24 @@ module.exports = function createRevisionRecorder ({ getDb, log }) {
     let nodeId = null
     try {
       const idRow = d.prepare("SELECT value FROM settings_rows WHERE key = 'sync.deviceId'").get()
-      // The settings_rows door stores values JSON-encoded (db-sync-schema putRow) and reads
-      // them parseValue-decoded — unwrap the string form here so a LAN-initialized device's
-      // persisted '"<uuid>"' does not leak its quotes into the author nodeId.
-      let raw = idRow && idRow.value != null ? String(idRow.value) : null
-      if (raw) {
-        try { const p = JSON.parse(raw); if (typeof p === 'string' && p) raw = p } catch { /* raw was not JSON-encoded */ }
-        nodeId = raw
-      }
+      // W78: unwrap via the shared rows.js helper — the settings_rows door stores values
+      // JSON-encoded (db-sync-schema putRow) and reads them parseValue-decoded, so a
+      // LAN-initialized device's persisted '"<uuid>"' must not leak its quotes into the
+      // author nodeId.
+      nodeId = idRow && idRow.value != null ? coerceDeviceId(idRow.value) : null
     } catch { nodeId = null }
     if (!nodeId) {
       nodeId = randomUUID()
       try {
-        // JSON-encoded to match the settingsRowPut door convention (rowsAll parseValue reads it back).
+        // W78 door-contract note: this insert deliberately does NOT route through the
+        // command-bus 'setting'/'put' commit (the sanctioned settings write door). loadClock
+        // runs synchronously INSIDE revisions.record(), which itself runs inside db.js's
+        // commit pipeline — a bus commit from here would re-enter oplog capture mid-write
+        // (reentrancy, not a missing export; db-sync-schema putRow is a factory closure and
+        // not importable from this module either). Staying raw keeps the contract that IS
+        // reachable: JSON-encoding matches the putRow storage convention (parseValue reads
+        // it back), and 'sync.*' is machine-local (shared/machine-local-keys) so the row is
+        // oplog-exempt by classification anyway.
         d.prepare("INSERT INTO settings_rows (key, value) VALUES ('sync.deviceId', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
           .run(JSON.stringify(nodeId))
       } catch { /* best-effort: read-only or mid-transaction handle — fall back to the bare id */ }
