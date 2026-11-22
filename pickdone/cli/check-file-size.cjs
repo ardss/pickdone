@@ -74,6 +74,12 @@ function limitFor (rel) {
   return { warn: 800, error: 1200 }
 }
 
+// W66 F3 port (from archive/w76 57db0f0d): export the tier lookup so pin suites derive their
+// caps from THIS one implementation instead of hand-copying the numbers (a cap raised here used
+// to desynchronize the pins silently). main() is require.main-guarded at the bottom, so
+// requiring the gate as a module does not run the full-tree scan or process.exit() the host.
+module.exports = { LIMITS, NEW_FILE_LIMITS, limitFor }
+
 // shared walker (lib-filescan.cjs) — default skips (node_modules/dist/renderer-dist/dot-dirs)
 // and default exts (.js/.vue/.cjs/.mjs, no .d.ts) match this gate's former hand-rolled copy exactly
 const { listFiles } = require('./lib-filescan.cjs')
@@ -360,4 +366,6 @@ function main () {
   console.log(`✓ 结构尺寸门禁通过（扫描 ${files.length} 个文件，warn ${warns.length}，error 0）`)
 }
 
-main()
+// W66 F3 port: only the direct CLI invocation runs the gate — a require() (limitFor export)
+// must not re-scan the tree or process.exit() out of the host process.
+if (require.main === module) main()
