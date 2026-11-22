@@ -118,8 +118,17 @@ module.exports = async function runTomato ({ opts, lib, emit, emitNext }) {
           const t = lib.resolveTask(taskRef, lib.liveTasks()) // live pool only (recycle bin cannot attach)
           taskId = t.taskId
         }
-        const minutes = parseInt(opts.minutes, 10)
-        const seq = lib.writeTomatoCmd({ action: 'start', taskId, minutes: minutes > 0 ? minutes : null }, { silent: true })
+        // W69-F2 fix 3: strict parse mirroring the backfill sibling (:193-199) — an explicit
+        // --minutes of garbage/0/negative used to silently fall back to the App default 25;
+        // the absent flag still defers to the App default (minutes: null)
+        let minutes = null
+        if (opts.minutes !== undefined) {
+          if (opts.minutes === true) throw new lib.CliError('tomato start --minutes needs a value (positive integer)', 'USAGE')
+          const raw = /^\d+$/.test(String(opts.minutes).trim()) ? parseInt(opts.minutes, 10) : NaN
+          if (!Number.isFinite(raw) || raw < 1) throw new lib.CliError('tomato start --minutes must be a positive integer; got ' + JSON.stringify(opts.minutes), 'USAGE')
+          minutes = raw
+        }
+        const seq = lib.writeTomatoCmd({ action: 'start', taskId, minutes }, { silent: true })
         // HELP contract: error out when the App is not running instead of faking success. Wait for the receipt to catch up; timeout = command not consumed
         let ack = null
         try { ack = assertLiveAck(await lib.waitForTomatoAck(seq), 'start') } catch (e) { auditStart(taskId, seq, false, (e && e.code) || 'CMD_EXPIRED'); throw e }

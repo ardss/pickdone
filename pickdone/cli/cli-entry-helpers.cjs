@@ -1,0 +1,99 @@
+/** CLI entry helpers extracted from pickdone.js (file-size gate: the entry file must stay <= 800
+ *  lines after the W42/W60/W61/W64/W69 port). Pure plumbing, no command logic of its own:
+ *  - parseArgs: the single argv parser (boolean-flag space/eq parity, W69-F2 fixes 4+10)
+ *  - fail: the process-level error envelope writer (flush-safe exit, C1 fix 7 / F4 P3)
+ *  - runCategoryCleanupEmpty: the `category cleanup-empty` human output wrapper (d24)
+ */
+const lib = require('./lib.js')
+const { VALUE_KEYS } = require('./cli-help.cjs')
+
+// W69-F2 fixes 4+10 (ported from the archive's runners.cjs): the special-cased boolean flags
+// (--done/--undone/--no-date/--yes-i-know) must behave identically in the space form (--done false)
+// and the eq form (--done=false), and the eq form must apply the same rename map the bare form uses
+// (--no-date -> opts.noDate etc.) so assertKnownFlags does not reject the stored raw key with a
+// misleading unknown-flag error.
+const FLAG_RENAME_MAP = { done: 'done', undone: 'done', 'no-date': 'noDate', 'yes-i-know': 'yesIKnow' }
+function parseArgs (argv) {
+  const opts = { _: [] }
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === '--json') opts.json = true
+    else if (a === '--help' || a === '-h') opts.help = true
+    else if (a === '--done' || a === '--undone' || a === '--no-date' || a === '--yes-i-know') {
+      // W69-F2 fix 4: an explicit true/false value in the space form is consumed here
+      // (stored as the STRING, same as the eq form — callers already do `opts.done === 'false'`)
+      // instead of leaking it as a stray positional ("unknown range false")
+      const key = FLAG_RENAME_MAP[a.slice(2)]
+      const next = argv[i + 1]
+      if (next === 'true' || next === 'false') { opts[key] = next; i++ } else opts[key] = a !== '--undone'
+    } else if (a === '--all') opts.all = true
+    else if (a === '--yes') opts.yes = true
+    else if (a === '--force') opts.force = true
+    else if (a.startsWith('--')) {
+      const eq = a.indexOf('=')
+      if (eq > 0) {
+        // W69-F2 fix 10: the eq form applies the same rename map as the bare form
+        // (--yes-i-know=true used to store the raw key 'yes-i-know' and later die as
+        // "unknown flag --yes-i-know" even though the bare form works)
+        const rawKey = a.slice(2, eq)
+        opts[FLAG_RENAME_MAP[rawKey] || rawKey] = a.slice(eq + 1); continue
+      }
+      const key = a.slice(2)
+      const next = argv[i + 1]
+      if (VALUE_KEYS.includes(key) && (next === undefined || next.startsWith('--'))) {
+        throw new lib.CliError(`--${key} requires a value (use --${key}=<value> if the value itself starts with --)`, 'USAGE')
+      }
+      if (next !== undefined && !next.startsWith('--')) { opts[key] = next; i++ } else opts[key] = true
+    } else opts._.push(a)
+  }
+  return opts
+}
+
+function fail (e, command) {
+  // C1 fix 7: an INTERNAL error used to lose its stack — the JSON envelope only carries the
+  // message, so a bare "TypeError: cannot read properties of undefined" was undebuggable.
+  // stderr is the error channel regardless of --json, so the stack goes there always.
+  if (!(e instanceof lib.CliError) && e && e.stack) {
+    try { process.stderr.write(String(e.stack) + '\n') } catch { /* stderr gone */ }
+  }
+  // The error envelope mirrors the success side {ok:true,command,data}: AI parsers need one judgment path, not two
+  const base = { ok: false, command: command || null }
+  const envelope = e instanceof lib.CliError
+    ? { ...base, error: e.code, message: e.message }
+    : { ...base, error: 'INTERNAL', message: String(e && e.message || e) }
+  // F4 P3 (2026-10-18): console.error followed by a synchronous process.exit(1) could truncate
+  // the JSON envelope under a piped consumer (stderr buffered, process torn down before the
+  // flush) — the AI side then saw a half-envelope and misparsed it as success/silence. Write
+  // through stderr with a completion callback and exit only after the write drained; a safety
+  // timer covers a never-firing callback (closed fd).
+  const text = JSON.stringify(envelope) + '\n'
+  let exited = false
+  const exitOnce = () => { if (exited) return; exited = true; process.exit(1) }
+  try {
+    process.stderr.write(text, () => exitOnce())
+    const guard = setTimeout(exitOnce, 1000)
+    guard.unref?.()
+  } catch {
+    exitOnce()
+  }
+}
+
+/* ---- maint/d24 NEW: `category cleanup-empty` — hygiene tool for empty/whitespace-named categories.
+   Dry-run (default) lists the plan; --yes executes the re-point + tombstone after a JSON backup. ---- */
+function runCategoryCleanupEmpty ({ opts, lib, emit }) {
+  const repoint = opts.repoint != null && opts.repoint !== true ? String(opts.repoint) : undefined
+  const r = lib.cleanupEmptyCategories({ repoint, yes: !!opts.yes })
+  if (opts.json) return emit(r)
+  if (!r.junk.length) return console.log('no empty/whitespace-named categories — nothing to clean')
+  console.log('empty/whitespace-named categories:')
+  for (const c of r.junk) console.log('  ' + c.id + '\t"' + (c.name == null ? '' : c.name) + '"')
+  if (r.dryRun) {
+    console.log(`= dry run: would re-point ${r.taskCount} task(s) → ${r.targetId || '0 (unfiled)'} and tombstone ${r.junk.length} category row(s). Re-run with --yes to execute.`)
+    return
+  }
+  console.log(`✓ re-pointed ${r.taskCount} task(s) → ${r.targetId || '0 (unfiled)'}, tombstoned ${r.junk.length} empty category row(s)`)
+  if (r.backupFile) console.log('  backup: ' + r.backupFile)
+  return
+}
+
+module.exports = { parseArgs, fail, runCategoryCleanupEmpty }

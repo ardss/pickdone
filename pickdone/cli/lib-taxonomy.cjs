@@ -7,13 +7,15 @@ const dayjs = require('dayjs')
 const { fmtTodoLine } = require('./cli-format.cjs')
 
 /* ---- category CRUD: same SQLite categories table as the UI (upsertCategory), writes show up after ~2s db watch ---- */
-function runCategory ({ opts, lib, emit }) {
+function runCategory ({ opts, lib, emit, emitNext }) {
   const [op, ...rest] = opts._
   if (op === 'add') {
     const name = rest[0]
     if (!name) throw new lib.CliError('usage: category add <name> [--color #0f9d8f] [--parent <folder>] [--folder]', 'USAGE')
     const c = lib.addCategory(name, { color: opts.color !== true ? opts.color : undefined, parent: opts.parent !== true ? opts.parent : undefined, folder: !!opts.folder })
-    if (opts.json) return emit({ categoryId: c.categoryId, name: c.categoryName, color: c.categoryColor, parent: c.folderId, folderIs: c.folderIs }, ['add <task> --category "' + c.categoryName + '" to file tasks into it'])
+    // W69-F2 fix 7: emit takes ONE param — the trailing suggestions array was silently discarded;
+    // emitNext (forwarded from pickdone.js) carries the next suggestions in the JSON envelope
+    if (opts.json) return (emitNext || emit)({ categoryId: c.categoryId, name: c.categoryName, color: c.categoryColor, parent: c.folderId, folderIs: c.folderIs }, ['add <task> --category "' + c.categoryName + '" to file tasks into it'])
     return console.log(`✓ ${c.folderIs ? 'folder' : 'category'} created: ${c.categoryName}  (id ${c.categoryId}, color ${c.categoryColor})`)
   }
   if (op === 'move') {
@@ -33,12 +35,17 @@ function runCategory ({ opts, lib, emit }) {
   if (op === 'rm' || op === 'delete') {
     const target = rest[0]
     if (!target) throw new lib.CliError('usage: category rm <name|id> [--yes]  (soft delete — recoverable in App, tasks are kept)', 'USAGE')
+    // W64-F4 #1: the dry-run branch used to live inside `!opts.yes`, so `rm x --yes --dry-run`
+    // skipped preview and really deleted. Usage check first, then unconditional dry-run preview
+    // (same "usage check before dry-run" contract as delete/edit in pickdone.js).
+    if (opts['dry-run'] || opts.dry) {
+      const id = lib.resolveCategory(target)
+      const c = lib.getCategories().find(x => x.categoryId === id)
+      // W69-F2 fix 6: --json used to print the text preview with no envelope — emit one
+      if (opts.json) return emit({ dryRun: true, categoryId: id, name: c.categoryName, note: 'would soft-delete (tasks kept, unfiled)' })
+      return console.log(`= dry run: would soft-delete "${c.categoryName}" (tasks kept, unfiled). Re-run without --dry-run to execute.`)
+    }
     if (!opts.yes) {
-      if (opts['dry-run'] || opts.dry) {
-        const id = lib.resolveCategory(target)
-        const c = lib.getCategories().find(x => x.categoryId === id)
-        return console.log(`= dry run: would soft-delete "${c.categoryName}" (tasks kept, unfiled). Re-run with --yes.`)
-      }
       throw new lib.CliError('category rm needs --yes after you confirmed with the user (soft delete, recoverable in App)', 'NEEDS_CONFIRM')
     }
     const r = lib.deleteCategory(target)
@@ -46,7 +53,7 @@ function runCategory ({ opts, lib, emit }) {
     // P1-3 (R5): report the saved-filter cascade so CLI output matches the renderer's undo message
     return console.log('✓ deleted: ' + r.deleted.map(v => v.name).join(', ') + (r.removedFilters ? `; ${r.removedFilters} saved filter(s) removed` : ''))
   }
-  throw new lib.CliError('unknown sub-operation "' + op + '" (valid: add/rename/move/rm; plain `categories` lists)', 'UNKNOWN_ARG')
+  throw new lib.CliError('unknown sub-operation "' + op + '" (valid: add/rename/move/rm/delete; plain `categories` lists)', 'UNKNOWN_ARG')
 }
 
 /* ---- tags: derived from #tag in content/description; rename/rm rewrite text across all tasks ---- */
@@ -61,12 +68,20 @@ function runTag ({ opts, lib, emit }) {
   }
   if (op === 'rename') {
     const [oldName, next] = rest
-    if (!oldName || !next) throw new lib.CliError('usage: tag rename <old> <new>  (rewrites #old → #new across all task titles/descriptions)', 'USAGE')
+    // W60-F2 #2 companion: only a MISSING second argument is a usage error — an explicit EMPTY
+    // target falls through to the symmetric removal contract below (the W60 fix's whole point).
+    if (!oldName || next === undefined) throw new lib.CliError('usage: tag rename <old> <new>  (rewrites #old → #new across all task titles/descriptions)', 'USAGE')
     const oldTag = String(oldName).replace(/^#/, '').trim()
     const nextTag = String(next).replace(/^#/, '').trim()
     if (!oldTag) throw new lib.CliError('usage: tag rename <old> <new>', 'USAGE')
     // D25 W2: an empty/whitespace new name used to leak a bare "# " fragment into task text; strip cleanly instead
-    if (!nextTag) return lib.rewriteTag(oldTag, null, { remove: true })
+    // W60-F2 #2: the bare `return` here skipped every emit — zero output + exit 0 broke the
+    // envelope contract and hid the remove semantics. Output is now symmetric with `tag rm`.
+    if (!nextTag) {
+      const removed = lib.rewriteTag(oldTag, null, { remove: true })
+      if (opts.json) return emit({ removed: oldName, tasks: removed })
+      return console.log('#' + oldTag + ' removed from ' + removed + ' task(s) (rename target was empty)')
+    }
     const touched = lib.rewriteTag(oldTag, nextTag)
     if (opts.json) return emit({ from: oldName, to: next, tasks: touched })
     return console.log(`✓ #${String(oldName).replace(/^#/, '')} → #${String(next).replace(/^#/, '')} in ${touched} task(s)`)
@@ -78,7 +93,7 @@ function runTag ({ opts, lib, emit }) {
     if (opts.json) return emit({ removed: name, tasks: touched })
     return console.log(`✓ #${String(name).replace(/^#/, '')} removed from ${touched} task(s)`)
   }
-  throw new lib.CliError('unknown sub-operation "' + op + '" (valid: list/rename/rm)', 'UNKNOWN_ARG')
+  throw new lib.CliError('unknown sub-operation "' + op + '" (valid: list/rename/rm/delete)', 'UNKNOWN_ARG')
 }
 
 function runProjects ({ opts, lib, emit }) {

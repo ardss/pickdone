@@ -151,38 +151,9 @@ function guessUserId () {
   return row ? row.userId : 840001
 }
 
-/** Semver-aware comparison for release tags/versions ("v" prefix optional). Returns -1/0/1.
- *  The previous update-command comparator split on '.' and coerced to Number, so every prerelease
- *  segment became NaN, collapsed to 0 through `|| 0` — a 0.4.0-beta.15 user was told v0.4.0 was
- *  not newer (up to date) even though semver puts 0.4.0 strictly above 0.4.0-beta.15.
- *  Rules (semver §11): numeric core segments first; a version WITH a prerelease outranks nothing — release > prerelease of the same core; prerelease identifiers compare numerically when both are numeric, otherwise lexicographically, and numeric < alphanumeric; fewer identifiers loses. */
-function compareVersions (a, b) {
-  const parse = v => {
-    const s = String(v).replace(/^v/, '')
-    const dash = s.indexOf('-')
-    const core = (dash < 0 ? s : s.slice(0, dash)).split('.').map(Number)
-    const pre = dash < 0 ? null : s.slice(dash + 1).split('.')
-    return { core, pre }
-  }
-  const x = parse(a), y = parse(b)
-  for (let i = 0; i < 3; i++) {
-    const d = (x.core[i] || 0) - (y.core[i] || 0)
-    if (d) return d < 0 ? -1 : 1
-  }
-  if (!x.pre && !y.pre) return 0
-  if (!x.pre) return 1   // release outranks prerelease of the same core
-  if (!y.pre) return -1
-  for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
-    const p = x.pre[i], q = y.pre[i]
-    if (p === undefined) return -1
-    if (q === undefined) return 1
-    const pNum = /^\d+$/.test(p), qNum = /^\d+$/.test(q)
-    if (pNum && qNum) { const d = Number(p) - Number(q); if (d) return d < 0 ? -1 : 1 }
-    if (pNum !== qNum) return pNum ? -1 : 1 // numeric identifiers < alphanumeric
-    if (p !== q) return p < q ? -1 : 1
-  }
-  return 0
-}
+// Semver-aware release comparator — extracted to cli/lib-semver.cjs (file-size ratchet),
+// re-exported here unchanged so lib.compareVersions keeps working.
+const compareVersions = require('./lib-semver.cjs')
 
 const genTaskId = core.genTaskId
 
@@ -583,7 +554,9 @@ const {
    F-B2 (dw wave 3): the score math moved to shared/sort-core.mjs moveWithin (single source with the renderer's TodoItem._writeSort reorderScale rewrite); the ±100 no-beyond margin is precision degradation only — order can no longer drift between the two ends' scales.
    B2 (2026-09-24): pool + dayOrder are in APP DISPLAY order (taskSort DESCENDING — sortMode.js custom mode). moveWithin's `sorts` contract is display order now, so `sort top` lands max+100 (visually first) instead of the old min-100 (visually last, P1 cross-end inversion). */
 /** Reorder <task> relative to: top|bottom|up|down (within its day) or before|after <otherTask> (must share the day/no-date pool) */
-function sortTask (input, pos, refInput) {
+function sortTask (input, pos, refInput, { dryRun = false } = {}) {
+  // W61-F2 #1: opts.dryRun runs the full computation/validation and returns the would-be day
+  // order WITHOUT writing (no patchTodo, no rescale commit, no audit row) — `sort --dry-run`.
   const t = resolveTask(input, liveTasks())
   const pool = liveTasks().filter(x => x.dayStart === t.dayStart).sort((a, b) => (b.taskSort || 0) - (a.taskSort || 0))
   const idx = pool.findIndex(x => x.taskId === t.taskId)
@@ -622,6 +595,12 @@ function sortTask (input, pos, refInput) {
     newSort = scores[insertAt]
   }
   // C2 P2: the whole-pool rescale rewrite is ONE bus commit (todo.putMany → db.upsertMany single transaction, all-or-nothing) instead of N per-row patchTodo transactions (half-rescale on a mid-loop crash); one audit entry covers the batch.
+  if (dryRun) {
+    const rows = rescaleRows
+      ? rescaleRows
+      : pool.map(x => (x.taskId === t.taskId ? { ...x, taskSort: newSort } : x)).sort((a, b) => (b.taskSort || 0) - (a.taskSort || 0))
+    return { taskId: t.taskId, taskSort: newSort, dryRun: true, dayOrder: rows.map(x => (x.taskId === t.taskId ? '★' : '') + x.taskContent) }
+  }
   if (rescaleRows) {
     const byId = new Map(pool.map(x => [x.taskId, x]))
     commit('todo', 'putMany', rescaleRows)
@@ -698,6 +677,11 @@ async function importEvents (events, { onProgress = () => {} } = {}) {
   const failed = []
   for (const e of events) {
     const label = (e.date || '?') + ' ' + (e.start || '') + ' ' + (e.title || '').slice(0, 24)
+    // W61-F2 #4: rows created by THIS event before a mid-way failure (addTodo succeeded, then
+    // toggleComplete/backfillRecord threw) are rolled back below, so a rerun retries the event
+    // cleanly instead of hitting `seen` → skipped forever (the "partial import never self-heals" hole).
+    let createdTaskId = null
+    let createdKey = null
     try {
       if (!e.date || !e.start || !e.end || !e.title) throw new CliError('missing date/start/end/title', 'BAD_EVENT')
       // cli-5: strict HH:mm validation BEFORE anything is written — a malformed time ('9:xx',
@@ -722,6 +706,8 @@ async function importEvents (events, { onProgress = () => {} } = {}) {
         createTime: e.date + ' ' + e.start
       })
       seen.add(key)
+      createdTaskId = t.taskId
+      createdKey = key
       createdIds.push(t.taskId)
       // B14 (2026-09-24): estimate>20 is no longer clamped SILENTLY (Math.min(20, …) reported
       // success while a different estimate landed — the same failure mode backfillRecord's
@@ -753,8 +739,22 @@ async function importEvents (events, { onProgress = () => {} } = {}) {
         onProgress({ label, status: 'created-future', focusMin: null })
       }
     } catch (er) {
-      failed.push({ label, error: String(er.message || er) })
-      onProgress({ label, status: 'failed', error: String(er.message || er) })
+      // W61-F2 #4 partial self-heal: if the event already created its task row, soft-delete it and
+      // release the dedupe key so a rerun re-imports the event from scratch (a complete-but-unrecorded
+      // or bare row in `seen` would be skipped forever). If the rollback itself fails, keep the row
+      // and say so in failed[] so the caller can clean up manually.
+      let rolledBack = false
+      if (createdTaskId) {
+        try {
+          deleteTodo(createdTaskId)
+          seen.delete(createdKey)
+          rolledBack = true
+        } catch (delEr) { /* keep the partial row, report it */ }
+      }
+      const detail = { label, error: String(er.message || er) }
+      if (createdTaskId) { detail.taskId = createdTaskId; detail.rolledBack = rolledBack; if (!rolledBack) detail.error += ' (partial row ' + createdTaskId + ' could NOT be rolled back — delete it before re-importing)' }
+      failed.push(detail)
+      onProgress({ label, status: 'failed', error: detail.error })
     }
   }
   // cli-6: hasRecord used to be returned as a LIVE CLOSURE — a function on the result object.

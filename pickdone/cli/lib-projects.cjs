@@ -45,7 +45,9 @@ function getProjectIds () {
 
 function getProjects () {
   const ids = getProjectIds()
-  return open().call('getAllCategories').filter(c => ids.includes(String(c.categoryId))).map(projectStatus)
+  // Absorbed from the archive tip's uncommitted work: a category row with an empty/whitespace
+  // name is junk (cleanup-empty territory) and must not surface as a project card.
+  return open().call('getAllCategories').filter(c => ids.includes(String(c.categoryId)) && typeof c.categoryName === 'string' && c.categoryName.trim()).map(projectStatus)
 }
 
 /** Set/unset as project (category name or id), with audit trail */
