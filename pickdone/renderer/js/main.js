@@ -258,11 +258,19 @@ async function bootstrap () {
     // before the quit flush). The freshness gate inside the drain drops rows the DB already
     // supersedes, so replaying after init cannot stamp stale content over newer rows.
     drainPendingUpsertsAtBoot().catch(e => console.error('[todo] boot drain of the pending-write queue failed:', e))
+    // W77-F1 fix2: settings/initFromDb MUST settle BEFORE category/init — category/init's
+    // mergeableLsTombstones reads rootState.settings.recycleBinAutoDeleteDays, and dispatched
+    // fire-and-forget it used to read the PRE-sync default (30d): on a freshly synced machine
+    // a "never purge" (0) setting arrived only after the tombstone merge had already dropped
+    // older-than-30d rows from memory. Await-safe: initFromDb handles its own DB-read failure
+    // internally (warn + leave both sides untouched) and rethrows nothing on that path; the
+    // try/catch keeps an unexpected throw from aborting the whole boot chain (old semantics).
+    try { await store.dispatch('settings/initFromDb'); bootMark('settings initFromDb') } catch (e) { console.warn('[main] settings/initFromDb failed (continuing with current settings state):', e && e.stack || e) }
     await store.dispatch('category/init') // Categories unified into SQLite (CLI and UI share one source; auto-migrates localStorage on first run)
     bootMark('category/init')
     try { await store.dispatch('projectV2/refresh') } catch (e) { console.error('[ProjectV2] read failed, legacy data stays untouched:', e) }
     // Primary-data mirror restore: backfill settings/habits/tomato records from the DB archive when it is newer than LS (no more loss when LS is cleared)
-    store.dispatch('settings/initFromDb').catch(() => {})
+    // (settings/initFromDb moved ABOVE category/init — W77-F1 fix2, tombstone merge needs the synced purge setting first)
     store.dispatch('auth/initGamification').catch(e => console.warn('[auth] gamification init failed:', e)) // Y10: fold synced gamification deltas into the LS totals
     store.dispatch('habits/initFromDb').catch(() => {})
     store.dispatch('tomato/initFromDb').catch(() => {})

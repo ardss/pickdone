@@ -206,11 +206,24 @@ function pruneSupersededTombstones (tombstones, inboundIds, inboundSavedAt) {
 export const mergeMomentTombstones = mergeHabitTombstones
 export const applyMomentTombstones = applyHabitTombstones
 
+/** W77-F1 fix4 (LOW-M): downgrade-drown latch. readLs refuses a future-schema blob (returns null →
+ *  empty defaults) but persist used to have no schema floor — a future blob + one local edit erased
+ *  the future-version data from LS AND the durable DB meta row (the exact downgrade-drown shape the
+ *  replaceAll W8 guard blocks at the restore boundary). Once a foreign future blob is seen this
+ *  session, every persist refuses until the upgraded app version consumes the blob. */
+let _futureBlobLatched = false
+export function habitsFutureBlobLatched () { return _futureBlobLatched }
+/** Test seam: the latch is one-way by design; tests need to reset it between cases. */
+export function _resetFutureBlobLatch () { _futureBlobLatched = false }
+
 function readLs () {
   try {
     const d = JSON.parse(localStorage.getItem(LS_KEY))
-    // Format-version tolerance: old unstamped data treated as v1 (behavior unchanged)
-    if (d && Array.isArray(d.habits) && (d.schemaV || 1) <= SCHEMA_V) { normalizeHabitRecords(d.habits); return d }
+    if (d && Array.isArray(d.habits)) {
+      // Format-version tolerance: old unstamped data treated as v1 (behavior unchanged)
+      if ((d.schemaV || 1) > SCHEMA_V) { _futureBlobLatched = true; return null }
+      normalizeHabitRecords(d.habits); return d
+    }
   } catch {}
   return null
 }
@@ -241,6 +254,13 @@ import { localDayKey } from '../../../shared/date-key.mjs'
 /** Dual write: localStorage (synchronous fallback) + main DB meta table (source of truth, included in auto backup).
  *  Aux windows: LS write + relay ping only — the main window's storage listener persists to the DB on their behalf. */
 function persist (state) {
+  // W77-F1 fix4: refuse while a future-schema blob is latched — writing now would replace the
+  // foreign blob in LS and (main window) mirror that replacement into the DB meta row, erasing
+  // data this older version cannot even read. Loud, not silent.
+  if (_futureBlobLatched) {
+    console.error('[habits] persist REFUSED: a future-schema habits blob was seen in localStorage this session — writing would drown newer-version data (upgrade the app to consume it)')
+    return
+  }
   // [F3 fix] the blob now carries the deletion tombstones (additive field — old readers/blobs
   // without it behave unchanged)
   const blob = { schemaV: SCHEMA_V, habits: state.habits, moments: state.moments || [], savedAt: Date.now(), deleted: state.deleted || [], deletedMoments: state.deletedMoments || [] }

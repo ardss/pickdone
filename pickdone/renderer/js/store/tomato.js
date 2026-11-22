@@ -224,10 +224,20 @@ function loadState (voidExpired = true) {
       // Only at process startup: an expired in-progress phase is voided outright (no retroactive tomato), preventing "focused last night, free tomato this morning".
       // Cross-window sync (voidExpired=false) must not void — otherwise it would race ahead of the shared tick and silently zero out a focus that should be recorded
       if (voidExpired) {
-        if (merged.status === 'startTomatoTime' && Date.now() - merged.startedAt >= merged.tomatoTime * 60000) {
+        // W77-F1 fix3 (M-LOW): the elapsed comparison used to run against the CURRENT tomatoTime /
+        // restTime setting — lowering 25→5 mid-focus and restarting voided a real 10-minute focus
+        // with NO ledger row, while the same state without a restart booked its measured minutes
+        // (the ledger's measured caliber). The planned duration is now stamped at phase start
+        // (startFocus stamps _plannedFocusMin, completeFocus's rest flip stamps _plannedRestMin)
+        // and the void compares against the phase's own stamp; legacy blobs without the stamp fall
+        // back to the live setting (old behavior). The overnight-stale (>=24h) void above is
+        // untouched and still voids every stale phase regardless of duration.
+        const plannedFocusMin = Number(merged._plannedFocusMin) > 0 ? Number(merged._plannedFocusMin) : merged.tomatoTime
+        const plannedRestMin = Number(merged._plannedRestMin) > 0 ? Number(merged._plannedRestMin) : merged.restTime
+        if (merged.status === 'startTomatoTime' && Date.now() - merged.startedAt >= plannedFocusMin * 60000) {
           merged.status = 'default'; merged.startedAt = 0
         }
-        if (merged.status === 'startRestTime' && Date.now() - merged.startedAt >= merged.restTime * 60000) {
+        if (merged.status === 'startRestTime' && Date.now() - merged.startedAt >= plannedRestMin * 60000) {
           merged.status = 'default'; merged.startedAt = 0
         }
       }
@@ -544,7 +554,9 @@ export default {
         console.info('[tomato] startFocus aborted: the shared mirror already shows a running phase in another window (startedAt ' + fresh.startedAt + ')')
         return
       }
-      commit('patch', { status: 'startTomatoTime', startedAt: Date.now(), remainSec: state.tomatoTime * 60 })
+      // _plannedFocusMin (W77-F1 fix3): stamp the phase's own planned duration so the startup
+      // voidExpired check judges against what was planned when THIS phase started, not the live setting
+      commit('patch', { status: 'startTomatoTime', startedAt: Date.now(), remainSec: state.tomatoTime * 60, _plannedFocusMin: state.tomatoTime })
       reportRunningTransition('start', state) // TQ-1: durable row (main + float windows both report)
       announceCrossDevice(this, 'running')
     },
@@ -562,6 +574,12 @@ export default {
           return
         }
       }
+      // W77-F1 fix5 (LOW): nothing was running here AND the shared mirror showed no running phase —
+      // giveUp on an idle/default window used to fall through to the bottom line and still emit
+      // reportRunningTransition('clear') + announceCrossDevice('idle') for a phase this window never
+      // saw running, clearing a durable running-session row / peer chip it does not own. Idle means
+      // nothing to give up: return without any write or announce.
+      if (s.status === 'default') return
       const running = s.status === 'startTomatoTime' && s.startedAt
       // Cross-window claim: when the user clicks "give up" at the exact expiry moment while the shared tick is completing, only the side that claimed first records (prevents succeed+abandon double records for the same focus)
       const claim = running && record
@@ -576,10 +594,26 @@ export default {
       }
       const releaseClaim = () => releasePhaseClaim(claim)
       if (s.status === 'startRestTime' && s.startedAt) {
+        // W77-F1 fix1 (MEDIUM): the rest abandon path used to settle unclaimed — the claim below was
+        // `{}` unconditionally on this branch (only finishRest claimed 'startRestTime'), so a float
+        // tick's finishRest and this giveUp could both settle the same row (double-settle) and both
+        // transition over a rest the other side already cancelled, last-writer-wins on restDuration.
+        // Claim the rest phase first (same CAS as finishRest); on claim loss another window already
+        // finished/cancelled the rest — follow the shared state exactly like the focus branch above.
+        const restClaim = await claimPhase('startRestTime', s.startedAt)
+        if (!restClaim) {
+          const fresh = loadState(false)
+          commit('patch', { status: fresh.status, startedAt: fresh.startedAt, remainSec: fresh.remainSec })
+          return
+        }
         // F2-P3: abandoning the rest settles the just-booked row's restDuration to the MEASURED
         // value (completeFocus booked the planned restTime; same caliber as the measured-focus
         // bookkeeping below), then the flow falls through to the normal default/idle write.
-        settleRestDuration(commit, s, s.startedAt)
+        // Release-on-failure parity with finishRest: a settle throw must not leak the claim, or
+        // the phase wedges with no retry possible.
+        try {
+          settleRestDuration(commit, s, s.startedAt)
+        } catch (e) { releasePhaseClaim(restClaim); throw e }
       }
       if (running && record) {
         // Measured duration, not the current setting (unified with completeFocus): a mid-focus
@@ -697,7 +731,7 @@ export default {
         dispatch('todo/writeCriticalBackup', null, { root: true })
         try { new Audio(confirmUrl(rootState.settings.completeSound)).play().catch(() => {}) } catch (e) { /* empty */ }
         if (s.enableNotification !== false) { try { window.todoAPI.notification({ title: tt('statsA.core.tomatoDoneTitle'), body: tt('statsA.core.tomatoDoneBody', { n: focusMin }) }) } catch (e) { /* locked screen rejects the channel — fire-and-forget */ } }
-        commit('patch', { status: 'startRestTime', startedAt: Date.now(), remainSec: s.restTime * 60, _countDate: dayjs().format(FMT.date), _pendingRestRowId: focusTomatoId })
+        commit('patch', { status: 'startRestTime', startedAt: Date.now(), remainSec: s.restTime * 60, _countDate: dayjs().format(FMT.date), _pendingRestRowId: focusTomatoId, _plannedRestMin: s.restTime })
         // TQ-1: the focus phase completed; the durable row now tracks the rest phase (also a
         // running phase for the quit confirm; rest itself is never a ledger asset).
         reportRunningTransition('start', s)
