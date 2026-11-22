@@ -5,7 +5,6 @@ const path = require('path')
 const i18nM = require('./i18n')
 const fs = require('fs')
 const crypto = require('crypto')
-const LIMITS = require('../../shared/limits.mjs') // focus-duration clamp constants (single source, audit item 4); require(esm) — Node >= 22.12
 const { normalizeContent, rowToTodo, todoToRow, setSyncAuthor, selfSyncAuthor, matchTodoKeywordTerms, matchTodoKeyword, keywordLimitWindow } = require('./db/rows')
 // snowDedup key-cap (R5 P3): past the cap, older-than-30d entries are pruned (see bumpSnow).
 // electron-log only exists inside the packaged App; the standalone CLI (extraResources bundle) has no // node_modules/electron-log, so fall back to a no-op logger instead of crashing at require time
@@ -68,64 +67,12 @@ function migratePlainToEncrypted (dir, file, key) {
     dir, file, key)
 }
 
-// ===== W72-F2 (2026-11-21): todos.db.plain-bak retention =====
-// migratePlainToEncrypted keeps the plaintext pre-migration snapshot as todos.db.plain-bak
-// forever. For folders that sync userData (LAN/relay/cloud drives), that file nullifies the
-// at-rest encryption for the WHOLE library: the plaintext copy travels with the encrypted one.
-// Retention policy (deliberate, documented here):
-//   - The plaintext snapshot is a disaster-recovery asset ONLY until one fully-successful
-//     encrypted boot has proven the encrypted library readable. That boot stamps a durable
-//     marker in the (now-encrypted) meta table: 'enc.plainBakMigratedAt'.
-//   - A GRACE WINDOW of 30 days is measured from that stamp, so a user who boots once after
-//     migration and then stays away for months still finds the snapshot if they come back to
-//     a broken encrypted library. Config-driven escape hatch: PICKDONE_PLAINBAK_GRACE_MS env
-//     (>= 0), test seam __setPlainBakGraceForTests.
-//   - Purge NEVER runs on a boot where init did not reach the very end of initInner: a failed
-//     open / decrypt probe / schema run means the previous boot's recovery chain is still
-//     relevant, so the snapshot must survive (and the stamp must not have been written yet —
-//     it is only written by this same end-of-init call).
-//   - A poisoned (non-numeric) marker keeps the snapshot: fail-safe over fail-destruktiv.
-//   - Per-file purge failures (EPERM/AV hold) are best-effort; the marker stays so the sweep
-//     retries on the next successful boot.
-const PLAINBAK_MARKER_KEY = 'enc.plainBakMigratedAt'
-const PLAINBAK_DEFAULT_GRACE_MS = 30 * 24 * 60 * 60 * 1000
-let plainBakGraceMsOverride = null
-/** Test-only grace override (W72-F2): never set in production. */
-function __setPlainBakGraceForTests (ms) {
-  const n = Number(ms)
-  plainBakGraceMsOverride = Number.isFinite(n) && n >= 0 ? n : null
-}
-function plainBakGraceMs () {
-  if (plainBakGraceMsOverride != null) return plainBakGraceMsOverride
-  const env = Number(process.env.PICKDONE_PLAINBAK_GRACE_MS)
-  if (Number.isFinite(env) && env >= 0) return env
-  return PLAINBAK_DEFAULT_GRACE_MS
-}
-/** Called ONCE at the end of a fully successful initInner (encrypted library open, probe,
- *  pragmas and schema all healthy). No-op when no snapshot exists (fresh installs never make one). */
-function maybeRetirePlainBak (file, now = Date.now()) {
-  const bak = file + '.plain-bak'
-  try {
-    if (!fs.existsSync(bak)) return
-    let raw = null
-    try { raw = db.prepare('SELECT value FROM meta WHERE key = ?').get(PLAINBAK_MARKER_KEY) } catch { return }
-    if (!raw || !raw.value) {
-      // First fully-successful encrypted boot after the migration: arm the grace clock here,
-      // NOT inside migratePlainToEncrypted — if THIS boot later fails recovery, the snapshot
-      // must survive and no stamp must exist.
-      db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(PLAINBAK_MARKER_KEY, String(now))
-      log.info('[TodoDB] plain-bak retention armed: plaintext pre-migration snapshot kept for the grace window (' + Math.round(plainBakGraceMs() / 86400000) + 'd) before purge')
-      return
-    }
-    const stampedAt = Number(raw.value)
-    if (!Number.isFinite(stampedAt)) { log.warn('[TodoDB] plain-bak retention marker poisoned — snapshot kept (fail-safe)'); return }
-    if (now - stampedAt < plainBakGraceMs()) return
-    for (const f of [bak, bak + '-wal', bak + '-shm']) {
-      try { fs.rmSync(f, { force: true }) } catch (e) { log.warn('[TodoDB] plain-bak purge failed for ' + path.basename(f) + ' (retried next successful boot):', e && (e.message || e)) }
-    }
-    log.info('[TodoDB] plain-bak grace expired — plaintext pre-migration snapshot purged (at-rest encryption now covers the whole folder)')
-  } catch (e) { log.warn('[TodoDB] plain-bak retirement check failed (snapshot kept):', e && (e.message || e)) }
-}
+// W72-F2 (2026-11-21): todos.db.plain-bak retention moved verbatim to db/plain-bak.cjs
+// (structure-size ratchet); the factory binds the live handle + logger so arm/purge always
+// hit the current db (close/re-init safe).
+const plainBak = require('./db/plain-bak.cjs')({ getDb: () => db, log })
+const maybeRetirePlainBak = plainBak.maybeRetirePlainBak
+const __setPlainBakGraceForTests = plainBak.__setPlainBakGraceForTests
 
 /** Test-only migration failure injection (C12, 2026-09-24): never set in production. */
 let migrateFailHook = null
@@ -524,6 +471,17 @@ const tomatoOps = require('./db/tomato-ops')
 // tombstone pointers so a peer holding the chips live learns they died instead of LWW-resurrecting
 // ghost chips of purged todos. Overwritten by every purge call; empty when no purge ran.
 let purgeChipsScratch = []
+// Focus-ledger bump op (OPS.bumpSnow) moved verbatim to db/bump-snow.cjs (structure-size
+// ratchet); stmts is a stable object reference, db is read live per call.
+const bumpSnowOp = require('./db/bump-snow.cjs')({ getDb: () => db, stmts, selfSyncAuthor, pruneSnowDedupPastCap })
+// Cascade purges moved verbatim to db/purge-ops.cjs (structure-size ratchet); setPurgeChips
+// feeds the B9 oplog-expansion scratch above.
+const purgeOps = require('./db/purge-ops.cjs')({
+  getDb: () => db,
+  deleteSnowDedupKeysFor, deleteChipsSnapshotKeysFor, deleteEstimateKeysFor,
+  pruneFiredReminderKeysFor: (...a) => makeBulkOps.pruneFiredReminderKeysFor(...a),
+  setPurgeChips: ids => { purgeChipsScratch = ids }
+})
 const OPS = {
   upsert: t => { assertHasTaskId(t); stmts.upsert.run(todoToRow(t)); return true },
   upsertMany: list => { if (!Array.isArray(list)) throw new Error('[TodoDB] upsertMany: list must be an array, got ' + typeof list); list.forEach(assertHasTaskId); stmts.upsertMany(list.map(todoToRow)); return true },
@@ -555,52 +513,10 @@ const OPS = {
     tr(rows)
     return true
   },
-  bumpSnow: ({ taskId, minutes, dedupKey } = {}) => {
-    // W7-R (2026-10-23): a dedupKey prefixed undo: is the renderer succeed->false compensation
-    // (the exact reverse of a prior credit). It takes a NEGATIVE-only clamp mirrored on the
-    // credit-side FOCUS_MAX cap; an undo: key can never credit (positive clamps to 0). Every
-    // other caller keeps the original positive-only clamp (the renderer, incl. the float window,
-    // must not tamper with the focus ledger; a single focus session capped at 600 minutes).
-    const undoRollback = typeof dedupKey === 'string' && dedupKey.startsWith('undo:')
-    const m = undoRollback
-      ? Math.max(-LIMITS.FOCUS_MAX_MINUTES, Math.min(0, Math.floor(Number(minutes) || 0)))
-      : Math.max(0, Math.min(LIMITS.FOCUS_MAX_MINUTES, Math.floor(Number(minutes) || 0)))
-    // P3 2026-10-09: m===0 is a zero-content no-op (the old path still touched updatedAt/status/oplog/sync) — short-circuit before any row touch.
-    if (m === 0) return { ok: true, minutes: 0 }
-    // P1 2026-09-20 idempotency contract: the renderer replays bumpSnow on an AMBIGUOUS failure
-    // (timeout / IPC drop where the write may or may not have landed); without a dedup fence the
-    // replay re-runs the blind `+=` and double-credits the ledger. Optional `dedupKey` installs a
-    // once-guard under `snowDedup:<taskId>:<dedupKey>` — check + increment + stamp run in ONE
-    // transaction, so the first call credits and stamps, any later call with the same key returns
-    // { ok:true, minutes:0, deduped:true }. Keys are stamped with creation time; past
-    // SNOW_DEDUP_CAP keys, entries older than SNOW_DEDUP_MAX_AGE_MS are pruned (replay protection
-    // only needs recent keys). Callers that send no dedupKey keep the legacy non-idempotent behavior.
-    if (dedupKey != null && dedupKey !== '') {
-      const key = `snowDedup:${taskId}:${dedupKey}`
-      const tr = db.transaction(() => {
-        if (stmts.getMeta.get(key)) return { ok: true, minutes: 0, deduped: true }
-        const r0 = stmts.bumpSnow.run({ taskId, minutes: m, now: Date.now(), author: selfSyncAuthor() })
-        if (r0.changes === 0) {
-          const row = stmts.getById.get(taskId)
-          return { ok: false, reason: row ? 'deleted' : 'missing' }
-        }
-        stmts.setMeta.run(key, String(Date.now()))
-        return { ok: true, minutes: m }
-      })
-      const out = tr()
-      // Prune outside the bump transaction (best-effort, never fails the bump); lives in
-      // db-meta-gc.cjs with the other snowDedup key-family helpers.
-      try { pruneSnowDedupPastCap() } catch { /* best-effort */ }
-      return out
-    }
-    const r = stmts.bumpSnow.run({ taskId, minutes: m, now: Date.now(), author: selfSyncAuthor() })
-    // Structured result: changes=0 used to collapse "missing" and "soft-deleted" into a bare false, so callers silently dropped focus credit; name the reason
-    if (r.changes === 0) {
-      const row = stmts.getById.get(taskId)
-      return { ok: false, reason: row ? 'deleted' : 'missing' }
-    }
-    return { ok: true, minutes: m }
-  },
+  // Source-shape contract (arch-bus-hardening R2 test): bumpSnow keeps the { taskId, minutes,
+  // dedupKey } destructuring signature and stamps updatedAt inside db/bump-snow.cjs — the bus
+  // may stamp the payload, but the payload's age field is not part of the write surface.
+  bumpSnow: ({ taskId, minutes, dedupKey } = {}) => bumpSnowOp({ taskId, minutes, dedupKey }),
   getById: id => rowToTodo(stmts.getById.get(id)),
   getAll: ({ deleted = null } = {}) => {
     if (deleted === null || deleted === undefined) return db.prepare('SELECT * FROM todos').all().map(rowToTodo)
@@ -651,37 +567,8 @@ const OPS = {
   // P3 2026-09-17: recycle-bin rows are logically gone — counting them made the onboarding
   // "is this a fresh library" check false-positive on a library whose only rows were deleted ones.
   countAll: () => db.prepare('SELECT COUNT(*) n FROM todos WHERE deleted = 0').get().n,
-  purgeRecycleBin: () => {
-    // Cascade: recycle-bin plan chips die too; both deletes packaged in a transaction (2026-09-05 P1:
-    // a mid-crash would leave ghost rows). Returns purged ids for the oplog's per-id tombstone pointers.
-    let ids = []
-    const tr = db.transaction(() => {
-      ids = db.prepare('SELECT id FROM todos WHERE deleted = 1').all().map(r => r.id)
-      // B9: capture doomed chip ids BEFORE the delete — oplog expansion runs post-op when rows are gone.
-      purgeChipsScratch = db.prepare('SELECT id FROM plan_chips WHERE taskId IN (SELECT id FROM todos WHERE deleted = 1)').all().map(r => r.id)
-      db.prepare('DELETE FROM plan_chips WHERE taskId IN (SELECT id FROM todos WHERE deleted = 1)').run()
-      // main-ipc-3 / D10: dedup fences, snapshot meta and estimate meta all die with the rows
-      deleteSnowDedupKeysFor(ids); deleteChipsSnapshotKeysFor(ids); deleteEstimateKeysFor(ids)
-      db.prepare('DELETE FROM todos WHERE deleted = 1').run()
-    }); tr()
-    // W45-F2 (P3): prune AFTER commit — an in-transaction prune survived rollback (LRU erased → reminders re-fired).
-    if (ids.length) makeBulkOps.pruneFiredReminderKeysFor(ids) // D22 (helper in db-bulk-ops.js)
-    return ids
-  },
-  // purgeSeedTodos: cascade contract identical to hardDelete/purgeRecycleBin, transactional; returns purged ids.
-  purgeSeedTodos: () => {
-    let ids = []
-    const tr = db.transaction(() => {
-      ids = db.prepare("SELECT id FROM todos WHERE substr(id, 1, 5) = 'seed_'").all().map(r => r.id)
-      purgeChipsScratch = db.prepare("SELECT id FROM plan_chips WHERE taskId IN (SELECT id FROM todos WHERE substr(id, 1, 5) = 'seed_')").all().map(r => r.id) // B9: see purgeRecycleBin
-      db.prepare("DELETE FROM plan_chips WHERE taskId IN (SELECT id FROM todos WHERE substr(id, 1, 5) = 'seed_')").run()
-      // main-ipc-3 / D10: dedup fences, snapshot meta and estimate meta all die with the rows
-      deleteSnowDedupKeysFor(ids); deleteChipsSnapshotKeysFor(ids); deleteEstimateKeysFor(ids)
-      db.prepare("DELETE FROM todos WHERE substr(id, 1, 5) = 'seed_'").run()
-    }); tr()
-    if (ids.length) makeBulkOps.pruneFiredReminderKeysFor(ids) // D22 + W45-F2 (P3): post-commit prune, rollback-safe like purgeRecycleBin
-    return ids
-  },
+  purgeRecycleBin: purgeOps.purgeRecycleBin,
+  purgeSeedTodos: purgeOps.purgeSeedTodos,
   // B9: oplog-side access to the LAST purge's doomed chip ids (see purgeChipsScratch). Read
   // inside oplogEntriesFor immediately after a purge op — the same synchronous call().
   getPurgeChipsScratch: () => purgeChipsScratch,
