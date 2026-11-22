@@ -31,7 +31,7 @@ test('d10: computeMetaGc GCs projectStatus/projectCategoryFlag of purged categor
     'repeatRule:r1',                   // live: kept
     'tomatoEstimateState:t1',          // live: kept
   ]
-  const dead = shared.computeMetaGc(keys, cats, todos)
+  const dead = shared.computeMetaGc(keys, cats, todos, { now: Date.now(), metaStamps: { 'projectCategoryFlag:cat-dead': Date.now() - 25 * 3600000, 'projectDeadline:cat-dead': Date.now() - 25 * 3600000, 'projectStatus:cat-dead': Date.now() - 25 * 3600000 } }) // W59 F2: aged-out stamps — sync-family dead-picks are grace-gated now (fail-closed skip without stamps)
   assert.deepEqual(dead.sort(), [
     'catProjectMetaBak.pending.abc',
     'catProjectMetaBak.pending.xyz',

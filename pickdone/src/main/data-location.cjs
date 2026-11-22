@@ -28,14 +28,18 @@ function bootRedirectPath () {
 }
 
 /** Read the boot redirect. Returns the dir ONLY when: valid JSON, userDataDir is an absolute
- *  path, and the directory exists on disk. Anything else (missing file, corrupt JSON, relative
- *  path, vanished dir) → null, so a broken boot file can never brick the app. */
+ *  path, and the DIRECTORY exists on disk. Anything else (missing file, corrupt JSON, relative
+ *  path, vanished dir, a plain FILE at the path) → null, so a broken boot file can never brick
+ *  the app. */
 function readBootRedirect () {
   try {
     const j = JSON.parse(fs.readFileSync(bootRedirectPath(), 'utf8'))
     const d = j && j.userDataDir
-    if (typeof d === 'string' && d && path.isAbsolute(d) && fs.existsSync(d)) return d
-  } catch (e) { /* missing / unreadable / bad JSON → no redirect */ }
+    // W45-F2 (P3): existsSync alone let a plain FILE pass — app.setPath('userData', <a file>)
+    // then bricked every startup with ENOTDIR. statSync().isDirectory() mirrors the write
+    // side's validateTarget gate.
+    if (typeof d === 'string' && d && path.isAbsolute(d) && fs.existsSync(d) && fs.statSync(d).isDirectory()) return d
+  } catch (e) { /* missing / unreadable / bad JSON / stat race → no redirect */ }
   return null
 }
 
@@ -76,7 +80,12 @@ function requiredFiles (srcDir) {
   }
   for (const d of ['backups', 'files']) {
     const p = path.join(srcDir, d)
-    if (fs.existsSync(p) && fs.statSync(p).isDirectory()) files.push(d)
+    // W55 F2: lstat — a top-level junction/symlink entry must NOT be followed here. A dir link
+    // stays in the migration set (migrateDataInner recreates it as a junction, W32-F3
+    // contract); a dangling or non-dir link is skipped, exactly as the old statSync gate did.
+    let st = null
+    try { st = fs.lstatSync(p) } catch (e) { /* missing */ }
+    if (st && (st.isDirectory() || (st.isSymbolicLink() && symlinkIsDir(p)))) files.push(d)
   }
   return files
 }
@@ -166,8 +175,13 @@ function tick () { return new Promise(resolve => setImmediate(resolve)) }
  *  count which is also readdir/lstat-based). */
 function entryObjectCount (srcDir, name) {
   const p = path.join(srcDir, name)
-  if (!fs.existsSync(p)) return 0
-  const st = fs.lstatSync(p)
+  let st = null
+  try { st = fs.lstatSync(p) } catch (e) { return 0 }
+  // W55 F2: a top-level junction/symlink counts as ONE object on BOTH sides — the copy
+  // recreates a single junction at the target (see migrateDataInner's link branch), so the
+  // denominator must not follow the link while the copy side counts 1 (the old existsSync/
+  // lstat mismatch drove done past total for linked dirs).
+  if (st.isSymbolicLink()) return 1
   return st.isDirectory() ? countFsObjects(p) : 1
 }
 
@@ -195,13 +209,42 @@ function normalizeLinkTarget (linkPath, rawTarget) {
 function findFileSymlinks (dir) {
   const out = []
   const walk = d => {
-    let entries
-    try { entries = fs.readdirSync(d, { withFileTypes: true }) } catch (e) { return }
-    for (const entry of entries) {
-      const p = path.join(d, entry.name)
-      if (entry.isSymbolicLink()) {
+    let names
+    try { names = fs.readdirSync(d) } catch (e) { return }
+    for (const name of names) {
+      const p = path.join(d, name)
+      // W56 F2: lstat caliber, never Dirent classification - on affected Windows runtimes
+      // libuv scandir reports a junction/reparse Dirent as a DIRECTORY (isDirectory() true,
+      // isSymbolicLink() false), so the old dirent walk recursed INTO nested directory links
+      // (scanning foreign volumes past the contract boundary) and misfiled the link itself.
+      // lstat always tells a link from a real dir, at every depth.
+      let st = null
+      try { st = fs.lstatSync(p) } catch (e) { continue }
+      if (st.isSymbolicLink()) {
         if (!symlinkIsDir(p)) out.push(p + ' -> ' + (() => { try { return fs.readlinkSync(p) } catch (e) { return '?' } })())
-      } else if (entry.isDirectory()) walk(p)
+      } else if (st.isDirectory()) walk(p)
+    }
+  }
+  walk(dir)
+  return out
+}
+
+/** W56 F2: relative paths of every NESTED directory link under dir (root excluded) - the
+ *  verification channel requires each of them to exist as a recreated dir link at the target
+ *  (same junction contract as the W55 F2 top-level check; the tree compare counts each link
+ *  as ONE object on both sides, so this adds an explicit, diagnostic failure surface). */
+function findDirLinks (dir) {
+  const out = []
+  const walk = d => {
+    let names
+    try { names = fs.readdirSync(d) } catch (e) { return }
+    for (const name of names) {
+      const q = path.join(d, name)
+      let st = null
+      try { st = fs.lstatSync(q) } catch (e) { continue }
+      if (st.isSymbolicLink()) {
+        if (symlinkIsDir(q)) out.push(path.relative(dir, q))
+      } else if (st.isDirectory()) walk(q)
     }
   }
   walk(dir)
@@ -210,17 +253,23 @@ function findFileSymlinks (dir) {
 
 async function copyDirRecursive (src, dest, onFile, counter) {
   fs.mkdirSync(dest, { recursive: true })
-  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    const s = path.join(src, entry.name)
-    const d = path.join(dest, entry.name)
-    if (entry.isSymbolicLink()) {
+  for (const name of fs.readdirSync(src)) {
+    const s = path.join(src, name)
+    const d = path.join(dest, name)
+    // W56 F2: lstat caliber (see findFileSymlinks) - a misreporting Dirent used to route a
+    // NESTED directory link down the isDirectory() branch and materialize the whole linked
+    // tree into the target (W32-F3 junction-contract violation). lstat restores the link
+    // branch at every depth: recreate ONE junction, count ONE object, never traverse.
+    let st = null
+    try { st = fs.lstatSync(s) } catch (e) { throw new Error('refusing to copy an unreadable entry: ' + s) }
+    if (st.isSymbolicLink()) {
       if (!symlinkIsDir(s)) throw new Error('refusing to copy a file symlink: ' + s + ' -> ' + (() => { try { return fs.readlinkSync(s) } catch (e) { return '?' } })())
       // directory link: recreate as a junction (absolute target, no admin rights needed on Windows)
       fs.symlinkSync(normalizeLinkTarget(s, fs.readlinkSync(s)), d, 'junction')
       counter.n++
       continue
     }
-    if (entry.isDirectory()) await copyDirRecursive(s, d, onFile, counter)
+    if (st.isDirectory()) await copyDirRecursive(s, d, onFile, counter)
     else {
       fs.copyFileSync(s, d)
       counter.n++
@@ -234,11 +283,24 @@ async function copyDirRecursive (src, dest, onFile, counter) {
 }
 
 function countFsObjects (dir) {
+  // W50 F2 (2026-11-13): count THIS directory too (trailing +1) — copyDirRecursive ends with
+  // `counter.n++ // count the dir itself`, but the denominator here skipped directories, so any
+  // tree with subdirs drove done past total (progress regressions/overrun). Both sides now use
+  // the same counting convention: every directory counts itself exactly once (file entries 1,
+  // directory entries subtree + self), and the top-level dir's self-count mirrors
+  // copyDirRecursive's trailing increment.
   let n = 0
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    n += entry.isDirectory() ? countFsObjects(path.join(dir, entry.name)) : 1
+  for (const name of fs.readdirSync(dir)) {
+    const q = path.join(dir, name)
+    // W56 F2: lstat caliber - a nested link counts ONE (the copy recreates a single
+    // junction there), never its whole linked tree; Dirent on affected Windows runtimes
+    // misreports a junction as a directory, which made source/target counts disagree and
+    // fail verification into a rollback.
+    let st = null
+    try { st = fs.lstatSync(q) } catch (e) { continue }
+    n += st.isSymbolicLink() ? 1 : (st.isDirectory() ? countFsObjects(q) : 1)
   }
-  return n
+  return n + 1
 }
 
 /** Stash the content of target paths the copy is about to OVERWRITE (the switch-back case:
@@ -306,7 +368,12 @@ function readBootRedirectState () {
     d = j && j.userDataDir
   } catch (e) { return { status: 'invalid', dir: null } }
   if (typeof d !== 'string' || !d || !path.isAbsolute(d)) return { status: 'invalid', dir: null }
-  if (!fs.existsSync(d)) return { status: 'missing', dir: d }
+  // W45-F2 (P3): stat (not bare existsSync) — a plain file at the configured path is an invalid
+  // target, not an ok one (same ENOTDIR brick as readBootRedirect; symmetric with the write side).
+  let st = null
+  try { st = fs.statSync(d) } catch (e) { /* vanished or unreadable → missing */ }
+  if (!st) return { status: 'missing', dir: d }
+  if (!st.isDirectory()) return { status: 'invalid', dir: d }
   return { status: 'ok', dir: d }
 }
 
@@ -357,6 +424,13 @@ async function migrateDataInner (srcDir, targetDir, opts = {}) {
   try { dbIdentityBefore = statIdentity(dbSrc) } catch (e) {
     return { ok: false, error: 'source todos.db is missing' }
   }
+  // W70 F2 (2026-11-20): remember the sidecar sizes so the post-copy probe can tell "appeared"
+  // from "grew" — a WAL-mode writer that opened mid-copy appends to -wal WITHOUT changing the
+  // main db's size/mtime, which is exactly the hole in defense #2 below.
+  const sideState = side => {
+    try { const st = fs.statSync(path.join(srcDir, 'todos.db' + side)); return st.size } catch { return -1 } // -1 = absent
+  }
+  const sideSizesBefore = { '-wal': sideState('-wal'), '-shm': sideState('-shm') }
   const v = validateTarget(targetDir, srcDir, opts)
   if (!v.ok) return { ok: false, error: v.reason }
   const t = v.target
@@ -367,7 +441,15 @@ async function migrateDataInner (srcDir, targetDir, opts = {}) {
   // retry) or, worse, silently duplicate the link's content in violation of the rollback contract.
   const symlinkConflicts = []
   for (const name of names) {
-    if (name === 'backups' || name === 'files') symlinkConflicts.push(...findFileSymlinks(path.join(srcDir, name)))
+    if (name === 'backups' || name === 'files') {
+      // W55 F2: a top-level DIRECTORY link is migrated as a link (single junction, nothing
+      // inside is copied) — the pre-scan must not traverse through it either (walking into one
+      // could scan a foreign volume and report "conflicts" for links the copy never touches).
+      let lst = null
+      try { lst = fs.lstatSync(path.join(srcDir, name)) } catch (e) { /* gone */ }
+      if (lst && lst.isSymbolicLink()) continue
+      symlinkConflicts.push(...findFileSymlinks(path.join(srcDir, name)))
+    }
   }
   if (symlinkConflicts.length) {
     return { ok: false, conflicts: symlinkConflicts, error: 'source contains file symlinks that cannot be migrated safely (remove or materialize them first): ' + symlinkConflicts.join('; ') }
@@ -385,21 +467,75 @@ async function migrateDataInner (srcDir, targetDir, opts = {}) {
     for (const name of names) {
       const s = path.join(srcDir, name)
       const d = path.join(t, name)
+      // W55 F2: a top-level junction/symlink entry is recreated AS A LINK (W32-F3 junction
+      // contract) — copyDirRecursive used to receive the link path and readdirSync FOLLOWED it,
+      // materializing the whole linked tree into the target (rollback-contract violation: the
+      // cleanup could no longer distinguish this migration's writes, and the progress
+      // denominator counted 1 while the copy walked the entire tree).
+      let lst = null
+      try { lst = fs.lstatSync(s) } catch (e) { /* missing: requiredFiles already skipped it */ }
+      if (lst && lst.isSymbolicLink()) {
+        if (!symlinkIsDir(s)) throw new Error('refusing to migrate a top-level file symlink: ' + s + ' -> ' + (() => { try { return fs.readlinkSync(s) } catch (e) { return '?' } })())
+        fs.symlinkSync(normalizeLinkTarget(s, fs.readlinkSync(s)), d, 'junction')
+        counter.n++ // one object on both sides — matches entryObjectCount's link branch
+        written.push(d)
+        continue
+      }
       if (name === 'backups' || name === 'files') { written.push(d); await copyDirRecursive(s, d, n => report({ phase: 'copy', done: n, total }), counter) }
-      else { fs.copyFileSync(s, d); counter.n++; written.push(d); if (counter.n % YIELD_EVERY === 0) await tick() }
+      // W58 F2 (P3): push BEFORE copy (same order as the dir branch above) — a copyFileSync that
+      // dies mid-write (ENOSPC, AV lock) leaves a HALF-WRITTEN target file; pushing after the
+      // copy meant it was absent from `written`, so the catch's rollback rm could never remove
+      // it: byte-level rollback contract violated, and the leftover file made the next retry
+      // fail validateTarget. Rollback rmSync(force) handles the partial file fine.
+      else { written.push(d); fs.copyFileSync(s, d); counter.n++; if (counter.n % YIELD_EVERY === 0) await tick() }
     }
     report({ phase: 'copy', done: total, total })
     // Torn-DB defense #2: the source db's stat identity must be IDENTICAL before/after the copy —
     // a change mid-flight means a concurrent writer advanced it while we snapshotted it.
     if (statIdentity(dbSrc) !== dbIdentityBefore) throw new Error('source database changed during the copy (concurrent writer)')
+    // Torn-DB defense #2b (W70 F2, 2026-11-20): re-run the non-empty -wal/-shm probe. Defense #1
+    // only ran BEFORE the copy and defense #2 only stats the MAIN db — a WAL-mode writer that
+    // opened mid-copy appends committed pages to a fresh -wal/-shm while the main-db stat
+    // identity stays identical, so the target snapshot misses those transactions. Either
+    // sidecar appearing non-empty or GROWING after the copy fails the migration (before the
+    // boot file is published), exactly like the pre-copy probe.
+    for (const side of ['-wal', '-shm']) {
+      const now = sideState(side)
+      if (now > 0 && now > sideSizesBefore[side]) {
+        throw new Error('source database appears to be in use by another process (non-empty todos.db' + side + ' appeared or grew during the copy — concurrent WAL-mode writer)')
+      }
+    }
     // Post-copy verification: db non-empty, key present, dir trees shape-identical.
     report({ phase: 'verify' })
     const dbSt = fs.existsSync(path.join(t, 'todos.db')) ? fs.statSync(path.join(t, 'todos.db')) : null
     if (!dbSt || dbSt.size <= 0) throw new Error('verification failed: target todos.db missing or empty')
     if (!fs.existsSync(path.join(t, 'db.key'))) throw new Error('verification failed: target db.key missing')
     for (const d of ['backups', 'files']) {
-      if (fs.existsSync(path.join(srcDir, d)) &&
-          countFsObjects(path.join(srcDir, d)) !== countFsObjects(path.join(t, d))) {
+      const sp = path.join(srcDir, d)
+      // W55 F2: a top-level link verifies as a link — the target must hold a resolvable dir
+      // link (the recreated junction); a tree-shape compare would FOLLOW the link on the
+      // source side and fail (or, worse, only pass while materialized).
+      let lst = null
+      try { lst = fs.lstatSync(sp) } catch (e) { /* not in the migration set */ }
+      if (lst && lst.isSymbolicLink()) {
+        const tp = path.join(t, d)
+        let ok = false
+        try { ok = fs.lstatSync(tp).isSymbolicLink() && symlinkIsDir(tp) } catch (e) { ok = false }
+        if (!ok) throw new Error('verification failed: ' + d + ' was not recreated as a directory link (junction) at the target')
+        continue
+      }
+      // W56 F2: nested directory links verify as links (same junction contract as the
+      // top-level check above) - every nested dir link in the source must exist as a
+      // recreated dir link at the target; the compare below counts each link as ONE object
+      // on both sides (lstat caliber), so a materialized link breaks it anyway.
+      for (const rel of findDirLinks(sp)) {
+        const tp = path.join(t, d, rel)
+        let ok = false
+        try { ok = fs.lstatSync(tp).isSymbolicLink() && symlinkIsDir(tp) } catch (e) { ok = false }
+        if (!ok) throw new Error('verification failed: nested dir link ' + d + '/' + rel + ' was not recreated as a junction at the target')
+      }
+      if (fs.existsSync(sp) &&
+          countFsObjects(sp) !== countFsObjects(path.join(t, d))) {
         throw new Error('verification failed: ' + d + ' tree mismatch')
       }
     }

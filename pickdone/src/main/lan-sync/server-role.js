@@ -106,16 +106,27 @@ function createServerRoleHandler(deps) {
               ? Math.min(acked, currentMaxSeq()) // defensive clamp: a lying peer must not skip our fresh rows
               : undefined
             const mine = buildSegments ? buildSegments(pullFrom) : []
-            for (const chunk of packSegmentChunks(mine)) {
-              sendVia(socket, { type: 'segments-chunk', segments: chunk.segments, final: chunk.final })
+            // W39 F2 (P3): the response-pull chunk loop discarded sendVia's boolean delivery
+            // report — a half-dead socket burned the rest of the batch (and the peer's whole
+            // round deadline) streaming frames into the void. Honor the report like this file's
+            // snapshot branch above (:150-155, att-transfer.js shape): stop on the FIRST failed
+            // frame and skip the ack (the success report) — the peer's connection-error handler
+            // surfaces the round promptly.
+            let aborted = false
+            const emit = (m) => {
+              try { return sendVia(socket, m) !== false } catch { return false }
             }
-            sendVia(socket, {
+            for (const chunk of packSegmentChunks(mine)) {
+              if (!emit({ type: 'segments-chunk', segments: chunk.segments, final: chunk.final })) { aborted = true; break }
+            }
+            if (!aborted && !emit({
               type: 'ack', applied: acc.segments, rejected: 0,
               ...(acc.maxSeq > 0 ? { appliedToSeq: acc.maxSeq } : {}),
               ...(acc.flushFailedFrom != null ? { flushFailed: true } : {}),
               oldestSeq: getOldestSeq ? currentOldestSeq() : undefined,
-            })
-            socket._segPush = null // the acked push round is complete; a new push re-accumulates
+            })) aborted = true
+            socket._segPush = null // the push round is complete (or aborted); a new push re-accumulates
+            if (aborted) return
           }
       } else if (msg.type === 'ack') {
         // The peer is acking OUR push: appliedToSeq is OUR seq space (see the segments-chunk
@@ -239,7 +250,18 @@ function createServerRoleHandler(deps) {
         // serveAttachments expects a ONE-ARG send(msg); sendVia is (socket, msg) — adapt
         // the raw socket in (2026-09-19: passing sendVia directly made every att-meta/
         // att-chunk reply throw, so the requester's pull always starved to its deadline).
-        if (serveAttachments) serveAttachments(peer, msg, (m) => sendVia(socket, m))
+        if (serveAttachments) {
+          serveAttachments(peer, msg, (m) => sendVia(socket, m))
+        } else {
+          // W66-F1 (P2): a node with NO wired serveAttachments used to send NOTHING here — the
+          // requester burned its full 120s round deadline EVERY round it had missing files, then
+          // re-requested forever. Mirror the M-5 snapshot-error contract: answer a terminal
+          // att-end {capped:true, reason:'no-server'} so the peer fails fast. It is a CAPABILITY
+          // gap, not data loss — the client-side puller treats capped att-end as batch-terminal
+          // WITHOUT writing the ids into the 24h failed-set.
+          const ids = Array.isArray(msg && msg.ids) ? msg.ids.length : 0
+          try { sendVia(socket, { type: 'att-end', sent: 0, missing: ids, capped: true, reason: 'no-server' }) } catch { /* socket gone */ }
+        }
       }
     } catch (err) {
       try { require('electron-log').warn('[LanSync] server handler failed:', err && err.message) } catch { /* noop */ }

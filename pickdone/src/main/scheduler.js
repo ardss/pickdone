@@ -177,6 +177,52 @@ function pruneFired (taskIds) {
   }
 }
 
+// W35 (P2 2026-11-04): known-instance snapshot for the offset≠0 born-guard. The W34 heuristic
+// (`bornAt = max(createTime, updateTime) <= ts`) was wrong in one direction: ANY edit refreshes
+// updateTime, so a pure description edit AFTER a reminder had come due made a genuinely missed
+// catch-up instance look "just attached" and it was swallowed FOREVER (missed Tue 09:00, edit
+// description Wed 08:00, restart → missed=0). The correct signal is whether this reminder
+// INSTANCE existed at the previous rebuild — not when the task row was last touched. Every
+// successful rebuild persists a snapshot of all live reminder instances (key -> due ts) into a
+// machine-local meta key ('sync.' prefix → isMachineLocalMetaKey skips it on egress AND db-oplog
+// skips it at ring ingress — no sync churn, no command-manifest edit needed). A past, unfired
+// offset≠0 instance is born-past suppressed ONLY when it is NEW in this round's snapshot;
+// instances already present in the previous snapshot catch up normally. The offset===0 channel
+// is untouched (J7 born-past-due exemption). Fallback: when the snapshot key is ABSENT (first
+// run after upgrade / corrupt blob) the W34 timestamp heuristic still decides, so an upgrade
+// can never silently swallow historical missed reminders either way.
+const KNOWN_INSTANCES_META_KEY = 'sync.scheduler.knownReminderInstances'
+const knownInstances = new Map() // `${taskId}:${offset}` -> due ts, snapshot of the last rebuild
+let knownSnapshotPresent = false // meta key existed at the last load (drives heuristic vs snapshot)
+function packKnownEntries (entries) { return JSON.stringify(entries) }
+function parseKnownEntries (raw) {
+  try {
+    const arr = JSON.parse(String(raw || ''))
+    if (Array.isArray(arr)) return arr.filter(p => Array.isArray(p) && p.length === 2).map(([k, ts]) => [String(k), ts])
+  } catch { /* corrupt blob → treated as absent (heuristic fallback) */ }
+  return null
+}
+function loadKnownFromMeta (db) {
+  knownSnapshotPresent = false
+  knownInstances.clear()
+  try {
+    const parsed = parseKnownEntries(db.getMeta(KNOWN_INSTANCES_META_KEY))
+    if (!parsed) return // absent/corrupt: keep the W34 bornAt fallback
+    knownSnapshotPresent = true
+    for (const [k, ts] of parsed) knownInstances.set(k, ts)
+  } catch (e) { log.warn('[Scheduler] known-instance snapshot load failed (bornAt fallback applies):', e && e.message) }
+}
+function persistKnownSnapshot (db, todos) {
+  try {
+    const entries = []
+    for (const t of todos) {
+      if ((!t.reminderTime && !(t.reminderExtra || []).length) || t.complete) continue
+      for (const [offset, ts] of reminderInstances(t)) entries.push([t.taskId + ':' + (offset || 0), ts])
+    }
+    db.setMeta([KNOWN_INSTANCES_META_KEY, packKnownEntries(entries)])
+  } catch (e) { log.warn('[Scheduler] known-instance snapshot persist failed (next rebuild retries):', e && e.message) }
+}
+
 let dingFile = null
 
 function setSoundFile (f) { dingFile = f }
@@ -337,7 +383,16 @@ function scheduleTask (todo, offset, remindTs) {
     // Timer-triggered firings also enter the dedup set: otherwise the next write-triggered reloadAll would re-notify since the reminder satisfies the catch-up window (ts>lastSeen and unrecorded)
     // D22 (P3): the watermark is written only after fire SUCCEEDED (fireImpl !== false) — a failed
     // notification used to be watermarked first and never retried (the catch only logged).
-    else { if (fireImpl(todo, offset) !== false) markFired(key) }
+    else if (fireImpl(todo, offset) !== false) markFired(key)
+    // W46 fix 2 (P3): a RUNTIME fire failure used to be silently swallowed — the D22 comments
+    // (:384/:517-519) promised a retry on "the next reloadAll", but reloadAll early-returns on an
+    // unchanged fingerprint (:467-468), so nothing rebuilt and the reminder was lost for the
+    // session (the catch-up path's earliestFailedTs rollback covers rebuild-time failures only).
+    // Reset the fingerprint so the next reloadAll runs the full catch-up loop: the instance is
+    // past-due, NOT in firedReminders (markFired never ran) and ts > lastSeen (the timer was
+    // scheduled while future), so it re-fires exactly once through the same rollback-protected
+    // catch-up path as a rebuild-time failure.
+    else { lastRebuildFingerprint = null }
   }, Math.min(delay, MAX_TIMEOUT))
   if (h.unref) h.unref() // do not keep the process alive
   jobs.set(key, h)
@@ -424,6 +479,9 @@ function reloadAll (db) {
   jobs.clear()
   // Restore firedReminders from meta (prevents "already-fired reminders being re-fired by the catch-up path after restart")
   loadFiredFromMeta(db)
+  // W35: restore the previous rebuild's known-instance snapshot BEFORE the catch-up loop —
+  // it is the birth signal the offset≠0 born-guard compares against.
+  loadKnownFromMeta(db)
   const now = Date.now()
   if (firstRun) { try { db.setMeta(['reminderLastSeenAt', String(now)]) } catch {} }
   let future = 0
@@ -435,14 +493,28 @@ function reloadAll (db) {
   let earliestFailedTs = Infinity
   for (const t of todos) {
     if ((!t.reminderTime && !(t.reminderExtra || []).length) || t.complete) continue
+    // W34 (P2 2026-11-04): instance birth guard for offset≠0 catch-up eligibility. `ts > lastSeen`
+    // alone cannot tell a genuinely missed reminder (the instance existed before its due moment,
+    // e.g. the app was closed across it) from an offset instance ATTACHED after it had already
+    // come due — e.g. yesterday's watermark, today "tomorrow 09:00, 1 day early": its offset
+    // instant is 09:00 TODAY (past), yet ts > lastSeen, so the old window fired it immediately,
+    // bypassing the never-fire-past semantics scheduleTask documents.
+    // W35 (P2 2026-11-04): the W34 signal (max(createTime, updateTime) <= ts) swallowed genuinely
+    // missed instances after a pure description edit refreshed updateTime past the due moment.
+    // The birth signal is now the known-instance snapshot: an offset≠0 instance is born-past
+    // suppressed only when it is NEW since the previous rebuild's snapshot; an instance the
+    // previous snapshot already knew catches up normally. When the snapshot meta key is absent
+    // (first run after upgrade) the W34 timestamp heuristic still decides.
+    const bornAt = Math.max(Number(t.createTime || 0), Number(t.updateTime || 0))
     for (const [offset, ts] of reminderInstances(t)) {
       const key = t.taskId + ':' + (offset || 0)
+      const offsetKnown = knownSnapshotPresent ? knownInstances.has(key) : bornAt <= ts
       if (ts > now) {
         scheduleTask(t, offset, ts)
         future++
       } else if (firedReminders.has(key)) {
         // fired at runtime or caught up (the set is meta-persisted) — deduped, never re-fired
-      } else if (!firstRun && (ts > lastSeen || (offset === 0 && Number(t.createTime || 0) > lastSeen))) {
+      } else if (!firstRun && ((ts > lastSeen && (offset === 0 || offsetKnown)) || (offset === 0 && Number(t.createTime || 0) > lastSeen))) {
         // D22 (P3): fire first, watermark only on success — a throwing notification path left the
         // old order (markFired before fire) permanently swallowing the reminder (no catch-up retry).
         // [J7 2026-10-22] born-past-due: the `ts > lastSeen` window alone can never cover a MAIN
@@ -468,7 +540,13 @@ function reloadAll (db) {
   // saw unchanged inputs and early-returned, retrying never. Keeping the OLD fingerprint on
   // failure forces the next rebuild to run again; firedReminders dedups the already-fired
   // instances, so the retry cannot double-fire (markFired semantics unchanged).
-  if (earliestFailedTs === Infinity) lastRebuildFingerprint = fingerprint
+  if (earliestFailedTs === Infinity) {
+    lastRebuildFingerprint = fingerprint
+    // W35: persist the snapshot only on a fully-successful round, mirroring the fingerprint
+    // advance — a failed fire rolls the frontier back and must retry against the OLD snapshot,
+    // so the next round still classifies the failed instance correctly.
+    persistKnownSnapshot(db, todos)
+  }
 }
 
 function scheduleOne (todo) {
@@ -494,8 +572,17 @@ function scheduleOne (todo) {
  *  be skipped. */
 function needsCatchUp (todo, now = Date.now()) {
   if (!todo || todo.complete || todo.delete) return false
+  // W34 (P2 2026-11-04) / W35 (P2 2026-11-04): same instance-birth guard as reloadAll — an
+  // offset≠0 instance attached after its due moment is never catch-up-eligible, so it must not
+  // force the full-table rebuild either (scheduleOne's fast path is sufficient). W35 replaces
+  // the updateTime-based heuristic with the known-instance snapshot (a pure edit must not
+  // demote a genuinely missed instance); the bornAt fallback covers an absent snapshot.
+  const bornAt = Math.max(Number(todo.createTime || 0), Number(todo.updateTime || 0))
   for (const [offset, ts] of reminderInstances(todo)) {
-    if (ts <= now && !firedReminders.has(todo.taskId + ':' + (offset || 0))) return true
+    if (ts <= now && !firedReminders.has(todo.taskId + ':' + (offset || 0))) {
+      const offsetKnown = knownSnapshotPresent ? knownInstances.has(todo.taskId + ':' + (offset || 0)) : bornAt <= ts
+      if (offset === 0 || offsetKnown) return true
+    }
   }
   return false
 }
@@ -505,6 +592,7 @@ module.exports = {
   setShowMainEntry, focusMainFromNotification,
   reminderInstances, needsCatchUp, clipText, notifyTimeoutOpts, notifyTimeoutOptsForApp, timeoutFromInterval,
   rebuildFingerprint, // D22 2026-10-02 test surface: a complete flip must change the fingerprint
+  KNOWN_INSTANCES_META_KEY, parseKnownEntries, packKnownEntries, // W35 2026-11-04 test surface: known-instance snapshot wire format
   setFireForTest,
   loadFiredFromMeta, // r3 2026-09-28 test surface: corrupt watermark entries are dropped, not faked fresh
   pruneFired, // W24 2026-10-31: db-bulk-ops delete-time ownership sync for the in-memory watermark LRU
@@ -512,5 +600,5 @@ module.exports = {
   _jobs: jobs,
   _fired: firedReminders,
   _markFired: markFired,
-  _clearStateForTest () { for (const h of jobs.values()) clearTimeout(h); jobs.clear(); firedReminders.clear(); lastRebuildFingerprint = null }
+  _clearStateForTest () { for (const h of jobs.values()) clearTimeout(h); jobs.clear(); firedReminders.clear(); knownInstances.clear(); knownSnapshotPresent = false; lastRebuildFingerprint = null }
 }

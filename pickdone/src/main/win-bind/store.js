@@ -55,9 +55,14 @@ module.exports = function createWinBindStore (deps = {}) {
       }
     } catch (err) {
       // Corrupt: quarantine so the next write can never clobber whatever the file held.
+      // W73-F2 #5: rotate the quarantine name when a previous .bad copy exists — a plain rename to
+      // f + '.bad' silently OVERWROTE it (POSIX/Windows rename semantics), destroying the prior
+      // corrupt copy the header contract promises to preserve ("NEVER overwritten").
+      let badPath = f + '.bad'
+      try { if (fsMod.existsSync(badPath)) badPath = f + '.bad.' + Date.now() } catch { /* stat failed: fall back to the plain name */ }
       try {
-        fsMod.renameSync(f, f + '.bad')
-        try { log.warn('[win-bind] bindings file corrupt, quarantined to', f + '.bad', err && err.message) } catch { /* best-effort */ }
+        fsMod.renameSync(f, badPath)
+        try { log.warn('[win-bind] bindings file corrupt, quarantined to', badPath, err && err.message) } catch { /* best-effort */ }
       } catch (qErr) {
         try { log.warn('[win-bind] bindings file corrupt AND quarantine rename failed (locked?)', qErr && qErr.message) } catch { /* best-effort */ }
       }

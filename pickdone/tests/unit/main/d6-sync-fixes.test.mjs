@@ -268,7 +268,9 @@ test('F6 P2: startup meta-GC is followed by a sync kick (wiring regression)', ()
   // the kickSyncRound('meta-gc') call must sit inside the MetaGC try block, after the GC loop
   // (mirrors the GAP-D recovery kick pattern).
   const src = fs.readFileSync(new URL('../../../src/main/index.js', import.meta.url), 'utf8')
-  const gcIdx = src.indexOf('computeMetaGc(dbm.call')
+  // W62 F2: the GC compute+commit loop (now fed the pre-defer input snapshot) runs inside the
+  // idle-tick callback — the kick must still follow the loop within that same deferred block.
+  const gcIdx = src.indexOf('computeMetaGc(gcMetaKeys')
   const kickIdx = src.indexOf("kickSyncRound('meta-gc')")
   assert.ok(gcIdx > 0, 'meta-GC loop found in index.js')
   assert.ok(kickIdx > gcIdx, 'kickSyncRound(\'meta-gc\') must follow the GC loop (deletions reach peers without waiting for the periodic round)')

@@ -114,7 +114,12 @@ function applyPulledEnvelopesCore (received, store, deviceId) {
   const log = logger()
   const items = (Array.isArray(received) ? received : [])
     .map(r => r && r.envelope ? r : null).filter(Boolean)
-  if (!items.length) return { dagIngested: 0, businessApplied: 0, businessSkipped: 0 }
+  // W54 F2 (P1): an empty batch (every frame of the pull already merged -> all classified
+  // duplicate) still returns an EMPTY verdicts Map. The adapter's cursor gate keys on this
+  // Map — a missing key used to trip the legacy advance-all fallback and ack the whole batch
+  // (held, never-materialized envelopes included) into relay GC: the W39 silent-loss shape
+  // resurrected through the duplicate entrance. An empty Map now holds every unjudged frame.
+  if (!items.length) return { dagIngested: 0, businessApplied: 0, businessSkipped: 0, verdicts: new Map() }
 
   // 1) Causal receive FIRST: the business write's recorder reads sync_revision_current
   // to pick its parent — with the remote head already persisted, a re-stamp revision
@@ -124,6 +129,11 @@ function applyPulledEnvelopesCore (received, store, deviceId) {
   const isCurrent = env => !!(store && store.currentByEntity &&
     store.currentByEntity.get(String(env.entityId)) === env.revisionId)
   const dag = revisions.ingestRemote(items.map(r => ({ envelope: r.envelope, isCurrent: isCurrent(r.envelope) })))
+  // W54 F2 (P5): the replay skip used a linear Array#includes scan over dag.knownIds inside
+  // the per-envelope loop (O(n·m) on the main process; with a W39-held blocked envelope the
+  // cursor pins and EVERY replay round re-scans the whole known set per frame). One Set build
+  // per round, O(1) has() per frame.
+  const knownIds = dag.knownIds instanceof Set ? dag.knownIds : new Set(dag.knownIds || [])
 
   // 2) Business materialization (todos this slice) through the v1 pipeline.
   //    S1 (Sync v2): envelopes the revision DAG has ALREADY ruled causally current (a
@@ -165,7 +175,7 @@ function applyPulledEnvelopesCore (received, store, deviceId) {
     // fold over them re-arms the LWW/conflict machinery against the since-advanced
     // local head — S1 v2 regression: a second spurious conflict copy per replay. The
     // previous round's fold committed durably; the replay is a no-op by construction.
-    if (vid && dag.knownIds && dag.knownIds.includes(vid)) {
+    if (vid && knownIds.has(vid)) {
       businessSkipped++
       verdicts.set(vid, 'ok')
       continue
@@ -185,6 +195,26 @@ function applyPulledEnvelopesCore (received, store, deviceId) {
   const flush = syncApply.flushPendingWrites(state)
   if (!flush || !flush.ok) {
     throw new Error('relay-apply: business flush failed without quarantine (cursor must not advance over dropped rows)')
+  }
+  // W39 F2 (P2): a PARKED (quarantined) row is not an applied row. Parking succeeds with
+  // ok=true by design (the LAN stall-vs-loss trade), but acking parked rows into relay GC
+  // destroys the only recoverable copy — the declared contract above forbids it. Hold the
+  // relay cursor BELOW parked rows exactly like a 'blocked' envelope: flip their verdicts to
+  // 'blocked' (peer frames only; own frames never hold the cursor). Sources: this flush's
+  // parkedIds AND the durable quarantine blob (covers replay rounds, where the same envelope
+  // arrives already DAG-known and the replay skip would otherwise verdict it 'ok' while its
+  // row still sits parked — the cursor would then advance and the change would be lost).
+  const parkedEntityIds = new Set()
+  for (const id of (flush && Array.isArray(flush.parkedIds) ? flush.parkedIds : [])) parkedEntityIds.add(String(id))
+  for (const id of syncApply.quarantineTodoIds(state)) parkedEntityIds.add(String(id))
+  if (parkedEntityIds.size) {
+    for (const r of items) {
+      const vid = r.envelope && r.envelope.revisionId
+      if (!vid || verdicts.get(vid) !== 'ok') continue
+      if (ownFrame(r.envelope)) continue
+      const row = envelopeToWireRow(r.envelope)
+      if (row && parkedEntityIds.has(String(row.id))) verdicts.set(vid, 'blocked')
+    }
   }
   if (businessApplied) {
     log.info(`[RelaySync] materialized ${businessApplied} pulled todo row(s) into the business table (dag +${dag.ingested})`)

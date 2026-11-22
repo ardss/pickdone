@@ -6,6 +6,17 @@
  * Contract with the db.js migrator loop: fn(db) === false -> abort WITHOUT advancing
  * schemaVersion (retried next boot); a throw is caught by the loop (same semantics).
  */
+const log = require('electron-log')
+require('../log-isolation') // test isolation: redirect electron-log file transport
+
+// W76-F2 (P2): machine-local attempt counter for the v3 dayPlanState migration — the
+// db-sync-schema.js BLOB_MIGRATION_ATTEMPTS_KEY pattern (mig-v6-corrupt-blob-freezes-schema-forever)
+// back-fitted to v3, which never had an escalation policy: a persistently unparseable
+// dayPlanState blob (disk bit-rot, truncated write) used to freeze schemaVersion at v2
+// across boots forever, blocking v4..v10 on every device that hit it.
+const DAYPLAN_MIGRATION_ATTEMPTS_KEY = 'db.dayPlanStateMigrationAttempts'
+const DAYPLAN_MIGRATION_ESCALATE_AT = 5
+
 module.exports = function buildMigrations (syncSchema, migrationsOverride) {
   const BUILT_IN = [
     { v: 1, fn: d => { d.exec('UPDATE todos SET remindAt = 0 WHERE remindAt IS NULL') } },
@@ -20,10 +31,22 @@ module.exports = function buildMigrations (syncSchema, migrationsOverride) {
       // Plan chips: meta.dayPlanState JSON → plan_chips row storage (2026-09-03 root fix). The original JSON key is renamed and kept as backup.
       // Failure handling: return false → schemaVersion not advanced → retried on next startup (INSERT OR IGNORE is idempotent; the original key remains).
       const r = d.prepare("SELECT value FROM meta WHERE key='dayPlanState'").get()
-      if (!r) return true
+      if (!r) {
+        // W76-F2: a success/no-blob boot clears the escalation counter (success-clears convention).
+        try { d.prepare('DELETE FROM meta WHERE key = ?').run(DAYPLAN_MIGRATION_ATTEMPTS_KEY) } catch { /* counter is best-effort */ }
+        return true
+      }
       try {
         const doc = JSON.parse(r.value)
         const ins = d.prepare('INSERT OR IGNORE INTO plan_chips (id, taskId, day, mm, sort) VALUES (?,?,?,?,?)')
+        // W76-F2 (M): the chips commit, the meta backup and the source delete now ride ONE
+        // transaction. Previously the backup + delete ran after the chips transaction had
+        // already committed, so a failure/crash in between left committed chips with the
+        // source key still in place and retry idempotency resting solely on the fragile
+        // deterministic-id invariant (pl_mig_<n> + INSERT OR IGNORE). Wrapping is behavior
+        // -preserving for every prior observable state (the statements were already in this
+        // order; INSERT OR IGNORE + DO NOTHING keep retries no-op) while making a mid-way
+        // failure fully atomic: either chips + backup + delete all land, or nothing does.
         const tr = d.transaction(() => {
           let n = 0
           for (const day of Object.keys(doc)) {
@@ -38,12 +61,32 @@ module.exports = function buildMigrations (syncSchema, migrationsOverride) {
               }
             }
           }
+          // W76-F2 (M): the chips commit, the meta backup and the source delete now ride ONE
+          // transaction — a tail-statement failure used to leave committed chips with the
+          // source key still present. Wrapping is behavior-preserving (same statement order,
+          // OR IGNORE / DO NOTHING keeps retries no-op).
+          d.prepare("INSERT INTO meta (key, value) VALUES ('dayPlanState.bak', ?) ON CONFLICT(key) DO NOTHING").run(r.value) // the first backup is never overwritten
+          d.prepare("DELETE FROM meta WHERE key='dayPlanState'").run()
         }); tr()
-        d.prepare("INSERT INTO meta (key, value) VALUES ('dayPlanState.bak', ?) ON CONFLICT(key) DO NOTHING").run(r.value) // the first backup is never overwritten
-        d.prepare("DELETE FROM meta WHERE key='dayPlanState'").run()
+        try { d.prepare('DELETE FROM meta WHERE key = ?').run(DAYPLAN_MIGRATION_ATTEMPTS_KEY) } catch { /* counter is best-effort */ }
         return true
       } catch (e) {
-        console.error('[TodoDB] dayPlanState 迁移失败(保留原键,schemaVersion 不推进,下次启动重试):', e)
+        // W76-F2 (P2): escalation policy (port of mig-v6-corrupt-blob-freezes-schema-forever).
+        // After DAYPLAN_MIGRATION_ESCALATE_AT failed boots: advance the version so v4..v10 are
+        // no longer blocked forever; the original meta key stays untouched (only deleted inside
+        // the success transaction above), leaving the blob backup-recoverable on a later boot.
+        let attempts = 1
+        try {
+          const prev = d.prepare('SELECT value FROM meta WHERE key = ?').get(DAYPLAN_MIGRATION_ATTEMPTS_KEY)
+          attempts = (Number(prev && prev.value) || 0) + 1
+          d.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+            .run(DAYPLAN_MIGRATION_ATTEMPTS_KEY, String(attempts))
+        } catch { /* counter is best-effort: lose it and the retry window simply restarts */ }
+        if (attempts > DAYPLAN_MIGRATION_ESCALATE_AT) {
+          log.error(`[TodoDB] dayPlanState migration: still failing after ${attempts} boots — advancing schemaVersion, corrupt blob left untouched (recovered blobs migrate on a later boot)`)
+          return true
+        }
+        log.error('[TodoDB] dayPlanState migration failed (source key kept, schemaVersion not advanced, retry next boot; attempt ' + attempts + '):', e)
         return false
       }
     } },
@@ -128,13 +171,21 @@ module.exports = function buildMigrations (syncSchema, migrationsOverride) {
       // `missing: true` (renderer shows an explicit placeholder, never a silent broken img).
       // Fail-open by contract: the migration itself never throws (all-or-log inside
       // attachment-migrate.migrateLegacyAttachmentUrlsOnBoot), so a poisoned row can never
-      // wedge schemaVersion. Non-Electron contexts (pure fixtures) skip silently.
+      // wedge schemaVersion. W76-F2 (HIGH): schemaVersion is SHARED on-disk state, but the
+      // repair is Electron-runtime-gated — stamping v10 from a plain-node CLI boot would
+      // permanently skip the legacy local:// url repair under Electron on that file. The
+      // non-Electron branch now returns false per the db.js migrator contract: the version
+      // stays retryable until an Electron boot runs the repair (v10 is not the last migration
+      // on this baseline, but holding the version back only defers v11+ DDL, which is
+      // IF NOT EXISTS-idempotent and unaffected by order).
       try {
         if (process.versions && process.versions.electron) {
           require('../attachment-migrate').migrateLegacyAttachmentUrlsOnBoot(d)
+        } else {
+          return false
         }
       } catch (e) {
-        console.error('[db-migrations] v10 attachment url migration failed (non-blocking, legacy values stay serve-boundary-resolvable):', e)
+        log.error('[db-migrations] v10 attachment url migration failed (non-blocking under Electron, legacy values stay serve-boundary-resolvable):', e)
       }
       return true
     } },

@@ -152,7 +152,16 @@ exports.tomatoAppendMany = (db, rows) => {
 exports.tomatoUpdateById = (db, { tomatoId, patch }) => {
   const cur = db.prepare('SELECT * FROM tomato_records WHERE tomatoId = ?').get(String(tomatoId))
   if (!cur) return false
-  const rec = Object.assign(exports._rowToRec(cur), patch || {})
+  let p = patch || {}
+  // W51 F2 (P4): same D19-DOM1 gate as tomatoAppendMany — a patch carrying endTime must carry
+  // a finite positive NUMBER, or the field falls back to cur.endTime. The old unguarded merge
+  // let `endTime: 0` (NaN / negative / non-number alike) coerce through _recToRow into a
+  // 1970-01-01 ghost ledger row that synced to every peer. Copying the patch keeps the
+  // caller's object untouched by the fallback write.
+  if (p.endTime !== undefined && !(typeof p.endTime === 'number' && Number.isFinite(p.endTime) && p.endTime > 0)) {
+    p = { ...p, endTime: cur.endTime }
+  }
+  const rec = Object.assign(exports._rowToRec(cur), p)
   // dateKey 双向强制 = dayjs(endTime):改 endTime 重导(改时间忘改日),只传 dateKey 也拒绝(脱离 endTime 的 dateKey patch = 幽灵行后门,2026-09-04 深审 P0)
   rec.dateKey = dayjs(rec.endTime).format('YYYY-MM-DD')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(rec.dateKey))) throw new Error('tomatoUpdateById: bad endTime produces invalid dateKey')

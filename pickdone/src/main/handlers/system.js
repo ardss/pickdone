@@ -18,6 +18,27 @@ module.exports = function systemHandlers (ctx) {
   const { makeAssertMainWindow } = require('./shared')
   const assertMainWindow = makeAssertMainWindow(getMainWindow)
   const { exportTodosToXlsx } = createExporter({ getMainWindow: ctx.getMainWindow, i18n, log })
+  // W36 F2 (P2, data:relocate failure paths): the pre-close settle (stopSyncForQuit + relay
+  // stopForQuit) permanently halted the LAN sync node/poller and the relay poller; both failure
+  // branches used to re-arm ONLY the external-db-watch, so LAN sync and relay stayed dead for
+  // the whole session even though the db handle came back on the old dir. Re-arm both, fire and
+  // forget like the settle stops: LAN sync restartSync is the ONE fail-closed restart surface
+  // (stop -> start, enable rollback on failure); relay resumeAfterRelocate restarts the poller
+  // only when its flag was left on (boot-resume semantics). Both lazy-require: sync may never
+  // have been initialized, in which case there is nothing to restart.
+  function restartSyncSurfaces (label) {
+    try {
+      const lanSync = require('../lan-sync-bootstrap')
+      if (typeof lanSync.restartSync === 'function') {
+        const p = lanSync.restartSync({ preserveEnabled: true })
+        if (p && typeof p.catch === 'function') p.catch(e => { try { log.warn('[IPC] data:relocate LAN sync restart failed (' + label + '):', e && e.message) } catch { /* best-effort */ } })
+      }
+    } catch (e) { try { log.warn('[IPC] data:relocate LAN sync restart unavailable (' + label + '):', e && e.message) } catch { /* best-effort */ } }
+    try {
+      const relay = require('../relay-sync-bootstrap')
+      if (typeof relay.resumeAfterRelocate === 'function') relay.resumeAfterRelocate()
+    } catch (e) { try { log.warn('[IPC] data:relocate relay resume unavailable (' + label + '):', e && e.message) } catch { /* best-effort */ } }
+  }
   // C6 (P3 2026-10-02): the notification rate limiter used to be ONE process-global sliding window —
   // a chatty auxiliary window consumed the whole 10/10s budget and starved the main window's real
   // reminders. Budgets are now PER SENDER (webContents id): every window gets its own 10/10s budget,
@@ -26,11 +47,16 @@ module.exports = function systemHandlers (ctx) {
   // C7 (P3 2026-10-02): log:write gets the same per-sender gating class, sized generously
   // (120 calls / 10s ≈ 12 batches/s sustained) so legitimate renderer logging never trips it —
   // only an unbounded spam loop does. The gate sits BEFORE any mkdir/stat/append work.
-  const senderRateBuckets = new Map() // sender id -> timestamps[] (oldest first)
-  function allowWithinRatePerSender (e, opts) {
+  const senderRateBuckets = new Map() // '<channel>:<sender id>' -> timestamps[] (oldest first)
+  function allowWithinRatePerSender (e, opts, channel) {
+    // W50 F2 (2026-11-13): the bucket key used to be the bare sender id — notification and
+    // log:write shared ONE budget per sender, so 120 legitimate log:write batches inside the
+    // 10s window silently swallowed every subsequent system notification from the same window.
+    // Channel-scoped keys ('notify:<id>' / 'log:<id>') give each channel its own budget again.
     const id = (e && e.sender && e.sender.id != null) ? String(e.sender.id) : 'unknown'
-    let stamps = senderRateBuckets.get(id)
-    if (!stamps) { stamps = []; senderRateBuckets.set(id, stamps) }
+    const key = channel + ':' + id
+    let stamps = senderRateBuckets.get(key)
+    if (!stamps) { stamps = []; senderRateBuckets.set(key, stamps) }
     const ok = allowWithinRate(stamps, Date.now(), opts)
     // W32 (P3): the old "drained window: drop the map entry" branch here was dead code —
     // allowWithinRate always pushes on the allow path and a refusal leaves the window non-empty,
@@ -57,7 +83,7 @@ module.exports = function systemHandlers (ctx) {
       // F2 2026-09-15 shape guard: with opt undefined/non-object, `opt.title` used to throw a bare TypeError (IPC invoke reject);
       // missing title falls back to an i18n-safe default, non-string fields are sanitized to empty strings — the notification channel never crashes on bad input.
       const o = (opt && typeof opt === 'object') ? opt : {}
-      if (!allowWithinRatePerSender(e, NOTIFICATION_RATE)) {
+      if (!allowWithinRatePerSender(e, NOTIFICATION_RATE, 'notify')) {
         // W22 (2026-10-30): same sender guard as allowWithinRatePerSender above (:31) — a bare
         // e.sender.id dereference threw on a sender-less event instead of degrading to the warn log.
         log.warn('[IPC] notification rate-capped, sender:', e && e.sender && e.sender.id)
@@ -131,7 +157,7 @@ module.exports = function systemHandlers (ctx) {
         // mkdirSync + statSync + appendFileSync on EVERY call with no gate at all, so a runaway
         // renderer could hammer the disk at IPC frequency (up to 200×4000 chars per call).
         // Sized generously (see LOG_WRITE_RATE above) so legitimate logging never trips it.
-        if (!allowWithinRatePerSender(e, LOG_WRITE_RATE)) {
+        if (!allowWithinRatePerSender(e, LOG_WRITE_RATE, 'log')) {
           log.warn('[IPC] log:write rate-capped, sender:', e && e.sender && e.sender.id)
           return false
         }
@@ -169,7 +195,12 @@ module.exports = function systemHandlers (ctx) {
         return true
       } catch (err) { console.error('[log:write]', err); return false }
     },
-    'log:open-dir': () => {
+    'log:open-dir': (e) => {
+      // W67 F2 (2026-11-19): this surface used to be gateless while every sibling channel here
+      // (export/updater/quit-and-install) gates isLocked + assertMainWindow — a hidden/second
+      // renderer window could pop the logs folder over the lock screen at will. Same gate as
+      // the siblings: main-window-only, refused while the security lock is armed.
+      assertMainWindow(e); if (isLocked()) throw new Error('locked')
       try {
         const dir = path.join(app.getPath('userData'), 'logs')
         fs.mkdirSync(dir, { recursive: true })
@@ -335,9 +366,12 @@ module.exports = function systemHandlers (ctx) {
           if (probeOk) {
             require('../external-db-watch').restartLatestDbWatch()
             closeFailWatchRestarted = true
+            // W36 F2: same live-handle gate as the watch — re-arm LAN sync + relay poller too,
+            // or they stay dead for the whole session after a failed relocation.
+            restartSyncSurfaces('close-failed')
           }
         } catch (e3) { log.warn('[IPC] data:relocate restart external db watch after close failure failed', e3) }
-        log.warn('[IPC] data:relocate close failed:', msg, closeFailWatchRestarted ? '(external db watch re-armed)' : '(external db watch NOT re-armed — re-init failed)')
+        log.warn('[IPC] data:relocate close failed:', msg, closeFailWatchRestarted ? '(external db watch + sync surfaces re-armed)' : '(external db watch + sync surfaces NOT re-armed — re-init failed)')
         return { ok: false, error: i18n.mt('dataLocCloseFailed', { msg }) }
       }
       const r = await dl.migrateData(ud, targetDir, {
@@ -376,9 +410,12 @@ module.exports = function systemHandlers (ctx) {
           if (probeOk) {
             require('../external-db-watch').restartLatestDbWatch()
             watchRestarted = true
+            // W36 F2: same live-handle gate as the watch — re-arm LAN sync + relay poller too,
+            // or they stay dead for the whole session after a failed relocation.
+            restartSyncSurfaces('migration-failed')
           }
         } catch (e3) { log.warn('[IPC] data:relocate restart external db watch after failed migration failed', e3) }
-        log.error('[IPC] data:relocate migration failed:', r.error, watchRestarted ? '(external db watch re-armed)' : '(external db watch NOT re-armed — re-init failed)')
+        log.error('[IPC] data:relocate migration failed:', r.error, watchRestarted ? '(external db watch + sync surfaces re-armed)' : '(external db watch + sync surfaces NOT re-armed — re-init failed)')
         return { ok: false, error: r.error }
       }
       log.info('[IPC] data:relocate migrated to', r.target, '— relaunching')

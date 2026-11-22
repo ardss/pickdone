@@ -124,9 +124,17 @@ function restoreTodoRowsFromCriticalBackup (raw, upsertMany) {
     const now = Date.now()
     upsertMany(list.map(t => {
       const deleted = !!(t.delete || t.deleted)
+      // W49 F2 (2026-11-13): the re-stamp must also clear the BACKUP-ERA syncAuthor. Keeping it
+      // made the restored winner share the peer's author when the backup was taken from the
+      // peer's state (or its edit chain) — merge.mjs's sameLineage rule then suppressed the
+      // conflict copy and the peer's divergent edit was silently overwritten. A null author =
+      // unknown provenance = always-divergent: any peer's differing edit mints a conflict copy.
+      // (todoToRow's null-fallback stamps self-author for LOCAL writes, which keeps same-writer
+      // stale-base suppression intact for this device's own future edits while still diverging
+      // from every peer-authored row.)
       return deleted
-        ? { ...t, delete: 1, deletedAt: t.deletedAt || 1, updateTime: 1 }
-        : { ...t, updateTime: now }
+        ? { ...t, delete: 1, deletedAt: t.deletedAt || 1, updateTime: 1, syncAuthor: null }
+        : { ...t, updateTime: now, syncAuthor: null }
     }))
   }
   return list.length

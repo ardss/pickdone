@@ -37,7 +37,7 @@ test('tq1[1]: a start transition writes the durable row; the quit guard reads IT
   const db = makeDb()
   const s = createTomatoSession({ call: db.call })
   assert.equal(s.applyTransition(START), true, 'start transition accepted')
-  const raw = db.meta.get('tomatoRunningSession')
+  const raw = db.meta.get('sync.tomatoRunningSession')
   assert.ok(raw, 'durable row written')
   const row = JSON.parse(raw)
   assert.equal(row.status, 'startTomatoTime')
@@ -55,7 +55,7 @@ test('tq1[2]: terminal transitions clear the row — the phase was recorded or e
     const s = createTomatoSession({ call: db.call })
     s.applyTransition(START)
     assert.equal(s.applyTransition({ transition: t, status: 'default', startedAt: 0 }), true)
-    assert.equal(db.meta.has('tomatoRunningSession'), false, t + ' clears the durable row')
+    assert.equal(db.meta.has('sync.tomatoRunningSession'), false, t + ' clears the durable row')
     assert.equal(s.hasRunningSession(), false)
   }
 })
@@ -84,7 +84,7 @@ test('tq1[4]: startup reconcile BOOKS a dead renderer\'s expired focus (never si
   assert.equal(rec.focus, 'Deep work', 'live attach resolved at accounting time')
   assert.equal(rec.focusTaskId, 7)
   assert.ok(rec.dateKey && /^\d{4}-\d{2}-\d{2}$/.test(rec.dateKey), 'dateKey derived from endTime')
-  assert.equal(db.meta.has('tomatoRunningSession'), false, 'row cleared after booking')
+  assert.equal(db.meta.has('sync.tomatoRunningSession'), false, 'row cleared after booking')
   // crash between booking and clear must not wedge: a failed booking KEEPS the row (retry next boot)
 })
 
@@ -93,13 +93,13 @@ test('tq1[5]: reconcile leaves a still-fresh focus pending (quick restart must n
   const s1 = createTomatoSession({ call: db1.call })
   s1.applyTransition({ ...START, startedAt: Date.now() - 5 * 60_000 })
   assert.equal(s1.reconcile().action, 'pending', 'unexpired focus: the renderer hydration resumes it')
-  assert.equal(db1.meta.has('tomatoRunningSession'), true, 'pending row kept')
+  assert.equal(db1.meta.has('sync.tomatoRunningSession'), true, 'pending row kept')
 
   const db2 = makeDb()
   const s2 = createTomatoSession({ call: db2.call })
   s2.applyTransition({ ...START, status: 'startRestTime', startedAt: Date.now() - 60 * 60_000 })
   assert.equal(s2.reconcile().action, 'void', 'rest is never a ledger asset — void, not book')
-  assert.equal(db2.meta.has('tomatoRunningSession'), false, 'voided rest clears the row')
+  assert.equal(db2.meta.has('sync.tomatoRunningSession'), false, 'voided rest clears the row')
 })
 
 test('tq1[6]: pure pieces — sessionRowFromTransition clamps, reconcileDecision decides deterministically', () => {

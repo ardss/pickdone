@@ -169,8 +169,14 @@ function hydrateRow (state, ptr, cache) {
       return { ...base, updatedAt: ptr.ts, deleted: false, deletedAt: 0, data: { key: ptr.entityId, value: v } }
     }
     if (ptr.entity === 'tomato') {
-      const r = c.tomato(ptr.entityId)
+      // W41-F2 (P3): live-row-then-tombstone fallback (same TOMB_FALLBACK_LOOKUP shape the
+      // plan/filter arm uses below). tomatoAll filters deleted=0, so a locally soft-deleted
+      // tomato read as r=undefined and hydrated as a tombstone stamped with ptr.ts — the real
+      // deletion age carried by tomatoTombstones (deletedAt/updatedAt, D11-2) was discarded and
+      // a fabricated LWW age shipped to peers (plan/filter got this exact fix earlier).
+      const r = c.tomato(ptr.entityId) || c.tomatoTomb(ptr.entityId)
       if (!r) return { ...base, deleted: true, deletedAt: ptr.ts, data: null }
+      if (r.deletedAt) return { ...base, updatedAt: r.updatedAt || ptr.ts, deleted: true, deletedAt: r.deletedAt || ptr.ts, data: null }
       return { ...base, updatedAt: r.updatedAt || ptr.ts, deleted: false, deletedAt: 0, data: r }
     }
     if (ptr.entity === 'category') {

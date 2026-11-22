@@ -32,7 +32,17 @@ const { localDayKey } = require('../../shared/date-key.mjs')
 // window the command-bus stamp door and sync-apply ingress already agree on).
 const { STAMP_CLAMP_MS } = require('./stamp-clamp.js')
 
-const SESSION_KEY = 'tomatoRunningSession'
+// W55 F2 (2026-11-15): the durable row moved into the machine-local `sync.` namespace — the
+// bare 'tomatoRunningSession' key was NOT matched by isMachineLocalMetaKey (no enumeration
+// entry), so on a paired setup every transition write egressed via oplog → meta LWW let the
+// two machines overwrite each other's quit guard / startup-compensation row, and an expired
+// focus row landing on the PEER was booked there as a phantom abandon record. The `sync.`
+// prefix is machine-local by construction (same W52 F2a③ migration pattern as
+// tomatoFloatClosedByUser; shared/machine-local-keys.mjs stays untouched). Legacy rows are
+// migrated one-shot with a fallback read for the migration window.
+const SESSION_KEY = 'sync.tomatoRunningSession'
+const LEGACY_SESSION_KEY = 'tomatoRunningSession'
+let legacySessionMigrated = false
 
 const RUNNING_STATUSES = new Set(['startTomatoTime', 'startRestTime'])
 const START_TRANSITIONS = new Set(['start'])
@@ -97,7 +107,24 @@ function reconcileDecision (row, now) {
 function createTomatoSession ({ call, log = { warn: () => {}, info: () => {} }, now = () => Date.now() } = {}) {
   if (typeof call !== 'function') throw new Error('createTomatoSession requires a db call accessor')
 
+  /** W55 F2 one-time legacy-key migration: read the old 'tomatoRunningSession' row, write it
+   *  verbatim to the sync.* key, delete the legacy row — all through the injected `call`
+   *  accessor (the module's only write door). Runs on the first read after the update; a
+   *  failure retries on the next read. Naturally idempotent (legacy null → no-op). */
+  const migrateLegacySession = () => {
+    if (legacySessionMigrated) return
+    try {
+      const legacy = call('getMeta', LEGACY_SESSION_KEY)
+      if (legacy == null) { legacySessionMigrated = true; return }
+      call('setMeta', [SESSION_KEY, legacy])
+      call('deleteMeta', LEGACY_SESSION_KEY)
+      legacySessionMigrated = true
+      log.info('[TomatoSession] legacy running-session key migrated to ' + SESSION_KEY)
+    } catch (e) { log.warn('[TomatoSession] legacy running-session migration failed (will retry on next read)', e && e.message) }
+  }
+
   const readRow = () => {
+    migrateLegacySession()
     let raw = null
     try { raw = call('getMeta', SESSION_KEY) } catch (e) { return null }
     if (!raw) return null
@@ -165,9 +192,18 @@ function createTomatoSession ({ call, log = { warn: () => {}, info: () => {} }, 
       // clear the durable row and skip the append. A failed dedup query falls through to the append
       // (availability: a rare double row beats a silently dropped focus).
       try {
-        const prefix = 'tmt_a_' + d.startedAt
         const existing = call('tomatoAll') || []
-        if (existing.some(r => r && typeof r.tomatoId === 'string' && r.tomatoId.startsWith(prefix))) {
+        // W47 F2: a bare startsWith(prefix) has no boundary — digit-string ids form PREFIX
+        // relations ('tmt_a_…700' vs 'tmt_a_…70001'), so one startedAt's prefix swallowed
+        // another record minted from a LONGER startedAt and the compensation silently dropped
+        // the focus. Extract the id's startedAt digits and compare them exactly (the trailing
+        // `_<salt>` is allowed — the renderer-salted form from the comment above).
+        const isSameStart = r => {
+          if (!r || typeof r.tomatoId !== 'string') return false
+          const m = /^tmt_a_(\d+)(?:_|$)/.exec(r.tomatoId)
+          return !!(m && m[1] === String(d.startedAt))
+        }
+        if (existing.some(isSameStart)) {
           clearRow()
           log.info('[TomatoSession] startup: abandon record for startedAt=' + d.startedAt + ' already booked, skipping duplicate append')
           return d
@@ -204,4 +240,8 @@ function createTomatoSession ({ call, log = { warn: () => {}, info: () => {} }, 
   }
 }
 
-module.exports = { createTomatoSession, sessionRowFromTransition, reconcileDecision, SESSION_KEY }
+/** Test-only seam: reset the one-shot legacy migration flag (per-instance process-lifetime in
+ *  production; no production caller). */
+function __resetLegacySessionMigration () { legacySessionMigrated = false }
+
+module.exports = { createTomatoSession, sessionRowFromTransition, reconcileDecision, SESSION_KEY, LEGACY_SESSION_KEY, __resetLegacySessionMigration }

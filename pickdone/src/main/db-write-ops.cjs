@@ -25,4 +25,14 @@ const isWriteOp = op => WRITE_OPS.has(op)
  *  fires the ledger-changed hook (App broadcasts tomato-records-changed). */
 const LEDGER_WRITE_OPS = new Set(['tomatoAppendMany', 'tomatoUpdateById', 'tomatoRemoveByIds', 'tomatoMigrateFromMeta'])
 
-module.exports = { WRITE_OPS, isWriteOp, LEDGER_WRITE_OPS }
+// W76-F2 (M) - DOCUMENTED EXCLUSION, not an omission: the eight manifest-declared sync.* write
+// ops (command-manifest.js rows 'sync.*', all declared sync:'local') are deliberately NOT in
+// WRITE_OPS: machine-local lifecycle ops (identity, pairing, alias, local restore) must not fire
+// the reloadAll+broadcastTodosChanged freshness channel; their UI refresh and durable writes ride
+// the lan-sync-bootstrap emitSyncEvent/notifyRenderers and setMeta-class channels already covered.
+const SYNC_WRITE_OPS_DELIBERATELY_EXCLUDED = [
+  'syncSetEnabled', 'syncSetName', 'syncPairWithCode', 'syncPairRespond',
+  'syncPairRequest', 'syncUnpairPeer', 'syncSetPeerAlias', 'syncConflictBackupRestore'
+]
+
+module.exports = { WRITE_OPS, isWriteOp, LEDGER_WRITE_OPS, SYNC_WRITE_OPS_DELIBERATELY_EXCLUDED }

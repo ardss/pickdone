@@ -66,6 +66,12 @@ const PAIRING_CODE_TTL_MS = 10 * 60 * 1000
 let state = null // { db, getWindowSenders, node, engine, timers, pendingWrites }
 
 /* ---------- settings_rows helpers (deleted rows treated as absent) ---------- */
+// W62 F2 evaluation note: this read was considered for a settingsRowGet point-query narrowing,
+// but every test double for this module (tests/unit/lan-sync/*, d16) implements ONLY the
+// settingsRowsAll channel — switching the read channel would churn a dozen foreign test
+// doubles for a low-frequency read (identity/pairing, not per-tick). Left on rowsAll per the
+// "foreign territory, minimal touch" rule; the settingsRowGet op exists in db.js/db-sync-schema
+// for future consumers.
 function settingGet (key) {
   const row = state.db.call('settingsRowsAll', {}).find(r => r.key === key && !r.deleted)
   return row ? row.value : null
@@ -684,7 +690,7 @@ const { K_PEER_ALIAS_PREFIX, peerAliasOf, missingAttachmentKeys } = require('./l
  * (__test.setState) applicable through the closures. */
 const pairOps = require('./lan-sync/pair-ops')({
   getState: () => state, settingGet, settingPut, busWrite, getSettingsPayload, ensureIdentity,
-  stopSync, startSync, runRound, persistPeerWatermarks, persistPairedPeer, removePairedPeer,
+  stopSync, startSync, runRound, persistPeerWatermarks, persistPairedPeer, removePairedPeer, loadPairedPeers,
   restartSync, // S5: one fail-closed restart path for every pairing/rename/unpair restart site
   manualPeers, loadPeerWatermarks, notifyRenderers, emitSyncEvent,
   K_PAIRING_SECRET, K_DEVICE_NAME, K_MANUAL_PEERS, K_PEER_WATERMARKS, K_ENABLED,
@@ -762,9 +768,9 @@ function initLanSync ({ db, getWindowSenders, resyncExternalWatch } = {}) {
 
 module.exports = { initLanSync, stopSyncForQuit, kickSyncRound, shipQuitRound, invalidateSyncWatermarks, emitOplogAppendFailure,
   // D19-DOM1: production surface for the startup Meta GC's tomatoRunAnnounce family rule
-  // (index.js reads the paired-device set + our own identity). Same functions as the __test
-  // entries below — single source.
-  loadPairedPeers, ensureIdentity }
+  // (index.js reads the paired-device set + our own identity). Same functions as the __test entries below — single source.
+  // W36 F2: restartSync (the ONE fail-closed stop->start restart) is also a production surface now — system.js data:relocate failure paths re-arm LAN sync with it; was __test-only.
+  loadPairedPeers, ensureIdentity, restartSync }
 
 // Test-only hooks: applyRowInner/flushPendingWrites operate on the module-level `state` singleton;
 // unit tests swap in a mock state via __test.setState. Production paths never touch __test.

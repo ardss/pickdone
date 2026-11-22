@@ -57,6 +57,7 @@ process.on('exit', () => { Module._load = origLoad })
 
 // copy the whole src/main tree so the handler's relative requires resolve inside the sandbox
 fs.cpSync(path.join(ROOT, 'src', 'main'), path.join(TMP, 'src', 'main'), { recursive: true })
+fs.cpSync(path.join(ROOT, 'shared'), path.join(TMP, 'shared'), { recursive: true }) // W75-F2: src/main modules now require shared cores (fix-util localDayKey) — the temp tree must carry shared too
 const systemHandlers = require(path.join(TMP, 'src', 'main', 'handlers', 'system.js'))
 const watchMod = require(path.join(TMP, 'src', 'main', 'external-db-watch.js'))
 

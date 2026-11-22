@@ -63,7 +63,13 @@ const { stableStringify } = require('../../shared/sync-core/merge.mjs')
 module.exports = ({ getDb, log }) => {
   const rowsAll = () => getDb().prepare('SELECT key, value, updatedAt, deleted, deletedAt FROM settings_rows').all()
     .map(r => ({ key: r.key, value: parseValue(r.value), updatedAt: r.updatedAt, deleted: !!r.deleted, deletedAt: r.deletedAt }))
-  const rowGet = k => rowsAll().find(r => r.key === String(k)) || null
+  // W62 F2 (2026-11-17): point query (WHERE key = ?, same shape putRow already uses) instead of
+  // a full-table scan + per-row JSON.parse + JS find. Identical result: hit → the same mapped
+  // row rowsAll() would have produced, miss → null.
+  const rowGet = k => {
+    const r = getDb().prepare('SELECT key, value, updatedAt, deleted, deletedAt FROM settings_rows WHERE key = ?').get(String(k))
+    return r ? { key: r.key, value: parseValue(r.value), updatedAt: r.updatedAt, deleted: !!r.deleted, deletedAt: r.deletedAt } : null
+  }
   // Round-3 perf (2026-09-26): the external-write watcher's per-tick settings watermark only
   // needs max(updatedAt) — it used to rowsAll() + JSON.parse every row ~4x/sec for the app's
   // lifetime. A single aggregate returns the IDENTICAL number (MAX over the column covers
@@ -126,7 +132,10 @@ module.exports = ({ getDb, log }) => {
     getDb().prepare(`INSERT INTO settings_rows (key, value, updatedAt, deleted, deletedAt) VALUES (?, ?, ?, 0, 0)
       ON CONFLICT(key) DO UPDATE SET value=excluded.value, updatedAt=excluded.updatedAt, deleted=0, deletedAt=0`)
       .run(key, value, insertTs)
-    return true
+    // W49 F2: return the stamp ACTUALLY LANDED (truthy, so the boolean-truthy callers
+    // rowPut/rowPutMany/mergeDoc behave identically) — the oplog bridge needs the row's
+    // honest age for its delta pointer (W42 honest-stamp), not the caller's now.
+    return insertTs
   }
 
   // Blob -> rows diff-merge used by BOTH the v6 migration and the setMeta bridge: only fields
@@ -141,7 +150,10 @@ module.exports = ({ getDb, log }) => {
     const tr = getDb().transaction(() => {
       for (const [k, v] of Object.entries(doc)) {
         if (UNSAFE_KEYS.has(k)) continue
-        if (putRow(k, v, now, gateTs)) changed.push(k)
+        // W49 F2: putRow returns the landed row stamp — carry it per key ({id, ts}) so the
+        // oplog pointer logs the row's honest age (a stale echo lands at its snapshot age).
+        const stamp = putRow(k, v, now, gateTs)
+        if (stamp) changed.push({ id: k, ts: stamp })
       }
     })
     tr()
@@ -183,7 +195,9 @@ module.exports = ({ getDb, log }) => {
       // potentially minutes before this bridge write); re-aging the tombstone to `now` made it
       // read newest-here and beat a peer's genuinely newer tombstone/edit in LWW.
       const res = getDb().prepare('UPDATE settings_rows SET deleted=1, deletedAt=?, updatedAt=? WHERE key=? AND deleted=0').run(gateTs, gateTs, r.key)
-      if (res.changes > 0) removed.push(r.key)
+      // W49 F2: carry the tombstone's landed stamp (gateTs) for the oplog pointer, same
+      // honest-stamp channel as mergeDoc above.
+      if (res.changes > 0) removed.push({ id: r.key, ts: gateTs })
     }
     return removed
   }
@@ -301,8 +315,13 @@ module.exports = ({ getDb, log }) => {
         if (doc) getDb().prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(snapKey, String(v))
         // Row-granular change capture for the mirrored fields (the ('meta', key) delta from the
         // setMeta op itself is emitted separately by call(); both belong in the log)
-        if (changed.length) oplog.appendOplog(changed.map(id => ({ entity: 'setting', entityId: id, ts: Date.now() })))
-        if (removed.length) oplog.appendOplog(removed.map(id => ({ entity: 'setting', entityId: id, ts: Date.now() })))
+        // W49 F2 (2026-11-13): the pointers carry the LANDED ROW stamp ({id, ts} from
+        // mergeDoc/tombstoneAbsentRows below), not a re-stamped local now — the W42
+        // honest-stamp contract (db-oplog.js `one`): a stale echo that landed a row at its
+        // snapshot age must not advertise a brand-new delta age, or a peer's genuinely
+        // fresher edit loses the next LWW round to the re-aged echo.
+        if (changed.length) oplog.appendOplog(changed.map(e => ({ entity: 'setting', entityId: e.id, ts: e.ts })))
+        if (removed.length) oplog.appendOplog(removed.map(e => ({ entity: 'setting', entityId: e.id, ts: e.ts })))
       }
       return r
     }

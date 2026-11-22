@@ -42,10 +42,15 @@ function adjudicationEnabled (state) {
   } catch { return false }
 }
 
-/** S2 metadata reuse: the entity's current revision DVV dot (read-only), or null. */
-function dvvEvidenceFor (state, entityId) {
+/** S2 metadata reuse: the entity's current revision DVV dot (read-only), or null.
+ *  W53 F2a: W39 F2 flipped the page to the NEWEST N rows reversed into ASCENDING order
+ *  (tail = newest), so the forward-first hit lands on the OLDEST dvv in the 50-row window —
+ *  stale evidence mislabeling direction-change revivals again. Iterate from the TAIL backward
+ *  and take the LAST dvv hit (aligned with the ascending page contract). The optional `entity`
+ *  scopes the lookup (categories/filters share INTEGER ids — entity-blind bare-id pages mix). */
+function dvvEvidenceFor (state, entityId, entity) {
   try {
-    const rows = state.db.call('revisionsList', { entityId, limit: 50 }) || []
+    const rows = state.db.call('revisionsList', { entityId, limit: 50, entity }) || []
     for (let i = rows.length - 1; i >= 0; i--) {
       if (rows[i] && rows[i].dvv && rows[i].dvv.dot) return rows[i].dvv.dot
     }
@@ -86,7 +91,7 @@ function adjudicateDeleteEditOutcome (state, payload, write) {
         incomingDeletedAt: incoming.deletedAt || 0,
       },
     }
-    const dvvDot = dvvEvidenceFor(state, record.id)
+    const dvvDot = dvvEvidenceFor(state, record.id, entity)
     if (dvvDot) record.evidence.dvvDot = dvvDot
     const res = persistAdjudication(state, record, write)
     // User-perceivable direction (one toast per round via consumeAppliedRound). Skip when
@@ -103,15 +108,41 @@ function adjudicateDeleteEditOutcome (state, payload, write) {
   }
 }
 
+/** W35 (P3 2026-11-04): the ledger used to be write-only — one machine-local meta key per
+ *  collided entity:id, never pruned, unbounded accumulation over the process lifetime. The cap
+ *  mirrors the sibling META_CONFLICT_BACKUP_CAP=20 paradigm in this same file: keep the most
+ *  recent ADJUDICATION_LEDGER_CAP records (by the record's own `at` stamp), prune older ones.
+ *  These are diagnostic evidence, not data — a bounded window is the point of the ledger. */
+const ADJUDICATION_LEDGER_CAP = 20
+
 /** Durable machine-local record. Best-effort: returns {ok:false,error} instead of throwing. */
 function persistAdjudication (state, record, write) {
   try {
     const key = ADJUDICATION_META_PREFIX + record.entity + ':' + record.id
     write(state, 'setMeta', [key, JSON.stringify(record)])
+    pruneAdjudicationLedger(state, write)
     return { ok: true, key }
   } catch (e) {
     return { ok: false, error: (e && e.message) || String(e) }
   }
+}
+
+/** Keep only the ADJUDICATION_LEDGER_CAP most recent ledger records. Best-effort: a prune
+ *  failure must never fail the apply (the record itself already landed). Age order is the
+ *  record's own `at` stamp parsed from the meta value — the key shape (<entity>:<id>) carries
+ *  no ordering. Unparsable values sort oldest (pruned first), like compareMetaBackupKeys. */
+function pruneAdjudicationLedger (state, write) {
+  try {
+    const keys = (state.db.call('listMetaKeys') || []).filter(k => String(k).startsWith(ADJUDICATION_META_PREFIX))
+    if (keys.length <= ADJUDICATION_LEDGER_CAP) return
+    const atOf = k => {
+      try { const v = state.db.call('getMeta', k); const r = v != null ? JSON.parse(v) : null; return (r && Number(r.at)) || 0 } catch { return 0 }
+    }
+    const oldestFirst = keys.map(k => [k, atOf(k)]).sort((a, b) => (a[1] - b[1]) || String(a[0]).localeCompare(String(b[0])))
+    for (const [k] of oldestFirst.slice(0, oldestFirst.length - ADJUDICATION_LEDGER_CAP)) {
+      try { write(state, 'deleteMeta', k) } catch { /* prune is best-effort */ }
+    }
+  } catch (e) { log.warn('[LanSync] adjudication ledger prune failed (non-fatal):', e && e.message) }
 }
 
 /** Local replica of sync-apply markConflict (kept in sync to the byte: one entry per event). */
@@ -223,9 +254,11 @@ function dvvRelationFor (candidate, current) {
 module.exports = {
   ADJUDICATION_META_PREFIX,
   META_CONFLICT_BACKUP_CAP,
+  ADJUDICATION_LEDGER_CAP,
   adjudicationEnabled,
   adjudicateDeleteEditOutcome,
   persistAdjudication,
+  pruneAdjudicationLedger,
   dvvEvidenceFor,
   compareMetaBackupKeys,
   parseMetaBackupKeySuffix,

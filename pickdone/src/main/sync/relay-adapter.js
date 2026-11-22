@@ -80,8 +80,8 @@ function isLoopbackBaseUrl (raw) {
 function defaultSleep (ms) { return new Promise(r => setTimeout(r, ms)) }
 async function defaultImportModules () {
   const [client, e2e] = await Promise.all([
-    import(pathToFileURL(path.join(__dirname, '..', '..', 'shared', 'sync-transport', 'https', 'relay-client.mjs')).href),
-    import(pathToFileURL(path.join(__dirname, '..', '..', 'shared', 'sync-crypto', 'e2e.mjs')).href),
+    import(pathToFileURL(path.join(__dirname, '..', '..', '..', 'shared', 'sync-transport', 'https', 'relay-client.mjs')).href),
+    import(pathToFileURL(path.join(__dirname, '..', '..', '..', 'shared', 'sync-crypto', 'e2e.mjs')).href),
   ])
   return { createRelayClient: client.createRelayClient, deriveDataKey: e2e.deriveDataKey }
 }
@@ -103,6 +103,12 @@ function isRetryable (e) {
  * @param {string} deps.nodeId stable device id (shared with LAN sync's sync.deviceId when available)
  * @param {(key: string) => string|null} deps.settingsGet machine-local door read (raw string|null)
  * @param {(key: string, value: string) => void} deps.settingsPut machine-local door write
+ * @param {((key: string) => void) | undefined} [deps.settingsDel] OPTIONAL real-delete door
+ *   (tombstone delete, e.g. a settingsRowDelete / deleteMeta bridge). W51 F2 (P6): del() used
+ *   to fake deletion with settingsPut(k, '') — the '' residue depended on every reader's
+ *   falsy fallback and the empty string entered the LWW fan-out surface as a VALUE. When the
+ *   door provides a delete, forget() leaves get(k) === null on every key; without one the
+ *   legacy '' write remains the fallback (no behavioral change for unwired hosts).
  * @param {() => Promise<object>} deps.loadStore async bridge → a sync-core revision store
  *   (createRevisionStore shape) holding the app's recorded revisions for this round
  * @param {(received: Array<{envelope: object, status: string}>, store: object, nodeId: string) => Promise<object>|object} [deps.applyPulled]
@@ -125,7 +131,7 @@ function isRetryable (e) {
  *   (default 30000; a half-dead relay used to hang each POST on undici's ~300s default)
  */
 function createRelayAdapter ({
-  nodeId, settingsGet, settingsPut, loadStore, applyPulled,
+  nodeId, settingsGet, settingsPut, settingsDel, loadStore, applyPulled,
   log = {}, fetchImpl = global.fetch, now = Date.now,
   env = process.env, importModules = defaultImportModules,
   sleep = defaultSleep, retryMax = RETRY_MAX, retryBaseMs = RETRY_BASE_MS,
@@ -151,7 +157,13 @@ function createRelayAdapter ({
 
   const get = k => settingsGet(K[k])
   const put = (k, v) => settingsPut(K[k], String(v))
-  const del = k => settingsPut(K[k], '')
+  // W51 F2 (P6): real delete when the host door provides one (forget() must leave get(k)
+  // === null — no '' residue, nothing in the LWW fan-out surface); legacy '' fallback
+  // otherwise so hosts that have not wired settingsDel keep working unchanged.
+  const del = k => {
+    if (typeof settingsDel === 'function') return settingsDel(K[k])
+    return settingsPut(K[k], '')
+  }
 
   let lastPersistedStateJson = null // change gate: skip the durable write when nothing moved
 
@@ -257,9 +269,15 @@ function createRelayAdapter ({
         // post-round ordering let the client ack the full cursor first — relay gc()
         // then deleted the unmaterialized envelopes (settings/tomato/...) and their
         // remote changes were silently lost forever (LAN channel unaffected).
-        let businessApplied = 0
-        let businessSkipped = 0
-        let warning = null
+                let businessApplied = 0
+                let businessSkipped = 0
+                let warning = null
+                // W54 F2 (P4): a register (or a 401-recovery re-register) whose minted
+                // DEVICE_SECRET could not be persisted used to leave the round "successful" —
+                // the cursor committed, the secret stayed absent, and every following round
+                // blind-re-registered into the relay's 409 secret-rotation guard forever.
+                // The flag fails the round BELOW (before any durable commit) instead.
+                let deviceSecretPersistFailed = false
         const client = createRelayClient({
           nodeId, account, baseUrl, store, dataKey, fetchImpl,
           deviceSecret: savedSecret,
@@ -267,7 +285,7 @@ function createRelayAdapter ({
           pushChunkBytes,
           fetchTimeoutMs,
           state: loadPersistedState(),
-          onDeviceSecret: secret => { try { put('DEVICE_SECRET', secret) } catch (e) { if (log.warn) log.warn('[RelaySync] device secret persist failed: ' + (e && e.message)) } },
+          onDeviceSecret: secret => { try { put('DEVICE_SECRET', secret) } catch (e) { deviceSecretPersistFailed = true; if (log.warn) log.warn('[RelaySync] device secret persist failed: ' + (e && e.message)) } },
           // Cursor gate: walk the batch's decrypted frames in serverSeq order; advance
           // the cursor through frames the business layer vouches for ('ok' = materialized
           // or no-op) and STOP at the first 'blocked' frame (entity this slice cannot
@@ -288,11 +306,16 @@ function createRelayAdapter ({
                 let blocked = false
                 for (const it of (Array.isArray(items) ? items : [])) {
                   const id = it.envelope && it.envelope.revisionId
+                  const v = verdicts.get(id)
                   // Own-device frames (this device pushed them) never hold the cursor:
                   // their content already lives in the local business tables + DAG, and
                   // the v2 recorder mints non-todo bookkeeping revisions on every write —
                   // holding on those would pin the cursor at the relay head forever.
-                  if (verdicts.get(id) === 'blocked' && !isOwn(id)) { blocked = true; continue }
+                  // W54 F2 (P1/P2): an ABSENT verdict is a frame the business layer never
+                  // judged — a DUPLICATE re-pull of a held envelope (the client merged it in
+                  // an earlier round). Advancing over it re-opens the W39 ack+GC loss through
+                  // the duplicate entrance: hold below it exactly like a 'blocked' frame.
+                  if ((v === 'blocked' || v === undefined) && !isOwn(id)) { blocked = true; continue }
                   if (!blocked && Number.isFinite(it.serverSeq)) safe = Math.max(safe, it.serverSeq)
                 }
                 if (blocked) {
@@ -306,7 +329,13 @@ function createRelayAdapter ({
             : undefined,
         })
         if (!savedSecret) await step('register', () => client.register())
+        // W54 F2 (P4): fail BEFORE the sync round — with no durable secret the next round
+        // would blind-re-register into the relay's 409 rotation guard (adapter header).
+        if (deviceSecretPersistFailed) throw new Error('relay-adapter: DEVICE_SECRET persistence failed — round failed without committing the cursor (a blind re-register would hit the relay 409 rotation guard)')
         const r = await step('round', () => client.round())
+        // W54 F2 (P4): the 401-recovery path inside client.round() can also mint a secret;
+        // a persistence failure there must equally discard the round's progress.
+        if (deviceSecretPersistFailed) throw new Error('relay-adapter: DEVICE_SECRET persistence failed (401 re-register) — durable state NOT committed')
         // commit point (spec §18): persist ONLY past a fully successful round — a crash
         // before this line replays from the previous snapshot, which is duplicate-safe.
         persistState(client.state())
@@ -410,21 +439,34 @@ function createRelayAdapter ({
     // An existing deviceSecret and durable cursor belong to one relay account/origin.
     // A silent rebind can reuse a wrong bearer token or skip remote history. Fail
     // BEFORE any settings writes; explicit forget/key migration requires review.
+    // An existing deviceSecret and durable cursor belong to one relay account/origin.
+    // A silent rebind can reuse a wrong bearer token or skip remote history. Fail
+    // BEFORE any settings writes; explicit forget/key migration requires review.
+    // W49 F2 (2026-11-13): the old guards were hole-y — `priorBaseUrl &&` skipped the origin
+    // compare whenever the origin entry was missing, and the secret-only W32 arm left the
+    // no-secret residue classes uncovered: a durable STATE cursor (or a bare priorAccount)
+    // from one origin could enable against ANOTHER origin, carrying the stale cursor along —
+    // the first round then skipped that origin's remote history and the ACK GC'd it server-
+    // side. Fail CLOSED instead: any identity residue at all (recorded account, device
+    // secret, non-zero durable cursor, recorded origin) demands the account + origin + rootKey
+    // triple to match exactly, else an explicit forget is required first.
     const priorAccount = get('ACCOUNT')
     const priorBaseUrl = get('BASE_URL')
     const priorRootKey = get('ROOT_KEY')
-    if (priorAccount && (priorAccount !== account || (priorBaseUrl && priorBaseUrl !== baseUrl))) {
-      throw new Error('relay-adapter: different account or relay origin requires explicit forget; refusing to rebind existing identity')
-    }
-    // W32 (P2): an empty/missing priorBaseUrl is NOT a free pass — when a DEVICE_SECRET is
-    // already registered, its bearer token and the durable cursor belong to ONE relay origin,
-    // and enabling against a different host would send that secret + cursor there blindly.
-    // Refuse the same way (explicit forget resets identity first).
-    if (get('DEVICE_SECRET') && !priorBaseUrl) {
-      throw new Error('relay-adapter: registered device without a recorded relay origin requires explicit forget; refusing to rebind to a new origin')
-    }
-    if (rootKey != null && priorRootKey && String(rootKey) !== priorRootKey) {
-      throw new Error('relay-adapter: different root key requires explicit key migration; refusing silent key rotation')
+    const priorSecret = get('DEVICE_SECRET')
+    let priorCursor = 0
+    try {
+      const st = JSON.parse(get('STATE') || 'null')
+      priorCursor = Number(st && st.cursor) || 0
+    } catch { /* unreadable residue is still residue — treated via the other keys */ }
+    const identityResidue = !!(priorAccount || priorSecret || priorBaseUrl || priorCursor > 0)
+    if (identityResidue) {
+      const sameAccount = priorAccount === account
+      const sameOrigin = priorBaseUrl === baseUrl
+      const sameKey = !(rootKey != null && priorRootKey && String(rootKey) !== priorRootKey)
+      if (!(sameAccount && sameOrigin && sameKey)) {
+        throw new Error('relay-adapter: existing relay identity/cursor residue requires account+origin+rootKey to match exactly; explicit forget is required before rebinding')
+      }
     }
     const key = rootKey != null ? String(rootKey) : (priorRootKey || randomBytes(32).toString('hex'))
     put('ACCOUNT', account)

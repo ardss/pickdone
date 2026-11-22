@@ -30,8 +30,11 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'd22-main-'))
 test('d22: computeMetaGc keeps binned-row task meta but GCs repeatRule keys of binned rows', () => {
   const now = Date.now()
   const todos = [
-    { taskId: 'live1', repeatId: 'rid_live', deleted: 0 },
-    { taskId: 'binned1', repeatId: 'rid_binned', deleted: 1, deletedAt: now - 86400000 }
+    // W59 F2: rows switched to the app-form `delete` field W52 F2a standardized the filter on
+    // (db-rows.js maps deleted=1 to delete:true; the old db-form `deleted` fixtures silently
+    // stopped matching the filter after W52, so this test was failing at HEAD pre-fix).
+    { taskId: 'live1', repeatId: 'rid_live', delete: 0 },
+    { taskId: 'binned1', repeatId: 'rid_binned', delete: 1, deletedAt: now - 86400000 }
   ]
   const keys = [
     'tomatoEstimateState:binned1', // must SURVIVE (restorable row)
@@ -41,7 +44,7 @@ test('d22: computeMetaGc keeps binned-row task meta but GCs repeatRule keys of b
     'repeatRule:rid_binned', // must DIE (deliberate 2026-09-19 live-only rule, unchanged)
     'repeatRule:rid_live' // must SURVIVE
   ]
-  const dead = computeMetaGc(keys, [], todos)
+  const dead = computeMetaGc(keys, [], todos, { now, metaStamps: { 'repeatRule:rid_binned': now - 25 * 3600000 } }) // W59 F2: aged-out stamp — sync-family dead-picks are grace-gated now (fail-closed skip without stamps)
   assert.deepEqual(dead.sort(), ['repeatRule:rid_binned', 'tomatoEstimateState:gone1'].sort())
 })
 

@@ -100,6 +100,13 @@ function selectPrunes (names, o = {}) {
   for (const [, list] of evtGroups) {
     list.forEach((n, i) => { if (i >= eventKeep) prunes.push(n) })
   }
+  // W34 (P3 2026-11-04): evt-prefixed names RE_EVT cannot parse (e.g. the historical
+  // `evt--<stamp>.json` shape minted when a tag sanitized to empty) belong to NO tier above and
+  // were never pruned — unbounded accumulation. Fallback: classify them as prunable outright.
+  // (Parseable names, dup-suffixed ones included, keep their normal tier treatment.)
+  for (const n of names) {
+    if (typeof n === 'string' && n.startsWith('evt-') && !RE_EVT.test(n)) prunes.push(n)
+  }
   return prunes
 }
 

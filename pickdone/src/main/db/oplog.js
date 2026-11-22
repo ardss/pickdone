@@ -61,7 +61,12 @@ module.exports = Object.assign(({ getDb, log, getPurgeChips, onAppendFailure }) 
     // D2 fix (2026-10-21): `one` filters empty/absent ids exactly like `arr` always did — a null
     // params key (e.g. setMeta called without a key, or a bad call shape) used to log a GHOST
     // pointer with entityId 'null'/'undefined' that peers then hydrated as junk rows.
-    const one = (entity, entityId) => (entityId == null || entityId === '' ? null : { entity, entityId: String(entityId), ts: now })
+    const one = (entity, entityId, ts) => (entityId == null || entityId === ''
+      ? null
+      : { entity, entityId: String(entityId), ts: typeof ts === 'number' && Number.isFinite(ts) && ts > 0 ? ts : now })
+    // W42 F2b: stamp shapes on the meta channels — a bare epoch number or an {updatedAt} stamp
+    // object (the planRemoveIds/filterDelete tombstone shape), anything else = unstamped.
+    const stampOf = s => (s == null ? undefined : (typeof s === 'object' ? s.updatedAt : s))
     const arr = (entity, ids) => (Array.isArray(ids) ? ids : [ids]).filter(v => v != null && v !== '').map(id => one(entity, id)).filter(Boolean)
     switch (op) {
       case 'upsert': return [one('todo', params && params.taskId)]
@@ -97,7 +102,9 @@ module.exports = Object.assign(({ getDb, log, getPurgeChips, onAppendFailure }) 
       case 'filterUpsertMany': return arr('filter', result)
       // R7 P1-2: filterDelete params may be (id) or ([id, {deletedAt, updatedAt}]) — sync apply
       // passes the tombstone stamps. result=false (no live row matched) is a phantom: no delta.
-      case 'filterDelete': return result === false ? [] : [one('filter', Array.isArray(params) ? params[0] : params)]
+      // W56 F2: the tombstone stamp rides the pointer (same honest-stamp channel as the
+      // setMeta/deleteMeta twins) - without it the pointer ts degraded to local now.
+      case 'filterDelete': return result === false ? [] : [one('filter', Array.isArray(params) ? params[0] : params, stampOf(Array.isArray(params) ? params[1] : undefined))]
       case 'planAddMany': return arr('plan', result)
       // P2-5 (R4 2026-09-21): false = the UPDATE matched no live chip (no change) — no delta.
       case 'planUpdateChip': return result === false ? [] : [one('plan', params && params.id)]
@@ -114,7 +121,11 @@ module.exports = Object.assign(({ getDb, log, getPurgeChips, onAppendFailure }) 
       // retained oplogs stay harmless no-ops (ghost guard in sync-apply hydration). Chips already
       // sitting at toDay that were not moved may be over-logged: on peers they land as
       // identical-content no-ops, which is the standard echo-suppression path.
-      case 'planMoveTask': return arr('plan', getDb().prepare('SELECT id FROM plan_chips WHERE taskId = ? AND day = ?')
+      // W35 (P3 2026-11-04): result-aware like its planDeleteTask/planDeleteTaskDay siblings —
+      // the op returns r.changes, so a same-day no-op (fromDay === toDay → 0) or an UPDATE that
+      // matched nothing (false/0) used to mint N delta pointers per call for rows that NEVER
+      // changed (the steady-state todoTime-patch echo churn). A falsy result captures NOTHING.
+      case 'planMoveTask': return !result ? [] : arr('plan', getDb().prepare('SELECT id FROM plan_chips WHERE taskId = ? AND day = ?')
         .all(String(params && params.taskId), String(params && params.toDay)).map(r => r.id))
       // planDeleteTask is called with a BARE taskId string (unlike planDeleteTaskDay's object);
       // accept both shapes. P2 idempotency (2026-09-25): a no-op delete (op returned false —
@@ -144,14 +155,30 @@ module.exports = Object.assign(({ getDb, log, getPurgeChips, onAppendFailure }) 
       case 'findingRemoveIds': return arr('finding', result)
       case 'decisionPut': return [one('decision', result)]
       case 'decisionRemoveIds': return arr('decision', result)
-      case 'setMeta': return [one('meta', Array.isArray(params) ? params[0] : params)]
+      // W42 F2b: sync-apply's meta arm lands as [key, value, stamp] — the third slot carries the
+      // winner's real updatedAt, logged as the pointer ts (honest-stamp channel, see `one` above).
+      case 'setMeta': {
+        const p = Array.isArray(params) ? params : [params]
+        return [one('meta', p[0], stampOf(p[2]))]
+      }
       // setMetaMany takes a list of [k, v] pairs — same meta entity, row-granular pointers per key
-      case 'setMetaMany': return arr('meta', (Array.isArray(params) ? params : []).map(p => p && p[0]))
+      // setMetaMany takes a list of [k, v] pairs — same meta entity, row-granular pointers per key.
+      // W42 F2b (P4): batch-duplicate keys produced DUPLICATE pointers (one per tuple) — dedupe by
+      // key (Map; the table itself is an upsert, so the batch lands one row per key anyway).
+      case 'setMetaMany': {
+        const seen = new Map()
+        for (const p of (Array.isArray(params) ? params : [])) {
+          if (p && p[0] != null && p[0] !== '') seen.set(String(p[0]), p[0])
+        }
+        return arr('meta', [...seen.values()])
+      }
       // H2 2026-09-16: meta deletions were never captured (not in WRITE_OPS, no case here) — a removed
       // meta key could never propagate to other devices. Accepts ('k') or (['k']) argument forms.
       // D13 finding 9: result-aware like settingsRowDelete (Sync-6) — deleteMeta returns
       // changes>0, so deleting an ABSENT key (false) emits no phantom ('meta', key) tombstone.
-      case 'deleteMeta': return result === false ? [] : [one('meta', Array.isArray(params) ? params[0] : params)]
+      // W42 F2b: the sync-apply arm may pass [key, stamp] — params[1] carries the true deletion
+      // age so the tombstone pointer is not re-aged to local now.
+      case 'deleteMeta': return result === false ? [] : [one('meta', Array.isArray(params) ? params[0] : params, stampOf(Array.isArray(params) ? params[1] : undefined))]
       // P2 settings_rows (docs/sync §4.2): row-granular deltas; a no-change put (result false)
       // emits nothing, PutMany's result is the list of keys that actually changed
       case 'settingsRowPut': return result === false ? [] : [one('setting', params && params.key)]

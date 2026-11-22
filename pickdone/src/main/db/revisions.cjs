@@ -27,6 +27,7 @@
  * already-committed business write; the caller wraps and reports.
  */
 
+const { randomUUID } = require('node:crypto')
 const { Hlc, cmpHlc } = require('../../../shared/sync-core/clock/hlc.mjs')
 const { createEnvelope, hashPayload } = require('../../../shared/sync-core/revision/envelope.mjs')
 const { mergeContexts, nextDvv } = require('../../../shared/sync-core/causality/dvv.mjs')
@@ -56,22 +57,46 @@ const payloadKeep = () => {
   return Number.isInteger(v) && v > 10 ? v : REVISION_PAYLOAD_KEEP
 }
 
-/** entity (oplog space) -> table + id column for write-time row reads. */
+/** entity (oplog space) -> table + id column for write-time row reads.
+ *  W48 F2 (P1): db-oplog logs settings-row deltas under entity 'setting' (SINGULAR) and
+ *  meta key/value rows under 'meta' — neither name had a read face here, so readRow()
+ *  returned null for LIVE rows and record() minted {deleted:true} fake tombstones that
+ *  sync_revision_current then pinned as the entity's head. Both read faces are stable
+ *  tables (settings_rows / meta, both keyed 'key'). */
 const READERS = {
   todo: { table: 'todos', id: 'id' },
   settings_row: { table: 'settings_rows', id: 'key' },
+  setting: { table: 'settings_rows', id: 'key' },
+  meta: { table: 'meta', id: 'key' },
   category: { table: 'categories', id: 'id' },
   filter: { table: 'filters', id: 'id' },
   plan: { table: 'plan_chips', id: 'id' },
-  tomato: { table: 'tomato_records', id: 'id' },
+  // W51 F2 (P1): tomato_records' PK is tomatoId (STRING ledger id) — the old id: 'id' had no
+  // such column, so readRow threw, the catch below swallowed it into null, and record() minted
+  // a FAKE tombstone for every live tomato write (bumpCurrent pinned the fake-delete head and
+  // the relay cursor stuck forever). Same W48-F2 settings/meta defect, tomato flavor.
+  tomato: { table: 'tomato_records', id: 'tomatoId' },
+}
+
+// W48 F2 (P2): record() lacked the machine-local bookkeeping filter appendOplog has
+// (db-oplog.js isLocalBookkeeping) — sync.*/cliSync*/firedReminders: machine-local rows
+// entered the v2 DAG, the relay consumers judged those frames foreign (ownFrame=false,
+// verdict blocked) and the relay cursor pinned forever. Same predicates, ONE source
+// (shared/machine-local-keys.mjs; require(esm) precedent: db-oplog.js, shared/limits.mjs).
+const machineLocalKeys = require('../../../shared/machine-local-keys.mjs')
+function isLocalBookkeeping (entity, entityId) {
+  const k = String(entityId)
+  if (entity === 'setting' || entity === 'settings_row') return machineLocalKeys.isMachineLocalSettingKey(k)
+  if (entity === 'meta') return machineLocalKeys.isMachineLocalMetaKey(k) || machineLocalKeys.isSyncBlobMetaKey(k)
+  return false
 }
 
 module.exports = function createRevisionRecorder ({ getDb, log }) {
   let clock = null
   let clockNodeId = null
-  // S2 DVV: per-handle cache for the lazy table probe and the persisted dot counter
-  // (re-probed after every db re-open; the handle object identity is the cache key).
-  let dvvTableCache = { handle: null, exists: false }
+  // S2 DVV: per-handle cache for the persisted dot counter (re-probed after every db
+  // re-open; the handle object identity is the cache key). The dvv TABLE existence is
+  // deliberately NOT cached (see dvvTableExists below).
   let dvvCounterCache = { handle: null, nodeId: null, counter: 0 }
 
   function flagEnabled (d) {
@@ -91,14 +116,19 @@ module.exports = function createRevisionRecorder ({ getDb, log }) {
 
   /** Probe-guarded existence check (mirror migration v7's re-run tolerance): the side
    *  table is created lazily by THIS module when the dvv flag first needs it, never by
-   *  the schema/migration ladder, so a flag-off database has zero DVV footprint. */
+   *  the schema/migration ladder, so a flag-off database has zero DVV footprint.
+   *  W39 F2 (P2): deliberately NO per-handle result cache — the same rule as
+   *  currentTableHasEntityShape below (see its NOTE). ensureDvvTable's CREATE runs inside
+   *  the CALLER's transaction (record's run()); a mid-round rollback removes the table but
+   *  a cached "exists" verdict survived it, so every later prepare on the missing table
+   *  threw 'no such table' and record()'s warn-only wrapper swallowed it — revisions
+   *  silently stopped being recorded with dvv. The probe is one cheap sqlite_master read;
+   *  correctness beats the micro-optimization. */
   function dvvTableExists (d) {
-    if (dvvTableCache.handle === d) return dvvTableCache.exists
     let ok = false
     try {
       ok = !!d.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(DVV_TABLE)
     } catch { ok = false }
-    dvvTableCache = { handle: d, exists: ok }
     return ok
   }
 
@@ -108,7 +138,6 @@ module.exports = function createRevisionRecorder ({ getDb, log }) {
       revisionId TEXT PRIMARY KEY,
       dvv TEXT NOT NULL
     )`)
-    dvvTableCache = { handle: d, exists: true }
   }
 
   /** Load the persisted local dot counter, floored by a belt-and-braces max-scan of this
@@ -144,13 +173,42 @@ module.exports = function createRevisionRecorder ({ getDb, log }) {
       .run(DVV_COUNTER_KEY, String(counter))
   }
 
+  // W48 F2 (P3): the clock cache used to key on nodeId alone — after a db re-init
+  // (restore/migration onto a DIFFERENT file) the OLD handle's clock survived, its physical
+  // time possibly far ahead of the new db's sync.hlc head, so every revision on the new db
+  // minted with an inherited future stamp. Handle-generation aware cache (same pattern as
+  // dvvCounterCache): a different db handle forces a full re-load from that db's sync.hlc.
+  let clockHandle = null
   function loadClock (d) {
-    const idRow = d.prepare("SELECT value FROM settings_rows WHERE key = 'sync.deviceId'").get()
-    const nodeId = (idRow && idRow.value) ? String(idRow.value) : 'local-unsigned'
-    if (!clock || clockNodeId !== nodeId) {
+    // W48 F2 (P4): nodeId single source with relay-sync-bootstrap resolveNodeId — both read
+    // settings_rows 'sync.deviceId'; a missing row is CREATED here so the two resolvers can
+    // never diverge (a diverged nodeId made the relay judge its own authored frames foreign).
+    let nodeId = null
+    try {
+      const idRow = d.prepare("SELECT value FROM settings_rows WHERE key = 'sync.deviceId'").get()
+      // The settings_rows door stores values JSON-encoded (db-sync-schema putRow) and reads
+      // them parseValue-decoded — unwrap the string form here so a LAN-initialized device's
+      // persisted '"<uuid>"' does not leak its quotes into the author nodeId.
+      let raw = idRow && idRow.value != null ? String(idRow.value) : null
+      if (raw) {
+        try { const p = JSON.parse(raw); if (typeof p === 'string' && p) raw = p } catch { /* raw was not JSON-encoded */ }
+        nodeId = raw
+      }
+    } catch { nodeId = null }
+    if (!nodeId) {
+      nodeId = randomUUID()
+      try {
+        // JSON-encoded to match the settingsRowPut door convention (rowsAll parseValue reads it back).
+        d.prepare("INSERT INTO settings_rows (key, value) VALUES ('sync.deviceId', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+          .run(JSON.stringify(nodeId))
+      } catch { /* best-effort: read-only or mid-transaction handle — fall back to the bare id */ }
+    }
+    if (!clock || clockNodeId !== nodeId || clockHandle !== d) {
       clock = new Hlc(nodeId)
       clockNodeId = nodeId
-      const saved = d.prepare('SELECT value FROM settings_rows WHERE key = ?').get(HLC_KEY)
+      clockHandle = d
+      let saved = null
+      try { saved = d.prepare('SELECT value FROM settings_rows WHERE key = ?').get(HLC_KEY) } catch { /* probe-only handle */ }
       if (saved) { try { clock.restore(JSON.parse(saved.value)) } catch { /* corrupt stamp: fresh clock still monotone within process */ } }
     }
     return clock
@@ -161,12 +219,67 @@ module.exports = function createRevisionRecorder ({ getDb, log }) {
       .run(HLC_KEY, JSON.stringify(clock.snapshot()))
   }
 
+  // W36 F2 (P1): sync_revision_current used to key bare entityId with NO entity column —
+  // categories and filters are both INTEGER autoincrement tables, so category id=1 and filter
+  // id=1 collided on one row: a filter edit parented onto the CATEGORY's revision as its causal
+  // parent, the current pointers overwrote each other, and backfillUnrecorded's "recorded" set
+  // counted another entity's current as evidence THIS entity was already recorded (head-less
+  // entities). Fix: rebuild the table with an entity dimension. The table is a DERIVED CACHE
+  // (which revision is each entity's causal current) — fully re-derivable from the immutable
+  // sync_revisions history, so an idempotent rebuild is safe; legacy bare-key rows cannot be
+  // disambiguated anyway, which is exactly why they must be re-derived rather than migrated.
+  // Fresh databases still create the legacy 2-column shape (db-schema.js is not this module's
+  // concern); the rebuild below normalizes them on first recorder use, zero cost on an empty
+  // history.
+  // NOTE: deliberately NO per-handle result cache here. This ensure can run INSIDE a caller's
+  // transaction (relay pull rounds wrap ingestRemote in withTransaction), and a mid-round
+  // failure (SQLITE_BUSY etc.) rolls the rebuild DDL back with it — a cached "migrated" verdict
+  // taken before the rollback would leave every later statement on the legacy 2-column shape
+  // (w14-apply-error-not-noop pins exactly that round-fail/replay sequence). The probe is one
+  // cheap PRAGMA read; correctness beats the micro-optimization.
+  function currentTableHasEntityColumn (d) {
+    try {
+      return d.prepare('PRAGMA table_info(sync_revision_current)').all().some(c => c.name === 'entity')
+    } catch { return false }
+  }
+  function ensureCurrentTableShape (d) {
+    if (currentTableHasEntityColumn(d)) return
+    const run = d.transaction(() => {
+      d.exec(`CREATE TABLE IF NOT EXISTS sync_revision_current_v2 (
+        entity TEXT NOT NULL,
+        entityId TEXT NOT NULL,
+        revisionId TEXT NOT NULL,
+        PRIMARY KEY (entity, entityId)
+      )`)
+      // Re-derive every current pointer: the newest revision per (entity, entityId) by HLC
+      // (createdAt as the tiebreaker). Rows whose only evidence was a stale legacy pointer
+      // with no backing revision history correctly disappear — a head-less cache entry is
+      // the bug being fixed, not data to preserve.
+      d.exec(`INSERT OR IGNORE INTO sync_revision_current_v2 (entity, entityId, revisionId)
+        SELECT r.entity, r.entityId, r.revisionId FROM sync_revisions r
+        WHERE r.revisionId = (
+          SELECT r2.revisionId FROM sync_revisions r2
+          WHERE r2.entity = r.entity AND r2.entityId = r.entityId
+          ORDER BY r2.hlcPhysical DESC, r2.hlcLogical DESC, r2.createdAt DESC
+          LIMIT 1
+        )`)
+      d.exec('DROP TABLE sync_revision_current')
+      d.exec('ALTER TABLE sync_revision_current_v2 RENAME TO sync_revision_current')
+    })
+    run()
+    if (!currentTableHasEntityColumn(d)) throw new Error('sync_revision_current entity-scope rebuild did not take effect')
+  }
+
+  // W51 F2 (P2): readRow no longer catches. The old `catch { return null }` conflated
+  // "read FAILED" (SQLITE_BUSY, half-initialized handle — transient) with "row is GONE"
+  // (permanent), so a transient error minted a permanent fake-delete revision head.
+  // Contract: returns the row object, undefined when the row is truly absent, THROWS on
+  // any read error or unknown entity — record() warn-and-skips the failed pointer and
+  // only the true absence falls to the tombstone.
   function readRow (d, entity, entityId) {
     const r = READERS[entity]
-    if (!r) return null
-    try {
-      return d.prepare(`SELECT * FROM ${r.table} WHERE ${r.id} = ?`).get(entityId) || null
-    } catch { return null }
+    if (!r) throw new Error(`db-revisions readRow: no reader face for entity "${entity}"`)
+    return d.prepare(`SELECT * FROM ${r.table} WHERE ${r.id} = ?`).get(entityId)
   }
 
   /** Tombstone payload when the row is gone (hardDelete captured the pointer but
@@ -178,6 +291,7 @@ module.exports = function createRevisionRecorder ({ getDb, log }) {
     const d = getDb()
     if (!d || !d.open) return { recorded: 0 }
     if (!flagEnabled(d)) return { recorded: 0, disabled: true }
+    ensureCurrentTableShape(d)
     const cl = loadClock(d)
     // S2: DVV minting is opt-in via the sub-flag; OFF → byte-identical legacy behavior.
     const useDvv = dvvFlagEnabled(d)
@@ -188,8 +302,8 @@ module.exports = function createRevisionRecorder ({ getDb, log }) {
       (revisionId, entity, entityId, authorDeviceId, hlcPhysical, hlcLogical, parents, payloadHash, status, createdAt)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`)
     const insertPayload = d.prepare('INSERT INTO sync_revision_payloads (revisionId, payload) VALUES (?, ?)')
-    const bumpCurrent = d.prepare('INSERT INTO sync_revision_current (entityId, revisionId) VALUES (?, ?) ON CONFLICT(entityId) DO UPDATE SET revisionId = excluded.revisionId')
-    const getCurrent = d.prepare('SELECT revisionId FROM sync_revision_current WHERE entityId = ?')
+    const bumpCurrent = d.prepare('INSERT INTO sync_revision_current (entity, entityId, revisionId) VALUES (?, ?, ?) ON CONFLICT(entity, entityId) DO UPDATE SET revisionId = excluded.revisionId')
+    const getCurrent = d.prepare('SELECT revisionId FROM sync_revision_current WHERE entity = ? AND entityId = ?')
     const getParentDvv = useDvv ? d.prepare(`SELECT dvv FROM ${DVV_TABLE} WHERE revisionId = ?`) : null
     const insertDvv = useDvv ? d.prepare(`INSERT INTO ${DVV_TABLE} (revisionId, dvv) VALUES (?, ?)`) : null
 
@@ -197,11 +311,24 @@ module.exports = function createRevisionRecorder ({ getDb, log }) {
     let dvvCounter = dvvCounterAtStart
     const run = d.transaction(() => {
       for (const ptr of pointers) {
-        if (!ptr || ptr.entityId === '*gc*') continue
-        const row = readRow(d, ptr.entity, ptr.entityId)
-        const payload = row || tombstone(ptr.ts)
+        // W48 F2 (P2): machine-local bookkeeping pointers (sync.*/cliSync*/firedReminders:/
+        // _-stamped/...) must never enter the v2 DAG — same single-source predicate as
+        // appendOplog. Non-todo foreign frames made the relay verdict "blocked" and pinned
+        // the cursor forever.
+        if (!ptr || ptr.entityId === '*gc*' || isLocalBookkeeping(ptr.entity, ptr.entityId)) continue
+        // W51 F2 (P2): a FAILED row read must skip the pointer (warn + continue) — never
+        // mint a revision, and above all never mint a tombstone. Only a TRUE absence
+        // (readRow returned undefined) falls to the tombstone below.
+        let row
+        try {
+          row = readRow(d, ptr.entity, ptr.entityId)
+        } catch (e) {
+          if (log && log.warn) log.warn(`[db-revisions] record: row read failed for (${ptr.entity}, ${ptr.entityId}), pointer SKIPPED (no revision minted): ` + (e && e.message))
+          continue
+        }
+        const payload = row === undefined ? tombstone(ptr.ts) : row
         // receive the parent stamp before ticking: child > parent is structural (spec §6 rule 2)
-        const cur = getCurrent.get(ptr.entityId)
+        const cur = getCurrent.get(ptr.entity, ptr.entityId)
         const parentIds = []
         const parentDvvContexts = []
         if (cur) {
@@ -240,7 +367,7 @@ module.exports = function createRevisionRecorder ({ getDb, log }) {
         insertRev.run(env.revisionId, ptr.entity, ptr.entityId, env.authorDeviceId, env.hlc.physical, env.hlc.logical, JSON.stringify(env.parents), env.payloadHash, Date.now())
         insertPayload.run(env.revisionId, JSON.stringify(env.payload))
         if (useDvv && dvv) insertDvv.run(env.revisionId, JSON.stringify(dvv))
-        bumpCurrent.run(ptr.entityId, env.revisionId)
+        bumpCurrent.run(ptr.entity, ptr.entityId, env.revisionId)
         recorded++
       }
       saveClock(d)
@@ -275,21 +402,41 @@ module.exports = function createRevisionRecorder ({ getDb, log }) {
     const d = getDb()
     if (!d || !d.open) return { backfilled: 0, disabled: !flagEnabled(d) }
     if (!flagEnabled(d)) return { backfilled: 0, disabled: true }
+    ensureCurrentTableShape(d)
     const reader = READERS[e]
-    if (!reader) return { backfilled: 0 }
+    if (!reader) throw new Error(`db-revisions backfillUnrecorded: no reader face for entity "${e}"`)
     let ids
     try {
       // Compare as strings in JS: entity ids are stored TEXT in the revision tables while
       // todos.id is INTEGER — a SQL NOT IN across the affinity boundary silently never matches.
-      // sync_revision_current has no entity column (entityId is globally unique by id convention).
-      const recorded = new Set([
-        ...d.prepare('SELECT entityId FROM sync_revision_current').all().map(r => String(r.entityId)),
-        ...d.prepare('SELECT DISTINCT entityId FROM sync_revisions WHERE entity = ?').all(e).map(r => String(r.entityId)),
-      ])
+      // W36 F2: the current cache is entity-scoped — only THIS entity's rows count as already
+      // recorded (a category id=1 current must never mask a filter id=1 backfill).
+      // W55 F2: "recorded" means a LIVE current head, not "any revision exists". The old
+      // second source (DISTINCT entityId from sync_revisions) made a row resurrected while the
+      // recorder flag was OFF — its revision history holding only tombstones — count as
+      // recorded forever, so it never re-entered the push DAG and peers never saw its live
+      // state again. A tombstone head (payload {deleted:true}) does not count; a missing/pruned
+      // payload stays conservative (counts as recorded).
+      const recorded = new Set(
+        d.prepare(`
+          SELECT c.entityId AS entityId, p.payload AS payload
+          FROM sync_revision_current c
+          LEFT JOIN sync_revision_payloads p ON p.revisionId = c.revisionId
+          WHERE c.entity = ?
+        `).all(e)
+          .filter(row => {
+            if (row.payload == null) return true
+            try { return JSON.parse(row.payload).deleted !== true } catch (err) { return true }
+          })
+          .map(row => String(row.entityId))
+      )
       ids = d.prepare(`SELECT ${reader.id} AS id FROM ${reader.table}`).all().filter(r => !recorded.has(String(r.id)))
     } catch (err) {
+      // W51 F2 (P1): loud-fail. The old warn + `{backfilled:0}` masked probe defects (the
+      // tomato reader's wrong id column failed here for months, silently backfilling
+      // nothing) — a backfill that cannot even probe its rows must surface, not lie.
       log.warn('[db-revisions] backfill probe failed:', err && err.message)
-      return { backfilled: 0 }
+      throw err
     }
     if (!ids.length) return { backfilled: 0 }
     const now = Date.now()
@@ -352,13 +499,22 @@ module.exports = function createRevisionRecorder ({ getDb, log }) {
     }
   }
 
-  /** Introspection for tests / Device Center visibility. */
-  function list (entityId, limit = 50) {
+  /** Introspection for tests / Device Center visibility.
+   *  W39 F2 (P3): the LIMIT page used to be the OLDEST N rows (ascending ORDER BY before
+   *  LIMIT) while sync-adjudicate's dvvEvidenceFor takes its "latest evidence" dot from the
+   *  TAIL of the returned array — it was minting a decades-old dot as the entity's newest
+   *  DVV evidence. Select the NEWEST N rows (DESC) and reverse in memory so callers keep the
+   *  ascending within-page order the existing contract implies; revHeadExists (limit 1) is
+   *  an existence check, so its semantics are unchanged either way. */
+  function list (entityId, limit = 50, entity) {
     const d = getDb()
     if (!d || !d.open) return []
     const rows = entityId
-      ? d.prepare('SELECT * FROM sync_revisions WHERE entityId = ? ORDER BY hlcPhysical, hlcLogical LIMIT ?').all(String(entityId), limit)
-      : d.prepare('SELECT * FROM sync_revisions ORDER BY hlcPhysical, hlcLogical LIMIT ?').all(limit)
+      ? (entity
+          ? d.prepare('SELECT * FROM sync_revisions WHERE entityId = ? AND entity = ? ORDER BY hlcPhysical DESC, hlcLogical DESC LIMIT ?').all(String(entityId), String(entity), limit)
+          : d.prepare('SELECT * FROM sync_revisions WHERE entityId = ? ORDER BY hlcPhysical DESC, hlcLogical DESC LIMIT ?').all(String(entityId), limit))
+      : d.prepare('SELECT * FROM sync_revisions ORDER BY hlcPhysical DESC, hlcLogical DESC LIMIT ?').all(limit)
+    rows.reverse()
     const dvvs = loadDvvMap(d)
     const out = []
     for (const r of rows) {
@@ -447,6 +603,7 @@ module.exports = function createRevisionRecorder ({ getDb, log }) {
     if (!items || !items.length) return { ingested: 0, knownIds: [] }
     const d = getDb()
     if (!d || !d.open) return { ingested: 0, knownIds: [] }
+    ensureCurrentTableShape(d)
     const insertRev = d.prepare(`INSERT OR IGNORE INTO sync_revisions
       (revisionId, entity, entityId, authorDeviceId, hlcPhysical, hlcLogical, parents, payloadHash, status, createdAt)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`)
@@ -455,8 +612,8 @@ module.exports = function createRevisionRecorder ({ getDb, log }) {
     // zero DVV footprint — the statement itself must not even be prepared).
     const hasDvv = dvvTableExists(d)
     const insertDvv = hasDvv ? d.prepare(`INSERT OR IGNORE INTO ${DVV_TABLE} (revisionId, dvv) VALUES (?, ?)`) : null
-    const bumpCurrent = d.prepare('INSERT INTO sync_revision_current (entityId, revisionId) VALUES (?, ?) ON CONFLICT(entityId) DO UPDATE SET revisionId = excluded.revisionId')
-    const getCurrent = d.prepare('SELECT s.* FROM sync_revision_current c JOIN sync_revisions s ON s.revisionId = c.revisionId WHERE c.entityId = ?')
+    const bumpCurrent = d.prepare('INSERT INTO sync_revision_current (entity, entityId, revisionId) VALUES (?, ?, ?) ON CONFLICT(entity, entityId) DO UPDATE SET revisionId = excluded.revisionId')
+    const getCurrent = d.prepare('SELECT s.* FROM sync_revision_current c JOIN sync_revisions s ON s.revisionId = c.revisionId WHERE c.entity = ? AND c.entityId = ?')
     let ingested = 0
     // d-wave 2026-10-14: ids that ALREADY existed (INSERT OR IGNORE lost) — the relay pull
     // path uses this to recognize a REPLAY (cursor held below a blocked envelope re-pulls
@@ -482,9 +639,9 @@ module.exports = function createRevisionRecorder ({ getDb, log }) {
         if (!item.isCurrent) continue
         // Never regress: an envelope the engine pinned as current still loses to a LOCAL
         // revision that landed after the round's store snapshot (concurrent user write).
-        const cur = getCurrent.get(String(env.entityId))
+        const cur = getCurrent.get(env.entity, String(env.entityId))
         if (!cur || cmpHlc(hlc, { physical: cur.hlcPhysical, logical: cur.hlcLogical, nodeId: cur.authorDeviceId }) >= 0) {
-          bumpCurrent.run(String(env.entityId), env.revisionId)
+          bumpCurrent.run(env.entity, String(env.entityId), env.revisionId)
         }
       }
     })

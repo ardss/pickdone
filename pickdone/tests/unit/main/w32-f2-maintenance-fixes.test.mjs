@@ -79,6 +79,7 @@ process.on('exit', () => { Module._load = origLoad })
 
 // copy the whole src/main tree so the handler's relative requires resolve inside the sandbox
 fs.cpSync(path.join(ROOT, 'src', 'main'), path.join(TMP, 'src', 'main'), { recursive: true })
+fs.cpSync(path.join(ROOT, 'shared'), path.join(TMP, 'shared'), { recursive: true }) // W75-F2: src/main modules require shared cores — temp tree carries shared
 
 // The quit-path settle order is recorded by these sandbox stubs (real bootstrap modules
 // would try to open servers/DB handles). data-location is stubbed to a synchronous
@@ -267,14 +268,16 @@ test('w32 #3: registered DEVICE_SECRET with empty priorBaseUrl refuses a new ori
   const a = makeAdapter(settings)
   await assert.rejects(
     () => a.enable({ account: 'acct', baseUrl: 'http://127.0.0.1:9101' }, { deferStart: true }),
-    /registered device without a recorded relay origin requires explicit forget/,
-    'RED before the fix: the falsy priorBaseUrl slipped past the rebind guard',
+    /existing relay identity\/cursor residue requires account\+origin\+rootKey to match exactly; explicit forget is required before rebinding/,
+    'the falsy priorBaseUrl is caught by the unified W48 rebind guard',
   )
   assert.equal(settings.baseUrl, '', 'no origin was persisted by the refused enable')
 })
 
 test('w32 #3b: no DEVICE_SECRET + empty priorBaseUrl still enables (fresh enrollment path intact)', async () => {
-  const settings = { account: 'acct2', baseUrl: '' }
+  // W49 F2 fail-closed rebind guard: a recorded ACCOUNT alone is identity residue, so a fresh
+  // enrollment fixture carries NO account either (the guard demands the full triple on any residue).
+  const settings = { baseUrl: '' }
   const a = makeAdapter(settings)
   const st = await a.enable({ account: 'acct2', baseUrl: 'http://127.0.0.1:9102' }, { deferStart: true })
   assert.equal(st.enabled, true, 'fresh enable without a device registration is untouched')
@@ -286,6 +289,6 @@ test('w32 #3c: set priorBaseUrl differing origin is still refused (existing bran
   const a = makeAdapter(settings)
   await assert.rejects(
     () => a.enable({ account: 'acct3', baseUrl: 'http://127.0.0.1:9104' }, { deferStart: true }),
-    /different account or relay origin requires explicit forget/,
+    /existing relay identity\/cursor residue requires account\+origin\+rootKey to match exactly; explicit forget is required before rebinding/,
   )
 })

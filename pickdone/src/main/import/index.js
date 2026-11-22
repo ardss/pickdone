@@ -12,8 +12,13 @@
  *   TickTick backup v3.0 (14 cols, leading "Date:"/"Version: 3.0" meta lines)
  *   dida365 backup (25-col superset: Folder Name/Tags/taskId/parentId, "Is Check list" with a space)
  *   Todoist backup/import template (TYPE,CONTENT,PRIORITY,INDENT,...)
- * Write path reuses lib.js/db.js row semantics (same shape as addTodo); dedup key = trimmed content + dayStart,
- * so re-importing the same file twice is a no-op. Everything is previewable via --dry-run.
+ * Write path reuses lib.js/db.js row semantics (same shape as addTodo); the dedup fingerprint pool
+ * is dual-keyed (W68 F2 2026-11-19): the tz-free content|due-string identity (W53 F2b) for rows
+ * whose raw due string survives storage, PLUS the legacy content|YYYY-MM-DD creator-calendar
+ * bucket — stored timed rows carry a NUMERIC todoTime (INTEGER column), so the identity side alone
+ * can never match them. Re-importing the same file twice is a no-op. Everything is previewable via
+ * --dry-run; structurally unattachable rows (leading Todoist note rows) are surfaced in
+ * report.skipped with a reason instead of being dropped silently (W68 F2 #2).
  */
 const dayjs = require('dayjs')
 const core = require('../core/todo-core.js')
@@ -137,7 +142,14 @@ function rowsToItems (text, format) {
       const checkedRaw = cell(r, m, 'checked').toLowerCase()
       const checked = ['x', '1', 'true', 'yes'].includes(checkedRaw)
       if (type === 'note') { // note rows belong to the preceding task (Todoist CSV has no note column)
-        if (lastTask) lastTask.notes = (lastTask.notes ? lastTask.notes + '\n' : '') + content
+        if (lastTask) {
+          lastTask.notes = (lastTask.notes ? lastTask.notes + '\n' : '') + content
+        } else {
+          // W68 F2 #2 (2026-11-19): a note row BEFORE any task has nothing to attach to. Do NOT
+          // invent parenting heuristics — surface it as an orphanNote item so importItems can
+          // count it into report.skipped with a reason (same honesty contract as orphanSub).
+          items.push({ list: '', title: content, notes: '', tags: [], due: 0, reminder: 0, priority: 0, done: false, completedAt: 0, orphanNote: true })
+        }
         continue
       }
       const dateRaw = cell(r, m, 'date')
@@ -222,6 +234,38 @@ function dedupKeyOf (t) {
   return (t.taskContent || '').trim() + '|' + creatorDayBucket(t)
 }
 
+// W53 F2b: the legacy pair above is timezone-asymmetric for TIMED rows — the stored side
+// re-expresses dayStart in the creator's tz while the import side derives the bucket from
+// the READER-local calendar of the parsed instant. An ISO due with an offset
+// ("2026-11-14T02:00:00+08:00") read west of the creator lands on the PREVIOUS calendar
+// date → re-import double-inserted and the "re-importing is a no-op" contract broke.
+// Both sides therefore ALSO fingerprint a tz-free identity derived from the raw due
+// STRING itself: the literal calendar date (date-only rows keep the legacy YYYY-MM-DD
+// shape exactly) plus 'T' + HH:mm when the row carries a time. Numeric stamps / empty
+// strings yield '' → the caller falls back to the legacy key alone.
+function dueDayIdentity (due) {
+  const s = String(due == null ? '' : due).trim()
+  if (!s || /^-?\d+(\.\d+)?$/.test(s)) return ''
+  let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{2}))?/)
+  if (m) {
+    const date = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`
+    return m[4] != null ? `${date}T${m[4].padStart(2, '0')}:${m[5]}` : date
+  }
+  m = s.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/) // ISO 8601 (with offset): the creator-literal local calendar
+  return m ? `${m[1]}T${m[2]}` : ''
+}
+
+/** Full fingerprint pool of a stored row: the legacy creator-calendar key PLUS the tz-free
+ *  raw-string identity. Keeping the legacy form preserves dedup against pre-fix rows and
+ *  app-created rows that never carried a due string. */
+function dedupKeysOf (t) {
+  const content = (t.taskContent || '').trim()
+  const keys = new Set([dedupKeyOf(t)])
+  const id = dueDayIdentity(t.todoTime)
+  if (id) keys.add(content + '|' + id)
+  return keys
+}
+
 /**
  * Import normalized items. dryRun=true returns the report without writing anything.
  * Report: { format, total, imported, duplicates, skipped, categoriesCreated, tasks:[{title, action, reason?}] }
@@ -237,8 +281,8 @@ function importItems (items, { dryRun = false, format, category = null, useLists
 
   // Fingerprint pool of existing tasks (live + recycle bin): importing the same file twice must not double-insert
   const existing = new Set()
-  for (const t of db.call('queryTodos', { deleted: 0 })) existing.add(dedupKeyOf(t))
-  for (const t of db.call('queryTodos', { deleted: 1 })) existing.add(dedupKeyOf(t))
+  for (const t of db.call('queryTodos', { deleted: 0 })) for (const k of dedupKeysOf(t)) existing.add(k)
+  for (const t of db.call('queryTodos', { deleted: 1 })) for (const k of dedupKeysOf(t)) existing.add(k)
 
   const fixedCategoryId = category != null ? lib.resolveCategory(category) : null
   const catCache = new Map()
@@ -286,6 +330,14 @@ function importItems (items, { dryRun = false, format, category = null, useLists
     return v
   }
   for (const it of items) {
+    // W68 F2 #2: a Todoist note row with no preceding task was silently dropped at parse time.
+    // It is now flagged orphanNote (see rowsToItems) and counted into report.skipped with a
+    // reason, matching the orphan-sub honesty contract (:346).
+    if (it.orphanNote) {
+      report.skipped++
+      report.tasks.push({ title: String(it.title || ''), action: 'skipped', reason: 'note row with no preceding task — dropped' })
+      continue
+    }
     const title = String(it.title || '').trim()
     if (!title) { report.skipped++; report.tasks.push({ title: it.title, action: 'skipped', reason: 'empty title' }); continue }
     const dayStart = dayStartOf(it.due)
@@ -294,10 +346,20 @@ function importItems (items, { dryRun = false, format, category = null, useLists
     // The day component is the tz-stable YYYY-MM-DD bucket (see creatorDayBucket), not the raw ms.
     const tagSuffix = (it.tags || []).filter(Boolean).map(t => `#${String(t).replace(/\s+/g, '')}`).join(' ')
     const content = tagSuffix ? `${title} ${tagSuffix}` : title
-    const dayBucket = dayStart ? dayjs(dayStart).format('YYYY-MM-DD') : '0'
-    const key = content + '|' + dayBucket
-    if (existing.has(key)) { report.duplicates++; report.tasks.push({ title, action: 'duplicate' }); continue }
-    existing.add(key) // identical rows inside one file are deduped too
+    // W53 F2b: the day component is the tz-free raw-string identity (see dueDayIdentity) —
+    // the reader-local calendar of the parsed instant used to diverge from the stored
+    // creator-tz bucket for ISO+offset rows, double-inserting on cross-timezone re-import.
+    // W68 F2 #1 (2026-11-19): stored timed rows carry a NUMERIC todoTime (INTEGER column), so
+    // dedupKeysOf can never mint the identity side for them — keying the import row on the
+    // identity alone made every timed re-import report `create` and double-insert. The import
+    // row now builds BOTH keys (tz-free identity AND the legacy content|YYYY-MM-DD bucket) and
+    // a hit on EITHER marks it a duplicate; the identity path stays authoritative where it
+    // works (date-only and ISO+offset rows, see the W53 suite).
+    const keys = new Set([content + '|' + (dayStart ? dayjs(dayStart).format('YYYY-MM-DD') : '0')])
+    const identity = dueDayIdentity(it.due)
+    if (identity) keys.add(content + '|' + identity)
+    if ([...keys].some(k => existing.has(k))) { report.duplicates++; report.tasks.push({ title, action: 'duplicate' }); continue }
+    for (const k of keys) existing.add(k) // identical rows inside one file are deduped too
     const categoryId = fixedCategoryId != null ? fixedCategoryId
       : useLists && it.list ? resolveCat(it.list) : 0
     pending.push({ it, title, content, dayStart, categoryId })
@@ -390,4 +452,4 @@ function importFile (file, opts = {}) {
   return importItems(items, { ...opts, format })
 }
 
-module.exports = { parseCsv, detectFormat, rowsToItems, importItems, importFile, ImportError, dedupKeyOf, allocCategoryId }
+module.exports = { parseCsv, detectFormat, rowsToItems, importItems, importFile, ImportError, dedupKeyOf, dedupKeysOf, dueDayIdentity, allocCategoryId }

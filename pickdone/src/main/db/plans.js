@@ -41,17 +41,53 @@ exports.planAddMany = (db, chips) => {
   // mint/retry iteration — hoisted OUT of the loop: one statement, prepared once.
   const idTakenStmt = db.prepare('SELECT 1 FROM plan_chips WHERE id = ?')
   const taken = id => seenBatch.has(id) || !!idTakenStmt.get(id)
+  // W40-F2 (P3): when the bounded re-mint loop exhausts (16 collisions), the old code returned
+  // the LAST STILL-TAKEN id — the upsert then silently MOVED that other task's chip (the B8-P2
+  // hijack, mint flavor; the W34 explicit-id guard does not cover mints). Fail closed instead:
+  // mintId returns null on exhaustion and the row is rejected via the same `rejected` contract.
   const mintId = () => {
     let id = 'pl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7)
     for (let i = 0; taken(id) && i < 16; i++) id = 'pl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9)
-    seenBatch.add(id)
-    return id
+    return taken(id) ? null : id
   }
+  // W34 (P3 2026-11-04): explicit ids used to fall straight into the ON CONFLICT upsert with no
+  // collision guard — a duplicate explicit id inside the batch, or a collision with a stored
+  // chip belonging to a DIFFERENT taskId, silently MOVED the existing chip onto the incoming
+  // content (the B8-P2 hijack, explicit-id flavor; B8-P2 only guarded the mint path). Guard:
+  //   - same-batch duplicate explicit id → the second occurrence is rejected;
+  //   - stored-row collision → rejected ONLY when the taskId differs (the hijack signature);
+  //     a same-task re-apply stays idempotent (sync apply / conflict-backup restore legitimately
+  //     re-write day/mm/sort on the same chip id — see the D20-B12 note below).
+  // Accepted explicit ids join seenBatch so later mints in the same batch cannot collide either.
+  let rowTaskStmt = null // lazily prepared: only the explicit-id collision path needs the stored taskId
   for (let i = 0; i < rawList.length; i++) {
     const c = rawList[i]
     if (c && c.taskId && /^\d{4}-\d{2}-\d{2}$/.test(String(c.day)) && /^([01]\d|2[0-3]):[0-5]\d$/.test(String(c.mm))) {
+      const explicitId = (c && c.id) ? String(c.id) : ''
+      if (explicitId) {
+        if (seenBatch.has(explicitId)) {
+          rejected.push({ index: i, taskId: String(c.taskId), reason: 'conflicting explicit id (duplicate within batch): ' + explicitId })
+          continue
+        }
+        if (idTakenStmt.get(explicitId)) {
+          rowTaskStmt = rowTaskStmt || db.prepare('SELECT taskId FROM plan_chips WHERE id = ?')
+          const row = rowTaskStmt.get(explicitId)
+          if (row && String(row.taskId) !== String(c.taskId)) {
+            rejected.push({ index: i, taskId: String(c.taskId), reason: 'conflicting explicit id (id belongs to another task): ' + explicitId })
+            continue
+          }
+        }
+        seenBatch.add(explicitId)
+      }
+      // W40-F2: a mint that came back null (collision loop exhausted) must never reach the upsert.
+      const chipId = explicitId || mintId()
+      if (!chipId) {
+        rejected.push({ index: i, taskId: String(c.taskId), reason: 'id mint exhausted (16 collisions, id space saturated)' })
+        continue
+      }
+      seenBatch.add(chipId)
       list.push({
-        id: (c && c.id) || mintId(),
+        id: chipId,
         taskId: String(c.taskId || ''), day: String(c.day || ''), mm: String(c.mm || ''), sort: Number(c.sort) || 0,
         // M2 (2026-09-20): an explicit updatedAt (the sync apply path carries the peer row's age)
         // must survive — re-stamping now() here made the applied chip differ from the peer's row
@@ -62,7 +98,7 @@ exports.planAddMany = (db, chips) => {
       rejected.push({ index: i, taskId: c && c.taskId != null ? String(c.taskId) : null, reason: 'invalid chip (taskId/day/mm)' })
     }
   }
-  if (rejected.length) log.warn(`[TodoDB] planAddMany: rejected ${rejected.length} of ${rawList.length} chips (invalid taskId/day/mm)`)
+  if (rejected.length) log.warn(`[TodoDB] planAddMany: rejected ${rejected.length} of ${rawList.length} chips (invalid row / id conflict / mint exhausted)`)
   // D20-B12 note: a storage-level LWW gate here (DO UPDATE ... WHERE excluded.updatedAt > existing)
   // was tried and REVERTED — sync-apply already adjudicates plan winners before the flush write
   // (tombstone-winner branch, planRemoveIds carries the winner stamps), while the conflict-backup

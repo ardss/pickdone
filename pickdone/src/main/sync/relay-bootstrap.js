@@ -53,14 +53,28 @@ const settingsPut = (key, value) => {
 }
 
 /** Device identity: ONE stable nodeId shared with LAN sync when it is initialized (its
- *  ensureIdentity also stamps the db write author). Fallback for lan-sync-less hosts
- *  (tests): a self-managed sync.relay.nodeId. */
+ *  ensureIdentity also stamps the db write author). W48 F2 (P4) fallback: the v2 revision
+ *  recorder (db-revisions.cjs loadClock) authors with settings_rows 'sync.deviceId' — the
+ *  old self-managed 'sync.relay.nodeId' META key made the two resolvers DIVERGE, so the
+ *  relay judged its own locally-authored frames foreign (ownFrame=false) and pinned its
+ *  cursor on them forever. Both resolvers now share ONE source: settings_rows
+ *  'sync.deviceId', created on first use by whichever resolver runs first. The legacy
+ *  META key stays only as a last-resort fallback for a closed/uninitialized db handle. */
 function resolveNodeId () {
   try {
     const { ensureIdentity } = require('../lan-sync-bootstrap')
     const id = ensureIdentity()
     if (id && id.deviceId) return id.deviceId
-  } catch { /* lan-sync lazy-not-initialized: fall through to the self-managed id */ }
+  } catch { /* lan-sync lazy-not-initialized: fall through to the shared settings_rows id */ }
+  try {
+    const dbm = require('./db')
+    const row = dbm.call('settingsRowsAll', {}).find(r => r.key === 'sync.deviceId' && !r.deleted)
+    if (row && row.value) return String(row.value)
+    const id = randomUUID()
+    dbm.call('settingsRowPut', { key: 'sync.deviceId', value: id })
+    log.info('[RelaySync] fallback device identity created in settings_rows:', id)
+    return id
+  } catch { /* db closed/not initialized: legacy self-managed id */ }
   let id = settingsGet('nodeId')
   if (!id) {
     id = randomUUID()
@@ -74,7 +88,7 @@ function resolveNodeId () {
  *  Full re-export per round (correct, reuses the recorder's only public bridge); an
  *  incremental feed is the engine worktree's follow-up (documented slice gap). */
 async function loadStore () {
-  const merge = await import(pathToFileURL(path.join(__dirname, '..', '..', 'shared', 'sync-core', 'causality', 'merge.mjs')).href)
+  const merge = await import(pathToFileURL(path.join(__dirname, '..', '..', '..', 'shared', 'sync-core', 'causality', 'merge.mjs')).href)
   const rev = require('../db').__revisionsForTests
   return rev.exportToStore(merge.createRevisionStore, merge.applyEnvelope)
 }
@@ -120,10 +134,18 @@ function registerOps (adapter) {
         // its missing head let the first pulled remote envelope claim causalCurrent over a
         // concurrent untracked local edit (silent newer-local loss). Record every live row
         // that has no revision once, right after the flag is on. Idempotent by construction.
+        // W36 (P3, fail-closed): the backfill used to be warn-and-continue, contradicting the
+        // fail-closed contract the revisionsFlag branch above documents — an enable that went
+        // live on an EMPTY DAG is exactly the untracked-local-loss hazard. Mirror that branch:
+        // roll the enable back and reject the op; never go live half-configured.
         try {
           const bf = require('../db').call('revisionsBackfillUnrecorded', { entity: 'todo' })
           if (bf && bf.backfilled) log.info(`[RelaySync] backfilled ${bf.backfilled} v1-era todo row(s) into the revision DAG`)
-        } catch (e) { log.warn('[RelaySync] v1 revision backfill failed:', e && e.message) }
+        } catch (e) {
+          log.warn('[RelaySync] v1 revision backfill failed — rolling back enable:', e && e.message)
+          try { await adapter.disable() } catch (de) { log.warn('[RelaySync] enable rollback failed:', de && de.message) }
+          throw new Error('relaySetEnabled: v1 revision backfill failed after enable — enable rolled back (nothing went live): ' + ((e && e.message) || e))
+        }
         // Original enable semantics restored AFTER the flag/backfill: one immediate round
         // (fail-open on connectivity, round never throws into the op) + the poller.
         const firstRound = await adapter.round()
@@ -162,6 +184,18 @@ function initRelaySync () {
 
 function adapterOrNull () { return st ? st.adapter : null }
 
+/** W36 (system.js data:relocate failure path): stopForQuit halted the poller BEFORE the db
+ *  close; when the migration fails and the app re-inits on the OLD dir, the poller must resume
+ *  (same semantics as the boot resume in initRelaySync: start only when the flag was left on).
+ *  Never throws — a failed resume is logged, the next kick/round retries. */
+function resumeAfterRelocate () {
+  const a = adapterOrNull()
+  if (!a) return
+  try {
+    if (a.status().enabled) a.start()
+  } catch (e) { log.warn('[RelaySync] resume after relocate failed:', e && e.message) }
+}
+
 /** Quit path: stop the poller and let an in-flight round settle (its durable-state persist
  *  must beat the db close), mirroring stopSyncForQuit's await-the-stop contract. */
 async function stopForQuit () {
@@ -178,10 +212,11 @@ function kickRelayRound (reason) {
   try { a.kick() } catch (e) { log.warn('[RelaySync] kick failed (' + String(reason || '') + '):', e && e.message) }
 }
 
-module.exports = { initRelaySync, stopForQuit, kickRelayRound }
+module.exports = { initRelaySync, stopForQuit, kickRelayRound, resumeAfterRelocate }
 
 // Test-only hooks: tests re-init against a fresh db by resetting the module singleton.
 module.exports.__test = {
   reset () { if (st) { try { st.adapter.stop() } catch {} } st = null },
   getState: () => st,
+  resolveNodeId, // W48 F2 (P4): nodeId single-source regression coverage
 }

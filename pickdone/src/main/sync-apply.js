@@ -306,7 +306,10 @@ function applyRowInner (state, incoming) {
   // tombstone instead of resurrecting.
   // S4: this keep used to be completely silent — record the explicit ruling + surface it
   // (flag-gated; flag off → byte-identical silence).
-  if ((entity === 'plan' || entity === 'filter' || entity === 'episode' || entity === 'source' || entity === 'tasksource' || entity === 'finding' || entity === 'decision') && localRow && localRow.deleted &&
+  // W40-F2 (P3): tomato joins the tie-keep branch — its local landing gate (db-tomato-ops
+  // tomatoAppendMany) is deliberately >= for LOCAL CI timing, so an exact-stamp stale replay
+  // that fell to generic LWW resurrected the deleted ledger row. Inbound side only.
+  if ((entity === 'plan' || entity === 'filter' || entity === 'tomato') && localRow && localRow.deleted &&
       incoming && !incoming.deleted && stampNum(localRow.deletedAt) >= stampNum(incoming.updatedAt)) {
     // W8 fix (2026-10-25): the guard was strict `>`, so an EXACT-STAMP tie (deletedAt ==
     // updatedAt — the peer edited at the same millisecond it (or a peer) deleted) fell through to

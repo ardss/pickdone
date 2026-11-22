@@ -65,12 +65,17 @@ test('plan/filter egress hydration: live, locally tombstoned, and unknown ids hy
   assert.equal(row.data, null)
 
   /* --- filter: same three states through the filterTomb fallback --- */
-  db.call('filterUpsert', { id: 424242, name: 'work', conds: [], sort: 0, updatedAt: 1700000100000 })
+  // W37 (2026-11-06): filterUpsert now gates an explicit updatedAt behind the D20 monotonic
+  // guard (only >= now is adopted), so the fixture stamps the live row with a fresh FUTURE
+  // stamp (inside the sync skew clamp) instead of a fixed 2023 epoch — the row age still
+  // round-trips through hydration, which is what this contract is about.
+  const filterLiveAt = Date.now() + 60 * 1000
+  db.call('filterUpsert', { id: 424242, name: 'work', conds: [], sort: 0, updatedAt: filterLiveAt })
   row = hydrateRow(stateFor(), ptr('filter', 424242, 5), createHydrationCache(stateFor()))
   assert.ok(row && row.deleted === false, 'live filter hydrates as NOT deleted')
-  assert.equal(row.updatedAt, 1700000100000, 'live filter carries the row age')
+  assert.equal(row.updatedAt, filterLiveAt, 'live filter carries the row age')
 
-  const filterDeletedAt = 1700000200000
+  const filterDeletedAt = filterLiveAt + 5000
   // db.call forwards a single params arg: the sync path idiom packs [id, {stamps}] into one array
   db.call('filterDelete', [424242, { deletedAt: filterDeletedAt, updatedAt: filterDeletedAt }])
   row = hydrateRow(stateFor(), ptr('filter', 424242, 5), createHydrationCache(stateFor()))

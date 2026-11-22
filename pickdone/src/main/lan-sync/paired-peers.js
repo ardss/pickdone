@@ -56,11 +56,17 @@ module.exports = function createPairedPeers ({ settingGet, settingPut, log, isDi
       return true
     } catch (e) { log.warn('[LanSync] paired-peer persist failed:', e.message); return false }
   }
+  /** W44 F3-3 (P3): the write failure used to be swallowed — the caller believed the pair was
+   *  revoked while the durable record (and its per-pair secret) survived, re-authenticating
+   *  after a restart with NO trace. Returns true when the table no longer holds the peer
+   *  (removed, or never present), FALSE on a failed read/write so the caller can surface the
+   *  failure (syncEvent / Device Center). */
   function removePairedPeer (deviceId) {
     try {
       const all = loadPairedPeers()
       if (all[deviceId]) { delete all[deviceId]; settingPut(K_PAIRED_PEERS, JSON.stringify(all)) }
-    } catch (e) { log.warn('[LanSync] paired-peer remove failed:', e.message) }
+      return true
+    } catch (e) { log.warn('[LanSync] paired-peer remove failed:', e.message); return false }
   }
   return { normalizeHost, loadPairedPeers, persistPairedPeer, removePairedPeer }
 }

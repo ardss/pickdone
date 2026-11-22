@@ -38,9 +38,11 @@ module.exports = ({ getState, emitSyncEvent, notifyRenderers, kickSyncRound, sch
     // (round-1 P0) immediately register + persist the peer from the ACTUAL TCP remote address —
     // the inbound side always knows the peer's reachable address from its own socket.
     state.node.on('paired-inbound', info => {
-      emitSyncEvent('pair-accepted', { deviceId: info && info.deviceId, host: info && info.host })
       try {
+        // W43 F2: the success announcement lives BEHIND the guards — an empty or self
+        // deviceId used to be broadcast to renderers as a completed pairing before this check.
         if (!info || !info.deviceId || info.deviceId === state.deviceId) return
+        emitSyncEvent('pair-accepted', { deviceId: info.deviceId, host: info && info.host })
         // Per-instance-port fix (2026-10-01 journey drill): the old `port: myPort` here recorded
         // OUR OWN listen port as the peer's dial address — only correct while every instance
         // bound the same fixed 58471. With per-instance TODO_SYNC_PORT overrides the acceptor

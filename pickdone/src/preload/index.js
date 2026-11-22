@@ -168,6 +168,8 @@ contextBridge.exposeInMainWorld('todoAPI', {
   // TQ-3 (2026-10-03): main-process compare-and-set phase claims (cross-window completion dedupe).
   tomatoClaimPhase: phase => invoke('tomato-claim-phase', phase),
   tomatoReleasePhase: (phase, token) => invoke('tomato-release-phase', { phase, token }),
+  // W52 F2b: success path permanently marks the phase done (no 30s-lease re-claim window).
+  tomatoMarkPhaseDone: phase => invoke('tomato-mark-phase-done', phase),
   onTomatoTaskbarCmd: fn => {
     const h = (_e, p) => fn(p)
     ipcRenderer.on('tomato-taskbar-cmd', h)

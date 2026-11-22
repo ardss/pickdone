@@ -183,9 +183,9 @@ test('W21: abandon on a count-form round is refused — a stale id cannot decrem
 /* ---------- 5: sync-apply-content isolation anchor ---------- */
 
 test('W21: sync-apply-content.js pulls log-isolation at module top, before any electron-log write', () => {
-  const src = readRoot('src/main/sync-apply-content.js')
+  const src = readRoot('src/main/sync/apply-content.js')
   const firstLogWrite = src.indexOf("require('electron-log')")
-  const firstIsolation = src.indexOf("require('./log-isolation')")
+  const firstIsolation = src.indexOf("require('../log-isolation')")
   assert.ok(firstIsolation !== -1, 'module must pull in log-isolation')
   assert.ok(firstIsolation < firstLogWrite,
     `log-isolation (${firstIsolation}) must precede the first electron-log reference (${firstLogWrite})`)

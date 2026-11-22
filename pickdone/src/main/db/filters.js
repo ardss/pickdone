@@ -5,6 +5,11 @@
 // D4 2026-09-24: conds whitelist/parse moved to shared/filter-core.mjs (single source with
 // cli/lib.js applyViewConds and renderer FilterView.vue — the three copies could drift silently)
 const { normConds, parseConds } = require('../../../shared/filter-core.mjs') // require(esm) — Node >= 22.12
+const { isBlankishName } = require('../blankish-name.cjs')
+
+// W76-F2 (LOW-M): structured guard-refusal surface, mirroring db-category-ops
+// lastCategoryGuardError. Cleared on every invocation, set only on blank-name INSERT refusals.
+exports.lastFilterGuardError = null
 
 // ===== Saved filters (smart lists): conds stores the condition JSON (catId/priority/dateMode) =====
 // Deletes are tombstones (P1 sync groundwork): a soft-deleted filter row must survive to propagate
@@ -14,17 +19,37 @@ const { normConds, parseConds } = require('../../../shared/filter-core.mjs') // 
 exports.filterList = db => db.prepare('SELECT * FROM filters WHERE deleted = 0 ORDER BY sort, id').all().map(r => ({ id: r.id, name: r.name, conds: parseConds(r.conds), sort: r.sort, updatedAt: r.updatedAt || 0 }))
 
 exports.filterUpsert = (db, f) => {
-  const name = String(f && f.name || '').slice(0, 50)
+  exports.lastFilterGuardError = null
+  // W63-F2: code-point-safe name clamp — a bare UTF-16 .slice could split a surrogate pair at
+  // the boundary (lone-surrogate residue defeated the W51-F2 no-op equality, emitting a ghost
+  // oplog delta on every identical re-save).
+  let name = require('../sanitize').clipCodePoints(String(f && f.name || ''), 50)
   const conds = JSON.stringify(normConds(f && f.conds))
+  // W51 F2 (P3): mirror the upsertCategory blank-name UPDATE guard. The UPDATE below wrote
+  // name=? unguarded — a degraded writer `{id, name:''}` (whitespace/zero-width included)
+  // blanked an existing smart list's name and fanned the blanking out via the oplog. When a
+  // live current row exists, a blank incoming name keeps cur.name for that field (filter
+  // UPDATE always sets deleted=0, so there is no tombstone exemption to carve out here).
+  const blankName = isBlankishName(name)
   if (f.id) {
     // P2 2026-09-17 no-op suppression (same rule as upsertCategory): re-saving identical content
     // used to overwrite updatedAt=now (faking LWW freshness) and emit a fake oplog delta per save.
     // Un-deletes on conflict are intentional, so a resurrected tombstone still writes.
     const cur = db.prepare('SELECT name, conds, sort, deleted, updatedAt FROM filters WHERE id = ?').get(f.id)
+    // W51 F2 (P3): resolve the guarded name BEFORE the no-op compare, so a blank-name echo of
+    // identical content is suppressed (not re-stamped) and the UPDATE below never writes ''.
+    const writeName = (cur && blankName) ? cur.name : name
+    name = writeName
     if (cur && cur.deleted === 0 && cur.name === name && cur.conds === conds && cur.sort === (f.sort || 0)) return false
     // M2 (2026-09-20): preserve an explicit updatedAt (sync apply carries the peer row's LWW age)
     // instead of re-stamping now() — same rationale as planAddMany above. Renderer callers omit it and get now().
-    const stamp = Number(f.updatedAt) > 0 ? Number(f.updatedAt) : Math.max(Date.now(), ((cur && cur.updatedAt) || 0) + 1) // D20: strictly monotonic vs the row's own stamp — two same-ms edits must still advance LWW (F3b red on fast CI disks)
+    // W37 (2026-11-06): the explicit stamp used to bypass the monotonic guard entirely — a sync
+    // replay of an OLD stamp landed verbatim, violating the D20 strictly-monotonic contract (two
+    // same-ms writes must still advance LWW; an old replay must never rewind the row's age).
+    // Adopted only when it is >= the guard (now vs cur.updatedAt+1); otherwise the guard wins.
+    const guard = Math.max(Date.now(), ((cur && cur.updatedAt) || 0) + 1) // D20: strictly monotonic vs the row's own stamp — two same-ms edits must still advance LWW (F3b red on fast CI disks)
+    const explicit = Number(f.updatedAt) > 0 ? Number(f.updatedAt) : null
+    const stamp = explicit != null && explicit >= guard ? explicit : guard
     const info = db.prepare('UPDATE filters SET name=?, conds=?, sort=?, deleted=0, deletedAt=0, updatedAt=? WHERE id=?').run(name, conds, f.sort || 0, stamp, f.id)
     // Round-1 P0 (2026-09-21): sync apply passes an explicit id — when the row does not exist
     // locally the UPDATE matched 0 rows, yet the oplog still logged a phantom pointer and the
@@ -32,13 +57,36 @@ exports.filterUpsert = (db, f) => {
     // SOURCE's live filter). INSERT fallback mirrors planAddMany/upsertCategory upsert
     // semantics: an explicit id that is absent locally is created, never tombstoned.
     if (info.changes === 0) {
+      // W76-F2: absent-row INSERT fallback refuses a blank name too (same structured refusal
+      // surface as the no-id INSERT path below — bulk/sync callers read lastFilterGuardError).
+      if (blankName) {
+        exports.lastFilterGuardError = { code: 'FILTER_BLANK_NAME', message: 'FILTER_BLANK_NAME: an absent filter row refuses a blank/whitespace-only name (explicit-id INSERT fallback)' }
+        return false
+      }
       db.prepare('INSERT INTO filters (id, name, conds, sort, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)')
         .run(f.id, name, conds, f.sort || 0, stamp, stamp)
     }
     return f.id
   }
-  const stamp = Number(f && f.updatedAt) > 0 ? Number(f.updatedAt) : Date.now()
-  const r = db.prepare('INSERT INTO filters (name, conds, sort, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)').run(name, conds, f.sort || 0, Date.now(), stamp)
+  // W37 (2026-11-06): same guard as the UPDATE path above — an explicit stamp from the sync
+  // channel is adopted only when it is >= now; an OLD replayed stamp must not land verbatim.
+  // (The UPDATE path above guards against the row's own stamp instead — that is where peer ages
+  // must survive verbatim.)
+  // W41-F2 (P3): blank-name INSERT guard — the no-id INSERT had zero validation, so a degraded
+  // writer minted junk rows with name='' that fanned out via the oplog and, carrying a fresh
+  // auto-increment id, could never be LWW-deduped by peers. Same caliber as the upsertCategory
+  // P1-2026-10-08 choke-point guard (blankish includes zero-width spellings). House no-op
+  // convention: refuse the write, return false, no row, no oplog delta — bulk/sync loops stay
+  // intact. Sync-inbound writes always carry an explicit id, so the LWW-dedupable UPDATE path
+  // above is untouched.
+  if (isBlankishName(name)) {
+    exports.lastFilterGuardError = { code: 'FILTER_BLANK_NAME', message: 'FILTER_BLANK_NAME: a new filter row refuses a blank/whitespace-only name' }
+    return false
+  }
+  const guard = Date.now()
+  const explicit = Number(f && f.updatedAt) > 0 ? Number(f.updatedAt) : null
+  const stamp = explicit != null && explicit >= guard ? explicit : guard
+  const r = db.prepare('INSERT INTO filters (name, conds, sort, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)').run(name, conds, f.sort || 0, stamp, stamp) // W40-F2: createdAt reuses `stamp` — a second now() could invert the pair (createdAt > updatedAt)
   return Number(r.lastInsertRowid)
 }
 

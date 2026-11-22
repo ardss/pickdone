@@ -123,9 +123,13 @@ test('M2: applying a peer chip lands it with the peer updatedAt; its echo produc
 
 test('M2: an applied filter keeps the peer updatedAt through the real filterUpsertMany flush', () => {
   const state = freshDevice()
-  const T = Date.now() - 5000
+  // W37 (2026-11-06): filterUpsert now adopts an explicit updatedAt only when it is >= the D20
+  // monotonic guard (now vs cur.updatedAt+1), so the peer stamp must be >= now to survive the
+  // flush verbatim — a FUTURE stamp (inside the sync skew clamp) proves the peer age is kept
+  // while an OLD replay stamp is clamped to the guard (see w37-f2-filter-category-ops.test.mjs).
+  const T = Date.now() + 60 * 1000
   const fid = db.call('filterUpsert', { name: 'Seed', conds: { dateMode: 'all' }, sort: 0 }) // filters are AUTOINCREMENT; updates need the row to exist
-  db.call('filterUpsert', { id: fid, name: 'Seed (aged)', conds: { dateMode: 'all' }, sort: 0, updatedAt: T - 1000 }) // age it below the inbound row (renamed so the no-op suppression does not skip the write)
+  db.call('filterUpsert', { id: fid, name: 'Seed (aged)', conds: { dateMode: 'all' }, sort: 0 }) // renamed so the no-op suppression does not skip the write
   const ok = syncApply.applyRowSafe(state, {
     entity: 'filter', id: String(fid), seq: 4, ts: T, updatedAt: T, deleted: false, deletedAt: 0,
     data: { id: fid, name: 'Peer filter', conds: { dateMode: 'all' }, sort: 0, updatedAt: T },
