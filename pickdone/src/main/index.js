@@ -196,6 +196,15 @@ async function quitFromTrayInner () {
   if (qw) { windowManager.persistBoundsState(qw) }
   // Destroy the tray icon first (why: see tray-lease.js destroyTray) — the icon only disappears on Windows when the process exits, while the quit path can take seconds
   trayCluster.destroyTray()
+  // W78: release the W73 confirm guard BEFORE app.quit(). Electron emits before-quit AND the
+  // window-close phase SYNCHRONOUSLY inside this app.quit() call, while this wrapper's finally
+  // (guard.exit) only runs on a microtask — so the quit's own window-close re-entered the
+  // windows.js close handler with the guard still busy and was swallowed by the W73-F2 check:
+  // the committed quit prevented its own window close, will-quit never fired (flushNow never
+  // ran, no hang fallback was armed) and the app hung resident with exit-mode X. The guard's
+  // job is only the dialog-in-flight window; once the quit is committed (this line) the quit's
+  // own close must pass. Idempotent with the wrapper's finally.
+  quitFromTrayGuard.exit()
   app.quit()
 }
 
