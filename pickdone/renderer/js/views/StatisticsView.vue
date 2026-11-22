@@ -245,14 +245,14 @@
  *   2. KPI comparison bars (done/focus/completion rate/give-ups, all from a "vs personal baseline" perspective, no absolute-count bragging) *   3. Activity heatmap (half-year/full-year toggle) 4. 24-hour focus timeline *   5. Attention allocation (per-category focus bars) 6. Completion trend line (with baseline reference band) *   7. Export long image / CSV
  * Engine and metrics live in statistics/metrics.js + insights.js (pure functions, covered by unit tests).
  * All copy goes through vue-i18n (statsA.* namespace); internal state like period/heatmap range uses stable keys, * display text is resolved via $t (the insights/achievements pure-function layer returns key+params, resolved in computeds/methods). */
-import { dayjs, DAY_MS, FMT } from '../utils/core.js'
+import { dayjs, FMT } from '../utils/core.js'
 import ChartCard from './statistics/ChartCard.vue'
 import EmptyState from '../components/EmptyState.vue'
 import { roleButtonActivate, roleRadioActivate } from '../utils/roleButtonKey.js' // [A2/A6/A9] radiogroup + button activation
 import StatsShareCard from './statistics/StatsShareCard.vue'
 import StatsAchievements from './statistics/StatsAchievements.vue'
 
-import { buildReviewMetrics, PERIODS, CUSTOM_MAX_DAYS } from './statistics/metrics.js'
+import { buildReviewMetrics, PERIODS } from './statistics/metrics.js'
 import { composeReview } from './statistics/insights.js'
 import { csvField } from './statistics/csv.js'
 import { buildExportRows } from './statistics/csv.js'
@@ -260,6 +260,8 @@ import { buildAchievements } from './statistics/achievements.js'
 import { periodBounds, buildHeatmap, countGiveUps7, buildWeekdayModel, buildTrendModel, buildFocusTrendModel, buildTimelineRows } from './statistics/chartModels.js'
 import { buildKpis, buildPeriodBests, buildAttentionRows, buildTaskFocusRows } from './statistics/reviewRows.js'
 import { clampTipPos, clampHmTipPos } from './statistics/tooltipClamp.js'
+import { normalizeCustomQuery, customDraftDays, formatPeriodRangeLabel, focusDurationText, exportReviewCsv } from './statistics/customRange.js'
+import { onStatTabKey, syncQuery, initCustomDraft, applyCustomRange } from './statistics/uiActions.js'
 
 const T = 'statsA.StatisticsView.'
 
@@ -288,15 +290,11 @@ export default {
   created () {
     const q = this.$route.query || {}
     if (['stat', 'ach'].includes(q.view)) this.view = q.view
-    if (q.from && q.to && dayjs(String(q.from)).isValid() && dayjs(String(q.to)).isValid()) {
-      // Hand-edited URLs can bypass applyCustomRange's 366-day cap (a 2400-day span = page-freeze level); — clamp and normalize (an inverted from>to range leaves all KPIs empty)
-      let a = dayjs(String(q.from)).startOf('day')
-      let b = dayjs(String(q.to)).startOf('day')
-      if (b.isBefore(a)) { const tmp = a; a = b; b = tmp }
-      if (b.diff(a, 'day') > CUSTOM_MAX_DAYS) b = a.add(CUSTOM_MAX_DAYS, 'day')
-      this.customRange = [a.format('YYYY-MM-DD'), b.format('YYYY-MM-DD')]
-      this.period = 'custom'
-    } else if (PERIODS.includes(q.period)) this.period = q.period
+    // Hand-edited URLs can bypass applyCustomRange's 366-day cap — normalizeCustomQuery clamps
+    // and swaps inverted ranges (statistics/customRange.js, structure-size ratchet)
+    const custom = normalizeCustomQuery(q)
+    if (custom) { this.customRange = custom.range; this.period = custom.period }
+    else if (PERIODS.includes(q.period)) this.period = q.period
     // Low-frequency clock: periodBounds depends on the wall clock with no reactive dep — cached after first eval, so period endpoints went stale across days (audit 2026-09-01). 30s suffices.
     this._nowTimer = setInterval(() => { this.nowTick = Date.now() }, 30000)
   },
@@ -327,22 +325,8 @@ export default {
     periodBounds () {
       return periodBounds(this.period, this.customRange, this.nowTick, (k, p) => this.$t(k, p))
     },
-    periodRangeLabel () {
-      const { start, end } = this.periodBounds
-      // [J5 stats journey-audit 2026-10-22] `end` is an EXCLUSIVE upper bound (see periodBounds),
-      // so displaying it as-is put an uncovered day in the label: 上周 10.12-10.19 (real last day
-      // 10.18), 上月 09.01-10.01 (real last day 09.30), a custom to=10.07 range showed 10.07.
-      // One millisecond back lands on the last covered day; wall-clock ends (end=now) are
-      // unaffected at MM.DD resolution. [w68 F3] custom ranges are fixed calendar bounds, not
-      // wall clocks: the endOf('day') clamp used to pull a FUTURE range's last day back to
-      // today, so the label disagreed with the KPI window. Clamp only wall-clock ends.
-      const wallClockEnd = this.period !== 'custom' ? Math.min(end, +dayjs().endOf('day')) : end
-      return `${dayjs(start).format(FMT.cnDate)} - ${dayjs(wallClockEnd - 1).format(FMT.cnDate)}`
-    },
-    customDraftDays () {
-      if (!this.customDraft || !this.customDraft[0] || !this.customDraft[1]) return 0
-      return Math.round((+dayjs(this.customDraft[1]).startOf('day') - +dayjs(this.customDraft[0]).startOf('day')) / DAY_MS) + 1
-    },
+    periodRangeLabel () { return formatPeriodRangeLabel(this.period, this.periodBounds) },
+    customDraftDays () { return customDraftDays(this.customDraft) },
     metrics () {
       return buildReviewMetrics({
         todos: this.todoList,
@@ -385,10 +369,7 @@ export default {
     /** Review headline: insights.js returns key+params, resolved here via $t (including localized focus duration format) */
     reviewHeadline () {
       const h = this.review.headline
-      const n = h.focusMins
-      const focus = n >= 60
-        ? (n % 60 ? this.$t('statsA.Insights.hoursMins', { h: Math.floor(n / 60), m: n % 60 }) : this.$t('statsA.Insights.hours', { h: Math.floor(n / 60) }))
-        : this.$t('statsA.Insights.mins', { n })
+      const focus = focusDurationText(h.focusMins, (k, p) => this.$t(k, p))
       const tail = h.toneKey ? this.$t(h.toneKey) : ''
       return this.$t(h.key, Object.assign({}, h.params, { focus })) + tail
     },
@@ -418,16 +399,8 @@ export default {
       if (key) this.heatRange = key
     }),
     /* [W8] tablist: ArrowLeft/Right switch + wrap; focus follows the selected tab */
-    onStatTabKey (e) {
-      const dir = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
-      if (!dir) return
-      e.preventDefault()
-      const keys = this.views.map(v => v.key)
-      const i = keys.indexOf(this.view)
-      if (i < 0) return
-      this.view = keys[(i + dir + keys.length) % keys.length]
-      this.$nextTick(() => { const el = this.$el && this.$el.querySelector('.stat-view-tab.on'); if (el) el.focus() })
-    },
+    /* [W8] tablist roving tabindex - statistics/uiActions.js (structure-size ratchet) */
+    onStatTabKey (e) { return onStatTabKey(this, e) },
     /* [A9] custom-range trigger: Space joins Enter; the popover opens on click, so synthesize one */
     onRangeActivateKey: roleButtonActivate(function (e) { (e.currentTarget).click() }),
     /** Hover 3-hour dashed-grid toggle: state persisted to localStorage('tlHoverGrid'), on by default */
@@ -435,33 +408,10 @@ export default {
       this.tlGrid = !this.tlGrid
       try { localStorage.setItem('tlHoverGrid', this.tlGrid ? '1' : '0') } catch {}
     },
-    syncQuery () {
-      // [w7] cardError is an error-boundary latch: without a reset it permanently condemns the
-      // page after one transient card failure — clear it whenever the data shape changes
-      // (period/view switch both funnel through here)
-      this.cardError = false
-      const q = { ...this.$route.query }
-      if (this.view === 'stat') delete q.view; else q.view = this.view
-      delete q.period; delete q.from; delete q.to
-      if (this.period === 'custom' && this.customRange) {
-        q.from = this.customRange[0]; q.to = this.customRange[1]
-      } else if (this.period !== 'thisWeek') q.period = this.period
-      this.$router.replace({ query: q }).catch(() => {})
-    },
-    /** Open the custom range picker: draft defaults to the effective range, else the last 7 days */
-    initCustomDraft () {
-      const now = dayjs()
-      this.customDraft = this.customRange ? [...this.customRange] : [now.subtract(6, 'day').format('YYYY-MM-DD'), now.format('YYYY-MM-DD')]
-    },
-    applyCustomRange () {
-      if (!this.customDraft || !this.customDraft[0] || !this.customDraft[1]) return
-      // D6-F10: an inverted pick (from > to) swaps in place so the visible selection matches what is applied
-      if (dayjs(this.customDraft[1]).isBefore(dayjs(this.customDraft[0]))) this.customDraft = [this.customDraft[1], this.customDraft[0]]
-      if (this.customDraftDays > CUSTOM_MAX_DAYS) { this.$message.warning(this.$t(T + 'customTooLong', { n: CUSTOM_MAX_DAYS })); return }
-      this.customRange = [...this.customDraft]
-      this.period = 'custom'
-      this.$refs.rangePop && this.$refs.rangePop.hide()
-    },
+    /* route sync + custom-range draft handling - statistics/uiActions.js (structure-size ratchet) */
+    syncQuery () { return syncQuery(this) },
+    initCustomDraft () { return initCustomDraft(this) },
+    applyCustomRange () { return applyCustomRange(this) },
     deltaClass (kpi, delta) {
       if (!delta) return 'flat'
       return delta.dir === kpi.goodDir ? 'good' : 'warn'
@@ -497,332 +447,15 @@ export default {
     /* Share card dialog (statistics/StatsShareCard.vue): open state stays here, export moved into the child */
     openShare () { this.shareOpen = true },
     exportTable () {
-      const m = this.metrics
-      const rows = buildExportRows(m, (k, p) => this.$t(T + k, p), this.reviewHeadline, this.review.insights.map(i => this.insightText(i)))
-      // csvField neutralizes formula-injection prefixes (=+-@) in user text before quoting (OWASP)
-      const csv = '﻿' + rows.map(r => r.map(c => csvField(c)).join(',')).join('\n')
-      const a = document.createElement('a')
-      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
-      // [w7] the filename used to embed the raw internal enum (`this.period`, e.g. "thisWeek"):
-      // use the localized period label instead (same source the pills render), with the
-      // custom-range case falling back to the visible date range; strip filesystem-illegal chars
-      const periodLabel = (this.periodOptions.find(p => p.key === this.period) || {}).label || this.periodRangeLabel
-      const safeLabel = String(periodLabel).replace(/[\\/:*?"<>|]/g, '-').trim() || 'custom'
-      a.download = `${this.$t(T + 'fileDataReview')}_${safeLabel}_${dayjs().format('YYYYMMDD')}.csv`
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(a.href), 10000) // release the Blob URL
-      // [w7] honest success copy: this export always lands in the browser's download location —
-      // the old unconditional "导出成功" implied a save dialog that never existed
+      // rows/CSV assembly + download in statistics/customRange.js (structure-size ratchet)
+      exportReviewCsv(this, buildExportRows, csvField, (i) => this.insightText(i))
+      // [w7] honest success copy: the export always lands in the browser's download location
       this.$message.success(this.$t('statsE.w7.csvExportedSaved'))
     }
-  },
-
+  }
 }
 </script>
 <style>
-/* 热力图悬浮提示（项目风格深色浮层，替代原生 title）：挂页面根节点，fixed 定位在格子上方居中 */
-.hm-tip {
-  position: fixed; z-index: var(--z-pop); transform: translate(-50%, calc(-100% - 8px));
-  background: var(--text-1, #303133); color: var(--panel, #fff);
-  font-size: var(--fs-xs); line-height: 1.4; padding: 5px 10px; border-radius: var(--radius-md);
-  white-space: nowrap; pointer-events: none; box-shadow: var(--shadow-pop);
-  animation: hm-tip-in .12s ease-out;
-}
-.hm-tip::after {
-  content: ''; position: absolute; left: 50%; top: 100%; transform: translateX(-50%);
-  border: 5px solid transparent; border-top-color: var(--text-1, #303133);
-}
-html[data-theme="dark"] .hm-tip { background: #333a44; color: #e8eaed; border: 1px solid #333a44; }
-html[data-theme="dark"] .hm-tip::after { border-top-color: #333a44; }
-/* 格子贴近屏幕顶部时翻到下方（clampHmTip 切换） */
-.hm-tip--below { transform: translate(-50%, 14px); animation: hm-tip-in-below .12s ease-out; }
-.hm-tip--below::after { top: auto; bottom: 100%; border-top-color: transparent; border-bottom-color: var(--text-1, #303133); }
-html[data-theme="dark"] .hm-tip--below::after { border-top-color: transparent; border-bottom-color: #333a44; }
-/* 复盘叙事卡（合并 324/557 两层定义为单层，品牌顶边） */
-.review-card {
-  max-width: 785px; margin: 0 auto 18px; padding: 24px 28px 22px;
-  background: var(--panel, #fff);
-  border: 1px solid var(--line); border-radius: var(--radius-xl);
-  position: relative; overflow: hidden;
-  box-shadow: 0 4px 18px rgba(31, 56, 88, .08);
-}
-.review-card::before {
-  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
-  background: var(--brand);
-}
-.review-card__tag { font-size: var(--fs-xs); color: var(--brand); background: var(--brand-light); padding: 2px 8px; border-radius: var(--radius-pill); }
-.review-card__list { margin: 0; padding: 0; list-style: none; }
-.review-card__list li {
-  display: flex; align-items: baseline; gap: var(--space-2);
-  padding: 6px 0; font-size: var(--fs-base); line-height: 1.65; color: var(--text-1);
-}
-/* 叙事卡质感：白底 + 品牌渐变顶边 + 数字强调 */
-.review-card {
-  background: var(--panel, #fff); border: 1px solid var(--line); border-radius: var(--radius-xl);
-  padding: 26px 30px 24px; position: relative; overflow: hidden;
-  box-shadow: 0 4px 18px rgba(31, 56, 88, .08);
-}
-.review-card::before {
-  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
-  background: var(--brand);
-}
-.review-card__list li { font-size: var(--fs-base); padding: 7px 0; }
-.review-card__advice { margin-top: 18px; }
-.ach-fam { display: flex; align-items: center; gap: var(--space-3); padding: 10px 14px; border: 1px solid var(--line, #e4e7ed); border-radius: var(--radius-md, 10px); }
-.ach-fam--max { border-color: rgba(46, 158, 68, .4); }
-.ach-fam__icon { color: var(--brand); flex-shrink: 0; display: flex; }
-.ach-fam--max .ach-fam__icon { color: var(--ok, #2e9e44); }
-.ach-fam__info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.ach-fam__row1 { display: flex; align-items: baseline; gap: var(--space-2); }
-.ach-fam__name { font-size: var(--fs-sm, 13px); font-weight: 600; color: var(--text-1, #333); }
-.ach-fam__lv { font-size: var(--fs-2xs, 11px); color: var(--brand); font-weight: 600; }
-.ach-fam__lv--max { color: var(--ok, #2e9e44); }
-.ach-fam__num { font-size: var(--fs-xs, 12px); color: var(--text-3, #6d7278); }
-.ach-fam__cur { font-size: var(--fs-lg); font-weight: 700; color: var(--text-1, #333); font-variant-numeric: tabular-nums; }
-.ach-fam__badges { flex-shrink: 0; font-size: var(--fs-2xs, 11px); color: var(--ok, #2e9e44); font-weight: 600; }
-html[data-theme="dark"] .review-card { background: var(--panel); border-color: var(--line); }
-html[data-theme="dark"] .review-card::before { opacity: .8; }
-html[data-theme="dark"] .review-card { background: var(--panel); }
-
-.stat-hero__headline {
-  margin-top: 14px; padding: 12px 16px;
-  background: linear-gradient(135deg, var(--brand-light, #eef1fe), transparent);
-  border-left: 3px solid var(--brand); border-radius: 0 8px 8px 0;
-  font-size: var(--fs-lg); font-weight: 600; line-height: 1.6; color: var(--text-1);
-}
-/* 复盘卡 headline */
-.stat-hero__headline {
-  padding: 12px 16px; margin-bottom: var(--space-3);
-  background: linear-gradient(135deg, var(--brand-light, #eef1fe), transparent);
-  border-left: 3px solid var(--brand); border-radius: 0 8px 8px 0;
-  font-size: var(--fs-lg); font-weight: 600; line-height: 1.6; color: var(--text-1);
-}
-.stat-page .container{padding:0 25px 25px}
-/* 统计子页宽度（设计稿 getReportXxx 各子页共用） */
-.stat-subpage{max-width:785px;margin-left:auto;margin-right:auto;padding-top:25px;padding-bottom:25px}
-.stat-subpage .none pre{margin:4px 0;padding:0;font-family:inherit}
-/* ============ 24 小时时间轴（番茄统计） ============ */
-.tl-card { background: var(--panel, #fff); border-radius: var(--radius-md); padding: 16px 20px; margin-top: 14px; }
-.tl-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: var(--space-3); }
-.tl-head b { font-size: var(--fs-base); color: var(--text-1); }
-.tl-sub { font-size: var(--fs-xs); color: var(--text-3); }
-.tl-rows { display: flex; flex-direction: column; gap: 6px; }
-/* [A12 fix] inline note for a card that errorCaptured swallowed */
-.stat-card-error { margin: 0 0 10px; padding: 6px 12px; border: 1px solid var(--warn, #e6a33c); border-radius: var(--radius-sm, 6px); background: rgba(230, 163, 60, .1); color: var(--warn, #c07f1f); font-size: var(--fs-xs, 12px); }
-.tl-row { display: flex; align-items: center; gap: 10px; }
-.tl-date { width: 42px; font-size: var(--fs-xs); color: var(--text-2); text-align: right; flex-shrink: 0; }
-.tl-track {
-  position: relative; flex: 1; height: 16px; border-radius: var(--radius-md);
-  background: var(--track-bg); overflow: hidden;
-}
-.tl-seg { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
-/* 专注时段带:连续番茄(间隔<=10min)合并为一条圆角带,带底=休息浅色,带内实心块=专注;
-   消除"一块专注一块休息"的砖块感,hover 带体报整段摘要(块级 hover 保留单番茄明细) */
-.tl-band { position: absolute; top: 0; bottom: 0; border-radius: var(--radius-sm, 4px); background: var(--line, var(--line-strong, #c9ced6)); cursor: default; }
-.tl-band .tl-seg.unit { top: 2px; bottom: 2px; border-radius: 0; background: var(--brand); box-shadow: 1px 0 0 var(--panel, #fff); }
-/* 带内纯品牌色直角相连(圆角会产生接缝);1px 白线仅作番茄分隔刻度;一个番茄=一个单元块：专注主体(品牌绿)+紧连的休息尾巴(灰)，--ff 为专注占比分割点(内联覆盖) */
-.tl-seg.unit { --ff: 80%; background: linear-gradient(to right, var(--brand) var(--ff), var(--line-strong) var(--ff)); }
-.tl-seg.unit:hover { filter: brightness(.94); }
-.tl-seg.focus { background: var(--brand); }
-.tl-seg.focus:hover { background: var(--brand-dark); }
-.tl-seg.rest { background: var(--line-strong); }
-/* 空行不塌缩:无记录日保持整行轨道高度(压成细线曾显突兀),仅降透明度+日期变淡让注意力给有数据的日子 */
-.tl-row--empty .tl-track { opacity: .45; }
-.tl-row--empty .tl-date { color: var(--text-4); }
-/* 悬停行显示 3 小时虚线分隔(3/6/…/21,即 12.5% 步进):竖线由 mask 切出列,虚线由纵向 repeating-gradient 画出 */
-/* 悬停虚线开关:关闭时不画(::after 仅在非 nogrid 行悬停时出现);开关本体=头部小药丸,默认开 */
-.tl-rows--nogrid .tl-track::after { content: none !important; }
-.tl-grid-toggle {
-  margin-left: auto; border: 1px solid var(--line-strong, #d8dde2); background: transparent; color: var(--text-3);
-  font-size: var(--fs-2xs, 10px); padding: 1px 8px; border-radius: var(--radius-pill); cursor: pointer; flex-shrink: 0;
-}
-.tl-grid-toggle.on { border-color: var(--brand); color: var(--brand-dark); background: var(--brand-light, #e7f7f7); }
-.tl-row:hover .tl-track::after {
-  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1;
-  background-image: repeating-linear-gradient(to bottom, transparent 0 2px, var(--text-3, #8a9099) 2px 4px);
-  -webkit-mask-image: repeating-linear-gradient(to right, transparent 0 calc(12.5% - 1px), #000 calc(12.5% - 1px) 12.5%);
-  mask-image: repeating-linear-gradient(to right, transparent 0 calc(12.5% - 1px), #000 calc(12.5% - 1px) 12.5%);
-}
-/* 行尾番茄指标：个数 + 计时器线性图标（AppIcon 统一风格），悬停显示专注时长 */
-.tl-min { margin-left: auto; width: 34px; justify-content: flex-end; font-size: var(--fs-xs); font-weight: 600; color: var(--text-3); flex-shrink: 0; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 3px; cursor: default; }
-/* 定宽:位数不同曾使各行轨道右缘参差 */
-.tl-min--ghost { visibility: hidden; }
-/* 空行也占位,轨道右缘全线对齐 */
-.tl-min__n { color: var(--text-1); }
-.tl-min__ico { color: var(--text-3); transition: transform var(--dur-fast); }
-.tl-min:hover .tl-min__ico { transform: scale(1.12); color: var(--brand); }
-/* 色块图例 */
-.tl-chips { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--fs-xs); color: var(--text-3); margin-right: 6px; }
-.tl-chip { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin: 0 2px 0 8px; }
-.tl-chip--focus { background: var(--brand); }
-.tl-chip--rest { background: var(--line-strong); }
-.tl-chip--idle { background: var(--track-bg, #ececef); }
-/* 时间刻度尺（行上方，0-24 每 3 小时一刻度） */
-.tl-hours { position: relative; height: 14px; margin-left: 52px; margin-right: 44px; margin-bottom: 6px; }
-/* 右缩=行尾指标列(34px+gap),使 24 刻度与轨道右缘对齐 */
-.tl-hour { position: absolute; transform: translateX(-50%); font-size: var(--fs-2xs); color: var(--text-4); }
-.tl-hour:first-child { transform: none; }
-.tl-hour:last-child { transform: translateX(-100%); }
-/* 段悬浮自定义 tooltip：跟随鼠标，卡片内相对定位由 fixed 实现 */
-.tl-tip {
-  position: fixed; z-index: calc(var(--z-modal, 3000) + 10); pointer-events: none;
-  background: var(--text-1, #303133); color: var(--panel, #fff);
-  font-size: var(--fs-xs); padding: 5px 9px; border-radius: var(--radius-sm);
-  white-space: nowrap; box-shadow: var(--shadow-pop, 0 4px 14px rgba(0,0,0,.18));
-}
-/* ============ GitHub 风格活跃热力图 ============ */
-.hm-card { overflow: hidden; }
-.hm-scroll { overflow-x: auto; padding-bottom: var(--space-1); scrollbar-width: thin; }
-.hm-grid {
-  display: grid; grid-auto-flow: row; gap: var(--space-1); width: 100%;
-  grid-template-rows: repeat(7, auto);
-}
-/* min-width:0:1fr 轨道默认不小于内容宽,整年 53 列会撑出横向滚动条(用户反馈);方形靠 aspect-ratio 保持 */
-.hm-cell { width: 100%; min-width: 0; aspect-ratio: 1 / 1; border-radius: 2.5px; display: inline-block; }
-.hm-l0 { background: var(--gray-bg); }
-.hm-l1 { background: color-mix(in srgb, var(--brand) 30%, var(--gray-bg)); }
-.hm-l2 { background: color-mix(in srgb, var(--brand) 55%, var(--gray-bg)); }
-.hm-l3 { background: color-mix(in srgb, var(--brand) 80%, var(--gray-bg)); }
-.hm-l4 { background: var(--brand); }
-.hm-legend { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-2); font-size: var(--fs-xs); color: var(--text-3); justify-content: flex-end; }
-/* ============ 图表卡（合并历史三层覆盖为单层，全 token 化） ============ */
-.stat-subpage .single { margin-bottom: 18px; }
-.stat-subpage .double { display: flex; gap: var(--space-4); margin-bottom: 18px; }
-.stat-subpage .chart-b { flex: 1; border-radius: var(--radius-md); padding: 18px 20px; color: #fff; }
-.stat-subpage .chart-b__title { font-size: var(--fs-md); margin-bottom: var(--space-2); }
-.stat-subpage .chart-b__content__text { font-size: 20px; font-weight: 600; line-height: 1.3; }
-.stat-subpage .chart-b__content__subcontent { display: flex; gap: var(--space-3); font-size: var(--fs-sm); margin-top: var(--space-1); }
-.stat-subpage .chart-a { border-radius: var(--radius-md); padding: 16px 18px; display: flex; align-items: center; gap: 14px; }
-.stat-subpage .chart-a__icon { width: 40px; height: 40px; }
-.stat-subpage .chart-a__content { font-size: var(--fs-md); line-height: 1.6; }
-.stat-subpage .chart-d { border-radius: var(--radius-md); padding: 18px 20px; text-align: center; }
-.stat-subpage .chart-d__count { font-size: 20px; font-weight: 600; }
-.stat-subpage .chart-d__content { font-size: var(--fs-md); margin-top: var(--space-1); }
-.stat-subpage .chart-empty {
-  min-height: 120px; display: flex; align-items: center; justify-content: center;
-  color: var(--text-3); font-size: var(--fs-md); border-radius: var(--radius-md);
-}
-.review-dot { flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); transform: translateY(-2px); }
-/* KPI 对比条（品牌顶线 + 差值胶囊，单层） */
-.kpi-row { display: flex; gap: 14px; max-width: 785px; margin: 0 auto 18px; }
-.kpi-tile {
-  flex: 1; padding: 14px 16px 12px; background: var(--panel, #fff);
-  border: 1px solid var(--line); border-radius: var(--radius-lg);
-}
-.kpi-tile__title { font-size: var(--fs-sm); color: var(--text-3); }
-.kpi-tile__value { margin-top: var(--space-1); font-size: 20px; font-weight: 600; color: var(--text-1); line-height: 1.2; }
-.kpi-tile__sub { margin-top: 6px; font-size: var(--fs-xs); color: var(--text-3); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.kpi-delta { font-weight: 700; padding: 1px 8px; border-radius: var(--radius-pill); font-size: var(--fs-xs); }
-.kpi-delta.good { color: var(--ok, #1f7a55); background: color-mix(in srgb, var(--ok, #2ba471) 12%, transparent); }
-.kpi-delta.warn { color: var(--warn, #9c6009); background: color-mix(in srgb, var(--warn, #d08b1f) 14%, transparent); }
-.kpi-delta.flat { color: var(--text-3); font-weight: 400; }
-/* 注意力去向（分类条形） */
-.att-rows { display: flex; flex-direction: column; gap: 10px; padding: 14px 4px 8px; }
-.att-row { display: flex; align-items: center; gap: var(--space-3); }
-.att-label { flex-shrink: 0; width: 90px; font-size: var(--fs-sm); color: var(--text-2); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.att-track { flex: 1; height: 14px; background: var(--gray-bg); border-radius: var(--radius-md); overflow: hidden; }
-.att-bar { height: 100%; border-radius: var(--radius-md); background: var(--brand); transition: width var(--dur-slow) ease; }
-.att-value { flex-shrink: 0; width: 72px; font-size: var(--fs-sm); color: var(--text-3); font-variant-numeric: tabular-nums; }
-/* 热力图范围切换 */
-.hm-range-toggle { display: inline-flex; gap: var(--space-1); margin: 0 10px; }
-.hm-range-btn {
-  border: 1px solid var(--line); background: none; color: var(--text-3);
-  font-size: var(--fs-xs); padding: 2px 10px; border-radius: var(--radius-pill); cursor: pointer;
-}
-.hm-range-btn.on { color: var(--brand); border-color: var(--brand); background: var(--brand-light); }
-/* ============ 图表卡工具风统一（token 化，去海报装饰） ============ */
-.stat-subpage .chart-b { border-radius: var(--radius-md); padding: 18px 20px; }
-.stat-subpage .chart-b__title { font-size: var(--fs-md); }
-.stat-subpage .chart-b__content__text { font-size: 20px; font-weight: 600; line-height: 1.3; }
-.stat-subpage .chart-a { border-radius: var(--radius-md); padding: 16px 18px; }
-.stat-subpage .chart-a__content { font-size: var(--fs-md); }
-.stat-subpage .chart-a__icon { width: 40px; height: 40px; }
-.stat-subpage .chart-d { border-radius: var(--radius-md); }
-.stat-subpage .chart-d__count { font-size: 20px; font-weight: 600; }
-.stat-subpage .chart-empty {
-  min-height: 120px; display: flex; align-items: center; justify-content: center;
-  color: var(--text-3); font-size: var(--fs-md);
-  border-radius: var(--radius-md);
-}
-/* 热力图自适应尺寸：半年大格填满卡片、整年紧凑，整体居中消除右侧空白 */
-.hm-grid--half .hm-cell { border-radius: var(--radius-sm); }
-.hm-grid--year .hm-cell { border-radius: var(--radius-xs); }
-/* 极窄窗口兜底：列多时允许横向滚动，格子保持最小可辨识尺寸 */
-.hm-scroll { scrollbar-width: thin; }
-/* ============ 分享卡片（固定浅色渲染，与主题无关） ============ */
-.share-style-tabs { display: flex; gap: 6px; margin-bottom: 14px; }
-.share-dialog__foot { display: flex; justify-content: flex-end; gap: var(--space-2); }
-.share-save { background: var(--brand); color: #fff; border-color: var(--brand); }
-.share-save:hover { background: var(--brand-dark, #3b4bc4); color: #fff; }
-.sc-brand { font-size: var(--fs-sm); letter-spacing: 2px; opacity: .75; }
-.sc-period { font-size: var(--fs-sm); margin-top: var(--space-1); opacity: .85; }
-.sc-headline { font-size: 20px; font-weight: 800; line-height: 1.55; margin: 16px 0 12px; }
-.sc-list { margin: 0; padding: 0; list-style: none; }
-.sc-list li { font-size: var(--fs-md); line-height: 1.8; opacity: .92; padding-left: 14px; position: relative; }
-.sc-list li::before { content: ''; position: absolute; left: 0; top: .8em; width: 5px; height: 5px; border-radius: 50%; background: rgba(255, 255, 255, .8); }
-.sc-foot { margin-top: var(--space-5); font-size: var(--fs-xs); opacity: .6; }
-.sc-narrative { background: var(--brand); min-height: 260px; }
-.sc-data { background: #23324f; min-height: 220px; }
-.sc-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 18px; }
-.sc-kpi { background: rgba(255, 255, 255, .09); border-radius: var(--radius-lg); padding: 14px 16px; }
-.sc-kpi__v { font-size: 24px; font-weight: 800; }
-.sc-kpi__t { font-size: var(--fs-xs); opacity: .75; margin-top: 3px; }
-.sc-mini { background: #17191e; min-height: 170px; display: flex; flex-direction: column; }
-.sc-mini .sc-headline { flex: 1; }
-.sc-mini__meta { font-size: var(--fs-sm); opacity: .7; }
-/* ============ 复盘页改版二：视图页签 + 周期药丸 + 质感升级（去 emoji，SVG 图标） ============ */
-.stat-view-tabs {
-  display: inline-flex; gap: var(--space-1); padding: 3px;
-  background: var(--gray-bg); border-radius: var(--radius-pill); margin-right: auto;
-}
-.stat-view-tab {
-  border: 0; background: none; color: var(--text-2); font-size: var(--fs-sm);
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 5px 14px; border-radius: var(--radius-pill); cursor: pointer;
-  transition: color var(--dur-fast), background-color var(--dur-fast);
-}
-.stat-view-tab.on { background: var(--panel, #fff); color: var(--brand-text); font-weight: 600; box-shadow: 0 1px 4px rgba(31, 56, 88, .12); }
-.stat-view-tab:not(.on):hover { color: var(--text-1); }
-/* 周期行对齐内容线：药丸靠左接齐各节标题,日期范围推到内容线右端(用户反馈居中悬浮与上下脱节) */
-.stat-period-pills { display: flex; align-items: center; gap: 6px; margin: 0 auto 20px; flex-wrap: wrap; }
-/* 药丸为独立控件，外缘与卡片轴线对齐（696/1481），不再走旧内容线缩进（2026-08-31 用户确认） */
-.stat-period-pills .stat-period-range { margin-left: auto; font-size: var(--fs-sm); color: var(--text-3); cursor: pointer; padding: 2px 6px; border-radius: var(--radius-sm, 4px); transition: color var(--dur-fast), background var(--dur-fast); }
-.stat-period-pills .stat-period-range:hover { color: var(--brand); background: var(--hover-bg, rgba(127,140,153,.1)); }
-.stat-period-pills .stat-period-range.custom { color: var(--brand); font-weight: 600; }
-/* 自定义日期区间浮层（2026-08-31 用户定稿：点日期标签直接弹出，不展开成行） */
-.stat-custom-range { display: flex; flex-direction: column; gap: 10px; }
-.stat-custom-range__actions { display: flex; align-items: center; gap: 10px; }
-.stat-custom-warn { font-size: var(--fs-xs, 11px); color: var(--warn, #d08b1f); }
-.stat-period-pill {
-  border: 1px solid var(--line); background: var(--panel, #fff); color: var(--text-2);
-  font-size: var(--fs-sm); padding: 6px 16px; border-radius: var(--radius-pill); cursor: pointer;
-  transition: color var(--dur-fast), border-color var(--dur-fast), background-color var(--dur-fast);
-}
-.stat-period-pill:hover { color: var(--brand); border-color: var(--brand); }
-.stat-period-pill.on { color: #fff; background: var(--brand-text); border-color: var(--brand-text); font-weight: 600; }
-/* 统一卡片语言（2026-08-31 用户反馈"有的有灰底有的没有"）：复盘页所有块共用同一条左缘轴线——
-   KPI 四格本身是卡，去掉 20px 内容线缩进，外缘与 tl-card 对齐；
-   图表卡(折线/柱状 canvas 类)上同款面板底+16/20 内边距，内容仍落在同一条内容线上；彩色整卡(chart-a/d/h)属卡片层不在此列 */
-.stat-subpage .chart-3.single, .stat-subpage .chart-4.single,
-.stat-subpage .chart-5.single, .stat-subpage .chart-6.single {
-  background: var(--panel, #fff); border-radius: var(--radius-md); padding: 16px 20px;
-}
-/* 周期之最 */
-.best-row { display: flex; gap: 14px; padding: 14px 2px 8px; }
-.best-item { flex: 1; padding: 14px 18px; background: var(--gray-bg); border-radius: var(--radius-md); }
-.best-item__title { font-size: var(--fs-sm); color: var(--text-3); }
-.best-item__value { font-size: 16px; font-weight: 600; color: var(--text-1); margin-top: var(--space-1); }
-.best-item__sub { font-size: var(--fs-xs); color: var(--text-3); margin-top: 3px; }
-/* 成就总览大数字 */
-.ach-totals { display: flex; gap: 14px; padding: 16px 2px 6px; }
-.ach-total { flex: 1; text-align: center; padding: 16px 10px; background: linear-gradient(160deg, rgba(15, 157, 143, .07), rgba(43, 179, 163, .06)); border-radius: var(--radius-md); }
-.ach-total__v { font-size: 18px; font-weight: 600; color: var(--brand); line-height: 1.2; }
-.ach-total__u { font-size: var(--fs-md); font-weight: 600; margin-left: 2px; }
-.ach-total__t { font-size: var(--fs-sm); color: var(--text-3); margin-top: var(--space-1); }
-/* 图例色块保持固定小尺寸（.hm-cell 现为自适应网格格，图例不随行伸缩） */
-.hm-legend .hm-cell { width: 12px; height: 12px; flex-shrink: 0; }
-/* 成就系统 v2：每族一张进度卡（当前值/下一级/进度条/已获得数） */
-.ach-fams { display: flex; flex-direction: column; gap: 10px; }
-@keyframes hm-tip-in { from { opacity: 0; transform: translate(-50%, calc(-100% - 4px)); } to { opacity: 1; transform: translate(-50%, calc(-100% - 8px)); } }
-@keyframes hm-tip-in-below { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 14px); } }
+/* Global (unscoped) styles extracted verbatim to statistics/statisticsView.css (structure-size ratchet) */
+@import "./statistics/statisticsView.css";
 </style>
