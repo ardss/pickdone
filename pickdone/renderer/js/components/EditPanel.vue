@@ -176,7 +176,7 @@ import { getLocale } from '../i18n/index.js'
 import { extractTags } from '../utils/search.js'
 import { copyTaskFull } from './editpanel/taskCopy.js'
 import { isRenderableAttachmentUrl } from '../utils/core.js' // [W21] subsCompleteTarget rides with editpanel/subtaskOps.toggleSub now
-import { deleteWithUndo, removeWithUndo } from '../utils/confirm.js'
+import { deleteWithUndo, removeWithUndo, isRepeatTask } from '../utils/confirm.js'
 import { toggleCompleteWithUndo } from '../utils/completeAction.js'
 import { getEstimate, setEstimate, ensureEstimate } from '../utils/tomatoEstimate.js'
 import { createSaveQueue, createPersistProbe } from '../utils/editSave.js'
