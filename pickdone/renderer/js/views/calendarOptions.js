@@ -35,8 +35,11 @@ export function buildCalendarOptions (self, initialDateTs) {
     // On view/date change, refresh the "today" anchor visibility and the year-month panel selection (drives template re-render)
     datesSet (info) {
       const t = dayjs(today0())
+      // [w68 F2] currentEnd is an EXCLUSIVE bound (first day of the next month for a month grid).
+      // startOf('day') treated it as covered, so Dec 1 counted as inside the November grid and the
+      // today highlight lingered after midnight on range boundaries. Compare against the raw end.
       self.todayInView = !t.isBefore(dayjs(info.view.currentStart).startOf('day')) &&
-                         !t.isAfter(dayjs(info.view.currentEnd).startOf('day'))
+                         t.valueOf() < +info.view.currentEnd
       // Reactive cursor: rangeText is a computed, but cal.getDate() is non-reactive — once computed, it's cached forever,
       // freezing the title after paging (a real regression, caught by the corrupted ui-smoke). Title/month panel are both driven from here.
       const d = dayjs(info.view.currentDate || info.view.currentStart)

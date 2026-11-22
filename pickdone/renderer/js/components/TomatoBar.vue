@@ -45,7 +45,7 @@
         <div v-if="!slim" class="tb-noise" ref="noiseWrap">
           <button ref="noiseBtn" type="button" class="tb-noise-toggle" :class="{on: noiseOpen}"
                   :title="$t('statsB.TomatoFloatPage.noiseSection')" :aria-label="$t('statsB.TomatoFloatPage.noiseSection')"
-                  :aria-expanded="noiseOpen ? 'true' : 'false'" aria-haspopup="true"
+                  :aria-expanded="noiseOpen ? 'true' : 'false'" aria-haspopup="menu"
                   @click="toggleNoise">
             <span class="tb-noise-note" aria-hidden="true">♪</span>
             <span class="tb-noise-cur">{{ noiseCurrentLabel }}</span>
@@ -308,7 +308,10 @@ export default {
       if (wrap && !wrap.contains(e.target)) this.closeNoise()
     },
     _onNoiseKey (e) {
-      if (e.key === 'Escape' && this.noiseOpen) { this.closeNoise(); e.stopPropagation() }
+      // [W72-F1] stopPropagation removed: on a document-level listener it cannot stop OTHER listeners
+      // on the same node (that needs stopImmediatePropagation) and there is no same-node Escape
+      // conflict to suppress — the open-gate alone is the correct close path.
+      if (e.key === 'Escape' && this.noiseOpen) this.closeNoise()
     },
 
     /* 白噪音选中：只写 settings.whiteNoiseAudio（持久化在 action 内），播放由 main.js 的
@@ -389,21 +392,7 @@ export default {
   text-overflow: ellipsis;
 }
 .tomato-timer__status > div > div:last-of-type { flex-shrink: 0; }
-.tomato-timer__status--work { color: var(--brand-dark); }
-.tomato-timer__status--rest { color: #f93; }
-/* 右侧操作组：贴右缘排布（关联任务/开始专注/完整面板） */
-.tomato-timer__right {
-  left: auto;
-  right: 14px;
-  justify-content: flex-end;
-  flex-direction: row;
-  gap: 14px;
-  pointer-events: none;
-}
-/* 容器穿透点击，但按钮本身必须可点 */
-.tomato-timer__right > * { pointer-events: auto; }
-.tomato-timer__play,
-.tomato-timer__right {
+.tomato-timer__play {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -559,11 +548,8 @@ html[data-theme="dark"] .tomato-bar { background: var(--panel); }
 html[data-theme="dark"] .tomato-bar.running { background: var(--tomato-bg); }
 /* 番茄计时数字:--brand-dark 暗底对比不足 */
 html[data-theme="dark"] .tomato-timer__time { color: var(--brand-bright, #35c2ae); }
-html[data-theme="dark"] .tomato-timer__label,
-html[data-theme="dark"] .tomato-timer__count { color: var(--text-3); }
 /* 休息态暗色:米黄底/橙字在暗底刺眼,沿用 --work 暗色思路 -- 暖色低透明底 + 提亮暖橙文字 */
 html[data-theme="dark"] .tomato-timer--rest { background-color: rgba(254, 153, 51, .12); }
-html[data-theme="dark"] .tomato-timer__status--rest,
 html[data-theme="dark"] .tomato-timer__time--rest { color: #ffb066; }
 @media (max-width: 605px) {
   .tomato-timer__time { margin-right: 0; }
@@ -611,12 +597,6 @@ html[data-theme="dark"] .tomato-timer__time--rest { color: #ffb066; }
   justify-content: flex-end;
   padding: 15px;
   border-top: 1px solid #f3f3f3;
-}
-.btn-play {
-  width: 14px;
-  height: 16px;
-  background: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABwAAAAgCAYAAAABtRhCAAACLElEQVRIS73W0WvTUBTH8e8dnU/W+Qf45rMK/lvKHtI0XaqYC4q01cqoqNCHSUEUHIIU9zJ9mBOkyJiCIGMMEZHhgzqxrbo2yZHY1s6ysqZNdiEQEjif/JJ7DlEEK58/QSLxBFEKn1ks4/nf6zEsBSiuFa8zpYxu/Qa+lHFbV7DtnahNhdZHSR4LEp0dKL6G+FlM82mUaAAeJ5lcBXVqn8K7iJTx3ByZzHYUsCKXmyFxZBXF6eEFZQtfOaSNB4BMAo8IdgnhIfgOprkxLhoODBSRbQRNs34Xrd2wcHiwJ4hU8T0Hy3oTBh0f7KTdAcnRaJTQ+vco8GTgv7Q8w2vbZDJrB6HRgJ20dYQSTXUDbXwbBkcH9oV1PNfGspb3Q+MAA6eNSAXPdQYHRlxgJ5zIBoiNaT7upY0X7KAuwjzt3RzZ7Nf4wf5OPodp3D5E0J/FNG8eEij3aLUcbPt9vKDIF5CrNBp3epMoTnAZZI5U6vXefowD/Ij4l9ncrFAutwebPzow2P6K+91v9SHe0SbyDoVNKlWNe3i3QRbwPI1lfT4IC+5P8krX8b1LpNNLo0ATjDb5BcxTrxfQ+nsYLHxCkZeIf4F0eiUsFC5h0MCiCjR/3ELrn+Ni/YTT0y+G/AgH076Kqy4yZ7ydBOonzOeTJBIBeOa/gsInlDjUahUWF70osE7C4CgWS6DOd4sKwiPa2NjGVlRQP2FwViicZCqxAjKDkOJVbSHKVHsf+g/IPxQwDBpbNAAAAABJRU5ErkJggg==') no-repeat 50%;
-  background-size: 14px 16px;
 }
 .modal--settings {
   width: 680px;

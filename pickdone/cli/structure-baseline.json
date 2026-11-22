@@ -17,12 +17,12 @@
       "net": 30158
     },
     "renderer/js/store/tomato.js": {
-      "lines": 749,
-      "net": null
+      "lines": 719,
+      "net": 21613
     },
     "renderer/js/views/StatisticsView.vue": {
-      "lines": 832,
-      "net": null
+      "lines": 503,
+      "net": 10480
     },
     "renderer/js/views/TomatoFloatPage.vue": {
       "lines": 816,
@@ -47,7 +47,20 @@
     "src/main/sync-apply.js": {
       "lines": 803,
       "net": 21544
+    },
+    "renderer/js/components/settings/SettingsSyncTab.vue": {
+      "lines": 811,
+      "net": 22766
+    },
+    "renderer/js/main.js": {
+      "lines": 821,
+      "net": 27619
+    },
+    "src/main/lan-sync/transport.js": {
+      "lines": 849,
+      "net": 22219
     }
   },
-  "commitments": {}
+  "commitments": {},
+  "entries": {}
 }

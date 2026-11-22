@@ -22,6 +22,17 @@ const DRAFT_KEY = 'quickAddDraft'
 // the standalone window is destroyed between summons, so an un-drained queue used to vanish.
 // They are persisted/restored alongside the draft under their own key.
 const PENDING_KEY = 'quickAddPending'
+/* [W76 F6] payload shapes:
+ * - DRAFT_KEY: JSON { text, pickedDate } — the draft and its date chip persist TOGETHER and
+ *   restore TOGETHER (the old text-only payload silently dropped the chip: a re-summoned draft
+ *   landed on today instead of the picked day). A legacy plain-string payload restores as
+ *   text-only; its chip is unrecoverable anyway.
+ * - PENDING_KEY: JSON { lines, seeded } — `seeded` is the queue-head mirror text the
+ *   partial-failure catch put in the input (QuickAdd._pendingSeeded). [W76 F2] the flag was
+ *   component-memory only, so a restored queue revived the seeded mirror as a USER draft (the
+ *   drain guard `draft !== seededMirror` passed because the flag was gone) → the mirrored line
+ *   was created a SECOND time on the next Enter. A legacy bare-array payload restores with
+ *   seeded = null. */
 
 export default {
   name: 'QuickAddPage',
@@ -65,15 +76,42 @@ export default {
       try {
         const qa = this.$refs.qa
         if (!qa) return
+        // [W76 F6] restore the draft AND its date chip together (payload {text, pickedDate});
+        // a legacy plain-string payload restores as text-only.
         const draft = localStorage.getItem(DRAFT_KEY)
-        if (draft && !qa.text) qa.text = draft
+        if (draft && !qa.text) {
+          let text = ''
+          let picked = null
+          let legacy = false
+          try {
+            const obj = JSON.parse(draft)
+            if (obj && typeof obj === 'object') {
+              text = typeof obj.text === 'string' ? obj.text : ''
+              picked = obj.pickedDate == null ? null : obj.pickedDate
+            } else legacy = true
+          } catch { legacy = true }
+          if (legacy) text = draft
+          if (text && text.trim()) {
+            qa.text = text
+            qa.pickedDate = picked
+          }
+        }
         // [W32 P2] restore the pending multi-line queue a previous window left behind
         if (!qa._pendingLines || !qa._pendingLines.length) {
           const raw = localStorage.getItem(PENDING_KEY)
           if (raw) {
             try {
-              const arr = JSON.parse(raw)
-              if (Array.isArray(arr) && arr.length) qa._pendingLines = arr
+              const obj = JSON.parse(raw)
+              if (Array.isArray(obj)) {
+                // legacy bare-array payload: queue only, no mirror flag
+                if (obj.length) qa._pendingLines = obj
+              } else if (obj && typeof obj === 'object' && Array.isArray(obj.lines) && obj.lines.length) {
+                qa._pendingLines = obj.lines
+                // [W76 F2] restore the seeded-mirror flag with the queue: the drain guard
+                // (draft !== seededMirror) needs it to NOT resurrect the mirror as a user draft.
+                // The mirror contract is text === lines[0]; anything else is corrupt state.
+                if (typeof obj.seeded === 'string' && obj.seeded === obj.lines[0]) qa._pendingSeeded = obj.seeded
+              }
             } catch { /* corrupt queue payload: drop it */ }
           }
         }
@@ -85,11 +123,13 @@ export default {
       try {
         const qa = this.$refs.qa
         const txt = qa && qa.text ? qa.text : ''
-        if (txt.trim()) localStorage.setItem(DRAFT_KEY, txt)
+        // [W76 F6] the draft and its date chip persist TOGETHER ({text, pickedDate}) — a chip
+        // without text persists neither, a text with chip persists both.
+        if (txt.trim()) localStorage.setItem(DRAFT_KEY, JSON.stringify({ text: txt, pickedDate: qa && qa.pickedDate != null ? qa.pickedDate : null }))
         else localStorage.removeItem(DRAFT_KEY)
         // [W32 P2] keep the queued-lines key in sync with the in-memory queue
         const pending = qa && qa._pendingLines && qa._pendingLines.length ? qa._pendingLines : null
-        if (pending) localStorage.setItem(PENDING_KEY, JSON.stringify(pending))
+        if (pending) localStorage.setItem(PENDING_KEY, JSON.stringify({ lines: pending, seeded: qa && typeof qa._pendingSeeded === 'string' ? qa._pendingSeeded : null }))
         else localStorage.removeItem(PENDING_KEY)
       } catch { /* best-effort */ }
     },

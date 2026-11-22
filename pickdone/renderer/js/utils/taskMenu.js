@@ -9,6 +9,23 @@ import { deleteWithUndo, moveWithUndo } from './confirm.js'
 import { crossDayMovePatch, crossDayRevertPatch } from './crossDayMove.js'
 import { toggleCompleteWithUndo } from './completeAction.js'
 
+/** [w36 F1] shared same-task/same-day focus-overlap guard (sibling of TaskAccountModal's
+ *  overlapsExisting, message statsE.w7.accountTimeOverlap): two focus records of the same task
+ *  on the same day (dateKey) may not book overlapping focus intervals. Works on RAW
+ *  tomatoRecordList rows (endTime/focusDuration/focusTaskId/dateKey); selfId excludes the row
+ *  being edited (manual-add paths pass null). Returns true when any overlap exists. */
+export function overlapsTaskDayRecord (records, { dayKey, taskId, startTs, endTs, selfId = null }) {
+  if (taskId == null || !dayKey) return false
+  return (records || []).some(r => {
+    if (!r || r.tomatoId === selfId) return false
+    if (r.focusTaskId !== taskId || r.dateKey !== dayKey) return false
+    const rDur = (Number(r.focusDuration) || 0) * 60000
+    const rEnd = Number(r.endTime) || 0
+    const rStart = rEnd - rDur
+    return startTs < rEnd && rStart < endTs
+  })
+}
+
 /**
  * @param {Object} vm component instance (needs $t/$store/$message)
  * @param {Object} t task object (the raw record in the store)
@@ -90,6 +107,14 @@ export function buildTaskMenu (vm, t, caps = {}, extra = []) {
       // the timeline slot both sat ahead of now. Clamp the end to now too — the record always
       // reads as already-elapsed time; the DB keeps the user's requested focusDuration either way.
       const endTime = Math.min(startTs + min2 * 60000, Date.now())
+      // [w36 F1] same-task/same-day overlap guard (sibling of TaskAccountModal): a backfill must
+      // not book minutes this task's ledger already covers on this day
+      if (overlapsTaskDayRecord(vm.$store.state.tomato && vm.$store.state.tomato.tomatoRecordList, {
+        dayKey: dayjs(endTime).format(FMT.date), taskId: cur.taskId, startTs, endTs: endTime
+      })) {
+        vm.$message.error(vm.$t('statsE.w7.accountTimeOverlap'))
+        return
+      }
       // [w25 P2] random tail: two backfills of the SAME duration for the SAME task in the same
       // minute are legitimate (the startTs clamp pulls both to today's 00:00 after midnight, so
       // startTs+min2+taskId all coincide) — the idempotent id shape let tomatoAppendMany's

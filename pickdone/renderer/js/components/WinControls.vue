@@ -96,6 +96,10 @@ export default {
 /* 最小化为直线描边（fill 画不出零面积直线的轮廓），跟随主题色 */
 .ui-btn svg path[stroke] { fill: none; stroke: var(--text-1, #333); }
 .ui-btn:hover { background: rgba(0,0,0,.1); }
+/* [W69-F1] dark theme: the titlebar floats on the near-black --bg, so the black hover film is
+   invisible (same failure the .sn-account-gear dark override fixed). White film in dark; the
+   close button keeps its #e81123 hover regardless of theme. */
+html[data-theme="dark"] .ui-btn:hover { background: rgba(255,255,255,.08); }
 /* 窗口镶边按钮的键盘焦点指示:默认抑制(启动首帧初始焦点常落在最小化钮上,凭空亮框),
    键盘输入(Tab/方向键)把根节点切到 data-focus-mode="key" 后给品牌色 1px 替代 outline */
 .ui-btn:focus-visible { outline: none; }

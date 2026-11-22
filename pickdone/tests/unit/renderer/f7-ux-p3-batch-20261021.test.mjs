@@ -30,7 +30,7 @@ const read = p => readFileSync(path.join(ROOT, p), 'utf8')
 
 const EDITPANEL = read('renderer/js/components/EditPanel.vue')
 const QUICKADD = read('renderer/js/components/QuickAdd.vue')
-const DAYRAIL = read('renderer/js/components/DayRail.vue')
+const DAYRAIL = read('renderer/js/components/DayRail.vue') + read('renderer/js/components/day-rail/plans.js') + read('renderer/js/components/day-rail/v1Css.js') // structure-size ratchet: chip helpers + V1 styles moved
 const RECORD_MODAL = read('renderer/js/components/TomatoFocusRecordModal.vue')
 const TOMATO_BAR = read('renderer/js/components/TomatoBar.vue')
 const TODO_STORE = read('renderer/js/store/todo.js')
@@ -73,14 +73,15 @@ test('F7-2: EditPanel desc and QuickAdd title clamp through TEXT_MAX_LEN imports
 
 /* F7-3: plan chip id dedup */
 test('F7-3: DayRail mints fresh chip ids through uniquePlanUid at both drop sites', () => {
+  // structure-size ratchet: the dedup mint + drop mutation moved to day-rail/plans.js
   assert.match(DAYRAIL, /function uniquePlanUid \(usedIds\) \{[\s\S]*?usedIds\.has\(id\)[\s\S]*?\}/,
     'dedup generator exists and checks the used-id set')
-  const drop = DAYRAIL.slice(DAYRAIL.indexOf('    onDrop (h, e) {'))
+  const drop = DAYRAIL.slice(DAYRAIL.indexOf('export function applyDropToPlans'))
   assert.ok(!/const id = planUid\(\)/.test(drop), 'onDrop must not mint bare (collidable) ids')
   assert.equal((drop.match(/uniquePlanUid\(usedIds\)/g) || []).length, 2,
     'both the append and first-drop branches use the deduped mint')
-  // the used-id set is built from every loaded day's chips
-  assert.match(DAYRAIL, /for \(const dayPlansMap of Object\.values\(this\.plans\)\)/)
+  // the used-id set is built from every loaded day's chips (host passes collectUsedPlanIds(this.plans))
+  assert.match(DAYRAIL, /for \(const dayPlansMap of Object\.values\(plans\)\)/)
 })
 
 /* F7-4: symmetric collapse animation */

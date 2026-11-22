@@ -2,7 +2,7 @@
  * Core utilities — taskId generation / sort scores / field parsing / formatting
  * Rules aligned with the project's baseline reference analysis
  */
-import i18n, { lookupMessage } from '../i18n/index.js'
+import i18n, { lookupMessage, getLocale } from '../i18n/index.js'
 import { crossDayMovePatch } from './crossDayMove.js'
 // UMD globals (index.html script tags): read once at top level (node tests inject window first via setup.mjs, then import);
 // when missing, the error is deferred to first call — no longer blowing up the import chain (audit S4)
@@ -20,8 +20,13 @@ const FMT_LOCALES = {
   'zh-CN': { cnDate: 'M月D日', cnMonth: 'YYYY年M月', cnFull: 'YYYY年M月D日' },
   'en-US': { cnDate: 'MMM D', cnMonth: 'MMM YYYY', cnFull: 'MMM D, YYYY' }
 }
+// W74-F1: delegate to i18n getLocale() — the raw-LS read with a zh-CN fallback rendered
+// Chinese-style dates on an ENGLISH-system first run (no LS appLocale yet) under an English UI,
+// while EditPanel fmtMd uses getLocale for the same row, mixing the two formats. getLocale()
+// validates against SUPPORTED and falls back via navigator.language (i18n/index.js imports no
+// renderer util, so this delegation is circularity-free).
 function fmtLocaleOf () {
-  try { return localStorage.getItem('appLocale') || 'zh-CN' } catch (e) { return 'zh-CN' }
+  return getLocale()
 }
 export const FMT = {
   date: 'YYYY-MM-DD',
@@ -52,7 +57,7 @@ export function genTomatoId () { return `tmt_${Date.now().toString(36)}${Math.fl
  *  nextSortCli verbatim copy is gone); re-exported here under the established name (limits.js pattern). */
 export { nextSort } from '../../../shared/sort-core.mjs'
 
-export const IMG_EXT = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp']
+const IMG_EXT = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp']
 export function isImageName (n) {
   const e = String(n).split('.').pop().toLowerCase()
   return IMG_EXT.includes(e)
@@ -81,6 +86,9 @@ export async function rescheduleExpired (dispatch, todos, todayTs) {
   let n = 0
   const snap = []
   for (const t of todos) {
+    // [w36 F1] recycle-bin rows (t.delete) are inert: rescheduling them used to silently rewrite
+    // their dayStart/todoTime/reminderTime while they sat in the bin
+    if (t.delete) continue
     if (!t.complete && t.dayStart && t.dayStart < todayTs) {
       const startOfTs = ts => dayjs(ts).startOf('day').valueOf()
       const patch = crossDayMovePatch(t, todayTs, startOfTs)

@@ -86,7 +86,9 @@ export default {
     // shell layout (and survives the ONBOARDING_ENABLED early return below), so it hosts the
     // 'reminder-open-task' subscription: route to the task's view (today for dated tasks, the
     // todo box for undated ones) and open the edit panel. Locked screens never reveal data.
-    if (typeof window.todoAPI.onReminderOpenTask === 'function') {
+    // [W72-F1] guard the todoAPI host itself first — the typeof check below still dereferences
+    // window.todoAPI, which is undefined on the browser debug host (crash on every mount).
+    if (window.todoAPI && typeof window.todoAPI.onReminderOpenTask === 'function') {
       window.todoAPI.onReminderOpenTask(p => this.locateFromNotification(p))
     }
     if (!ONBOARDING_ENABLED) { try { localStorage.setItem(LS_ONBOARD, '1') } catch (e) { /* ignore */ } return }
@@ -114,6 +116,13 @@ export default {
     this.colorMode = this.$store.state.settings.colorMode || 'light'
     this.closeAction = this.$store.state.settings.closeActionMinimize === false ? 'exit' : 'tray'
     this.visible = true
+  },
+  // [W45-F1] Same family as TaskAccountModal: this wizard is permanently mounted (layout.vue)
+  // with a v-if root, but `visible` only flips true asynchronously inside init/mounted — the
+  // mixin's mounted-time ensureDlgRoot() saw a comment node and trapped the wrong (shell) root,
+  // leaving no focus trap and no initial focus. Re-resolve the root once the DOM actually exists.
+  watch: {
+    visible (v) { if (v) this.$nextTick(() => this.ensureDlgRoot()) }
   },
   methods: {
     // D6 (P2 2026-10-22): notification-click locate (see mounted). Minimal locate = switch to the
@@ -146,7 +155,9 @@ export default {
     next () { this.step < 3 ? this.step++ : this.finish() },
     finish () {
       this.visible = false
-      localStorage.setItem(LS_ONBOARD, '1')
+      // [W45-F1] Partitioned storage / privacy mode throws on LS writes: wrap like the other
+      // three setItem sites in this file — the DB dual-write below remains the fallback record.
+      try { localStorage.setItem(LS_ONBOARD, '1') } catch (e) { /* storage disabled */ }
       this.markDoneInDb()
       if (this.seedCats) this.renameSeedCats()
       // First-run journey: after the wizard exits, hand off to the full user journey (create task → start focus → switch view → drag schedule → completion page)
@@ -158,9 +169,13 @@ export default {
       try { commitCommand("meta", "put", ['onboardingDone', '1']).catch(() => {}) } catch (e) { /* Debug host fallback */ }
     },
     /** Rename seed categories to the chosen language only when they still carry the initial Chinese default names (untouched by the user) */
-    renameSeedCats () {
+    async renameSeedCats () {
       // Seed categories are named by the current locale on first creation; later upgrades only rename the "initial default names" (protects user-renamed categories from being overwritten)
       // Comparison strategy: backward compatible with older versions -- if the DB still holds the zh default name it also counts as initial (upgrade scenario)
+      // [W51-F1] This used to go through the legacy mutation channel that DISCARDS the persist
+      // boolean (W50 F1 / w29 P2 forbid it): a failed SQLite rename read as success and was
+      // silently rolled back by the next DB read-back. Awaited action now; at wizard finish a
+      // failure only warns (non-blocking), but it is never silent again.
       const seeds = [[100001, 'onboarding.catWork'], [100002, 'onboarding.catStudy'], [100003, 'onboarding.catLife']]
       for (const [id, key] of seeds) {
         const c = this.$store.state.category.list.find(x => x.categoryId === id)
@@ -168,7 +183,8 @@ export default {
         // 兼容 en 首启(category.js 按语言播 'Work'/'Study'/'Life' 种子名),之后切回中文也能识别为初始名
         const initialNames = { 'onboarding.catWork': ['工作', 'Work'], 'onboarding.catStudy': ['学习', 'Study'], 'onboarding.catLife': ['生活', 'Life'] }[key]
         if (initialNames.includes(c.categoryName) || c.categoryName === this.$t(key)) {
-          this.$store.commit('category/updateCategory', { categoryId: id, categoryName: this.$t(key) })
+          const ok = await this.$store.dispatch('category/updateCategory', { categoryId: id, categoryName: this.$t(key) })
+          if (ok === false) console.warn('[onboarding] seed category rename failed to persist:', id)
         }
       }
     }

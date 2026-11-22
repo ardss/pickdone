@@ -1,46 +1,15 @@
-/** Cross-window / main-process bridge helpers for the tomato FSM (moved verbatim from
- *  store/tomato.js, structure-size ratchet): cross-device announce, in-app aria-live announce,
- *  durable running-session reporting, device-salted tomato-id minting, and the phase
- *  claim/release CAS. Pure platform plumbing — no store state lives here. */
+/** Tomato FSM bridge plumbing consolidated after the W48 F1 helper split: this module keeps
+ *  ONLY announceUi (i18n-resolving aria-live announce) and the phase claim/release CAS.
+ *  announce/report live in helpers/tomatoAnnounceShared.js, mint in tomatoPendingQueue.js. */
 import { tt } from '../../utils/core.js'
+import { announceLive } from '../helpers/tomatoAnnounceShared.js'
 
-/** Running-tomato cross-device announce (feature: live remote focus chip). Fire-and-forget;
- * announce failures never break the focus flow (peers' staleness TTL self-heals). */
-export function announceCrossDevice (ctx, status) {
-  try { if (ctx && ctx.dispatch) ctx.dispatch('tomatoAnnounce/announceLocal', { status }) } catch (e) { /* announce is optional */ }
-}
-
-/** [maint-0924 A9] in-app aria-live announce for phase flips. $announce lives on the Vue app
- *  (main.js globalProperty) and is unreachable from a store module, so mirror its DOM fallback
- *  directly (layout.vue's .sr-only[aria-live=polite] region). Fire-and-forget, never throws. */
+/** [maint-0924 A9] in-app aria-live announce for phase flips ($announce is unreachable from a
+ *  store module — mirror its DOM fallback; core lives in helpers/tomatoAnnounceShared.js, tt is
+ *  resolved HERE so the shared helper stays window-free for plain-node hosts).
+ *  Fire-and-forget, never throws. */
 export function announceUi (key, params) {
-  try {
-    const m = tt(key, params)
-    const el = document.querySelector('.sr-only[aria-live], [aria-live]')
-    if (!el) return
-    el.textContent = ''
-    requestAnimationFrame(() => { el.textContent = m })
-  } catch (e) { /* announce is optional */ }
-}
-
-/** TQ-1 (2026-10-03): report an FSM transition to the main process's durable running-session row
- *  ('tomatoRunningSession' meta row via the 'tomato-running-session' channel). This is the
- *  renderer half of the durable-ownership contract: the tray-text lease is display-only, so the
- *  ONLY running-session signal main has is what this writes. Called on every phase boundary from
- *  BOTH windows (main + float) — a float-originated focus must write the row too. Fire-and-forget:
- *  an unreported transition degrades to the previous world (lease-only), never breaks the phase. */
-export function reportRunningTransition (transition, s) {
-  try {
-    if (!window.todoAPI || !window.todoAPI.tomatoRunningSession) return
-    window.todoAPI.tomatoRunningSession({
-      transition,
-      status: s.status,
-      startedAt: s.startedAt || 0,
-      attachTaskId: (s.attachTodo && s.attachTodo.taskId != null) ? s.attachTodo.taskId : null,
-      tomatoTime: s.tomatoTime,
-      restTime: s.restTime
-    })
-  } catch (e) { /* the durable row is main-owned; a missed report must not break the phase */ }
+  try { announceLive(tt(key, params)) } catch (e) { /* announce is optional */ }
 }
 
 const SALT_KEY = 'tomatoDeviceSalt'
@@ -71,22 +40,6 @@ const CLAIM_KEY = 'tomatoLastPhaseDone'
  * has it, ad-hoc store-test stubs do not): plain-node test hosts keep the legacy unsalted format,
  * so existing exact-id assertions remain meaningful. No memoization: mints are
  * rare (one per focus) and reading LS fresh keeps the value honest if the salt is ever rotated. */
-function deviceSalt () {
-  try {
-    if (typeof window === 'undefined' || !window.todoAPI || !window.todoAPI.updateSettings) return ''
-    let s = localStorage.getItem(SALT_KEY)
-    if (!s) {
-      s = Math.random().toString(36).slice(2, 8)
-      localStorage.setItem(SALT_KEY, s)
-    }
-    return s
-  } catch (e) { return '' }
-}
-export function mintTomatoId (prefix, startedAt) {
-  const salt = deviceSalt()
-  return prefix + startedAt + (salt ? '_' + salt : '')
-}
-
 export async function claimPhase (status, startedAt) {
   const phase = status + ':' + (startedAt || 0)
   try {

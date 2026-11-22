@@ -492,11 +492,11 @@ export default {
      *  persist — silent data loss. Here: the habit goes back at its snapshot shape (records
      *  deep-copied by the caller), everything else in state is untouched. Idempotent if the id
      *  already reappeared (peer sync/addHabit) — its live row wins, only the tombstone is
-     *  cleared. Tombstone removal is id-matched on BOTH lists (defensively — ids never collide
-     *  across habits/moments by construction). */
+     *  cleared. Tombstone removal is id-matched on BOTH lists (ids never collide by construction). */
     reviveHabit (s, { habit } = {}) {
       if (!habit || habit.id == null) return
-      const entry = { ...habit, records: { ...(habit.records || {}) } }
+      // W38-F1: stamp maps deep-copied too (filterUncheckedDays reads recordsAt/uncheckedAt — missing maps read as stamp 0, so a tombstone would silently eat the revived check-ins).
+      const entry = { ...habit, records: { ...(habit.records || {}) }, recordsAt: { ...(habit.recordsAt || {}) }, uncheckedAt: { ...(habit.uncheckedAt || {}) } }
       normalizeHabitRecords([entry])
       if (!s.habits.some(x => x && x.id === habit.id)) s.habits.push(entry)
       s.deleted = (s.deleted || []).filter(t => t.id !== habit.id)

@@ -84,8 +84,10 @@ export default {
         parts.push(cat ? cat.categoryName : this.$t('statsJ.FilterView.uncategorized'))
       }
       // U-12: render the priority chip via the prio* label keys (priority 3 used to show as a bare "3")
+      // [W38-F1] priority 0 ("none") used to render as a bare "0" — map it to the existing
+      // prioNone key (the same one FilterModal's dropdown uses), falling back to the raw value.
       if (c.priority != null && c.priority !== -1) {
-        const lbl = ['', this.$t('statsJ.TodoItem.prioLow'), this.$t('statsJ.TodoItem.prioMedium'), this.$t('statsJ.TodoItem.prioHigh')][c.priority]
+        const lbl = [this.$t('statsJ.FilterView.prioNone'), this.$t('statsJ.TodoItem.prioLow'), this.$t('statsJ.TodoItem.prioMedium'), this.$t('statsJ.TodoItem.prioHigh')][c.priority]
         parts.push(this.$t('statsJ.FilterView.prio') + (lbl || c.priority))
       }
       if (c.dateMode && c.dateMode !== 'all') parts.push(this.$t('statsJ.FilterView.dm_' + c.dateMode))

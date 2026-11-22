@@ -148,6 +148,9 @@ export default {
       this.dragId = null
       this.overKey = null
       let t = this.tasks.find(x => x.taskId === id)
+      // W53 F1: completed tasks are immovable (c-wave contract, same as taskMenu.js/TodoItem.vue)
+      // — a drag that resolves a done row from the store must not rewrite its quadrant fields.
+      if (t && t.complete) return
       // [fix 2026-10-09] cross-view drops: TodoItem drags set text/plain = taskId and the calendar
       // time-blocks already accept them, so a drop with no internal dragId must resolve the task
       // from the store (mirrors DayRail.onDrop) instead of silently no-oping
@@ -174,10 +177,12 @@ export default {
     kbdQuadrant (t, qi) {
       const q = QUADRANTS[qi]
       if (!q) return
+      if (t.complete) return // W53 F1: completed tasks are immovable (c-wave contract)
       if ((t.important || 0) === q.important && (t.urgent || 0) === q.urgent) return
       this.moveQuadrant(t, q)
     },
     moveQuadrant (t, q) {
+      if (t.complete) return // W53 F1: defense in depth — no important/urgent/priority rewrite on done rows
       const id = t.taskId
       // Drag-to-move contract: any field rewrite goes through moveWithUndo (undoable toast), never silent.
       // Snapshot the three affected fields (important/urgent/priority) so the revert restores the exact prior quadrant mapping.

@@ -6,11 +6,16 @@
  * the ui store; repeatGroupInfo keeps its stale-response race guard (task id captured before the
  * await, applied only if the panel still shows that task — see d5-ui-fixes anchor test).
  */
+import { isRepeatTask } from '../../utils/confirm.js'
+
 export function askRepeatEdit (ctx) { ctx.$store.commit('ui/askRepeatEdit', ctx.e.taskId) }
 export function askRepeatDelete (ctx) { ctx.$store.commit('ui/askRepeatDelete', ctx.e.taskId) }
 
 export async function repeatGroupInfo (ctx) {
-  if (!ctx.e || !ctx.e.repeatId) { ctx.repeatCount = 0; return }
+  // [W41-F1] shared isRepeatTask predicate: the legacy repeatId==='null' string sentinel is not
+  // a repeat — the old bare truthy check fired the group query (and exposed repeat UI) for
+  // plain tasks from old libraries, contradicting the list row.
+  if (!isRepeatTask(ctx.e)) { ctx.repeatCount = 0; return }
   try {
     // Capture the task id before the await: if the panel switches to another task while the
     // query is in flight, the stale result must not overwrite the new task's repeat count

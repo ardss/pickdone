@@ -263,16 +263,25 @@ export default {
     },
     // Check-in is a one-click explicit toggle on data: same undo layer as task completion (silent before; consolidated 2026-09-01)
     check (h) {
-      const was = !!(h.records || {})[this.todayKey]
-      this.$store.commit('habits/toggleCheck', { id: h.id, day: this.todayKey })
-      showUndoToast(this.$message.bind(this), [
+      // [W47-F1] capture the day once: the undo closure re-reading this.todayKey wrote the
+      // PRE-action snapshot into the NEW day when midnight rolled over before the click.
+      const day = this.todayKey
+      const was = !!(h.records || {})[day]
+      this.$store.commit('habits/toggleCheck', { id: h.id, day })
+      // [w56 F1] hold OUR toast handle (confirm.js F2 contract, W53 completeAction idiom):
+      // the undo click closes exactly this toast — closeAll() also killed any concurrent
+      // undo toast still inside its own 5s window.
+      const undoMsg = showUndoToast(this.$message.bind(this), [
         this.$t(was ? 'statsB.HabitView.uncheckedToast' : 'statsB.HabitView.checkedToast', { n: h.name }) + '　',
         window.Vue.h('a', {
           style: { color: 'var(--brand)', cursor: 'pointer' },
           // [A6 fix] undo restores the PRE-action snapshot via the store's explicit setter —
           // a second toggleCheck here re-toggled whatever the current state is, so a fast
           // double-check (or an interleaved action) silently corrupted the day's state.
-          onClick: () => { this.$store.commit('habits/setCheck', { id: h.id, day: this.todayKey, on: was }); this.$message.closeAll() }
+          onClick: () => {
+            this.$store.commit('habits/setCheck', { id: h.id, day, on: was })
+            try { if (undoMsg && typeof undoMsg.close === 'function') undoMsg.close() } catch { /* mock or already closed */ }
+          }
         }, this.$t('statsA.core.undo'))
       ])
     },
@@ -288,7 +297,16 @@ export default {
     // revives it via the targeted habits/reviveHabit / habits/reviveMoment mutations, which
     // splice just that entry back and clear its tombstone; everything else in state is untouched.
     delHabitWithUndo (h) {
-      const snap = { habit: { ...h, records: { ...(h.records || {}) } }, savedAt: Date.now() }
+      // [W38-F1] the snapshot must carry recordsAt / uncheckedAt too: without them a revived habit
+      // loses its per-day check-in stamps and un-check tombstones, and filterUncheckedDays
+      // (store/habits.js) then treats every historical check-in as tombstone-covered and silently
+      // deletes it on the next merge pass.
+      const snap = { habit: {
+        ...h,
+        records: { ...(h.records || {}) },
+        recordsAt: { ...(h.recordsAt || {}) },
+        uncheckedAt: { ...(h.uncheckedAt || {}) }
+      }, savedAt: Date.now() }
       this.$store.commit('habits/delHabit', h.id)
       this.undoToastFor(this.$t('statsB.HabitView.deletedToast', { n: h.name }),
         { mutation: 'habits/reviveHabit', payload: { habit: snap.habit } })
@@ -300,7 +318,10 @@ export default {
         { mutation: 'habits/reviveMoment', payload: { moment: snap.moment } })
     },
     undoToastFor (text, revive) {
-      showUndoToast(this.$message.bind(this), [
+      // [w56 F1] hold OUR toast handle (confirm.js F2 contract, W53 completeAction idiom):
+      // the undo click closes exactly this toast — closeAll() also killed any concurrent
+      // undo toast (e.g. a check-in) still inside its own 5s window.
+      const undoMsg = showUndoToast(this.$message.bind(this), [
         text + '　',
         window.Vue.h('a', {
           style: { color: 'var(--brand)', cursor: 'pointer' },
@@ -308,7 +329,7 @@ export default {
             // [W11] targeted revive (habits/reviveHabit | habits/reviveMoment) — replaces the W10
             // wholesale habits/replaceAll force-restore that rolled back interleaved edits
             this.$store.commit(revive.mutation, revive.payload)
-            this.$message.closeAll()
+            try { if (undoMsg && typeof undoMsg.close === 'function') undoMsg.close() } catch { /* mock or already closed */ }
           }
         }, this.$t('statsA.core.undo'))
       ])

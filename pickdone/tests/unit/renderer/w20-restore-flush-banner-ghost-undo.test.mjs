@@ -50,10 +50,11 @@ test('#1 flushSave consumes the pending immediate patch (the restoreFromBin cont
 })
 
 test('#1 anchor: restoreFromBin awaits flushSave and no longer just clearTimer', () => {
-  const src = read('renderer/js/components/EditPanel.vue')
-  const m = src.match(/async restoreFromBin \(\) \{[\s\S]*?\n {4}\},/)
+  // structure-size ratchet: the impl moved verbatim to editpanel/binRestore.js; anchors follow the move
+  const src = read('renderer/js/components/editpanel/binRestore.js')
+  const m = src.match(/export async function restoreFromBin \(ctx\) \{[\s\S]*?\n}/)
   assert.ok(m, 'restoreFromBin block found')
-  assert.ok(/await this\._save\.flushSave\(\)/.test(m[0]), 'restoreFromBin flushes (consuming the immediate slot) before takeDirty')
+  assert.ok(/await ctx\._save\.flushSave\(\)/.test(m[0]), 'restoreFromBin flushes (consuming the immediate slot) before takeDirty')
   assert.ok(!/this\._save\.clearTimer\(\)/.test(m[0]), 'the discard-only clearTimer is gone from restoreFromBin')
 })
 

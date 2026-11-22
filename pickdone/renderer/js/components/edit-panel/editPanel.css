@@ -229,7 +229,7 @@
 .ep-deadline .ep-deadline-pill--set { color: var(--brand); font-weight: 600; }
 .ep-deadline .ep-deadline-pill:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 /* ===== ghost 占位范式:状态切换的按钮常驻等宽(visibility),消除行内宽度抖动(与日期条今天钮同源) ===== */
-.btn-tomato.ghost, .pd-day-deck__tomato.ghost, .ep-saving.ghost { visibility: hidden; pointer-events: none; }
+.pd-day-deck__tomato.ghost, .ep-saving.ghost { visibility: hidden; pointer-events: none; }
 html[data-theme="dark"] .ep-title textarea, html[data-theme="dark"] .ep-desc textarea { color: var(--text-1) !important; }
 html[data-theme="dark"] .ep-chip { background: var(--gray-bg); color: var(--text-2); }
 html[data-theme="dark"] .ep-chip.on { background: var(--brand); color: #fff; }

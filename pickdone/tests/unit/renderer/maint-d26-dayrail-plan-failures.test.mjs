@@ -32,6 +32,10 @@ const core = await import('../../../renderer/js/utils/core.js')
 const bounds = await import('../../../renderer/js/utils/todayBounds.js')
 const { localDayKey } = await import('../../../shared/date-key.mjs')
 const rbk = await import('../../../renderer/js/utils/roleButtonKey.js')
+const dayrail = await import('../../../renderer/js/components/day-rail/plans.js')
+const segs = await import('../../../renderer/js/components/day-rail/segs.js')
+const railFold = await import('../../../renderer/js/components/day-rail/railFold.js')
+const card = await import('../../../renderer/js/components/day-rail/entryCard.js')
 
 /** Evaluate a .vue <script> block with its imports injected (same harness as maint-0927-domainA) */
 function loadSFC (rel, inject = {}) {
@@ -53,7 +57,16 @@ const DayRail = loadSFC('renderer/js/components/DayRail.vue', {
   dayPlannedLoad: () => 0, loadLevel: () => '',
   getEstimate: () => 1, mmToHHmm: () => '00:00',
   today0: bounds.today0, dayShift: bounds.dayShift,
-  roleButtonActivate: rbk.roleButtonActivate
+  roleButtonActivate: rbk.roleButtonActivate,
+  // structure-size ratchet: DayRail.vue delegates to these day-rail/* modules
+  migratePlansShape: dayrail.migratePlansShape, collectUsedPlanIds: dayrail.collectUsedPlanIds,
+  bucketPlansByHour: dayrail.bucketPlansByHour, applyDropToPlans: dayrail.applyDropToPlans,
+  collectPruneKeepKeys: dayrail.collectPruneKeepKeys, prunePlansInPlace: dayrail.prunePlansInPlace,
+  V1_CSS: '', buildRailSegs: segs.buildRailSegs, watchRailWidth: railFold.watchRailWidth,
+  minToDate: card.minToDate, dateToMin: card.dateToMin, hhmmToMin: card.hhmmToMin,
+  railMinuteFromRect: card.railMinuteFromRect, entryCardTimestamps: card.entryCardTimestamps,
+  buildEditDraft: card.buildEditDraft, buildCreateDraft: card.buildCreateDraft,
+  buildCreatedRecord: card.buildCreatedRecord, entryCandidates: card.entryCandidates
 })
 
 /* ===== Prune: future plans survive ===== */

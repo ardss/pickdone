@@ -7,7 +7,7 @@
             tabindex="0" @click.stop="toggleSub(s)" @keydown="onCheckKey(s, $event)">{{ s.checked ? '✓' : '' }}</span>
       <span v-if="renameKey !== s._key" class="ep-sub-text" :class="{strike:s.checked}" role="button" tabindex="0"
             :aria-label="s.text" :title="$t('statsJ.EditPanel.dblclickRenameTip')"
-            @click="toggleSub(s)" @dblclick="startRename(s)"
+            @click="onTextClick(s)" @dblclick="startRename(s)"
             @keydown="onTextKey(s, $event)">{{s.text}}</span>
       <!-- [R2] Inline rename: double-click (or Enter/Space on the focused text) opens the editor; Enter/blur
            commits via the 'rename' emit, Esc cancels. commitRename is re-entrant-safe (blur after the
@@ -61,6 +61,10 @@ export default {
       return this.subs.length ? `(${d}/${this.subs.length})` : ''
     }
   },
+  unmounted () {
+    // [w56 F1] a pending deferred click must not fire a toggle after the panel unmounted
+    if (this._textClickTimer) { clearTimeout(this._textClickTimer); this._textClickTimer = null }
+  },
   methods: {
     /* [D17-DOM4] ARIA checkbox pattern on the subtask check: Space joins Enter (was Enter-only) */
     onCheckKey (s, e) {
@@ -98,12 +102,26 @@ export default {
       this.newSub = ''
     },
     toggleSub (s) { this.$emit('toggle', s) },
+    // [w56 F1] click-vs-dblclick separation: a double-click to rename used to fire TWO clicks
+    // first — two toggle cascades (parent-complete flash + toast stacking) before the editor
+    // opened, and the pending click handlers kept referencing the row object that hydrate would
+    // re-cast (rename landed on a dead object and was silently dropped). The single click is
+    // deferred ~250ms; a dblclick arriving inside the window cancels it, so exactly one of
+    // {toggle, rename} runs per gesture.
+    onTextClick (s) {
+      if (this._textClickTimer) clearTimeout(this._textClickTimer)
+      this._textClickTimer = setTimeout(() => {
+        this._textClickTimer = null
+        this.toggleSub(s)
+      }, 250)
+    },
     // [W26] remove/move/rename carry the row object; the parent resolves it by its stable `_key`
     // at event time (a captured index desyncs after a drag splice / re-hydrate mid-edit).
     delSub (s) { this.$emit('remove', s) },
     moveSub (s, dir) { this.$emit('move', s, dir) },
     // [R2] inline rename: open the editor, commit via 'rename' (parent owns subList + save pipeline), cancel on Esc
     startRename (s) {
+      if (this._textClickTimer) { clearTimeout(this._textClickTimer); this._textClickTimer = null } // [w56 F1] dblclick suppresses the pending single-click toggle
       if (!s || s._key == null) return
       this.renameKey = s._key
       this.renameText = s.text

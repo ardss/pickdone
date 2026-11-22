@@ -90,7 +90,10 @@ export default {
   },
   actions: {
     /** One-time wiring: subscribe to 'tomato-announce' syncEvents + load the snapshot. */
-    init ({ commit, dispatch }) {
+    init ({ state, commit, dispatch }) {
+      // [W54 F1] reentry guard: a second dispatch (double boot path) used to stack a duplicate
+      // onSyncEvent listener — state.inited was written but never read.
+      if (state.inited) return
       const a = api()
       if (!a) return
       if (a.onSyncEvent) {

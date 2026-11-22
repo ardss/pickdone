@@ -206,7 +206,19 @@ export default {
         return
       }
       list.sort((a, b) => a - b)
-      this.$emit('commit', list[0], list.slice(1))
+      // W74-F1: dedupe at commit time, mirroring the db-rows.js read invariant (main reminder +
+      // strictly-deduped extras). A duplicate date+time row used to emit reminderExtra ===
+      // reminderTime (double in-session notification); duplicates within extras fared the same
+      // until reload, where db-rows stripping silently dropped them.
+      const main = list[0]
+      const seen = new Set()
+      const extras = []
+      for (const ts of list.slice(1)) {
+        if (ts === main || seen.has(ts)) continue
+        seen.add(ts)
+        extras.push(ts)
+      }
+      this.$emit('commit', main, extras)
     },
     clearRemind () {
       this.remindOpen = false

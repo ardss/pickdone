@@ -109,6 +109,7 @@ export default {
   'statsJ.EditPanel.reminderPastTip': 'The reminder time has passed and will not fire',
   'statsJ.EditPanel.remindNeedsDate': 'This row has no date and the task itself is undated — pick a date for the reminder to commit',
   'statsJ.EditPanel.restoredMsg': 'Restored',
+  'statsJ.EditPanel.undoStaleTaskMsg': 'Task changed — undo skipped (the attachment belongs to the previous task)',
   'statsJ.EditPanel.uploadFailedMsg': 'Upload failed: ',
   'statsJ.EditPanel.pickDateAria': 'Pick date',
   'statsJ.EditPanel.uncategorized': 'Uncategorized',

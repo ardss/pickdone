@@ -2,8 +2,8 @@
 
   <!-- eslint-disable vue/use-v-on-exact -- @keydown.up 与 @keydown.ctrl.up 并存是刻意设计(Ctrl+Up 双路由),
        加 .exact 会改变现有键位行为,且锚点测试锁定 @keydown.up.prevent 原文 -->
-  <div class="td-item" :class="{'is-complete':todo.complete, selected, dragging, 'td-item--enter': entering, 'pd-hoverlink': $store.state.ui.hoverTaskId === todo.taskId, ['prio-'+(todo.priority||0)]: (todo.priority||0)>0}"
-       draggable="true"
+  <div class="td-item" :class="{'is-complete':todo.complete, selected, dragging, 'td-item--enter': entering, 'pd-hoverlink': hoverLink, ['prio-'+(todo.priority||0)]: (todo.priority||0)>0}"
+       :draggable="!todo.complete"
        tabindex="0"
        @dragstart.stop="onDragStart" @dragover.stop.prevent="onDragOver" @dragleave.stop="onDragLeave"
        @drop.stop="onDrop" @dragend="onDragEnd"
@@ -57,10 +57,10 @@
           <img :src="listThumbs[0].url" alt="" loading="lazy" @error="onThumbErr">
           <b v-if="listThumbs.length>1" class="td-imgthumb__n">{{ listThumbs.length }}</b>
         </span>
-        <span v-if="todo.reminderTime>0 && !todo.complete" class="td-remind" :title="$t('statsE.TodoItem.reminderLabel')">
+        <span v-if="todo.reminderTime>0 && !todo.complete" class="td-remind" :title="$t('statsE.TodoItem.reminderLabel')" :aria-label="$t('statsE.TodoItem.reminderLabel')">
           <img class="td-ico" src="app://app/assets/img/icon-clock.svg" alt="">{{dayjs(todo.reminderTime).format(FMT.time)}}
         </span>
-        <span v-if="subtasks.length" class="td-subprog" :class="{'td-subprog--done': subDone===subtasks.length}" :title="$t('statsE.TodoItem.subtaskProgress')">
+        <span v-if="subtasks.length" class="td-subprog" :class="{'td-subprog--done': subDone===subtasks.length}" :title="$t('statsE.TodoItem.subtaskProgress')" :aria-label="subDone+'/'+subtasks.length+' '+$t('statsE.TodoItem.subtaskProgress')">
           <app-icon name="list" :size="12"/>{{subDone}}/{{subtasks.length}}
         </span>
         <button v-for="tg in tags.slice(0,4)" :key="tg" class="td-tag" @click.stop="goTag(tg)">#{{tg}}</button>
@@ -76,20 +76,20 @@
                 @click.stop="goProject">
           <i class="td-proj-dot" aria-hidden="true"></i><span class="td-proj-name">{{ projCat.categoryName }}</span>
         </button>
-        <img v-if="isRepeat" class="td-ico" src="app://app/assets/img/icon-repeat.svg" :title="$t('statsE.TodoItem.repeatLabel')" alt="">
-        <img v-if="fileCount" class="td-ico" src="app://app/assets/img/icon-file.svg" :title="fileCount+$t('statsE.TodoItem.attachmentsUnit')" alt="">
+        <img v-if="isRepeat" class="td-ico" src="app://app/assets/img/icon-repeat.svg" :title="$t('statsE.TodoItem.repeatLabel')" :aria-label="$t('statsE.TodoItem.repeatLabel')" alt="">
+        <img v-if="fileCount" class="td-ico" src="app://app/assets/img/icon-file.svg" :title="fileCount+$t('statsE.TodoItem.attachmentsUnit')" :aria-label="fileCount+$t('statsE.TodoItem.attachmentsUnit')" alt="">
         <!-- [D15-B12] `todo.estimate` holds ACCUMULATED FOCUS MINUTES post-X2 (db-rows.js maps
              estimate: r.focusMinutes; bumpSnow increments minutes) — the old "pomodoro invested" title
              presented 25 focus minutes as 25 tomato rounds. The project pages sum the same field
              and label it minutes (statsB focusMin); the pill now uses the same single semantic. -->
-        <span v-if="(todo.estimate||0)>0" class="td-snow" :title="$t('statsE.TodoItem.focusMinutesTitle', { n: todo.estimate })"><app-icon name="snow" :size="12"/>{{todo.estimate}}</span>
-        <span v-if="(todo.priority||0)>0" class="td-prio" :class="'p'+todo.priority" :title="$t('statsE.TodoItem.priorityPrefix')+['',$t('statsJ.TodoItem.prioLow'),$t('statsJ.TodoItem.prioMedium'),$t('statsJ.TodoItem.prioHigh')][todo.priority||0]">
+        <span v-if="(todo.estimate||0)>0" class="td-snow" :title="$t('statsE.TodoItem.focusMinutesTitle', { n: todo.estimate })" :aria-label="$t('statsE.TodoItem.focusMinutesTitle', { n: todo.estimate })"><app-icon name="snow" :size="12"/>{{todo.estimate}}</span>
+        <span v-if="(todo.priority||0)>0" class="td-prio" :class="'p'+todo.priority" :title="$t('statsE.TodoItem.priorityPrefix')+['',$t('statsJ.TodoItem.prioLow'),$t('statsJ.TodoItem.prioMedium'),$t('statsJ.TodoItem.prioHigh')][todo.priority||0]" :aria-label="$t('statsE.TodoItem.priorityPrefix')+['',$t('statsJ.TodoItem.prioLow'),$t('statsJ.TodoItem.prioMedium'),$t('statsJ.TodoItem.prioHigh')][todo.priority||0]">
           <i class="prio-flag"></i>{{['',$t('statsJ.TodoItem.prioLow'),$t('statsJ.TodoItem.prioMedium'),$t('statsJ.TodoItem.prioHigh')][todo.priority||0]}}
         </span>
         <!-- D14-A3: overdue fires only from TOMORROW backwards (day-level compare), matching
              milestones.js dueStateOf (days<0 = overdue) — a deadline today used to show the red
              chip all day while the project page showed the amber due-soon state -->
-        <span v-if="todo.deadlineTs>0 && !todo.complete" class="td-deadline" :class="{overdue: deadlineOverdue}" :title="$t('statsJ.TodoItem.deadlineColon', { d: dayjs(todo.deadlineTs).format(FMT.dateTime) })">
+        <span v-if="todo.deadlineTs>0 && !todo.complete" class="td-deadline" :class="{overdue: deadlineOverdue}" :title="$t('statsJ.TodoItem.deadlineColon', { d: dayjs(todo.deadlineTs).format(FMT.dateTime) })" :aria-label="$t('statsJ.TodoItem.deadlineColon', { d: dayjs(todo.deadlineTs).format(FMT.dateTime) })">
           {{ $t('statsJ.TodoItem.deadlineSpace', { d: dayjs(todo.deadlineTs).format(FMT.cnDate) }) }}
         </span>
         <span v-if="cat && showDateBadge===false" class="td-cat" :style="{color:cat.categoryColor}">{{cat.categoryName}}</span>
@@ -143,6 +143,11 @@ import { descLineClampStyle } from '../utils/descLines.js' // [B6 fix] consumes 
 import { roleButtonActivate, roleCheckboxActivate } from '../utils/roleButtonKey.js' // [A8/A9] Space+Enter activation
 import { isReleaseOutsideViewport, isCompletedDragRelease, isRejectedDropRelease } from '../utils/winbindGeometry.js' // [win-bind T8] pure release-point gate + [QA r1 #3] accepted-release gate + [QA r1-P1] rejected-release gate
 import WinBindBadge from './WinBindBadge.vue' // [win-bind T8] bound-window chip in the meta strip
+// [W62 F1] cross-highlight as LOCAL row state: the shared store hover field was a render
+// dependency of every mounted row (one hover step re-rendered them all); rows now register in
+// utils/hoverLink and only the rows whose flag flips re-render. Visible behavior unchanged
+// (DayRail still owns the hover source of truth and broadcasts it here).
+import { registerHoverRow, unregisterHoverRow } from '../utils/hoverLink.js'
 
 // Module-level drag-in-progress flag: a document.querySelector('.td-item.dragging') on every
 // dragover is O(document); this is set on dragstart and cleared on dragend/drop.
@@ -184,8 +189,14 @@ export default {
     // Project association badge: opt-in (today view only) so every other list renders exactly as before
     projectBadge: { type: Boolean, default: false }
   },
-  data () { return { dragging: false, dropAfter: false, entering: false, thumbBroken: false } },
+  data () { return { dragging: false, dropAfter: false, entering: false, thumbBroken: false, hoverLink: false } },
   watch: {
+    // [W62 F1] v-for reuse can swap the row's task: rebind the hover registration to the new id
+    // (typeof guards: import-stripping component-eval test harnesses define neither helper)
+    'todo.taskId' () {
+      if (typeof unregisterHoverRow === 'function') unregisterHoverRow(this)
+      if (typeof registerHoverRow === 'function') registerHoverRow(this)
+    },
     // W23: when the row's attachment metadata changes (upload lands, sync arrives), re-arm the
     // broken-placeholder state so a healed url re-renders its thumbnail.
     'todo.image' () { this.thumbBroken = false },
@@ -201,11 +212,17 @@ export default {
       }
     }
   },
-  beforeUnmount () { clearTimeout(this._enterTimer) },
+  beforeUnmount () {
+    clearTimeout(this._enterTimer)
+    if (typeof unregisterHoverRow === 'function') unregisterHoverRow(this) // [W62 F1] dead rows must not receive hover flips
+  },
   mounted () {
     // [win-bind T8] hydrate task↔window bindings once per renderer session (the store action
     // itself is session-once guarded — every row dispatching here is fine)
     this.$store.dispatch('winbind/initFromList')
+    // [W62 F1] local-state cross-highlight (see import note); typeof-guarded for the
+    // import-stripping component-eval test harnesses
+    if (typeof registerHoverRow === 'function') registerHoverRow(this)
   },
   computed: {
     cat () { return this.$store.getters['category/byId'](this.todo.categoryId) },
@@ -302,6 +319,13 @@ export default {
     onTomatoKey: roleButtonActivate(function (e) { this.setTomatoTimer(e) }, { stop: true }),
     /* ===== Drag sorting (midpoint insertion into taskSort, aligned with the task_sort reference semantics) ===== */
     onDragStart (e) {
+      // W53 F1: the module flags only reset in onDragEnd — when dragend is lost (the source row
+      // is deleted or moved out of the DOM mid-drag by a sync reorder), the stale dragActive
+      // short-circuits every dragover and a stale dragSortBlocked eats both the reorder and the
+      // ignore toast of the NEXT drag. Reset both unconditionally here: every drag starts clean,
+      // then the flags are armed for this drag's mode.
+      dragActive = false
+      dragSortBlocked = false
       // D6 (P3 2026-10-22): taskSort only matters in the 'custom' sort (see _writeSort) — announce
       // the ignore at drag START (none drop effect + one toast) instead of only after the row
       // snaps back on drop. The flag suppresses the drop-time duplicate in _writeSort.
@@ -362,6 +386,10 @@ export default {
       const dragged = st.todoList.find(t => t.taskId === draggedId)
       const target = this.rawOf()
       if (!dragged || !target) return
+      // [W54 F1] c-wave contract "completed tasks are immovable": the cross-day reschedule path
+      // (MatrixGrid/taskMenu/keyboardMove all guard) leaked here — a done row must not be
+      // reschedulable by dropping it onto another day's group.
+      if (dragged.complete) return
       // Cross-day drag = reschedule the task to the target day (e.g. yesterday's unfinished task -> drag into the today group)
       if ((dragged.dayStart || 0) !== (target.dayStart || 0)) {
         const newDay = target.dayStart || +dayjs().startOf('day')

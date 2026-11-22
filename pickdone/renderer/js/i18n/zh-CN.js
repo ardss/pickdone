@@ -2,25 +2,18 @@
 export default {
   "app": { "name": "拾事" },
   "settings": {
-    "title": "设置",
-    "general": "通用",
-    "appearance": "外观",
-    "language": "界面语言"
+    "title": "设置"
   },
   "viewMore": {
-    "printTime": "打印时间：",
     "titleMenu": "视图设置菜单",
     "title": "本页视图设置",
-    "print": "打印本页清单",
     "sortCustom": "排序：自定义",
     "sortByCreated": "排序：按创建日期",
     "sortByDifficulty": "排序：按难度",
     "sortGroup": "排序方式",
     "showCompleted": "显示已完成",
-    "showCompletedExpired": "显示已完成（过期分组）",
     "showNoDate": "显示无日期事件",
-    "checkFollowColor": "勾选框跟随清单颜色",
-    "openEntry": "打开反馈面板"
+    "checkFollowColor": "勾选框跟随清单颜色"
   },
   "feedback": {
     "title": "反馈与建议",
@@ -36,7 +29,6 @@ export default {
     "attachLog": "附带诊断日志（帮助我们定位问题，不含任务内容）",
     "cancel": "取消",
     "submit": "提交反馈",
-    "submitted": "反馈已提交，感谢你的支持！",
     "close": "关闭",
     "submittedLocal": "已保存到本机（当前版本反馈仅暂存在本地，尚未上传）",
     "pendingNote": "本机已暂存 {n} 条反馈（尚未上传）",
@@ -46,12 +38,6 @@ export default {
     "needDesc": "请先填写问题描述"
   },
   "tomato": {
-    "panel": "番茄钟面板",
-    "ready": "待开始",
-    "focusing": "专注中",
-    "resting": "休息中",
-    "paused": "已暂停",
-    "todayHarvest": "今日番茄收成：",
     "noiseNone": "不使用",
     "scPressKey": "请按键…",
     "scCaptureHint": "按下想要设置的快捷键组合，按 Esc 取消",
@@ -104,10 +90,7 @@ export default {
     "enableTip": "同一局域网内的设备互相发现并点对点同步任务数据，默认关闭。",
     "deviceNameLabel": "设备名称",
     "statusLabel": "状态",
-    "statusDisabled": "局域网同步未开启",
-    "statusStarting": "启动中…",
     "deviceIdShort": "设备 {id}",
-    "peersCount": "对端：{n}",
     "lastRound": "上次同步 {time}",
     "neverRan": "尚未同步",
     "errorPrefix": "错误：{msg}",
@@ -119,10 +102,8 @@ export default {
 
     "addPeerLabel": "按 IP 添加设备",
     "addPeerHostPh": "如 192.168.1.64 或 192.168.1.64:58471",
-    "addPeerBtn": "添加",
     "addPeerTip": "自动发现被路由器/防火墙拦截时使用",
-    "addPeerOkMsg": "设备已添加",
-    "addPeerFailMsg": "添加设备失败",    "pairTargetLabel": "配对目标设备",
+    "pairTargetLabel": "配对目标设备",
     "pairInputPh": "6 位配对码",
     "pairSubmitBtn": "配对",
     "pairOkMsg": "配对成功，开始同步",
@@ -152,7 +133,6 @@ export default {
     "relDays": "{n} 天前",
     "addDeviceLabel": "添加设备",
     "connectBtn": "连接配对",
-    "connectSent": "配对请求已发送，等待对方确认",
     "connectInvalidAddress": "请输入有效地址，例如 192.168.1.20:58471",
     "pairRejectedMsg": "对方拒绝了配对请求",
     "pairRequestTitle": "发现配对请求",
@@ -207,9 +187,9 @@ export default {
     "degradedFlush": "一段同步数据无法应用，已隔离到冲突备份区——数据不会丢失，可在同步设置中查看",
     "floatRecoveryExhausted": "番茄悬浮窗多次自动恢复失败，已停止自动重建并保持隐藏——可在「设置 → 番茄钟」中手动打开；详情见诊断日志",
     "unpairedByRemote": "已被对方解除配对，请重新配对",
+    "conflictEmpty": "没有冲突备份记录",
     "conflictSection": "冲突数据备份",
     "conflictHint": "同步冲突时被覆盖的数据会自动备份在这里，确认没问题前不会真正丢失，可随时恢复。",
-    "conflictEmpty": "没有冲突备份记录",
     "conflictLostAt": "丢失于 {time}",
     "conflictRestore": "恢复",
     "conflictRestored": "已恢复备份数据",

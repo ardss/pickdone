@@ -12,18 +12,17 @@ import { commit as commitCommand } from "../utils/commandBus.js"
 import { clampNumericSettings } from './settings.js'
 // Durability queues (ledger + snow) live in helpers/tomatoPendingQueue.js (structure-size
 // ratchet split; behavior-preserving: hydrate still runs at module load via the import).
-import { ledgerWrite, snowWrite, hydratePendingQueues } from './helpers/tomatoPendingQueue.js'
+import { ledgerWrite, snowWrite, hydratePendingQueues, rollbackLedgerAppend, mintTomatoId } from './helpers/tomatoPendingQueue.js'
+import { announceCrossDevice, reportRunningTransition } from './helpers/tomatoAnnounceShared.js'
+// [W48 F1] mint moved to helpers/tomatoPendingQueue.js (size ratchet) — re-exported for the d22 regression pin
+export { mintTomatoId } from './helpers/tomatoPendingQueue.js'
 hydratePendingQueues()
 
-/** Cross-window / main-process bridge plumbing (announce, durable running-session report,
- *  device-salted id minting, phase claim/release CAS) moved verbatim to tomato/phase-bridge.js
- *  (structure-size ratchet). mintTomatoId is re-exported below — its public import surface
- *  (components + tests) stays `store/tomato.js`. */
-import {
-  announceCrossDevice, announceUi, reportRunningTransition,
-  mintTomatoId, claimPhase, releasePhaseClaim,
-} from './tomato/phase-bridge.js'
-export { mintTomatoId } from './tomato/phase-bridge.js'
+/** Cross-window / main-process bridge plumbing consolidated on the W48 F1 helper split:
+ *  announce/report live in helpers/tomatoAnnounceShared.js, mint in tomatoPendingQueue.js, and
+ *  tomato/phase-bridge.js keeps only announceUi (i18n-resolving) + the phase claim/release CAS.
+ *  Public import surface (components + tests) stays `store/tomato.js`. */
+import { announceUi, claimPhase, releasePhaseClaim } from './tomato/phase-bridge.js'
 
 const LS_KEY = 'tomatoState'
 /** Persistence blob format version: incremented on future incompatible field semantics; readers tolerate old unstamped data as v1 */
@@ -334,6 +333,17 @@ export default {
       ledgerWrite('tomatoAppendMany', r)
       persistState(s)
     },
+    /** W48 F1: in-memory rollback of a half-failed booking (no ledger op — the append never
+     *  landed; ledgerWrite's own queue entry is removed by rollbackLedgerAppend). Same
+     *  recountToday shape as removeRecord, but without the tomatoRemoveByIds ledger write. */
+    rollbackRecord (s, tomatoId) {
+      if (!tomatoId) return
+      s.tomatoRecordList = (s.tomatoRecordList || []).filter(r => !r || r.tomatoId !== tomatoId)
+      const todayKey = dayjs().format(FMT.date)
+      s.todayTomatoCount = recountToday(s.tomatoRecordList, todayKey)
+      s._countDate = todayKey
+      persistState(s)
+    },
     /** 账本从行表整载(启动/收到广播时);DB 是唯一源,直接替换内存副本 */
     recordsReplace (s, list) {
       if (Array.isArray(list)) {
@@ -530,17 +540,32 @@ export default {
         const focusedMin = Math.min(FOCUS_MAX_MINUTES, Math.max(0, rawMin))
         const focused = resolveFocusedTask(s.attachTodo, focusTodoPool(this))
         // G1 (2026-10-09 P2): booking is fallible (ledgerWrite mirror throws on quota) — without release-on-failure the leaked claim's 30s lease let completeFocus record the ABANDON as a full succeed. Owner-checked release; the error propagates loud.
+        const abandonId = mintTomatoId('tmt_a_', s.startedAt)
         try {
           commit('addRecord', {
           // Deterministic id: cross-window dedupe as a backstop so the same give-up records only once
           // Accounting basis = endTime (unified with completeFocus/stats/rail)
           // [D22 P2] device salt mixed in — same-ms cross-device starts no longer collide
-          tomatoId: mintTomatoId('tmt_a_', s.startedAt), endTime: Date.now(), dateKey: dayjs(Date.now()).format(FMT.date),
+          tomatoId: abandonId, endTime: Date.now(), dateKey: dayjs(Date.now()).format(FMT.date),
           focus: focused ? focused.taskContent : '', focusTaskId: focused ? focused.taskId : null,
           focusDuration: focusedMin, rest: s.restTime, restDuration: 0, succeed: false, status: 'local',
           abandonReason: (reason || '').trim()
         })
-        } catch (e) { releaseClaim(); console.error('[tomato] giveUp booking failed after claiming; claim released:', e); throw e }
+        } catch (e) {
+          // W48 F1: half-failed booking — addRecord already pushed the row into memory + the
+          // replay queue, and the phase was still 'startTomatoTime', so the next tick's
+          // completeFocus booked a SECOND (succeed, tmt_f_) row for the same focus (double-counted
+          // stats). Roll back the in-memory record and the pending-queue entry by tomatoId,
+          // write the default phase back, THEN release the claim: a re-complete now has nothing
+          // to double against and no phase to re-complete.
+          commit('rollbackRecord', abandonId)
+          rollbackLedgerAppend(abandonId)
+          releaseClaim()
+          commit('patch', { status: 'default', startedAt: 0, remainSec: s.tomatoTime * 60 })
+          reportRunningTransition('clear', s)
+          console.error('[tomato] giveUp booking failed after claiming; abandon record rolled back, claim released, phase reset:', e)
+          throw e
+        }
         dispatch('todo/writeCriticalBackup', null, { root: true })
       }
       commit('patch', { status: 'default', startedAt: 0, remainSec: s.tomatoTime * 60 })

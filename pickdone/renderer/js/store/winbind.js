@@ -171,7 +171,7 @@ export default {
       }
     },
     /** One-click window wake-up. Every failure reason has user-facing copy — none silent. */
-    async activate ({ commit }, taskId) {
+    async activate ({ commit, state }, taskId) {
       const a = winBindApi()
       if (!a || !taskId) return
       commit('PATCH_STATUS', { key: 'activating', value: taskId })
@@ -202,17 +202,27 @@ export default {
         commit('SET_FEEDBACK', { taskId, kind: 'activate-failed', reason: 'ADAPTER_ERROR' })
         toast('error', t('statsJ.winbind.adapterUnavailable'))
       } finally {
-        commit('PATCH_STATUS', { key: 'activating', value: null })
+        // W48 F1 owner-checked clear (same guard as releaseOutside's `identifying` finally):
+        // with two concurrent activates, the first to settle must not wipe the second's
+        // in-flight `activating` flag (button guard lost → double-click re-entry).
+        if (state.activating === taskId) commit('PATCH_STATUS', { key: 'activating', value: null })
       }
     },
     /** Idempotent unbind: main returns {ok:true,removed:false} for unknown taskIds — never an error. */
     async unbind ({ commit }, taskId) {
       const a = winBindApi()
       if (!a || !taskId) return
+      // [W51-F1] F8 contract ("rejections are NEVER swallowed"): the old catch only logged and then
+      // fell through to REMOVE_BINDING + success toast — a failed IPC unbind LOOKED successful, the
+      // badge vanished and got revived by the next win-bind-changed echo (flicker). Now the binding
+      // stays on rejection (bind-failed feedback + error toast); only success removes it.
       try {
         await a.winBindUnbind(taskId)
       } catch (e) {
         console.error('[winbind] unbind failed:', e)
+        commit('SET_FEEDBACK', { taskId, kind: 'bind-failed', reason: 'UNBIND_FAILED' })
+        toast('error', t('statsJ.winbind.boundFailed'))
+        return
       }
       commit('REMOVE_BINDING', taskId)
       commit('SET_FEEDBACK', { taskId, kind: 'unbound' })

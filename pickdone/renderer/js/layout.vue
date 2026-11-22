@@ -67,17 +67,27 @@ export default {
       this.$nextTick(() => { this.announce = m })
     },
     // [w7] resize tracking while the panel is visible — _preEditWidth follows the LATEST
-    // pre-open width so closing the panel never undoes a manual resize made while it was open
+    // pre-open width so closing the panel never undoes a manual resize made while it was open.
+    // [W41-F1] skip tracking while inside the auto-widen settle window (_isSelfWidenWindow):
+    // ensureWindowWidth's own resize events used to overwrite _preEditWidth with the WIDENED
+    // width, so the close-restore hit the main process as a no-op (window stayed widened).
     _attachPreWidthResize () {
       if (!this._onPreWidthResize) {
         this._onPreWidthResize = () => {
           clearTimeout(this._preWidthTimer)
           this._preWidthTimer = setTimeout(() => {
-            if (this._preEditWidth != null) this._preEditWidth = window.innerWidth
+            if (this._preEditWidth == null) return
+            if (this._isSelfWidenWindow()) return
+            this._preEditWidth = window.innerWidth
           }, 150)
         }
       }
       window.addEventListener('resize', this._onPreWidthResize)
+    },
+    // [W41-F1] the auto-widen settle window (armed by the visible watcher around ensureWindowWidth):
+    // a resize landing inside it is the app's own widening, not the user's.
+    _isSelfWidenWindow () {
+      return Date.now() < (this._widenGuardUntil || 0)
     },
     _detachPreWidthResize () {
       clearTimeout(this._preWidthTimer)
@@ -125,7 +135,11 @@ export default {
         if (this._preEditWidth == null) this._preEditWidth = window.innerWidth
         this._attachPreWidthResize()
         window.todoAPI.ensureWindowWidth(1225)
+        // [W41-F1] arm the auto-widen settle window: the resize events the ensure call fires are
+        // the app's own widening — the tracker must not adopt the widened width as _preEditWidth
+        this._widenGuardUntil = Date.now() + 1500
       } else {
+        this._widenGuardUntil = 0
         this._detachPreWidthResize()
         if (this._preEditWidth != null) {
           const w = this._preEditWidth
@@ -150,6 +164,13 @@ export default {
       if (e.target.closest && e.target.closest('.edit-panel')) return
       // Clicks inside dialogs (repeat rules/settings/tomato records etc.) don't count as "outside the panel" — canceling/generating after setting a repeat shouldn't also collapse the edit panel
       if (e.target.closest && e.target.closest('.modal-container')) return
+      // [W38-F1] Element Plus teleports its popper layers (date/time picker panels, select/time
+      // dropdowns, tooltips) to document.body, so they are NOT inside .edit-panel in the DOM —
+      // a mousedown on one of them collapsed the panel mid-pick. Same selector set the Esc
+      // channel already exempts (EditPanel.vue: .el-picker-panel, .ds-cal-pop) plus the generic
+      // .el-popper form and the custom .ctx-menu.
+      const POPPER_EXEMPT = '.el-picker-panel, .ds-cal-pop, .el-popper, .ctx-menu'
+      if (e.target.closest && e.target.closest(POPPER_EXEMPT)) return
       // D6-F1: cleanup-aware collapse — an unnamed inline-created (calendar) task is removed instead
       this.$store.dispatch('ui/collapseEditCleanup')
     }
@@ -178,3 +199,15 @@ export default {
   }
 }
 </script>
+<style>
+/* ============ 三栏骨架 ============ */
+/* [W69-F1] moved here verbatim from DayDeck.vue's unscoped <style> block: layout owns the
+   .app-shell markup, so its skeleton rule belongs in layout's own stylesheet — it previously
+   only worked because DayDeck happened to be loaded in the same cascade.
+   position:relative：窄窗下绝对定位的 .edit-panel / .ep-rail 以此锚定（位于 25px 标题栏之下） */
+.app-shell { position: relative; display: flex; height: calc(100vh - 25px); margin-top: 25px; background: var(--bg, #fff); overflow-x: auto; overflow-y: hidden; }
+/* [W69-F1] moved here verbatim from DayDeck.vue's unscoped <style> block. NOTE: its natural home
+   is SettingsModal.vue's own <style> block, but that file is outside the W69-F1 agent's exclusive
+   domain — relocate there when its owner next touches the file. (压过 base.css 的 .modal 100px 孤值) */
+.modal--settings .el-input-number--small { width: 110px; }
+</style>

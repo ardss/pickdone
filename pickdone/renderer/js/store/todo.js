@@ -29,6 +29,16 @@ import { countTags } from '../utils/search.js'
 export { safeUpsert, flushPendingUpserts }
 // planSnapshotRowSync stays a named export of this module (tests import it from here)
 export { planSnapshotRowSync }
+/* [W62 F1] render-layer perf. byCategory used to run a fresh O(N) filter (plus a fresh result
+   array) on EVERY call — ProjectOverviewView's projects computed calls it once per project
+   (O(P×N) allocations), SnManageCategoriesModal three times per row. The factory now buckets the
+   list once and reuses the bucket arrays. Validity: rows are edited IN PLACE (upsertLocal
+   Object.assign keeps both the array and the row references), so a pure "todoList reference
+   changed?" check would serve stale buckets after an in-place categoryId move. The per-row
+   catMemo below detects exactly that: validation re-reads each row's categoryId against the last
+   value seen, and any drift (or a new todoList array) rebuilds the buckets. Semantics unchanged:
+   a filtered array per id (empty array for unknown ids, same as the old filter result). */
+const EMPTY_ROWS = []
 export default {
   namespaced: true,
   state: () => ({
@@ -69,15 +79,41 @@ export default {
     yesterdayTodoList: (_s, g) => g.views.yesterdayTodoList,
     /* Wave-5 dedup: tag count aggregation was kept verbatim in THREE components (SideNav /
        SnTagPanel / SnManageTagsModal). Pure derivation from state; Vuex caches it for free.
-       The counting core lives in utils/search.js countTags (next to extractTags). */
+       The counting core lives in utils/search.js countTags (next to extractTags).
+       [W62 F1] the per-row memo inside countTags (utils/search.js) removes the full-table tag
+       regex re-run per reactive change; this getter stays a transparent passthrough. */
     tagCounts: (s, _g, rootState) =>
       countTags(s.todoList, (rootState && rootState.ui && rootState.ui.userTags)),
     /* D2 dedup: the two most-repeated filter predicates, shared across views (DepView /
        TagAllView / TodayView for activeList; SnManageCategoriesModal / ProjectView /
        ProjectOverviewView for byCategory). Same derivation as the private views precompute
-       above, but as cached getters. */
+       above, but as cached getters. [W62 F1] bucket memoization — see the block comment above
+       EMPTY_ROWS. */
     activeList: s => s.todoList.filter(t => !t.delete),
-    byCategory: s => id => s.todoList.filter(t => t.categoryId === id)
+    byCategory (s) {
+      const catMemo = new WeakMap() // row -> categoryId last seen (per store instance)
+      let cacheList = null
+      let buckets = null
+      return (id) => {
+        let fresh = cacheList === s.todoList
+        if (fresh) {
+          for (const t of s.todoList) {
+            if (catMemo.get(t) !== t.categoryId) { fresh = false; break }
+          }
+        }
+        if (!fresh) {
+          buckets = new Map()
+          for (const t of s.todoList) {
+            catMemo.set(t, t.categoryId)
+            const arr = buckets.get(t.categoryId)
+            if (arr) arr.push(t)
+            else buckets.set(t.categoryId, [t])
+          }
+          cacheList = s.todoList
+        }
+        return buckets.get(id) || EMPTY_ROWS
+      }
+    }
   },
   mutations: {
     setLoaded: (s, v) => { s.loaded = v; if (v) s.initError = null }, setInitError: (s, v) => { s.initError = v },
@@ -601,6 +637,12 @@ export default {
       // gets the chip snapshot restore, the deletedAt reset and the B5 dangling-repeatId guard —
       // the bin view used to dispatch bare updateTodoFields and silently skipped all three.
       const r = await dispatch('updateTodoFields', { taskId: todo.taskId, patch: { delete: false, deletedAt: 0, status: 'update', ...((todo && todo.dayPatch) || {}) } })
+      // [W71-F1] resolveForEdit's structured {notFound:true} is a truthy OBJECT — the bare `if (r)`
+      // treated it as success: the one-shot chip snapshot was consumed (restoreSnapshot empties the
+      // meta as a side effect, permanently losing it) and the caller showed a fake "Restored" toast.
+      // Align with toggleComplete's `r && !r.notFound` discipline: surface notFound as a rejection
+      // so every dispatch site (RecycleBinView / confirm.js / ui.js) lands on its error toast.
+      if (r && r.notFound) throw new Error(`restore failed: task ${todo && todo.taskId} no longer exists (notFound)`)
       if (r) {
         // D14-B4: a re-dating restore (dayPatch from RecycleBinView's restore-to-today / pick-date)
         // must re-home the snapshot chips onto the NEW day — verbatim restore used to resurrect

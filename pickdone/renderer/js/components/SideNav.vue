@@ -260,8 +260,9 @@ export default {
     },
     user () { return this.$store.state.auth.user },
     todoBoxCount () { return this.$store.getters['todo/views'].todoBoxCount },
-    /* Recycle bin badge: count of soft-deleted entries (the original footer button migrated to the account row, user-finalized) */
-    recycleCount () { return this.$store.state.todo.todoList.filter(t => t.delete).length },
+    /* Recycle bin badge: count of soft-deleted entries (the original footer button migrated to the account row, user-finalized)
+       [W49-F1] count the recycleList bucket — setAllRows/upsertLocal move delete rows out of todoList, so a todoList delete-filter was always 0 */
+    recycleCount () { return this.$store.state.todo.recycleList.length },
 
     /* Category list dual-getter mapping (the computed was previously missing; template/new-category relied on undefined and the list never rendered = "new category was simply broken") */
     hierarchical () { return this.$store.getters['category/hierarchical'] },
@@ -417,10 +418,6 @@ export default {
 .sn-nav-item.active { background: var(--brand-light); color: var(--brand); font-weight: 600; }
 .sn-nav-ico { width: 18px; height: 18px; }
 .sn-nav-item.active .sn-badge { color: inherit; font-weight: 600; }
-.sn-cat-add {
-  width: 46px; border: 0; background: none; text-align: right; font-size: var(--fs-md); color: var(--brand);
-}
-.sn-cat-add::placeholder { color: var(--brand); }
 .sn-cat-item {
   /* 左 14 + 点 10 + 间距 16：圆点中心对齐导航图标中心(19)，文字起点对齐导航文字(40) */
   display: flex; align-items: center; gap: var(--space-4); height: 36px; padding: 0 12px 0 14px;
@@ -548,8 +545,8 @@ export default {
 .main-scroll::-webkit-scrollbar-track, .page__main::-webkit-scrollbar-track,
 .sn-scrollable::-webkit-scrollbar-track, .ep-inner::-webkit-scrollbar-track { background: transparent; }
 /* ============ 交互控件禁选（连点/双击不再拉出选区；任务标题/描述等内容区不受影响） ============ */
-.sn-nav-item, .sn-cat-item, .sn-sec-head, .sn-sec-tools, .sn-user-row, .sn-section,
-.tg-head, .grp-toggle-btn, .todo-list-item-group-head,
+.sn-nav-item, .sn-cat-item, .sn-sec-head, .sn-sec-tools, .sn-section,
+.tg-head, .grp-toggle-btn,
 .day-strip, .ds-day, .ds-arrow, .ds-label, .ds-today-ico, .ds-cal-pop,
 .ep-row, .ep-cat-row, .ep-tags-row, .ep-date-chip, .ep-tag-chip, .ep-collapse-btn, .ep-done-row,
 .td-subs, .td-meta, .td-sub, .td-sub-check,
@@ -629,14 +626,6 @@ export default {
 .sn-cat-child { margin-left: 0; padding-left: 25px; font-size: var(--fs-sm); color: var(--text-2); }
 .sn-cat-child:hover { background-color: rgba(233,237,237,.3); }
 .sn-cat-child .sn-dot { width: 8px; height: 8px; }
-/* ============ 分类「＋新建」「⚙管理」行（设计稿） ============ */
-.sn-cat-action { color: var(--text-2); font-size: var(--fs-md); }
-.sn-cat-action .sn-action-ico {
-  width: 20px; height: 20px; margin: 0 0 0 8px; display: inline-flex; align-items: center;
-  justify-content: center; font-style: normal; font-size: var(--fs-md); color: var(--text-3);
-}
-.sn-cat-action .sn-action-ico.plus { color: var(--brand); font-weight: 700; }
-.sn-cat-action:hover { color: var(--brand); }
 .sn-account-trash.drag-over, .sn-cog-btn.drag-over { animation: trash-pulse .6s ease-in-out infinite; }
 /* 分类名溢出保护：长名不顶飞绝对定位的删除按钮 */
 .sn-cat-item .sn-cat-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

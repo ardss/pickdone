@@ -28,6 +28,7 @@ import { setLunarLib } from './utils/repeat.js'
 import { getHolidayList } from './utils/holidays.js'
 import { isStaleTomatoCmd, expiredTomatoReceipt } from './utils/tomatoShared.js'
 import { applyColorMode as applyColorModeTo } from './utils/colorMode.js'
+import { observeDispatch } from './utils/dispatchObserved.js' // W55-F1: shortcut startPomodoro must be observed, not fire-and-forget
 
 // Vue2 compat layer (@vue/compat) fully removed: our own code has completed migration to Vue3 semantics,
 // running entirely on Vue3 behavior (Element Plus is a native Vue3 library, modelValue/update:modelValue communication)
@@ -318,8 +319,7 @@ async function bootstrap () {
     _todosChangedTimer = setTimeout(() => {
       if (Date.now() - (store.state.todo._lastLocalWriteAt || 0) < 1500) {
         // External updates arriving within the echo-suppression window are not dropped outright: schedule a trailing reload, otherwise tasks just created in the quick-add window/peer would wait for the next change to appear
-        clearTimeout(_todosChangedTail)
-        _todosChangedTail = setTimeout(() => _reloadExternal({ preserveHistory: _todosChangedSyncApply, kinds: _todosChangedKinds }), 1600)
+        _armTodosChangedTail()
         return
       }
       // Direct path must cancel any pending trailing reload — otherwise an echo-window trailing
@@ -327,6 +327,26 @@ async function bootstrap () {
       clearTimeout(_todosChangedTail)
       _reloadExternal({ preserveHistory: _todosChangedSyncApply, kinds: _todosChangedKinds })
     }, 500)
+  })
+
+  // [W71-F1] the trailing reload never re-checked _lastLocalWriteAt at FIRE time: a local write
+  // inside the echo window (arrival guard passed, then the user typed) still fired the tail's
+  // todo/init — historyClear wiped the undo/redo stack, reopening the 2026-08-31 incident class
+  // through the tail path. The tail callback now re-checks at fire time and RE-ARMS itself while a
+  // local write is still inside the window, and any new local WRITE_ACTIONS (todo/stampLocalWrite,
+  // stamped by store/index.js's after-hook) cancels a pending tail outright.
+  const _armTodosChangedTail = () => {
+    clearTimeout(_todosChangedTail)
+    _todosChangedTail = setTimeout(() => {
+      if (Date.now() - (store.state.todo._lastLocalWriteAt || 0) < 1500) {
+        _armTodosChangedTail() // still inside the echo window (write landed after scheduling): re-arm, never fire
+        return
+      }
+      _reloadExternal({ preserveHistory: _todosChangedSyncApply, kinds: _todosChangedKinds })
+    }, 1600)
+  }
+  store.subscribe(mutation => {
+    if (mutation.type === 'todo/stampLocalWrite') clearTimeout(_todosChangedTail)
   })
 
   // CLI settings set hot-apply + LAN-sync applied settings rows: the main process diffs changed keys
@@ -605,7 +625,11 @@ async function bootstrap () {
         (ui.contextMenu && ui.contextMenu.visible)) return true
     // Component-local dialogs (tag/category managers, milestone editor) are store-invisible:
     // sweep the DOM (el-overlay v-show carries display:none; el-message-box mounts per open)
-    return !!document.querySelector('.el-overlay:not([style*="display: none"]), .el-message-box, .modal-container:not([style*="display: none"])')
+    // W55-F1: three more store-invisible overlay families short-circuited nothing — the
+    // el-plus date/time picker popper (v-show, carries display:none when hidden), the
+    // DayDateStrip calendar popover and the sync pairing/confirm overlays (both v-if, mount
+    // per open like .el-message-box). With any of them open, shortcuts fired underneath.
+    return !!document.querySelector('.el-overlay:not([style*="display: none"]), .el-message-box, .modal-container:not([style*="display: none"]), .el-picker-panel:not([style*="display: none"]), .ds-cal-pop, .sync-pair-overlay')
   }
   if (window.todoAPI.onShortcutAction) window.todoAPI.onShortcutAction(action => {
     const selectedTaskId = () => {
@@ -656,7 +680,13 @@ async function bootstrap () {
         // F3: same overlay ownership — no focus start behind a dialog
         if (modalOpen()) break
         store.commit('ui/toggleTomatoPanel', true)
-        store.dispatch('tomato/startFocus')
+        // W55-F1: the dispatch used to be fire-and-forget — a rejected action was an unhandled
+        // rejection with zero feedback (panel force-opened while start silently idled). Observed
+        // dispatch + shared actionFailedMsg toast, same contract as TodayXView.startSelected /
+        // TomatoFloatPage.btnMain (maint/d26).
+        observeDispatch(store, 'tomato/startFocus').catch(e => {
+          window.appUI && window.appUI.$message && window.appUI.$message.error(i18n.global.t('statsH.main.actionFailedMsg') + ((e && e.message) || ''))
+        })
         break
       }
       case 'toggleAllSubtasks': {
@@ -710,7 +740,10 @@ async function bootstrap () {
     const inEditor = !!ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)
     // F3: an open dialog owns these keys too — no quick-add focus / undo / redo behind an overlay
     const modal = modalOpen()
-    if (e.ctrlKey && !modal && e.key.toLowerCase() === 'n') {
+    // W55-F1: !inEditor — typing an uppercase N (Ctrl+Shift+N) or any Ctrl+N combo inside an
+    // input/textarea used to steal focus to the quick-add bar mid-typing (Ctrl+Z/Ctrl+Y in the
+    // same chain already carry the guard)
+    if (e.ctrlKey && !inEditor && !modal && e.key.toLowerCase() === 'n') {
       e.preventDefault()
       focusQuickAdd()
     } else if (!inEditor && !modal && e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'z') {

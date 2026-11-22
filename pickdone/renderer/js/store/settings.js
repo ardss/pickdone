@@ -89,6 +89,13 @@ const MIRROR_AT_KEY = 'settingsMirrorAt'
 let liveState = null
 /** Synchronous LS write (shared by the debounce timer and the quit flush) */
 function writeLsBlob (state) {
+  // W48 F1: restamp AT LS write time. persist() stamps at apply time, but the whole-package
+  // write lands 150ms later via the debounce — an apply-time stamp written late made a STALE
+  // blob's write order disagree with its stamp, and the peer's `next._lsAt < cur._lsAt` guard
+  // then dropped the NEWER packet and let the stale one roll back both windows (and the DB
+  // mirror). The blob's stamp must reflect actual write order; the apply-time stamp in persist()
+  // stays so the storage-event guard still sees the freshest local activity before the flush.
+  state._lsAt = Date.now()
   safeSet(LS_KEY, JSON.stringify({ ...state, schemaV: SETTINGS_SCHEMA_V }))
   try { localStorage.setItem(MIRROR_AT_KEY, String(Date.now())) } catch (e) { /* empty */ }
 }
@@ -103,7 +110,7 @@ function canMirrorDb () {
 }
 function persist (state) {
   liveState = state
-  state._lsAt = Date.now() // Write order: stamped at apply time; storage sync drops stale packets by this
+  state._lsAt = Date.now() // Apply-time stamp (guard floor); writeLsBlob re-stamps at flush time (W48 F1)
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => writeLsBlob(state), 150)
   // Mirror into SQLite meta: settings are user configuration assets, no longer lost when LS is cleared (2s debounce)
@@ -235,6 +242,29 @@ export default {
         console.warn('[settings] update: illegal appLocale rejected:', patch.appLocale)
         effective = { ...patch }
         delete effective.appLocale
+      }
+      // [W38-F1] numeric-key guard: an el-input-number cleared by the user emits `null`, and this
+      // action is the local path with no sanitization — the null landed verbatim in live state,
+      // LS, config.json and the tomato ledger mirror. For every declared numeric key
+      // (DEFAULT_SETTINGS[k] is a number), drop null/non-finite values from the patch so the
+      // current value survives (single source: the mutation/boot/restore channels already coerce,
+      // only this local action path was bare).
+      if (effective && typeof effective === 'object') {
+        let touched = false
+        for (const k of Object.keys(effective)) {
+          if (typeof DEFAULT_SETTINGS[k] !== 'number') continue
+          const v = effective[k]
+          if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) {
+            // numeric-string: coerce exactly like coerceNumericSettings on the other boundaries
+            if (!touched) { effective = { ...effective }; touched = true }
+            effective[k] = Number(v)
+          } else if (v === null || v === undefined || typeof v !== 'number' || !Number.isFinite(v)) {
+            // null (cleared input-number) / junk type: drop so the current value survives
+            if (!touched) { effective = { ...effective }; touched = true }
+            delete effective[k]
+            console.warn('[settings] update: non-finite value for numeric key dropped:', k, v)
+          }
+        }
       }
       commit('updateSettings', effective)
       // P1-1: mirror duration keys into the tomato runtime ledger (all inbound paths converge here —

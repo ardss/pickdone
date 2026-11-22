@@ -129,7 +129,10 @@ export default {
     label () {
       const d = dayjs(this.selectedTs)
       // Cross-year case (selected year ≠ current year) automatically includes the year, no suffix otherwise; "today" semantics are carried by the highlighted locate icon on the right, no longer by an appended suffix (constant width)
-      const key = d.year() === dayjs().year() ? 'labelPattern' : 'labelPatternYear'
+      // [w68 F4] compare against the store's reactive today (today0), not a bare dayjs(): the
+      // computed's only dep was selectedTs, so a strip mounted in December kept the frozen
+      // year comparison across Jan 1 and dropped/acquired the year suffix wrongly.
+      const key = d.year() === dayjs(this.today0).year() ? 'labelPattern' : 'labelPatternYear'
       return this.$t('statsD.DayDateStrip.' + key, { y: d.year(), m: d.month() + 1, d: d.date(), w: this.$t('statsD.DayDateStrip.wd' + d.day()) })
     },
     /** Month grid of the calendar popover (start weekday honors settings.weekStartDay, same as the date strip above) */

@@ -114,8 +114,25 @@ export default {
     // [P2 config-surface 2026-10-22] A time-bearing NL parse ("明天下午3点 …", "后天 09:30 …") shows
     // the time in the chip — the created task must carry it as reminderTime. 0 for date-only
     // parses and when a manual date chip overrides the parsed date (decision in quickAddDate.js).
+    // [W76 F3] manual date chip + time-bearing NL input: the time words were stripped from the
+    // title but represented nowhere — the old pickedDate != null → 0 suppressed the reminder
+    // because quickAddDate's "not a different day" contract forbids applying the parsed date
+    // (a different day) under a manual chip. Folding only the parsed CLOCK time onto the picked
+    // day IS the same day the user picked, so the contract holds and the promise the chip made
+    // is kept. The pure util (quickAddDate.reminderTsFromParse) keeps its existing contract.
     parsedReminderTs () {
-      return reminderTsFromParse({ pickedDate: this.pickedDate, parsed: this.parsed })
+      const p = this.parsed
+      if (this.pickedDate && p && p.date && /(\d{2}:\d{2})$/.test(String(p.label || '').trim())) {
+        const t = new Date(p.date.valueOf())
+        if (!isNaN(t.getTime())) {
+          const day = new Date(this.pickedDate)
+          if (!isNaN(day.getTime())) {
+            day.setHours(t.getHours(), t.getMinutes(), 0, 0)
+            return day.getTime()
+          }
+        }
+      }
+      return reminderTsFromParse({ pickedDate: this.pickedDate, parsed: p })
     }
   },
   mounted () {
@@ -438,15 +455,6 @@ html[data-theme="dark"] .qa-inputwrap:focus-within { background: var(--active-bg
 
 /* ============ 快捷添加 todo-options 日期选项行（设计稿同类名） ============ */
 .todo-options { display: flex; gap: var(--space-2); align-items: center; margin-top: 10px; flex-wrap: wrap; }
-.todo-options__item {
-  padding: 5px 16px; border-radius: 15px; background: var(--gray-bg); color: var(--text-2);
-  font-size: var(--fs-sm); line-height: 17px; cursor: pointer; position: relative;
-  transition: background var(--dur-fast), color var(--dur-fast);
-}
-.todo-options__item:hover { background: var(--hover-bg); }
-.todo-options__item:active { background: var(--hover-bg); }
-.todo-options__item--active { background: var(--brand); color: #fff; }
-.todo-options__item--active:hover { background: var(--brand-hover); }
 .qa-bar { position: relative; display: flex; align-items: flex-start; gap: 8px; }
 /* 日历按钮壳：透明 el-date-picker 铺满按钮，点击即弹标准日历面板 */
 .qa-cal { position: absolute; top: 0; right: 0; bottom: 0; width: 40px; z-index: 2; cursor: pointer; }
@@ -459,13 +467,6 @@ html[data-theme="dark"] .qa-inputwrap:focus-within { background: var(--active-bg
   color: var(--brand); font-size: var(--fs-sm); cursor: pointer; white-space: nowrap;
 }
 .qa-date-chip img { width: 13px; height: 13px; }
-.qa-dots { display: none; }
-.qa-pop {
-  position: absolute; top: 52px; left: 0; right: 40px; z-index: var(--z-list-pop);
-  background: var(--panel, #fff); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop);
-  padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; font-size: var(--fs-sm); color: var(--text-2);
-}
-.qa-row { display: flex; align-items: center; gap: 8px; }
 /* 6. 快捷添加的日期 chip pop 出场（原为生硬 fade） */
 .qa-date-chip { animation: qa-chip-pop .15s cubic-bezier(.2, .8, .2, 1); }
 /* 「选择日期」按钮内嵌透明 el-date-picker（同 .qa-cal 手法），铺满按钮点击即弹 */
@@ -473,11 +474,6 @@ html[data-theme="dark"] .qa-inputwrap:focus-within { background: var(--active-bg
 .qa-cal-picker .el-input__inner { height: 46px; line-height: 46px; cursor: default; }
 /* chip 给右侧按钮留位；✕ 清除 */
 .qa-date-chip { margin-right: 46px; }
-.qa-chip-x {
-  font-weight: 400; font-style: normal; font-size: var(--fs-xs); color: inherit;
-  opacity: .55; margin-left: 2px; cursor: pointer;
-}
-.qa-chip-x:hover { opacity: 1; }
 .qa-input {
   height: auto; min-height: 37px;
   padding: 10px 17px;
@@ -485,9 +481,10 @@ html[data-theme="dark"] .qa-inputwrap:focus-within { background: var(--active-bg
   border-radius: var(--radius-sm);
 }
 .page__header{position:relative;z-index:2;display:flex;flex-direction:column;gap:18px;padding:18px;box-shadow:0 2px 4px hsla(0,0%,91.4%,.5)}
+/* [W69-F1] dark theme: the raw near-white shadow glows on the dark surface — use a dark film instead */
+html[data-theme="dark"] .page__header{box-shadow:0 2px 4px rgba(0,0,0,.4)}
 .page__header--no-shadow{box-shadow:none}
 .page__header--has-title-bar{padding-top:30px}
-.page__top{display:flex;flex-shrink:0;gap:18px;align-items:center}
 .page__main{flex:1;height:100%;overflow:auto}
 .page__main--has-padding{padding:0 25px 25px}
 .page__todo-list-multi-select{position:absolute;right:10px;bottom:10px;left:10px;z-index:1}

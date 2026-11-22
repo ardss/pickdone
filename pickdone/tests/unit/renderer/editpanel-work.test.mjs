@@ -210,8 +210,7 @@ function mountPanel ({ settings = {}, episodes = EPISODES, sources = [], commitI
       EpTags: { name: 'EpTags', template: '<div class="stub-tags"/>' },
       attachments: { pickFiles () {}, onDescPaste () {}, onDescDrop () {}, uploadOne () {} },
       repeat: { repeatGroupInfo () { return Promise.resolve() }, askRepeatEdit () {}, askRepeatDelete () {} },
-      subtaskOps: { initSubSortable () {}, toggleSub () {} },
-      panelSetup: { runEditpanelTour () {}, disableSpellcheck () {}, dynamicSpellcheckGuard () { return null } },
+      subtaskOps: { initSubSortable () {}, toggleSub () {}, subIndexByKey () { return -1 }, delSubWithUndo () {}, moveSubInList () {}, renameSubInList () {} },
       reminderOps: { onRemindersCommit () {}, onRemindersClear () {}, onRemindersOffsets () {} },
       deleteWithUndo: () => Promise.resolve(true),
       removeWithUndo: () => true,
@@ -226,7 +225,20 @@ function mountPanel ({ settings = {}, episodes = EPISODES, sources = [], commitI
       }
     }
 
+    // structure-size ratchet: EditPanel.vue now delegates to these domain modules — inject the REAL
+    // ones (same convention as the other deps; pure ctx-taking functions, no store of their own)
+    const panelSetup = await import('../../../renderer/js/components/editpanel/panelSetup.js')
+    const remoteGuard = await import('../../../renderer/js/components/editpanel/remoteGuard.js')
+    const binRestore = await import('../../../renderer/js/components/editpanel/binRestore.js')
+    const hydrate = await import('../../../renderer/js/components/editpanel/hydrate.js')
+    const dateShift = await import('../../../renderer/js/components/edit-panel/dateShift.js')
+    const tags = await import('../../../renderer/js/components/edit-panel/tags.js')
     const panelOption = loadScript(PANEL_SFC, {
+      panelSetup, remoteGuard, binRestore,
+      buildPanelSnapshot: hydrate.buildPanelSnapshot,
+      computeDateChange: dateShift.computeDateChange,
+      titleWithTag: tags.titleWithTag,
+      removeTagWithUndo: tags.removeTagWithUndo,
       dayjs: core.dayjs, FMT: core.FMT, reportError: () => {},
       getLocale: () => 'zh-CN',
       extractTags: search.extractTags,

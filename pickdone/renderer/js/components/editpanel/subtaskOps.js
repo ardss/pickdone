@@ -43,3 +43,41 @@ export function toggleSub (vm, s) {
     if (target !== null) vm.toggleComplete()
   }
 }
+
+/* Sub-list mutations shared by the panel: every path re-flags 'subtasks' dirty and funnels
+ * through queueSave (moved verbatim from EditPanel.vue, structure-size ratchet). */
+
+export function subIndexByKey (vm, sub) {
+  return sub && sub._key != null ? vm.subList.findIndex(x => x && x._key === sub._key) : -1
+}
+
+export function delSubWithUndo (vm, sub, removeWithUndo) {
+  removeWithUndo(vm,
+    () => {
+      const at = subIndexByKey(vm, sub)
+      vm.subList.splice(at < 0 ? vm.subList.length : at, 1)
+      vm.markDirty('subtasks'); vm.queueSave({})
+    },
+    () => {
+      const at = subIndexByKey(vm, sub)
+      vm.subList.splice(at < 0 ? vm.subList.length : at, 0, sub)
+      vm.markDirty('subtasks'); vm.queueSave({})
+    })
+}
+
+export function moveSubInList (vm, sub, dir) {
+  const i = subIndexByKey(vm, sub), j = i + dir
+  if (i < 0 || j < 0 || j >= vm.subList.length) return
+  const tmp = vm.subList[i]; vm.subList[i] = vm.subList[j]; vm.subList[j] = tmp
+  vm.markDirty('subtasks'); vm.queueSave({})
+  // [maint-0925 A8] screen-reader feedback, same sentence as the row-level reorder (TodoItem.keyboardMove)
+  vm.$announce && vm.$announce(vm.$t(dir > 0 ? 'statsJ.TodoItem.moveDownAnnounce' : 'statsJ.TodoItem.moveUpAnnounce', { t: (vm.subList[j] && vm.subList[j].text) || '' }))
+}
+
+export function renameSubInList (vm, sub, text) {
+  const sub2 = vm.subList.find(x => x && sub && x._key === sub._key)
+  const t = (text || '').trim()
+  if (!sub2 || !t || sub2.text === t) return
+  sub2.text = t
+  vm.markDirty('subtasks'); vm.queueSave({})
+}

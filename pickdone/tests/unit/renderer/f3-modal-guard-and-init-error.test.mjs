@@ -73,7 +73,7 @@ test('F1 Ctrl+N / undo / redo keydown branches guard on modalOpen', () => {
 /* ==================== F2: EditPanel Esc sweep ==================== */
 
 test('F2 EditPanel window Esc ignores component-local overlays before closeEditCleanup', () => {
-  const src = read('renderer/js/components/EditPanel.vue')
+  const src = read('renderer/js/components/EditPanel.vue') + read('renderer/js/components/editpanel/panelSetup.js') // structure-size ratchet: Esc guard body moved
   const idx = src.indexOf("if (e.key !== 'Escape') return")
   assert.ok(idx > 0)
   const body = src.slice(idx, idx + 2500)

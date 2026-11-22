@@ -13,7 +13,12 @@ export function onRemindersCommit (vm, mainTs, extras) {
   const mainChanged = mainTs !== vm.e.remindTs
   vm.e.remindTs = mainTs
   vm.e.reminderExtra = extras
-  if (mainChanged && mainTs < Date.now()) vm.$message.warning(vm.$t('statsJ.EditPanel.reminderPastTip'))
+  // W74-F1: the past-reminder warning used to cover only the MAIN reminder; past-dated
+  // reminderExtra rows committed silently — and every past ts (main or extra) triggers the
+  // scheduler's needsCatchUp full reloads. Warn when ANY committed ts is in the past.
+  const extraList = Array.isArray(extras) ? extras : []
+  const anyPast = (mainTs > 0 && mainTs < Date.now()) || extraList.some(v => Number.isFinite(v) && v > 0 && v < Date.now())
+  if (anyPast) vm.$message.warning(vm.$t('statsJ.EditPanel.reminderPastTip'))
   if (!vm.e.dateTs) vm.e.dateTs = dayjs(mainTs).startOf('day').valueOf()
   vm.queueSave({ reminderTime: vm.e.remindTs, reminderExtra: vm.e.reminderExtra, todoTime: vm.e.dateTs })
 }

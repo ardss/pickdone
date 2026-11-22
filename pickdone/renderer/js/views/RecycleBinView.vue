@@ -74,6 +74,7 @@ import { crossDayMovePatch } from '../utils/crossDayMove.js' // [dw-wave6 F1] re
 import { dayStart } from '../utils/todayBounds.js'
 import { taskContextMenu } from '../utils/taskMenu.js'
 import { toggleCompleteWithUndo } from '../utils/completeAction.js'
+import { isRepeatTask } from '../utils/confirm.js' // [w36 F1] legacy 'null' repeatId sentinel guard
 import EmptyState from '../components/EmptyState.vue'
 import { roleCheckboxActivate, roleButtonActivate } from '../utils/roleButtonKey.js' // [A8/A9] Space+Enter activation
 
@@ -161,7 +162,10 @@ export default {
         // travels to the new day instead of being hard-wiped to 00:00.
         await this.$store.dispatch('todo/restoreFromRecycle', {
           taskId: t.taskId,
-          repeatId: t.repeatId,
+          // [w36 F1] the legacy 'null' string sentinel is not a repeatId — passing it verbatim hit
+          // the store's bare-truthy twin pre-check (REPEAT_TWIN_EXISTS) and cancelled the restore
+          // of a plain task. Single judgment source: utils/confirm.js isRepeatTask.
+          repeatId: isRepeatTask(t) ? t.repeatId : undefined,
           dayPatch: patchToToday ? crossDayMovePatch(t, today, dayStart) : undefined
         })
         this.$message.success(this.$t(patchToToday ? 'statsC.RecycleBin.restoredToToday' : 'statsC.RecycleBin.restored', { name: t.taskContent || this.$t('statsJ.TodoItem.untitled') }))
@@ -183,7 +187,9 @@ export default {
         try {
           await this.$store.dispatch('todo/restoreFromRecycle', {
             taskId: t.taskId,
-            repeatId: t.repeatId,
+            // [w36 F1] same 'null'-sentinel guard as restore(): legacy plain tasks must not hit
+            // the store's twin pre-check (single judgment source: isRepeatTask)
+            repeatId: isRepeatTask(t) ? t.repeatId : undefined,
             dayPatch: crossDayMovePatch(t, day, dayStart)
           })
         this.$message.success(this.$t('statsC.RecycleBin.restoredToDate', { name: t.taskContent || this.$t('statsJ.TodoItem.untitled') }))

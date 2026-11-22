@@ -86,6 +86,13 @@ export default {
     sortItems () { return this.items.filter(it => it.group === 'sort') },
     otherItems () { return this.items.filter(it => it.group !== 'sort') }
   },
+  watch: {
+    // [W48 F1] the fixed-position pop is route-owned: navigating away with the menu open used to
+    // leave the old route's pop rendered on the new page (its items still mutating GLOBAL
+    // settings). Any route change closes the menu; refocus=false — the old trigger may already
+    // be unmounted, so yanking focus back to the ⋮ button would be a surprise.
+    $route () { this.closeMenu(false) }
+  },
   methods: {
     toggle (e) {
       if (this.open) { this.open = false; return }

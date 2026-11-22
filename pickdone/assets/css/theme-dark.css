@@ -34,7 +34,6 @@ html[data-theme="dark"] .primary { background: var(--brand); color: #fff; }
 html[data-theme="dark"] .empty-state p { color: var(--text-3); }
 html[data-theme="dark"] .cal-cell { background: var(--panel); }
 html[data-theme="dark"] .cal-cell.out { background: var(--bg); }
-html[data-theme="dark"] .cal-chip { background: var(--gray-bg); color: var(--text-2); }
 html[data-theme="dark"] .sum-card { background: linear-gradient(160deg, var(--panel), var(--brand-light)); }
 html[data-theme="dark"] .sum-card h2 { color: var(--text-1); }
 html[data-theme="dark"] blockquote { color: var(--text-3); }
@@ -320,8 +319,6 @@ html[data-theme="dark"] .chart-box,
 html[data-theme="dark"] .sum-card,
 html[data-theme="dark"] .tomato-panel,
 html[data-theme="dark"] .ctx-menu,
-html[data-theme="dark"] .qa-pop,
-html[data-theme="dark"] .qa-more,
 html[data-theme="dark"] .search-filter,
 html[data-theme="dark"] .day-strip,
 html[data-theme="dark"] .toolbar,
@@ -336,15 +333,14 @@ html[data-theme="dark"] .ed-foot {
 html[data-theme="dark"] .is-complete .td-title,
 html[data-theme="dark"] .td-title,
 html[data-theme="dark"] .content, html[data-theme="dark"] .tg-head h3,
-html[data-theme="dark"] .sn-username, html[data-theme="dark"] .u-name,
+html[data-theme="dark"] .sn-username,
 html[data-theme="dark"] .nav-item, html[data-theme="dark"] .sn-cat-item,
 html[data-theme="dark"] .sn-nav-item, html[data-theme="dark"] .ep-sub-text,
 html[data-theme="dark"] .qa-input, html[data-theme="dark"] .search-bar input,
 html[data-theme="dark"] .ep-title textarea, html[data-theme="dark"] .ep-desc textarea,
 html[data-theme="dark"] .ep-addsub-input, html[data-theme="dark"] .td-title,
-html[data-theme="dark"] .file-row, html[data-theme="dark"] .cat-head h1,
-html[data-theme="dark"] .tag-head, html[data-theme="dark"] .toolbar,
-html[data-theme="dark"] .vm-item, html[data-theme="dark"] .ed-body {
+html[data-theme="dark"] .toolbar,
+html[data-theme="dark"] .vm-item {
   color: var(--text-1);
 }
 html[data-theme="dark"] .qa-input::placeholder,
@@ -354,8 +350,7 @@ html[data-theme="dark"] .sn-search input::placeholder { color: var(--text-4); }
 html[data-theme="dark"] .td-item, html[data-theme="dark"] .edit-panel,
 html[data-theme="dark"] .side-nav, html[data-theme="dark"] .tg-body,
 html[data-theme="dark"] .ep-tools, html[data-theme="dark"] .ed-head,
-html[data-theme="dark"] .ed-foot, html[data-theme="dark"] .sub-sec,
-html[data-theme="dark"] .att-sec, html[data-theme="dark"] .ai-sec,
+html[data-theme="dark"] .ed-foot,
 html[data-theme="dark"] .tomato-panel header, html[data-theme="dark"] .tp-records,
 html[data-theme="dark"] .qa-inputwrap, html[data-theme="dark"] .search-bar,
 html[data-theme="dark"] .cal-cell, html[data-theme="dark"] .day-strip,

@@ -234,7 +234,10 @@ export default {
       })
       // Sort unconditionally: empty-keyword browse (filters only) must keep the same newest-first
       // order as keyword search, otherwise ticking a filter reorders the whole list unexpectedly
-      list.sort((a, b) => b.todoTime - a.todoTime) // reference: sort((a,b)=>b.todoTime-a.todoTime)
+      // [W51-F1] numOr guard + createTime tiebreaker (FilterView.vue:114 shape): a row without
+      // todoTime made the bare subtraction NaN and Array.sort then shuffled the row order.
+      const numOr = (v, fb) => (typeof v === 'number' && Number.isFinite(v)) ? v : fb
+      list.sort((a, b) => (numOr(b.todoTime, 0) - numOr(a.todoTime, 0)) || (numOr(a.createTime, 0) - numOr(b.createTime, 0)))
       return { list, undatedHidden: undated }
     },
     hl (t) { return highlightHTML(t, this.q) },

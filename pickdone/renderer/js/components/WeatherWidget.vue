@@ -242,6 +242,15 @@ export default {
   watch: {
     enabled (v) { if (v) this.fetchWeather(); else this.reset() },
     manualCity () {
+      // [W37 P3] a city switch means a NEW target: the old city's retry budget and stale flag
+      // must not carry over (the new city used to inherit the exhausted budget and go stale
+      // with zero retries before its first success).
+      this._retryCount = 0
+      this.stale = false
+      // [W42-F1] the old city's error (e.g. cityNotFound) must not stay on screen next to the
+      // new city's result — same clean-slate contract fetchWeather's own [D19] comment declares
+      this.error = ''
+      clearTimeout(this._retryTimer)
       if (!this.enabled) return
       // [D19] a city change during an in-flight fetch (loading lock up to ~24s with retries)
       // used to be silently dropped — queue exactly one re-run for the newest desired city
@@ -283,6 +292,12 @@ export default {
       this._shapeSeq = (this._shapeSeq || 0) + 1
       this.temp = null; this.code = null; this.city = ''; this.shape = null; this.error = ''
       this.locUnavailable = false
+      // [W72-F1] disable->re-enable must be a clean lineage (same contract as the manualCity/source
+      // [W37 P3] watchers): the exhausted retry budget, stale chip and pending-fetch flag used to
+      // survive reset() and the re-enabled widget went stale with zero retries.
+      this._retryCount = 0
+      this.stale = false
+      this._pendingFetch = false
     },
     /** City outline mini icon (async, may fail -- failure just means no icon).
      *  [Fault-4] response-order token: loadCityShape runs concurrently (auto-refresh + failure-path
@@ -322,10 +337,18 @@ export default {
       return { temp: Math.round(wj.current_weather.temperature), code: wj.current_weather.weathercode, city }
     },
     async fetchWeather () {
-      if (this._dead || !this.enabled || this.loading) return // re-entry guard: triggers during a fetch are ignored; _dead stops post-unmount re-entry [w27]
+      if (this._dead || !this.enabled) return // _dead stops post-unmount re-entry [w27]
+      // W55-F1: a refresh() during an in-flight fetch used to be silently swallowed by the
+      // loading re-entry guard — a user clicking refresh during the up-to-24s lock saw nothing
+      // happen. Queue exactly one re-run instead, same _pendingFetch contract as the
+      // manualCity/source watchers ([D19]/W12 above).
+      if (this.loading) { this._pendingFetch = true; return }
       // [D19] a fresh fetch starts from a clean slate: neither a leftover cityNotFound error nor a
       // stale Beijing-fallback label may survive next to the new result
       this.locUnavailable = false
+      // [W42-F1] the comment above claimed a clean slate but error was never cleared: an old
+      // city's cityNotFound copy stayed on screen while the new city loaded
+      this.error = ''
       this.loading = true
       try {
         // 1) Location: manual city from Settings takes priority (wttr source passes the city name directly; open-meteo geocodes first), otherwise IP location
@@ -384,8 +407,21 @@ export default {
         let cur = null
         if (this.source === 'wttr') {
           try { cur = await this.fetchWttr(city) } catch (e) {
-            if (!lat) throw e
-            cur = await this.fetchOpenMeteo(lat, lon, city)
+            if (!lat) {
+              // [W42-F1] this branch's comment promised an IP-location fallback for wttr query
+              // failures but the code rethrew: a manual city absent from the offline table (wttr
+              // resolves cities itself, so no coordinates were pre-fetched) just failed. Resolve
+              // coordinates via IP (same as the no-manual-city path above) and retry through
+              // open-meteo; if the IP lookup fails too, rethrow to the shared failure handler.
+              try {
+                const r = await fetchWithTimeout('https://ipapi.co/json/')
+                const j = await r.json()
+                if (j.latitude) { lat = j.latitude; lon = j.longitude; city = j.city || city }
+                cur = await this.fetchOpenMeteo(lat, lon, city)
+              } catch (e2) { throw e }
+            } else {
+              cur = await this.fetchOpenMeteo(lat, lon, city)
+            }
           }
         } else {
           try {

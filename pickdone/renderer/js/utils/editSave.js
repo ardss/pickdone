@@ -31,8 +31,23 @@ export function createSaveQueue (store, opts) {
   let timer = null
   let dirty = {}
   let booted = false
+  // [w46 F1 P2] Ownership of the dirty flags: the taskId the flags were marked for. The map is
+  // global to the queue, so after a failed flush on task A followed by a switch to task B, the
+  // flags used to survive the switch and the next flush serialized them via dirtyPatchFor —
+  // which reads the CURRENT panel lists — dispatching A's intent onto B's row (A's edit lost +
+  // B clobbered + a spurious failure banner). Draining now verifies the owner matches the
+  // current task and drops stale flags otherwise.
+  let dirtyOwner = null
 
-  const markDirty = (k) => { dirty[k] = 1 }
+  const markDirty = (k) => {
+    const cur = getTaskId()
+    if (dirtyOwner != null && cur != null && String(dirtyOwner) !== String(cur) && Object.keys(dirty).length) {
+      console.warn('[editSave] dropping dirty flags owned by task ' + dirtyOwner + ' — current task is ' + cur)
+      dirty = {}
+    }
+    if (cur != null) dirtyOwner = cur
+    dirty[k] = 1
+  }
 
   const snapshot = (keys) => {
     const patch = {}
@@ -43,6 +58,17 @@ export function createSaveQueue (store, opts) {
   /** Drain flags; with keysFilter only the listed keys are drained and returned (others stay dirty). */
   const drain = (keysFilter) => {
     const keys = Object.keys(dirty)
+    if (!keys.length) return { keys: [], patch: {} }
+    // [w46 F1] stale-owner guard: never serialize flags belonging to a previous task with the
+    // current task's list data. The flags are dropped (their owning task's panel is gone) —
+    // serializing them would misattribute another task's edits onto this row.
+    const cur = getTaskId()
+    if (dirtyOwner != null && cur != null && String(dirtyOwner) !== String(cur)) {
+      console.warn('[editSave] dropping dirty flags owned by task ' + dirtyOwner + ' — current task is ' + cur)
+      dirty = {}
+      dirtyOwner = null
+      return { keys: [], patch: {} }
+    }
     if (!keysFilter) {
       dirty = {}
       return { keys, patch: snapshot(keys) }
@@ -52,11 +78,14 @@ export function createSaveQueue (store, opts) {
     return { keys: taken, patch: snapshot(taken) }
   }
 
-  /** Re-mark drained keys after a failed flush, merged with anything marked since (same merge order as the original). */
-  const restore = (keys) => {
+  /** Re-mark drained keys after a failed flush, merged with anything marked since (same merge
+   *  order as the original). [w46 F1] the flags keep the FAILED dispatch's target as their owner
+   *  so a later task switch cannot serialize them onto another row. */
+  const restore = (keys, ownerTaskId) => {
     const restored = {}
     for (const k of keys) restored[k] = 1
     dirty = Object.assign(restored, dirty)
+    if (keys.length && ownerTaskId != null) dirtyOwner = ownerTaskId
   }
 
   /** [w16 P2 fix 2026-10-28] `pending` is now a MAP keyed by String(taskId) (entry: {taskId,
@@ -139,7 +168,10 @@ export function createSaveQueue (store, opts) {
             drainedPersisted = true
           }
           if (failedEntries.length) {
-            restore(drainedKeys)
+            // [w36 F1] same drainedPersisted guard as the outer catch below: when the dirty-field
+            // dispatch already landed, re-flagging the drained keys would replay a PERSISTED batch
+            // (stale-patch LWW overwrite risk) — only restore when the write never landed.
+            if (!drainedPersisted) restore(drainedKeys, taskId)
             requeue(failedEntries)
             if (opts.onFail) opts.onFail()
           }
@@ -160,7 +192,7 @@ export function createSaveQueue (store, opts) {
         // must never be replayed (their stale patch would LWW-overwrite newer edits made in
         // another window since), and the drained keys are only re-flagged when the dirty-field
         // dispatch itself never landed.
-        if (!drainedPersisted) restore(drainedKeys)
+        if (!drainedPersisted) restore(drainedKeys, taskId)
         requeue(entries.filter(ent => !succeededEntries.has(ent)))
         if (opts.onFail) opts.onFail()
       } finally {
@@ -192,7 +224,7 @@ export function createSaveQueue (store, opts) {
         // (true = persisted, false = failed + already requeued/re-flagged); the return stays
         // Promise.all(outs) (the awaited contract anchored by wave-d-fixes).
         outs.push(store.dispatch('todo/updateTodoFields', { taskId, patch: all }).then(() => true, e => {
-          restore(keys)
+          restore(keys, taskId)
           requeue([sameTask]) // P2-5: the immediate half of the failed batch must survive too
           if (opts.onFail) opts.onFail()
           return false
@@ -215,7 +247,7 @@ export function createSaveQueue (store, opts) {
     if (taskId && keys.length) {
       outs.push(store.dispatch('todo/updateTodoFields', { taskId, patch }).then(() => true, e => {
         // Restore the dirty flags for the keys that failed to persist and surface the failure banner
-        restore(keys)
+        restore(keys, taskId)
         if (opts.onFail) opts.onFail()
         return false
       }))
@@ -226,9 +258,22 @@ export function createSaveQueue (store, opts) {
     return Promise.all(outs)
   }
 
+  /** [W43-F1 fix1] "adopt remote" path: the user explicitly chose the peer copy (refreshFromStore),
+   *  so any unsaved local patch inside the 350ms debounce window must be DISCARDED, not flushed —
+   *  a flush would write the stale local patch over the remote row the user just asked to adopt
+   *  (stale-patch LWW overwrite of the peer edit). Drops the pending debounce map, the debounce
+   *  timer and the dirty flags wholesale. */
+  const discardPending = () => {
+    clearTimeout(timer)
+    timer = null
+    pending = {}
+    dirty = {}
+  }
+
   return {
     queueSave,
     flushSave,
+    discardPending,
     markDirty,
     /** Drain only `keysFilter` flags, returning their patch fragments (other flags stay dirty). */
     takeDirty: (keysFilter) => drain(keysFilter).patch,

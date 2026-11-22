@@ -624,7 +624,17 @@ export default {
         pairWithCode(this.pairDraft, this.pairTarget || (this.peers[0] && this.peers[0].deviceId)).then(async () => {
           this.$message.success(this.$t('sync.pairOkMsg'))
           this.pairDraft = ''
-          this.status = await getSyncStatus()
+          // W55-F1: the post-pair status refresh used to share the promise chain — a
+          // getSyncStatus rejection fell into the pairFailureKey .catch and toasted "pairing
+          // failed" right after the success toast, while the already-cleared pairDraft pushed
+          // the user into a retry that re-dials straight into secret rotation (breaking the
+          // fresh pair). Status refresh is non-fatal: warn only, next refresh() covers it
+          // (d21-A7 filters/save caliber).
+          try {
+            this.status = await getSyncStatus()
+          } catch (e) {
+            console.warn('[sync] post-pair status refresh failed (non-fatal):', e)
+          }
         // Map the failure through pairFailureKey like connectPeer — the main process rejects
         }).catch(e => {
           const key = pairFailureKey(e)
@@ -687,13 +697,24 @@ export default {
       } catch (e) { this.$message.error(this.$t('sync.toggleFailed')) } finally { this.busy = false }
     },
     async saveName () {
+      // [W52 F1] Enter + blur both fire saveName (same shape as saveAlias below): without a
+      // guard the second call re-issued the IPC and stacked a second success toast. Idempotency
+      // guard — in-flight or unchanged value is a no-op; a failed write re-arms the retry.
+      if (this._nameSaving) return
       const name = String(this.nameDraft || '').trim()
       if (!name) { await this.refresh(); return } // empty input echoes the stored name back
+      if (name === this._lastNameSaved) return // Enter+blur double fire: second call is a no-op
+      this._lastNameSaved = name
+      this._nameSaving = true
       try {
         const s = await setSyncDeviceName(name)
         this.nameDraft = s.deviceName || name
+        this._lastNameSaved = s.deviceName || name
         this.$message.success(this.$t('sync.nameSavedMsg'))
-      } catch (e) { this.$message.error(this.$t('sync.nameSaveFailed')) }
+      } catch (e) {
+        this._lastNameSaved = null
+        this.$message.error(this.$t('sync.nameSaveFailed'))
+      } finally { this._nameSaving = false }
     },
     async showPairing () {
       try {
