@@ -71,7 +71,9 @@ function resolveNodeId () {
     const row = dbm.call('settingsRowsAll', {}).find(r => r.key === 'sync.deviceId' && !r.deleted)
     if (row && row.value) return String(row.value)
     const id = randomUUID()
-    dbm.call('settingsRowPut', { key: 'sync.deviceId', value: id })
+    // Single-writer door (check-command-bus): settings rows commit through the command bus,
+    // never a raw db.call write.
+    require('../command-bus').commit('setting', 'put', { key: 'sync.deviceId', value: id })
     log.info('[RelaySync] fallback device identity created in settings_rows:', id)
     return id
   } catch { /* db closed/not initialized: legacy self-managed id */ }

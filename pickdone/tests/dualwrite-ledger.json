@@ -71,15 +71,15 @@
   "authority": "sqlite",
   "note": "设置;权威=config.json(IPC get-settings),LS为缓存+2s去抖镜像(settings.js:146),冲突时config反向覆盖"
  },
- "renderer/js/store/todo.js::recycleLastPurgeAt": {
+ "renderer/js/store/helpers/todoPurge.js::recycleLastPurgeAt": {
   "authority": "local-only",
   "note": "回收站过期清理当日标记(防重复执行)"
  },
- "renderer/js/store/tomato.js::tomatoLastPhaseDone": {
+ "renderer/js/store/tomato/phase-bridge.js::tomatoLastPhaseDone": {
   "authority": "local-only",
   "note": "相位完成防重放令牌(跨窗口tick协调),单会话生命周期"
  },
- "renderer/js/store/tomato.js::tomatoDeviceSalt": {
+ "renderer/js/store/helpers/tomatoPendingQueue.js::tomatoDeviceSalt": {
   "authority": "local-only",
   "note": "Device-stable random salt mixed into freshly minted tomato ids (D22 P2 same-ms cross-device collision fix); never synced, idempotent per device, regenerated only if the user clears LS"
  },

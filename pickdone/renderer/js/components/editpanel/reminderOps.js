@@ -10,7 +10,6 @@ import { dayjs } from '../../utils/core.js'
 /* ===== Reminders: EpReminders emits; the task snapshot + persistence stay in the host ===== */
 export function onRemindersCommit (vm, mainTs, extras) {
   if (!vm.e) return
-  const mainChanged = mainTs !== vm.e.remindTs
   vm.e.remindTs = mainTs
   vm.e.reminderExtra = extras
   // W74-F1: the past-reminder warning used to cover only the MAIN reminder; past-dated
