@@ -170,19 +170,18 @@
 /**
  * Right edit panel -- aligned with the right-sidebar reference: Category chips / complete + expand / title / description / date chips (today, tomorrow, pick a date, no date) / add reminder / subtasks (x, drag handle) / add subtask (n/20) / three difficulty levels / upload images / bottom tool row S4 split (2026-09-12): reminders/subtasks/attachments/dependencies views moved to ./edit-panel/Ep*.vue -- children only EMIT change events; this component owns the state (e/subList/imgList/fileList) and funnels every mutation through the unified queueSave pipeline (utils/editSave.js). The save pipeline is the global lifeline: it is the only place that dispatches todo/updateTodoFields for panel edits.
  */
-import {dayjs, FMT, reportError } from '../utils/core.js'
+import {dayjs, FMT } from '../utils/core.js'
 import { dayShift } from '../utils/todayBounds.js'
 import { getLocale } from '../i18n/index.js'
 import { extractTags } from '../utils/search.js'
 import { copyTaskFull } from './editpanel/taskCopy.js'
 import { isRenderableAttachmentUrl } from '../utils/core.js' // [W21] subsCompleteTarget rides with editpanel/subtaskOps.toggleSub now
-import { deleteWithUndo, removeWithUndo, isRepeatTask } from '../utils/confirm.js'
+import { deleteWithUndo, removeWithUndo } from '../utils/confirm.js'
 import { toggleCompleteWithUndo } from '../utils/completeAction.js'
 import { getEstimate, setEstimate, ensureEstimate } from '../utils/tomatoEstimate.js'
 import { createSaveQueue, createPersistProbe } from '../utils/editSave.js'
 import { pendingUpserts } from '../store/helpers/todoPendingUpserts.js' // [w30 P0] enqueue-vs-persisted probe (store/todo.js itself is territory-frozen; this reads its exported queue seam)
-import { attachmentUrlPresent } from '../utils/attachmentRefs.js'
-import { contentFingerprint, shouldRefreshRemote, taskAbsentIn } from '../utils/editPanelRemoteSync.js'
+import { contentFingerprint, taskAbsentIn } from '../utils/editPanelRemoteSync.js'
 import { buildEditSnapshot } from '../store/ui.js'
 import { findTaskRowEl } from '../utils/todoRowEl.js'
 import { $elOf } from '../utils/el.js'
@@ -201,9 +200,14 @@ import { catOutsideClose, FIELD_MAP } from './edit-panel/interactions.js'
 import EpDateChips from './editpanel/EditPanelDateChips.vue' // W21 split: date chips + hidden picker
 import EpBinBanner from './editpanel/EditPanelBinBanner.vue' // W21 split: recycle-bin banner markup
 import EpSaveHint from './editpanel/EditPanelSaveHint.vue'; import EpWork from './editpanel/EditPanelWork.vue' // [w30 P0] hint markup; pd20 S3 'continue work' section (gated by the workEpisode switch)
-import * as subtaskOps from './editpanel/subtaskOps.js' // W21 split: sortable drag + toggle linkage
+import * as subtaskOps from './editpanel/subtaskOps.js' // W21 split: sortable drag + toggle linkage + del/move/rename
+import * as remoteGuard from './editpanel/remoteGuard.js' // structure-size ratchet: F3 remote-update guard
 import * as panelSetup from './editpanel/panelSetup.js' // W21 split: spellcheck suppression + spotlight tour
+import * as binRestore from './editpanel/binRestore.js' // structure-size ratchet: recycle-bin restore
+import { buildPanelSnapshot } from './editpanel/hydrate.js' // structure-size ratchet: snapshot shaping
 import * as reminderOps from './editpanel/reminderOps.js'; import { buildHandoff } from '../../../shared/handoff.mjs' // pd20 fix: the REAL S2 formatter provided down to EpWork (inject chain previously broken); single source with the CLI (shared/)
+import { computeDateChange } from './edit-panel/dateShift.js' // structure-size ratchet: pure date→reminder re-anchoring
+import { titleWithTag, removeTagWithUndo } from './edit-panel/tags.js' // structure-size ratchet: pure #tag token helpers
 
 const PRIOS = [{ v: 3, l: 'statsJ.EditPanel.priorityHigh' }, { v: 1, l: 'statsJ.EditPanel.prioLow' }]
 const w21Components = { EpDateChips, EpBinBanner, EpSaveHint, EpWork } // pd20 S3 adds EpWork
@@ -333,25 +337,7 @@ export default {
     this._flushHook = () => this.flushSave()
     window.__editPanelFlushSave = this._flushHook
     panelSetup.runEditpanelTour()
-    this._onKeydown = (e) => {
-      if (e.key !== 'Escape') return
-      if (this.catOpen) { this.catOpen = false; return }
-      const rem = this.$refs.remindBlock
-      if (rem && rem.remindOpen) { rem.remindOpen = false; return }
-      const dep = this.$refs.depBlock
-      if (dep && dep.depOpen) { dep.depOpen = false; return }
-      if (this.previewImg) { this.previewImg = null; return }
-      const ui = this.$store.state.ui
-      if (ui.contextMenu && ui.contextMenu.visible) return // [editpanel-esc-ignores-context-menu] an open context menu owns Esc
-      if (ui.showSettingsModal || ui.showRepeatModalFor || ui.showFeedbackModal || ui.showFilterModal || ui.showRepeatDeleteConfirm || ui.accountTaskId || ui.tomatoAbandonVisible || ui.tomatoFocusRecordVisible || ui.tomatoRecordAddVisible) return
-      if (document.querySelector('.el-picker-panel, .ds-cal-pop')) return
-      if (document.querySelector('.el-overlay:not([style*="display: none"]), .el-message-box, .modal-container:not([style*="display: none"])')) return
-      const st = this.$store.state.ui.rightSidebarTodoEdit
-      if (st && st.visible) {
-        this.$store.dispatch('ui/closeEditCleanup') // D6-F1: empty inline-created task is cleaned up
-        this.refocusRow(st.taskId) // [maint-0924 A7] Esc close must not drop focus to <body> (same rule as collapse())
-      }
-    }
+    this._onKeydown = panelSetup.escKeydownGuard(this) // editpanel/panelSetup.js (structure-size ratchet)
     window.addEventListener('keydown', this._onKeydown)
     panelSetup.disableSpellcheck(this)
     this._onFocusin = panelSetup.dynamicSpellcheckGuard()
@@ -412,12 +398,11 @@ export default {
       const live = this.$store.state.todo.todoList.find(t => t.taskId === s.taskId) || null
       const src = live ? buildEditSnapshot(live) : s
       this.subList = JSON.parse(JSON.stringify(src.sublist))
-      for (const sub of this.subList) { if (sub && sub._key == null) sub._key = ++this._subKeySeq }
       this.imgList = JSON.parse(JSON.stringify(src.todoImageList))
       this.fileList = JSON.parse(JSON.stringify(src.fileList))
-      const snap = JSON.parse(JSON.stringify(src))
-      snap.visible = s.visible; snap.collapsed = s.collapsed; snap.taskId = s.taskId
-      this.e = snap
+      const shaped = buildPanelSnapshot(src, s, this.subList, this._subKeySeq) // editpanel/hydrate.js (structure-size ratchet)
+      this._subKeySeq = shaped.keySeq
+      this.e = shaped.snap
       const liveRow = this.task
       this._remoteUpdateTime = liveRow ? liveRow.updateTime : s.updateTime
       this._remoteFingerprint = contentFingerprint(this.e)
@@ -426,24 +411,9 @@ export default {
       this.repeatGroupInfo()
       this.initSubSortable()
     },
-    /** F3: the live todo-store row changed while the panel is open. Pristine panel (no unsaved
-     *  user edits in the core fields) → silently re-hydrate from the store; panel holding user
-     *  input → show the inline notice + manual refresh, never overwrite user text. */
-    checkRemoteUpdate (row) {
-      if (!this.e || !row || row.taskId !== this.e.taskId) return
-      if (!this.$store.state.ui.rightSidebarTodoEdit.visible) return
-      const verdict = shouldRefreshRemote({
-        baseFingerprint: this._remoteFingerprint,
-        baseUpdateTime: this._remoteUpdateTime,
-        row
-      })
-      if (verdict === 'none') return
-      if (contentFingerprint(this.e) === this._remoteFingerprint) {
-        this.hydrate(true) // pristine: adopt the peer edit silently (forced — same-key dedup must not skip it)
-      } else {
-        this.remoteStale = true // user has unsaved edits: ask before overwriting
-      }
-    },
+    /** F3: the live todo-store row changed while the panel is open (editpanel/remoteGuard.js,
+     *  structure-size ratchet): pristine → silent re-hydrate; user edits → notice + manual refresh */
+    checkRemoteUpdate (row) { return remoteGuard.checkRemoteUpdate(this, row) },
     /** F3: manual "刷新" from the remote-updated notice — the user chose to take the peer copy. */
     refreshFromStore () {
       this.remoteStale = false
@@ -502,27 +472,8 @@ export default {
       if (inp) inp.click()
     },
     applyDate (ts) {
-      const oldDay = this.e.dateTs ? dayjs(this.e.dateTs).startOf('day') : null
-      let remind = this.e.remindTs
-      let offsetsCleared = false
-      if (this.e.remindTs && ts) {
-        const t = dayjs(this.e.remindTs)
-        remind = dayjs(ts).hour(t.hour()).minute(t.minute()).valueOf()
-      } else if (!ts) {
-        remind = 0
-        // [B13] offsets/extra die with the main reminder (same invariant as onRemindersClear):
-        // zeroing the reminder while keeping reminderOffsets let stale offsets silently revive
-        // the next time a reminder was set.
-        offsetsCleared = true
-      }
-      // Multiple reminders: extra absolute reminders shift by the same number of days when the date changes (keeping their own time of day), otherwise they would all become past dates after a date change
-      const extras = Array.isArray(this.e.reminderExtra) ? this.e.reminderExtra : []
-      let next = extras
-      if (extras.length && ts && oldDay) {
-        const shift = dayjs(ts).startOf('day').diff(oldDay, 'day')
-        if (shift) next = extras.map(x => dayjs(x).add(shift, 'day').valueOf())
-      }
-      if (offsetsCleared) next = []
+      // [B13]/[B4] re-anchoring computation in edit-panel/dateShift.js (structure-size ratchet)
+      const { remind, next, offsetsCleared } = computeDateChange(this.e, ts)
       this.e.dateTs = ts || 0
       this.e.remindTs = remind
       this.e.reminderExtra = next
@@ -541,38 +492,8 @@ export default {
       toggleCompleteWithUndo({ store: this.$store, message: this.$message, todo: this.task, announce: this.$announce })
         .then(() => this.hydrate(true))
     },
-    /** Restore the currently edited task from the recycle bin (keeping the edited fields); after restore the banner disappears and the complete row returns */
-    async restoreFromBin () {
-      if (!this.e || !this.e.taskId) return
-      // [w20 P2 fix 2026-10-30] flush (not just clearTimer) before takeDirty — clearTimer left queueSave's IMMEDIATE setPending slot unconsumed; an edit <350ms before 恢复 was silently dropped (H1 caliber)
-      await this._save.flushSave()
-      const all: any = this._save.takeDirty(['subtasks', 'imgs', 'files'])
-      try {
-        // [restore single-path fix] this banner used to dispatch a bare updateTodoFields
-        // {delete:false,status:'update'} — it left the stale deletedAt on the row, skipped the
-        // one-shot planChips snapshot restore and skipped the B5 dangling-repeatId guard,
-        // exactly the gaps RecycleBinView's restore() already fixed by going through the single
-        // todo/restoreFromRecycle entry. Same entry here; the dirty-field flush rides the same
-        // atomic restore patch via dayPatch (the action spreads it into the updateTodoFields
-        // patch; it carries no date fields, so chip re-homing is a no-op).
-        await this.$store.dispatch('todo/restoreFromRecycle', {
-          taskId: this.e.taskId,
-          // [w56 F1] same 'null'-sentinel guard as RecycleBinView's restore (w36 F1): the legacy
-          // 'null' string repeatId is truthy and hit the store's bare-truthy twin pre-check
-          // (REPEAT_TWIN_EXISTS), cancelling the restore of plain tasks. Single judgment source:
-          // utils/confirm.js isRepeatTask.
-          repeatId: isRepeatTask(this.e) ? this.e.repeatId : undefined,
-          dayPatch: all
-        })
-      } catch (e) {
-        // Restore failed: keep the item in the bin and surface the error instead of a false-success toast
-        this.$message.error(this.$t('statsC.RecycleBin.restoreFailedMsg') + (e && e.message ? e.message : e))
-        for (const k of ['subtasks', 'imgs', 'files']) this.markDirty(k) // [w33 P2] takeDirty above CONSUMED these dirty flags — re-flag so a failed restore's edits still flush on a later save/restore retry (pre-fix they were stranded forever)
-        return
-      }
-      this.$message.success(this.$t('statsJ.EditPanel.restoredMsg'))
-      this.hydrate(true)
-    },
+    /** Restore the currently edited task from the recycle bin (keeping the edited fields); after restore the banner disappears and the complete row returns. Body: editpanel/binRestore.js (structure-size ratchet) */
+    async restoreFromBin () { return binRestore.restoreFromBin(this) },
     /* ===== Subtasks: EpSubtasks emits; subList + the toggle-complete linkage stay here ===== */
     addSub (text) {
       if (!text || !this.e) return
@@ -580,35 +501,10 @@ export default {
       this.markDirty('subtasks'); this.queueSave({})
     },
     toggleSub (s) { return subtaskOps.toggleSub(this, s) },
-    _subIndexByKey (sub) { return sub && sub._key != null ? this.subList.findIndex(x => x && x._key === sub._key) : -1 },
-    delSub (sub) {
-      removeWithUndo(this,
-        () => {
-          const at = this._subIndexByKey(sub)
-          this.subList.splice(at < 0 ? this.subList.length : at, 1)
-          this.markDirty('subtasks'); this.queueSave({})
-        },
-        () => {
-          const at = this._subIndexByKey(sub)
-          this.subList.splice(at < 0 ? this.subList.length : at, 0, sub)
-          this.markDirty('subtasks'); this.queueSave({})
-        })
-    },
-    moveSub (sub, dir) {
-      const i = this._subIndexByKey(sub), j = i + dir
-      if (i < 0 || j < 0 || j >= this.subList.length) return
-      const tmp = this.subList[i]; this.subList[i] = this.subList[j]; this.subList[j] = tmp
-      this.markDirty('subtasks'); this.queueSave({})
-      // [maint-0925 A8] screen-reader feedback, same sentence as the row-level reorder (TodoItem.keyboardMove)
-      this.$announce && this.$announce(this.$t(dir > 0 ? 'statsJ.TodoItem.moveDownAnnounce' : 'statsJ.TodoItem.moveUpAnnounce', { t: (this.subList[j] && this.subList[j].text) || '' }))
-    },
-    renameSub (sub, text) {
-      const sub2 = this.subList.find(x => x && sub && x._key === sub._key)
-      const t = (text || '').trim()
-      if (!sub2 || !t || sub2.text === t) return
-      sub2.text = t
-      this.markDirty('subtasks'); this.queueSave({})
-    },
+    _subIndexByKey (sub) { return subtaskOps.subIndexByKey(this, sub) },
+    delSub (sub) { return subtaskOps.delSubWithUndo(this, sub, removeWithUndo) }, // editpanel/subtaskOps.js (structure-size ratchet)
+    moveSub (sub, dir) { return subtaskOps.moveSubInList(this, sub, dir) },
+    renameSub (sub, text) { return subtaskOps.renameSubInList(this, sub, text) },
     /* Actual = total of this task's focus records; click = open the ledger detail (add/remove/modify entries, totals reconcile automatically) */
     openAccount () {
       if (this.task) this.$store.commit('ui/openTaskAccount', this.task.taskId)
@@ -628,57 +524,8 @@ export default {
     },
     uploadOne (kind, f) { return attachments.uploadOne(this, kind, f) },
     removeFile (arrName, idx) {
-      const item = this[arrName][idx]
-      if (!item) return
-      // P1 fix (2026-09-25): physical disk deletion used to ride a fixed 5.5s setTimeout while the
-      // undo toast's timer PAUSES ON HOVER — hover past 5.5s then clicking 撤销 revived the list
-      // entry but the file was already gone. Deletion is now deferred to the toast's dismiss hook
-      // (fires on every close path, after the hover-aware timer), guarded by an undone flag and the
-      // existing store-row url re-check.
-      let undone = false
-      // [w56 F1] capture the OWNER task at delete time: the undo closure fires up to 5s later.
-      // If the panel switched to another task in between, an unguarded undo spliced task A's
-      // attachment object into task B's list (indexOf misses -> appended at the end) and
-      // queueSave persisted it onto B's row — same cross-task corruption class as the w28
-      // attachments ownerTaskId contract / EpReminders sameTask guard.
-      const ownerTaskId = this.e && this.e.taskId
-      const sameTask = () => !!(this.e && this.e.taskId) && this.e.taskId === ownerTaskId
-      const deleteFromDisk = () => {
-        if (undone || !item.url) return
-        // Data-safety guard: re-check the latest task row in the store before touching the disk. If the JSON update never landed (save failed / panel unmounted mid-write), the row still references the url — deleting the file then would corrupt the task's attachments. [w16 P2 fix] the recycleList counts too: with the undo toast pending, the task can be whole-deleted into the bin — there the todoList lookup misses, the guard passed, and the physical file was deleted anyway (a later bin restore revived a row whose attachment 404'd).
-        const row = this.$store.state.todo.todoList.concat(this.$store.state.todo.recycleList).find(t => t.taskId === ownerTaskId)
-        if (attachmentUrlPresent(row, item.url)) return
-        // .catch: delete-file now surfaces structured errors instead of swallowing them (2026-09-11); this call is a fire-and-forget sweep — a failure must not become an unhandled rejection.
-        // [maint-0925 D] the old catch(() => {}) discarded the structured error entirely: log it via the
-        // shared reportError path (main's contract expects the error to surface; no toast — the row
-        // removal already committed, only the disk sweep can fail here).
-        window.todoAPI.deleteFile(item.url).catch(err => reportError('delete-file:' + (item && item.url), err))
-      }
-      // Review-fix (2026-09-25): when the toast can't be shown (no $message / no Vue — removeWithUndo
-      // early-returns BEFORE arming any dismissal), onDismiss would never fire and the disk file
-      // would leak forever. Fall back to the old fixed-delay deletion (same store-row guard).
-      if (!removeWithUndo(this,
-        () => {
-          if (!sameTask()) return // [w56 F1] task switched mid-window: dropping is correct — the removal already lives on the owner's row
-          const at = this[arrName].indexOf(item) // P2: indexOf — a captured idx goes stale when an earlier row is removed first (out-of-order undos)
-          this[arrName].splice(at < 0 ? this[arrName].length : at, 1)
-          this.markDirty(arrName === 'imgList' ? 'imgs' : 'files')
-          this.queueSave({})
-        },
-        () => {
-          // [w56 F1] task switched mid-window: do NOT splice the old task's attachment into the
-          // new task's list (it landed at the end and was persisted by queueSave) — abandon and
-          // tell the user why.
-          if (!sameTask()) { this.$message.warning(this.$t('statsJ.EditPanel.undoStaleTaskMsg')); return }
-          undone = true
-          const at = this[arrName].indexOf(item)
-          this[arrName].splice(at < 0 ? this[arrName].length : at, 0, item)
-          this.markDirty(arrName === 'imgList' ? 'imgs' : 'files')
-          this.queueSave({})
-        },
-        { onDismiss: deleteFromDisk })) {
-        setTimeout(deleteFromDisk, 5500)
-      }
+      // recycle-safe removal body in edit-panel/attachments.js (structure-size ratchet)
+      return attachments.removeFileWithUndo(this, arrName, idx)
     },
     async delTask () {
       const task = this.task
@@ -729,24 +576,11 @@ export default {
     tt (k) { const s = String(k || ''); return (s.startsWith('statsE.') || s.startsWith('statsJ.')) ? this.$t(s) : s },
     addTag (name) {
       if (!this.e || !name) return
-      const base = (this.e.title || '').replace(/\s+$/, '')
-      this.fieldPatch('title', base ? base + ' #' + name : '#' + name)
+      this.fieldPatch('title', titleWithTag(this.e.title, name)) // edit-panel/tags.js (structure-size ratchet)
     },
     removeTag (name) {
-      // [maint-0925 A6] undo re-derives from the CURRENT title (the prevTitle snapshot clobbered edits made during the toast): re-insert at the original offset unless re-typed
-      const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      const tokenRe = new RegExp('\\s*#' + esc + '(?=[\\s#,，。.!?！？]|$)')
-      const m = (this.e.title || '').match(new RegExp('#' + esc + '(?=[\\s#,，。.!?！？]|$)'))
-      const removedAt = m ? m.index : null
-      removeWithUndo(this,
-        () => this.fieldPatch('title', (this.e.title || '').replace(tokenRe, '')),
-        () => {
-          const cur = this.e ? (this.e.title || '') : ''
-          if (new RegExp('(^|\\s)#' + esc + '(?=[\\s#,，。.!?！？]|$)').test(cur)) return // re-added during the toast: nothing to restore
-          const at = Math.min(removedAt == null ? cur.length : removedAt, cur.length)
-          const before = cur.slice(0, at).replace(/\s+$/, '')
-          this.fieldPatch('title', (before ? before + ' ' : '') + '#' + name + cur.slice(before.length))
-        })
+      // [maint-0925 A6] offset-preserving undo body in edit-panel/tags.js (structure-size ratchet)
+      return removeTagWithUndo(this, name)
     }
   },
 }

@@ -187,6 +187,7 @@ export default {
     "degradedFlush": "A sync segment could not be applied and was quarantined to the conflict-backup area — no data is lost; see sync settings for details",
     "floatRecoveryExhausted": "The pomodoro floating window failed to recover automatically after repeated attempts and stays hidden — reopen it from Settings → Pomodoro; details are in the diagnostic logs",
     "unpairedByRemote": "Unpaired by the other device — pair again",
+    "conflictEmpty": "No conflict backups",
     "conflictSection": "Sync conflict backups",
     "conflictHint": "Data overwritten by a sync conflict is backed up here automatically — nothing is truly lost until you confirm, and you can restore anytime.",
     "conflictLostAt": "Lost at {time}",
