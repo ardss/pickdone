@@ -58,9 +58,9 @@ test('openFileUrl surfaces a structured {error} result: toast + renderer log', a
   const toasts = []
   globalThis.window = globalThis.window || {}
   globalThis.window.todoAPI = { openFile: () => Promise.resolve({ ok: false, error: 'no association', name: 'a.txt' }) }
-  globalThis.window.ElementPlus = { ElMessage: opts => toasts.push(opts) }
   const before = calls.length
-  comp.methods.openFileUrl.call({ $t: k => k }, { url: 'local://a.txt' })
+  // W78-F2: toasts ride the $message wrapper (installToastBelowChrome), not raw ElMessage.
+  comp.methods.openFileUrl.call({ $t: k => k, $message: opts => toasts.push(opts) }, { url: 'local://a.txt' })
   await new Promise(r => setTimeout(r, 50))
   // red before the fix: the then-branch only knew {missing:true} and dropped {error}
   assert.equal(toasts.length, 1, 'an OS open refusal must reach the user')
@@ -75,9 +75,8 @@ test('openFileUrl stays silent when the open succeeds (plain true)', async () =>
   const toasts = []
   globalThis.window = globalThis.window || {}
   globalThis.window.todoAPI = { openFile: () => Promise.resolve(true) }
-  globalThis.window.ElementPlus = { ElMessage: opts => toasts.push(opts) }
   const before = calls.length
-  comp.methods.openFileUrl.call({ $t: k => k }, { url: 'local://a.txt' })
+  comp.methods.openFileUrl.call({ $t: k => k, $message: opts => toasts.push(opts) }, { url: 'local://a.txt' })
   await new Promise(r => setTimeout(r, 50))
   assert.equal(toasts.length, 0)
   assert.equal(calls.length, before)

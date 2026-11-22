@@ -107,9 +107,12 @@ export default {
         // then stamped savedAt unconditionally — the UI showed "Saved HH:mm" while the docs never
         // landed. savedAt is stamped only in .then; a rejection flips to an honest failed state
         // (inline notice; the next queueSave retries, mirroring the await-before-toast doctrine).
-        // persist keeps the legacy dbCall shape: unit pins inject a fake window here, and the
-        // gate's ratchet tolerates this pre-existing site; new writes (undo restore) go through commit().
-        this._saving = (window.todoAPI.dbCall('setMeta', [key, JSON.stringify(this.docs)]) || Promise.resolve())
+        // Live autosave rides the same command-bus door as the categoryProjectMeta.js family
+        // (backup/clear/restore all commit('meta','put',...)), so bus stamping and the mirror
+        // pipeline see live edits too — the raw dbCall('setMeta') site bypassed them. The
+        // commit facade falls back to legacyDbCall internally, so the bridge-less degraded-host
+        // behavior is preserved; `|| Promise.resolve()` keeps the null-bridge tolerance.
+        this._saving = (commit('meta', 'put', [key, JSON.stringify(this.docs)]) || Promise.resolve())
           .then(() => { this.saveFailed = false; this.savedAt = Date.now() })
           .catch(() => { this.saveFailed = true })
       } catch (e) { this.saveFailed = true /* 无桥环境仅内存 */ }

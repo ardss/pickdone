@@ -155,9 +155,11 @@ export default {
       const id = this.remoteRun && this.remoteRun.attachTodoId
       const root = this.$store.state.todo || {}
       const live = id && (root.todoList || []).some(t => t && t.taskId === id && !t.delete)
-      const EP = window.ElementPlus
       if (!live) {
-        if (EP && EP.ElMessage) EP.ElMessage({ type: 'warning', message: this.$t('statsD.TomatoPanel.remoteTodoMissing'), duration: 4000, showClose: true })
+        // $message wrapper (installToastBelowChrome) keeps the toast single-source and offset
+        // below the chrome; raw ElMessage bypassed it (W78-F2). Cosmetic in the float window.
+        const m = this.$message
+        if (m) m({ type: 'warning', message: this.$t('statsD.TomatoPanel.remoteTodoMissing'), duration: 4000, showClose: true })
         return
       }
       if (window.todoAPI && window.todoAPI.showMainFromFloat) window.todoAPI.showMainFromFloat()

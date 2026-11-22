@@ -185,16 +185,18 @@ export default {
       // file is pulled over sync — toast a friendly notice instead of a silent failure.
       Promise.resolve(window.todoAPI.openFile(f.url)).then((r) => {
         if (r && r.missing) {
-          const EP = (window as any).ElementPlus
-          if (EP && EP.ElMessage) EP.ElMessage({ type: 'warning', message: (this as any).$t('statsJ.EditPanel.attachmentMissing'), duration: 6000, showClose: true })
+          // Toasts ride the $message wrapper (installToastBelowChrome) so 6s notices drop
+          // 64px below the quick-add/search chrome instead of covering it (W78-F2).
+          const m = (this as any).$message
+          if (m) m({ type: 'warning', message: (this as any).$t('statsJ.EditPanel.attachmentMissing'), duration: 6000, showClose: true })
         }
         // Fault-7 (D12): the main handler now maps shell.openPath's error-string resolution to a
         // structured { ok:false, error } instead of claiming success — surface it; the old code
         // silently did nothing when the OS refused the open.
         if (r && r.error) {
-          const EP = (window as any).ElementPlus
           logger.error('open-file failed: ' + r.error)
-          if (EP && EP.ElMessage) EP.ElMessage({ type: 'error', message: r.error, duration: 6000, showClose: true })
+          const m = (this as any).$message
+          if (m) m({ type: 'error', message: r.error, duration: 6000, showClose: true })
         }
       }).catch((err) => {
         // Invoke-level failure (e.g. the locked gate in main/handlers/attachments.js 'open-file',
@@ -204,8 +206,8 @@ export default {
         // D14-A14: surface it to the user too (same friendly-toast shape as the missing-file case
         // above), not just the renderer log.
         logger.error('open-file invoke failed: ' + ((err && (err.message || err)) || 'unknown'), err && err.stack)
-        const EP = (window as any).ElementPlus
-        if (EP && EP.ElMessage) EP.ElMessage({ type: 'error', message: (this as any).$t('statsJ.EditPanel.attachmentOpenFailed') + ((err && (err.message || err)) || ''), duration: 6000, showClose: true })
+        const m = (this as any).$message
+        if (m) m({ type: 'error', message: (this as any).$t('statsJ.EditPanel.attachmentOpenFailed') + ((err && (err.message || err)) || ''), duration: 6000, showClose: true })
       })
     }
   }
