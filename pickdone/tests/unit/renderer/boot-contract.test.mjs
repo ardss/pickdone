@@ -41,7 +41,6 @@ test('script-loading: main.js sets dayjs isoWeek extension + global fallback bef
   // The two former inline head one-liners must run before globalProperties.dayjs = window.dayjs
   const iso = mainJs.indexOf('dayjs_plugin_isoWeek')
   const fallback = mainJs.indexOf('window.dayjs = window.dayjs || window.dayJs')
-  const firstRead = mainJs.indexOf('window.dayjs', 0) === -1 ? -1 : mainJs.indexOf('window.dayjs')
   // first executable read happens at the extension line itself; the legacy consumer is globalProperties
   const consumer = mainJs.indexOf('globalProperties.dayjs = window.dayjs')
   assert.ok(iso > -1 && fallback > -1 && consumer > -1, 'main.js defines isoWeek extension, dayjs fallback, and consumes window.dayjs')
