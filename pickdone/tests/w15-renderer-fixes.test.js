@@ -28,7 +28,8 @@ import dayjs from 'dayjs'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = p => readFileSync(path.join(ROOT, p), 'utf8')
 
-const editPanelSrc = read('renderer/js/components/EditPanel.vue')
+// EditPanel's Esc whitelist assertion reads main.js inline (see Bug 1 below) — the panel SFC
+// itself no longer carries the window-level handler
 const dayDateStripSrc = read('renderer/js/components/DayDateStrip.vue')
 const matrixGridSrc = read('renderer/js/components/MatrixGrid.vue')
 const dayDeckSrc = read('renderer/js/components/DayDeck.vue')

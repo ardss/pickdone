@@ -40,6 +40,11 @@ test('f5 csv: csvField still quotes and doubles embedded quotes', () => {
 test('f5 csv: StatisticsView export path uses csvField (no raw inline quoting left)', () => {
   const view = readFileSync(path.join(ROOT, 'renderer/js/views/StatisticsView.vue'), 'utf8')
   assert.match(view, /import \{ csvField \} from '\.\/statistics\/csv\.js'/)
-  assert.match(view, /r\.map\(c => csvField\(c\)\)/)
+  // [re-anchor] the row-assembly + serialization moved to statistics/customRange.js
+  // (assembleCsv/exportReviewCsv, structure-size ratchet); the parent delegates with csvField
+  // injected, so every cell still goes through the neutralizing quoter.
+  const range = readFileSync(path.join(ROOT, 'renderer/js/views/statistics/customRange.js'), 'utf8')
+  assert.match(range, /rows\.map\(r => r\.map\(c => csvField\(c\)\)\.join\(','\)\)\.join\('\\n'\)/)
+  assert.match(view, /exportReviewCsv\(this, buildExportRows, csvField/)
   assert.ok(!view.includes("r.map(c => '\"' + String(c == null ? '' : c)"), 'old unguarded inline quoting must be gone')
 })
