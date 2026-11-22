@@ -12,7 +12,6 @@ export function announceUi (key, params) {
   try { announceLive(tt(key, params)) } catch (e) { /* announce is optional */ }
 }
 
-const SALT_KEY = 'tomatoDeviceSalt'
 const CLAIM_KEY = 'tomatoLastPhaseDone'
 
 /** Idempotency token slot for completion transitions: only one set of side effects (notification/audio/snow gain) per entry into a running state; concurrent main+float windows count once */
