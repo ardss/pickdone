@@ -42,10 +42,30 @@ export function matchText (target, query, opt = {}) {
   return false
 }
 
+/** [W73 F1] Shared query tokenizer for matchTodo AND highlightHTML (they must see the SAME terms,
+ *  otherwise a term that matches is never highlighted). A quoted phrase like "buy milk" used to
+ *  be whitespace-split into quote-bearing fragments ("buy / milk") that literally never occur in
+ *  any task text = guaranteed zero results and zero highlights. Quote-aware now: a fully quoted
+ *  span is kept as ONE term with the quotes stripped; bare tokens are split on whitespace as
+ *  before, with stray wrapping quote chars stripped. Straight and curly pairs are both accepted. */
+export function splitQueryTerms (query) {
+  const q = String(query || '').trim()
+  if (!q) return []
+  const terms = []
+  const re = /"([^"]*)"|'([^']*)'|“([^”]*)”|(\S+)/g
+  let m
+  while ((m = re.exec(q))) {
+    const raw = m[1] !== undefined ? m[1] : (m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : m[4]))
+    const t = raw.replace(/^["'“”]+|["'“”]+$/g, '').trim()
+    if (t) terms.push(t)
+  }
+  return terms
+}
+
 export function matchTodo (todo, query, opt) {
   if (!query) return true
   // Multiple keywords split on whitespace, AND per term (previously whole-string matching: "milk buy" couldn't find "buy milk"); single-term behavior unchanged
-  const terms = String(query).trim().split(/\s+/).filter(Boolean)
+  const terms = splitQueryTerms(query)
   if (!terms.length) return true
   return terms.every(term => {
     const fields = [todo.taskContent, todo.taskDescribe]
@@ -63,7 +83,7 @@ export function matchTodo (todo, query, opt) {
  *  ever highlighted on a two-term search. Single-term behavior is unchanged. */
 export function highlightHTML (text, query, cls = 'search-highlight') {
   const s = escapeHtml(String(text == null ? '' : text))
-  const terms = String(query || '').trim().split(/\s+/).filter(Boolean)
+  const terms = splitQueryTerms(query) // [W73 F1] same tokenizer as matchTodo (strips wrapping quotes)
   if (!terms.length) return s
   const esc = t => t.replace(/[.*+?${}()|[\]\\]/g, '\\$&')
   // Terms are regex-escaped AND html-escaped (`s` is already escaped, so term occurrences only
@@ -100,11 +120,22 @@ export function stripTagTokens (text) {
 /** Wave-5 dedup: tag-count aggregation shared by SideNav / SnTagPanel / SnManageTagsModal via
  *  getters['todo/tagCounts'] — counts #tags across the todo list, backfills empty "New Tag"
  *  placeholder names (count 0), sorted count-desc, ties stable by first sight (Map insertion
- *  order). (Relocated verbatim from store/todo.js — structural size ratchet; no behavior change.) */
+ *  order). (Relocated verbatim from store/todo.js — structural size ratchet; no behavior change.)
+ *  [W62 F1] per-row extraction memo: the regex extraction (the expensive part at thousands of
+ *  rows) re-ran for EVERY row on EVERY getter evaluation (any row mutation touches the reactive
+ *  todoList). Extraction is deterministic per (taskContent, taskDescribe), so it is memoized on
+ *  the row object; an in-place row edit changes those string fields and invalidates just that
+ *  row's memo — output is identical to the unmemoized version for any input. */
+const _tagExtractMemo = new WeakMap() // row -> { c: taskContent, d: taskDescribe, tags: string[] }
 export function countTags (todos, userTags) {
   const set = new Map()
   for (const t of (todos || [])) {
-    for (const tag of extractTags(t.taskContent, t.taskDescribe)) {
+    let m = _tagExtractMemo.get(t)
+    if (!m || m.c !== t.taskContent || m.d !== t.taskDescribe) {
+      m = { c: t.taskContent, d: t.taskDescribe, tags: extractTags(t.taskContent, t.taskDescribe) }
+      _tagExtractMemo.set(t, m)
+    }
+    for (const tag of m.tags) {
       set.set(tag, (set.get(tag) || 0) + 1)
     }
   }

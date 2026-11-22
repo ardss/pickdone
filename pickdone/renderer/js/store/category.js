@@ -129,11 +129,15 @@ const projectFlagKey = id => 'projectCategoryFlag:' + id
  *  flag said otherwise, so the project silently resurrected (failed delete) or silently vanished
  *  (failed put) at next init. The failure is now surfaced AND `onFail` lets the caller revert the
  *  in-memory state to match what is actually durable (D13-A4 / D14-B7 pattern). */
+const pendingProjectFlagWrites = new Map() // id -> awaitable promise of the LAST flag write
+export { pendingProjectFlagWrites }
 function writeProjectFlag (id, flag, onFail) {
+  let awaitable
   try {
     const p = flag
       ? commitCommand("meta", "put", [projectFlagKey(id), '1'])
       : commitCommand("meta", "delete", projectFlagKey(id))
+    awaitable = p.then(() => true, e => { throw e })
     p.catch(e => {
       console.error('[category] project flag write failed for', id, flag ? '(put)' : '(delete)', e)
       if (typeof onFail === 'function') { try { onFail(e) } catch (e2) { /* revert must not throw */ } }
@@ -142,7 +146,17 @@ function writeProjectFlag (id, flag, onFail) {
     // degraded host: the durable write never even started, so the in-memory flip is a lie too
     console.error('[category] project flag write unavailable (degraded host) for', id, e)
     if (typeof onFail === 'function') { try { onFail(e) } catch (e2) { /* revert must not throw */ } }
+    awaitable = Promise.reject(e)
   }
+  // [W50 F1] the write is now ALSO awaitable: fire-and-forget callers (setProject mutation →
+  // ProjectOverviewView) behave exactly as before (onFail revert is their failure signal), while
+  // the setProject ACTION below awaits the same promise so UI callers can gate success toasts /
+  // navigation on the REAL disk settle instead of a setTimeout(0) window a late IPC rejection
+  // can never reach. The `.catch(() => {})` here only defuses unhandled-rejection noise while
+  // no awaited consumer is attached; awaiting the stored promise still sees the rejection.
+  awaitable.catch(() => {})
+  pendingProjectFlagWrites.set(id, awaitable)
+  awaitable.catch(() => {}).then(() => { if (pendingProjectFlagWrites.get(id) === awaitable) pendingProjectFlagWrites.delete(id) })
 }
 const deadlineKey = id => 'projectDeadline:' + id
 /** Project lifecycle status (contract shared with the CLI): string active|paused|done|cancelled, absent = 'active' */
@@ -435,6 +449,40 @@ function isValidCatRow (c) { return !!(c && c.categoryId != null && c.categoryId
 export { isValidCatRow, mergeableLsTombstones }
 // [w29 P2] body extracted to helpers/categoryWrite.js (size split); wired after stateRowView below.
 const doUpdateCategory = makeDoUpdateCategory({ persist, stateRowView })
+/** [W50 F1] addCategory body hoisted out of the mutation (same shape as doUpdateCategory's w29 P2
+ *  split) so the new `addCategory` ACTION can return persist()'s boolean — Vuex commit() discards
+ *  mutation return values, and a failed SQLite add used to read as a silent success that the next
+ *  DB read-back rolled back. Same coded-error contract (CATEGORY_EXISTS / CATEGORY_*). */
+function doAddCategory (state, { categoryName = 'New Category', categoryColor = COLOR_PALETTE[state.list.length % COLOR_PALETTE.length], folderIs = false, folderId = 0 }) {
+  // D19-DOM2 (#9, CLI parity CATEGORY_EXISTS): duplicate LIVE names are rejected — the CLI,      // resolves categories by name, so duplicates produced AMBIGUOUS_MATCH and locked it out,      // (same contract as cli/lib-categories.cjs addCategory; component callers surface,      // catNameExistsWarn via $message.warning). Uniqueness is judged on the CLI's normKey,,      // not the raw string: the raw compare let 'Work' be created next to 'work'/'Ｗｏｒｋ'.
+  const newKey = normKey(categoryName)
+  if (state.list.some(c => !c.delete && normKey(c.categoryName) === newKey)) {
+    const e = new Error('category "' + categoryName + '" already exists (names must stay unique so the CLI can address them)')
+    e.code = 'CATEGORY_EXISTS'
+    throw e
+  }
+  // F4: structure parity with the CLI add guard — a parent must be a live folder and a new
+  // row must never be a nested folder (self-cycle is impossible for a fresh id; the shared
+  // core still checks the whole chain for parity). Invalid structure → coded error, no row.
+  if (folderId) {
+    const guard = validateCategoryStructure({ id: 'new-row', isFolder: !!folderIs, parentId: folderId }, stateRowView(state.list))
+    if (guard) { const e = new Error(guard.message); e.code = guard.code; throw e }
+  }
+  state.list.push({ categoryId: nextId(), userId: 840001, categoryName, categoryColor, createTime: Date.now(), listSort: Math.max(0, ...state.list.map(c => c.listSort)) + 100, folderIs, folderId, delete: false })
+  return persist(state.list)
+}
+/** [W57 F1] reorder body hoisted out of the mutation (W50 doAddCategory shape) so the new
+ *  `reorderCategories` ACTION can return persist()'s boolean — Vuex commit() discards mutation
+ *  return values, and a failed SQLite reorder used to read as a silent success whose sort order
+ *  the next launch silently rolled back. Callers (sideNavHandlers.dropOnCat,
+ *  SnManageCategoriesModal.mgrMove/dropMgrOn) await the action and roll back + toast on false. */
+function doReorder (state, idsInOrder) {
+  idsInOrder.forEach((id, idx) => {
+    const c = state.list.find(x => x.categoryId === id)
+    if (c) c.listSort = (idx + 1) * 100
+  })
+  return persist(state.list)
+}
 export default {
   namespaced: true,
   state: () => ({ list: loadList(), projectIds: [], projectMeta: {} }),
@@ -480,24 +528,7 @@ export default {
       prunePersistBaseline(state.list)
       for (const c of state.list) lastPersistedRows.set(c.categoryId, JSON.stringify(toRow(c)))
     },
-    addCategory (state, { categoryName = 'New Category', categoryColor = COLOR_PALETTE[state.list.length % COLOR_PALETTE.length], folderIs = false, folderId = 0 }) {
-      // D19-DOM2 (#9, CLI parity CATEGORY_EXISTS): duplicate LIVE names are rejected — the CLI,      // resolves categories by name, so duplicates produced AMBIGUOUS_MATCH and locked it out,      // (same contract as cli/lib-categories.cjs addCategory; component callers surface,      // catNameExistsWarn via $message.warning). Uniqueness is judged on the CLI's normKey,,      // not the raw string: the raw compare let 'Work' be created next to 'work'/'Ｗｏｒｋ'.
-      const newKey = normKey(categoryName)
-      if (state.list.some(c => !c.delete && normKey(c.categoryName) === newKey)) {
-        const e = new Error('category "' + categoryName + '" already exists (names must stay unique so the CLI can address them)')
-        e.code = 'CATEGORY_EXISTS'
-        throw e
-      }
-      // F4: structure parity with the CLI add guard — a parent must be a live folder and a new
-      // row must never be a nested folder (self-cycle is impossible for a fresh id; the shared
-      // core still checks the whole chain for parity). Invalid structure → coded error, no row.
-      if (folderId) {
-        const guard = validateCategoryStructure({ id: 'new-row', isFolder: !!folderIs, parentId: folderId }, stateRowView(state.list))
-        if (guard) { const e = new Error(guard.message); e.code = guard.code; throw e }
-      }
-      state.list.push({ categoryId: nextId(), userId: 840001, categoryName, categoryColor, createTime: Date.now(), listSort: Math.max(0, ...state.list.map(c => c.listSort)) + 100, folderIs, folderId, delete: false })
-      persist(state.list)
-    },
+    addCategory (state, payload) { return doAddCategory(state, payload) },
     // [A4 fix] returns persist()'s Promise<boolean>: true = the SQLite write confirmed, false =
     // the durable write failed (fire-and-forget callers just ignore the return value)
     updateCategory: doUpdateCategory, // [w29 P2] body hoisted so the ACTION below can return the boolean
@@ -558,13 +589,7 @@ export default {
       }
       mark(id)
     },
-    reorder (state, idsInOrder) {
-      idsInOrder.forEach((id, idx) => {
-        const c = state.list.find(x => x.categoryId === id)
-        if (c) c.listSort = (idx + 1) * 100
-      })
-      persist(state.list)
-    },
+    reorder (state, idsInOrder) { doReorder(state, idsInOrder) },
     /** Set/unset project: memory + per-cat flag meta only (U7: the legacy whole-array blob is never
      *  written anymore EXCEPT the sanctioned U-5 unmark rewrite below; caller removes the flag first
      *  when a category is deleted) */
@@ -642,9 +667,16 @@ export default {
   },
   actions: {
     async add ({ commit }, payload) { commit('addCategory', payload); return true }, // reserved: api.addCategoryList
+    /** [W50 F1] awaited add channel (w29 P2 shape): the mutation body is hoisted above, so the
+     *  action can return persist()'s boolean — true = SQLite write confirmed, false = failed. */
+    async addCategory ({ state }, payload) { return doAddCategory(state, payload) },
     // [w29 P2] store.commit() discards the persist boolean (a FAILED SQLite write was toasted as
     // success); calls the hoisted body directly — coded errors reject unchanged.
     async updateCategory ({ state }, patch) { return doUpdateCategory(state, patch) },
+    /** [W57 F1] awaited reorder channel (w29 P2 / W50 addCategory shape): the mutation body is
+     *  hoisted above, so the action returns persist()'s boolean — true = SQLite write confirmed,
+     *  false = at least one listSort write failed (callers roll back the previous order + toast). */
+    async reorderCategories ({ state }, idsInOrder) { return doReorder(state, idsInOrder) },
     /** [D13 A3] awaited status write (mirrors ProjectView.setDeadline's R3 pattern): optimistic
      *  memory commit, then the meta put is AWAITED — on failure the in-memory status is rolled
      *  back to the previous value and the rejection propagates so the caller toasts an error
@@ -659,7 +691,16 @@ export default {
         throw e
       }
     },
-    /** Unified loading of project metadata: status + deadline + next milestone (views/sidebar read only via this getter) */
+    /** [W50 F1] confirmed-write channel for the project flag: commit the (still fire-and-forget)
+     *  setProject mutation for its optimistic flip + onFail revert, then AWAIT the SAME durable
+     *  write promise the mutation started. Callers (SnManageCategoriesModal.toggleProject /
+     *  ProjectView.removeFromProject) get a real rejection on a failed flag write instead of
+     *  racing a setTimeout(0) window the late IPC settle can never land inside. */
+    async setProject ({ commit }, { id, flag }) {
+      commit('setProject', { id, flag })
+      await (pendingProjectFlagWrites.get(id) || Promise.resolve(true))
+      return true
+    },
     async loadProjectMeta ({ state, commit }) {
       if (!state.projectIds.length || !window.todoAPI || !window.todoAPI.dbCall) return
       const patch = {}

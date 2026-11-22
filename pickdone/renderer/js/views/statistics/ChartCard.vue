@@ -23,7 +23,6 @@
     <!-- modelType 1/layoutId 0 -> chart-a (icon + content; without backColor, white background with dark text) -->
     <div v-else-if="kind==='a'" class="chart-a single"
          :style="{background:model.backColor||fallbackBg}">
-      <img v-if="model.imageUrl" class="chart-a__icon" :src="model.imageUrl">
       <div class="chart-a__content" :style="model.backColor?null:{color:fallbackText}">{{ model.content }}</div>
     </div>
 
@@ -62,6 +61,30 @@
  */
 import { chartCConfig, chartEConfig, chartFConfig, chartGConfig, isDarkTheme } from './chartConfigs.js'
 import { loadScript, VENDOR } from '../../utils/lazy-script.js'
+
+/**
+ * [W75-F1] Deep clone for Chart.js configs that keeps callback FUNCTIONS. A JSON round-trip
+ * silently dropped them (custom tooltip labels never ran). structuredClone handles function-free
+ * configs (chart-g) but THROWS DataCloneError on functions, so configs carrying callbacks
+ * (chart-c/e/f) fall through to a manual deep clone that passes functions through by reference —
+ * a Chart.js config is plain data + functions, no other exotic types involved.
+ */
+function deepCloneWithFunctions (value) {
+  if (typeof structuredClone === 'function') {
+    try { return structuredClone(value) } catch (e) { /* DataCloneError on functions: manual clone */ }
+  }
+  const clone = v => {
+    if (typeof v === 'function') return v
+    if (Array.isArray(v)) return v.map(clone)
+    if (v && typeof v === 'object') {
+      const out = {}
+      for (const k of Object.keys(v)) out[k] = clone(v[k])
+      return out
+    }
+    return v
+  }
+  return clone(value)
+}
 
 const ChartCard = {
   name: 'ChartCard',
@@ -153,6 +176,11 @@ const ChartCard = {
       // live Chart instance each 30s. When the config payload (data points + labels, which also
       // covers the locale-driven tt() copy) and the theme are unchanged and a chart is already
       // live, skip the destroy/new cycle entirely. nowTick semantics themselves are untouched.
+      // NOTE: the fingerprint is intentionally SHAPE-ONLY (JSON.stringify drops functions): the
+      // callback definitions in chartConfigs are static per chart kind, so two configs differing
+      // only in callback bodies never occur in practice. Data/label/locale changes (what tt()
+      // emits into strings) all still change the fingerprint. Do not "fix" this to include
+      // functions — that would force a chart rebuild on irrelevant callback identity changes.
       const fp = this.config ? JSON.stringify(this.config) + '|' + this.theme : ''
       if (this._chart && fp === this._lastChartFp) return
       this._lastChartFp = fp
@@ -170,7 +198,12 @@ const ChartCard = {
       this.chartFailed = false
       const el = this.$refs.canvas
       if (el) {
-        const cfg = JSON.parse(JSON.stringify(this.config))
+        // [W75-F1] deep clone that PRESERVES functions: JSON round-tripping silently stripped
+        // tooltip/legend callbacks, so custom label formatting (e.g. chart-f's percentage
+        // tooltip) never ran. structuredClone keeps functions by reference in Electron's
+        // renderer; the fallback covers non-structured-clone contexts (and clones plain data
+        // deeply while passing functions through, which is all Chart.js configs need).
+        const cfg = deepCloneWithFunctions(this.config)
         cfg.options = Object.assign({}, cfg.options, { responsive: true, maintainAspectRatio: false })
         // Chart growth animation: unified easing for bars/rings/lines (overriding a possible animation:false in older configs)
         cfg.options.animation = Object.assign({ duration: 700, easing: 'easeOutQuart' }, cfg.options.animation || {})

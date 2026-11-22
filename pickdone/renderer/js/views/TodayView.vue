@@ -29,7 +29,8 @@
                 </ul>
                 <template #reference>
                   <span class="dropdown-select__label" role="button" tabindex="0"
-                        :title="$t('todayT.filterLabel')" :aria-label="$t('todayT.filterLabel')" aria-haspopup="menu"
+                        :title="$t('todayT.filterLabel')" :aria-label="$t('todayT.filterLabel')"
+                        :aria-expanded="openDd === 'proj' ? 'true' : 'false'" aria-haspopup="listbox"
                         @keydown="onProjTriggerKey"><span class="pd-proj-cur">{{ projFilterLabel }}</span><i class="dd-caret">&#9662;</i></span>
                 </template>
               </el-popover>
@@ -109,12 +110,15 @@ export default {
   },
   methods: {
     /** Route query -> filter state. Accepts a project categoryId; unknown ids fall back to All and the
-     *  stale param is stripped from the URL. The byId fallback covers cold-start deep links, where category
-     *  rows are already in memory (synchronous state init) while the project flags still load asynchronously.
-     *  With the projects module off the filter is inert too (no dropdown to clear it otherwise). */
+     *  stale param is stripped from the URL. [W73 F1] the id must be a flagged PROJECT (projects.some) —
+     *  the former byId fallback also accepted plain categories, silently filtering the list by a
+     *  non-project category while projFilterLabel fell back to "All". The projects() watcher
+     *  re-validates once the async project flags finish loading, so cold-start deep links are
+     *  still covered. With the projects module off the filter is inert too (no dropdown to clear
+     *  it otherwise). */
     syncProjFromRoute (v) {
       const id = Number(v) || 0
-      const valid = !!(id && this.settings.showProjectsModule && (this.projects.some(p => p.categoryId === id) || this.$store.getters['category/byId'](id)))
+      const valid = !!(id && this.settings.showProjectsModule && this.projects.some(p => p.categoryId === id))
       const next = valid ? id : 0
       if (next !== this.projFilter) this.projFilter = next
       if (v != null && !valid) {
@@ -149,7 +153,7 @@ export default {
       if (document.querySelector('.qa-wrap')) { window.dispatchEvent(new CustomEvent('todo:focus-quickadd')); return }
       this.$router.push({ name: 'todo-list-today' }).then(() => {
         setTimeout(() => window.dispatchEvent(new CustomEvent('todo:focus-quickadd')), 120)
-      })
+      }).catch(() => {}) // [W51-F1] redundant navigation must not become an unhandled rejection (main.js:600 shape)
     },
   },
   watch: {
@@ -181,7 +185,10 @@ export default {
   },
   computed: {
     matrixTasks () {
-      return this.groups.flatMap(g => g.todos)
+      // W53 F1: the today-done / day-done groups must not feed the quadrant matrix — a completed
+      // row in it could be dragged or Ctrl+Alt+N moved, rewriting important/urgent/priority and
+      // bypassing the "completed tasks are immovable" contract (MatrixGrid's own guards back this up).
+      return this.groups.flatMap(g => g.todos).filter(t => !t.complete)
     },
     deckTasks () {
       // The card view buckets across its ±30d window (extendable to the selected day), so it needs

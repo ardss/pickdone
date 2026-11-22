@@ -13,21 +13,7 @@ const FOCUSABLE = 'input, textarea, select, button, [href], [tabindex]'
 export default {
   mounted () {
     this._dlgPrevFocus = document.activeElement
-    this._dlgKeyHandler = (e) => this.onKeydown(e)
-    // $el may be a text node (Vue3 multi-root/comment templates) — normalize to the nearest element before finding .modal
-    let el = this.$el
-    if (el && el.nodeType !== 1) el = el.parentElement
-    if (el && el.classList && el.classList.contains('modal')) this._dlgRoot = el
-    else this._dlgRoot = (el && el.querySelector && el.querySelector('.modal')) || (el && el.nodeType === 1 ? el : null)
-    if (this._dlgRoot) {
-      if (!this._dlgRoot.hasAttribute('tabindex')) this._dlgRoot.setAttribute('tabindex', '-1')
-      this._dlgRoot.addEventListener('keydown', this._dlgKeyHandler, true) // capture phase: earlier than inner enter handlers
-    }
-    this.$nextTick(() => {
-      const focusables = this.getFocusables()
-      if (focusables.length) focusables[0].focus()
-      else if (this._dlgRoot) this._dlgRoot.focus()
-    })
+    this.ensureDlgRoot()
   },
   beforeUnmount () {
     if (this._dlgRoot && this._dlgKeyHandler) {
@@ -39,6 +25,48 @@ export default {
     }
   },
   methods: {
+    /** [W44-F2] (Re-)resolve the dialog root and attach the keydown trap. Called once from
+     *  mounted and again whenever a v-if root is (re-)inserted later — e.g. TaskAccountModal is
+     *  permanently mounted with a `v-if` inner root, so at mount time $el is a comment node and
+     *  the one-shot mounted resolution could never find `.modal`, permanently disabling the
+     *  Tab trap and initial focus. Components with a static .modal root (FilterModal,
+     *  RepeatModal, ...) get the identical result whether this runs once or again, so existing
+     *  behavior is unchanged. Detaches any previous listener first to stay idempotent. */
+    ensureDlgRoot () {
+      if (this._dlgRoot && this._dlgKeyHandler) {
+        this._dlgRoot.removeEventListener('keydown', this._dlgKeyHandler, true)
+      }
+      if (!this._dlgKeyHandler) this._dlgKeyHandler = (e) => this.onKeydown(e)
+      // $el may be a text node (Vue3 multi-root/comment templates) — normalize to the nearest element before finding .modal
+      let el = this.$el
+      if (el && el.nodeType !== 1) el = el.parentElement
+      // [W45-F1] A clear dialog root is `.modal`, `[role="dialog"]`, a descendant of either, or
+      // the project's `.modal-container` wrapper (v-if modals render it as $el with the real
+      // dialog box inside). The old fallback ("no match -> treat the whole parent container as
+      // the root") hijacked the Tab trap + initial focus onto the permanently-mounted shell
+      // itself, stealing global focus at app startup (Onboarding, ContextMenuHost). With no
+      // clear root we set _dlgRoot = null instead: getFocusables() returns [] and Tab
+      // short-circuits — the mixin simply stays inert until a real dialog appears. Components
+      // whose parent v-if mounts a real modal (FilterModal, MilestoneEditModal,
+      // TaskAccountModal, ...) always resolve a root here, so they are unaffected.
+      const isDlgRoot = n => !!(n && n.nodeType === 1 && ((n.classList && (n.classList.contains('modal') || n.classList.contains('modal-container'))) || (n.getAttribute && n.getAttribute('role') === 'dialog')))
+      if (isDlgRoot(el)) this._dlgRoot = el
+      else this._dlgRoot = (el && el.querySelector && el.querySelector('.modal, [role="dialog"]')) || null
+      // [W45-F1] Refresh the focus-restore target on every (re)open, not just once at mounted:
+      // permanently-mounted modals (TaskAccountModal, Onboarding) re-run this on each open, and
+      // restoring to a snapshot taken at app startup would send focus to a stale element.
+      // For parent-v-if modals mounted == open, so the semantics are identical to before.
+      if (typeof document !== 'undefined' && document.activeElement) this._dlgPrevFocus = document.activeElement
+      if (this._dlgRoot) {
+        if (!this._dlgRoot.hasAttribute('tabindex')) this._dlgRoot.setAttribute('tabindex', '-1')
+        this._dlgRoot.addEventListener('keydown', this._dlgKeyHandler, true) // capture phase: earlier than inner enter handlers
+      }
+      this.$nextTick(() => {
+        const focusables = this.getFocusables()
+        if (focusables.length) focusables[0].focus()
+        else if (this._dlgRoot) this._dlgRoot.focus()
+      })
+    },
     /** All focusable elements inside the current dialog root (in DOM order).
      *  Visibility is determined via getComputedStyle — getClientRects behaves unreliably in JSDOM when layout is missing.
      *  The isJSDOM detection is a fallback for JSDOM 22+ where userAgent no longer contains the "jsdom" string:
@@ -69,7 +97,11 @@ export default {
         const t = e.target
         const inField = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)
         if (inField) return
-        if (typeof this.close === 'function') { e.preventDefault(); e.stopPropagation(); this.close() }
+        // [W44-F2] a guarded close (requestClose) wins over the bare close(): modals with a
+        // dirty-draft confirmation (TaskAccountModal) must not be bypassed by Escape. Modals
+        // without requestClose fall through to close()/onCancel/$emit exactly as before.
+        if (typeof this.requestClose === 'function') { e.preventDefault(); e.stopPropagation(); this.requestClose() }
+        else if (typeof this.close === 'function') { e.preventDefault(); e.stopPropagation(); this.close() }
         else if (typeof this.onCancel === 'function') { e.preventDefault(); e.stopPropagation(); this.onCancel() }
         else this.$emit('close')
         return

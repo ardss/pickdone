@@ -220,12 +220,16 @@ export default {
     this.loadBackupDirDisplay()
     this.loadDataDir()
     // Migration progress push — subscribed for the component lifetime; the disposer pattern
-    // matches onShortcutConflict/onReminderOpenTask in preload
-    this._disposeMigrateProgress = window.todoAPI.onMigrateProgress((p: any) => {
-      if (!p || typeof p !== 'object') return
-      this.migratePhase = p.phase || ''
-      if (p.phase === 'copy') { this.migrateDone = p.done || 0; this.migrateTotal = p.total || -1 }
-    })
+    // matches onShortcutConflict/onReminderOpenTask in preload.
+    // [W72-F1] guarded like sibling getDataLocationInfo: the todoAPI-less debug host crashed the
+    // Data tab on mount (bare deref of window.todoAPI.onMigrateProgress).
+    if (window.todoAPI && typeof window.todoAPI.onMigrateProgress === 'function') {
+      this._disposeMigrateProgress = window.todoAPI.onMigrateProgress((p: any) => {
+        if (!p || typeof p !== 'object') return
+        this.migratePhase = p.phase || ''
+        if (p.phase === 'copy') { this.migrateDone = p.done || 0; this.migrateTotal = p.total || -1 }
+      })
+    }
   },
   unmounted () {
     if (this._disposeMigrateProgress) this._disposeMigrateProgress()
@@ -415,7 +419,9 @@ export default {
         ])
         const r = await window.todoAPI.exportXlsx({ fileName: this.$t('statsH.SettingsModal.exportFileName', { ts: dayjs().format('YYYYMMDD_HHmmss') }), rows })
         if (!r.canceled && !r.error) this.$message.success(this.$t('statsE.SettingsModal.exportedPrefix') + r.filePath)
-        else if (r.error) this.$message.error(r.error)
+        // W60 F1: a main-process failure (e.g. `EPERM: operation not permitted, open 'C:\...'`) must
+        // adopt the same i18n-prefixed contract as the catch branch below, not a raw error string
+        else if (r.error) this.$message.error(this.$t('statsE.SettingsModal.exportFailedMsg') + r.error)
       } catch (e) {
         // Dirty subtask JSON / IPC failure must not escape as an unhandled rejection (same contract as importFromCsv)
         this.$message.error(this.$t('statsE.SettingsModal.exportFailedMsg') + (e && e.message ? e.message : String(e)))
@@ -607,7 +613,10 @@ export default {
         const rows = [...live.map(r => (r.repeatId && dangling.has(r.repeatId) ? { ...r, repeatId: null } : r)), ...purged]
         if (rows.length) await commitCommand('todo', 'putMany', rows)
         n = rows.length
-        if (dangling.size) failed.push('repeatIdDemoted x' + dangling.size)
+        // W55-F1: B5 repeatId demotion is BY DESIGN (dangling ids are nulled pre-put), not a
+        // restore failure — counting it into `failed` made every dump with a dangling repeatId
+        // toast "partial failure" in red. Report it on a neutral warn channel instead.
+        if (dangling.size) console.warn('[settings] evtRows: demoted ' + dangling.size + ' dangling repeatId(s) to manual (by design)')
       } catch (e) { console.error('[settings] evtRows restore failed:', e); failed.push('evtRows') }
       this.$store.dispatch('_rt/refreshFromDb')
       this.$store.dispatch('tomato/recordsReload').catch(e => console.error('[settings] evt tomato reload failed:', e))
@@ -732,8 +741,12 @@ export default {
         // purge used to be the only destructive op with NO rollback point.
         if (!(await this.$store.dispatch('todo/writeEventBackup', 'purge-seed'))) this.$message.warning(this.$t('statsE.SettingsModal.snapshotFailWarnMsg'))
         await window.todoAPI.purgeSeedTodos()
-        this.$store.dispatch('tomato/removeRecordsByIdPrefix', 'seed_')
-        this.$store.dispatch('_rt/refreshFromDb')
+        // W55-F1: both post-purge dispatches used to be bare fire-and-forget — a rejected
+        // tomato/removeRecordsByIdPrefix left stale seed_* records while the "cleared" success
+        // toast fired anyway. Await both (writeEventBackup/purgeAllRecycle caliber): a
+        // rejection now falls into the honest purgeFailedMsg catch instead of a fake success.
+        await this.$store.dispatch('tomato/removeRecordsByIdPrefix', 'seed_')
+        await this.$store.dispatch('_rt/refreshFromDb')
         this.$message.success(this.$t('statsE.SettingsModal.demoDataClearedMsg'))
       } catch (e) {
         // Element confirm rejects with the 'cancel'/'close' string on user cancel — only those mean "cancelled";

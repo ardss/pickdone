@@ -19,6 +19,9 @@
         </div>
         <div class="tomato__beads" :aria-label="$t('statsB.TomatoFloatPage.beadsAria')">
           <i v-for="k in beadsTotal" :key="k" :class="{done: k <= beadsDone}"></i>
+          <!-- [W72-F1] target > 12 with done >= 12 filled every bead = looked like goal reached;
+               numeric (i18n-free) overflow suffix keeps the uncapped count visible -->
+          <span v-if="beadsOverflow" class="tomato__beads-ov">{{ beadsOverflow }}</span>
         </div>
       </div>
 
@@ -199,6 +202,14 @@ export default {
     beadsTotal () {
       const target = (this.$store.state.settings && this.$store.state.settings.dailyTomatoTarget) || 8
       return Math.min(Math.max(Number(target) || 8, 1), 12)
+    },
+    /* [W72-F1] beads stay capped at 12 (layout), but the overflow must stay visible: a target > 12
+       with done >= 12 rendered a full row = "goal reached" while TomatoBar's counter is uncapped.
+       Numeric, glyph-free format so no i18n key is needed. */
+    beadsOverflow () {
+      const raw = this.st ? (this.st.todayTomatoCount || 0) : 0
+      const target = (this.$store.state.settings && this.$store.state.settings.dailyTomatoTarget) || 8
+      return (Number(target) > this.beadsTotal && raw >= this.beadsTotal) ? `${this.beadsTotal}+` : ''
     },
     attachName () { return (this.st && this.st.attachTodo) ? this.st.attachTodo.taskContent : '' },
     /* White noise sound list: first item = no playback (''), shared with the main window's settings.whiteNoiseAudio */
@@ -514,11 +525,6 @@ html[data-theme="dark"] .tf-menu__tick { color: var(--brand-bright, #35c2ae); }
 html[data-theme="dark"] .tf-menu__empty { color: rgba(232,237,241,.4); }
 html[data-theme="dark"] .tf-menu__bare { border-color: rgba(255,255,255,.16); color: rgba(232,237,241,.7); }
 html[data-theme="dark"] .tf-menu__bare:hover { border-color: var(--brand-bright, #35c2ae); color: #7fd0c7; }
-/* ⋮ 菜单内：白噪音选择区（音色 chips 实时切换，全局派发器即时生效） */
-.tf-menu__noise { padding-top: 6px; border-top: 1px solid rgba(120, 130, 140, .18); }
-.tf-menu__noise-label { font-size: 9px; color: var(--text-3, #9aa0a6); margin-bottom: 4px; }
-.tf-menu__noise .tf-menu__item { font-size: 10px; padding: 4px 8px; }
-.tf-menu__noise .tf-menu__item--on, .tf-menu__noise .tf-menu__item--on:hover { background: rgba(15, 157, 143, .12); }
 /* 放弃面板精简后 86px 原尺寸即可容纳：卡片不再生长（用户实测「空间够就不用变大」） */
 
 /* 浮窗角钮图标 · mask+currentColor（旧固定灰底图在深色卡面对比不足；mask 走形状 alpha、
@@ -629,8 +635,6 @@ html.widget-preview .tomato--expand-menu { width: 240px; height: 320px; }
 }
 /* 遮罩层已删（用户定稿只要卡片本身）：tf-abandon 即弹窗卡片，绝对居中。
    translate 属性负责居中位移，transform 只做过渡缩放，两者互不打架 */
-.tf-abandon__title { font-size: 11px; font-weight: 600; color: var(--text-1, #2b2f33); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tf-abandon__meta { flex-shrink: 0; font-size: 9px; color: var(--text-3, #9aa0a6); }
 .tf-abandon {
   position: absolute;
   inset: 0;
@@ -773,6 +777,8 @@ html[data-theme="dark"] .tomato__task-x { color: rgba(232,237,241,.5); }
 html[data-theme="dark"] .tomato__task-x:hover { background: rgba(255,255,255,.1); color: #e8edf1; }
 html[data-theme="dark"] .tomato__beads i { background: rgba(53,194,174,.22); }
 html[data-theme="dark"] .tomato__beads i.done { background: var(--brand-bright, #35c2ae); }
+/* [W72-F1] overflow suffix next to a full capped bead row ("12+") */
+.tomato__beads-ov { margin-left: 4px; font-size: 11px; opacity: .75; font-variant-numeric: tabular-nums; }
 /* Remote running focus chip (LAN sync announce, display-only) */
 .tomato__remote { font-size: 11px; color: var(--brand, #35c2ae); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 /* P2 (2026-09-19 UX review): dark-mode token follows the file's neighboring dark overrides

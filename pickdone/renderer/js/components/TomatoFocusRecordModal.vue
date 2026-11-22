@@ -222,8 +222,13 @@ export default {
         })
       }
       segs.sort((a, b) => a.uLeft - b.uLeft)
-      // At-a-glance summary: pomodoro count (one per 25 minutes, rounded up) + duration
-      const pomos = Math.ceil(totalMin / 25)
+      // At-a-glance summary: pomodoro count (one per the configured focus length, rounded up) + duration.
+      // [W57 F1] the denominator was a hard-coded 25 while the user's focus length lives in
+      // settings.tomatoTime (TomatoPanel/SettingsModal write it) — the same day's focus read as a
+      // different pomodoro count here vs the tomato panel. Fall back to 25 when the setting is
+      // absent/unusable (same `|| 25` caliber as TomatoPanel's `s.tomatoTime||25`).
+      const focusMin = Number(this.$store.state.settings && this.$store.state.settings.tomatoTime) || 25
+      const pomos = Math.ceil(totalMin / focusMin)
       const hours = Math.floor(totalMin / 60)
       const mins = Math.round(totalMin % 60)
       const durationText = hours ? this.$t('statsD.TomatoFocusRecord.hoursMinutes', { h: hours, m: mins }) : this.$t('statsD.TomatoFocusRecord.minutesOnly', { m: mins })
@@ -292,15 +297,17 @@ export default {
         this.$message.error(this.$t('statsD.TomatoFocusRecord.invalidStartTime'))
         return
       }
-      // [fix 2026-10-09] a backfilled record for TODAY may not end in the future (DayRail's guard
-      // already enforces this for its own path): the whole interval (start + focus) must be in
-      // the past, otherwise the ledger books focus time that has not happened yet
+      // [fix 2026-10-09] a backfilled record may not end in the future (DayRail's guard
+      // already enforces this for its own path; TaskAccountModal.draftEndsInFuture is the
+      // sibling guard): the whole interval (start + focus) must be in the past, otherwise
+      // the ledger books focus time that has not happened yet.
+      // [w56 F1] the guard is UNCONDITIONAL now — the old sameDay gate only blocked "today
+      // reaching into the future", so a start on ANY future day slipped straight through and
+      // inflated the stats. end > now is rejected regardless of which day the start is on.
       {
         const f = this.addForm
         const end = f.startTs + f.focusTime * 60000
-        const now = Date.now()
-        const sameDay = dayjs(f.startTs).format(FMT.date) === dayjs().format(FMT.date)
-        if (sameDay && end > now) {
+        if (end > Date.now()) {
           this.$message.error(this.$t('statsD.TomatoFocusRecord.invalidStartTime'))
           return
         }
@@ -403,12 +410,7 @@ html[data-theme="dark"] .tomato-record--open { background: #2a3038; }
 .tomato-record__task { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tomato-record__task--free { color: var(--text-3, #909399); }
 .tomato-record__range { flex-shrink: 0; font-variant-numeric: tabular-nums; font-size: var(--fs-sm); color: var(--text-3, #909399); }
-.tomato-record__title__text { display: flex; align-items: center; }
-.tomato-record__title__text__icon { display: block; flex-shrink: 0; width: 14px; height: 14px; margin-left: 10px; background: url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22><circle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%23ccc%22/></svg>') no-repeat 50%/100% 100%; }
-.tomato-record__date { width: 100px; flex-shrink: 0; }
 .tomato-record__title__interval { flex-shrink: 0; margin-left: 15px; }
-.tomato-record__description { display: flex; align-items: center; margin-top: 10px; }
-.tomato-record__description__icon { display: flex; flex-shrink: 0; width: 14px; height: 14px; margin-right: 10px; background: url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22><circle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%23ccc%22/></svg>') no-repeat 50%/100% 100%; }
 /* [F3-UX] was hardcoded #666 with no dark override -> near-unreadable in dark mode; now token-driven */
 .tomato-record__description__text { display: -webkit-box; overflow: hidden; color: var(--text-2); font-size: var(--fs-base); line-height: 20px; text-overflow: ellipsis; word-break: break-all; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
 /* 添加记录表单行 */
@@ -463,7 +465,6 @@ html[data-theme="dark"] .tomato-record--open { background: #2a3038; }
   align-items: center;
   justify-content: center;
 }
-.modal-tablecloth--top { align-items: flex-start; }
 .modal-tablecloth--body { left: 0; right: 0; top: 0; bottom: 0; }
 /* —— 设置中心：全屏式改为居中无边框卡片弹窗。
       顶边从 25px 开始避开窗口标题栏（蓝色区域），卡片圆角+投影与内容脱钩 —— */

@@ -541,7 +541,11 @@ export default {
         // patch; it carries no date fields, so chip re-homing is a no-op).
         await this.$store.dispatch('todo/restoreFromRecycle', {
           taskId: this.e.taskId,
-          repeatId: this.e.repeatId,
+          // [w56 F1] same 'null'-sentinel guard as RecycleBinView's restore (w36 F1): the legacy
+          // 'null' string repeatId is truthy and hit the store's bare-truthy twin pre-check
+          // (REPEAT_TWIN_EXISTS), cancelling the restore of plain tasks. Single judgment source:
+          // utils/confirm.js isRepeatTask.
+          repeatId: isRepeatTask(this.e) ? this.e.repeatId : undefined,
           dayPatch: all
         })
       } catch (e) {
@@ -616,10 +620,17 @@ export default {
       // (fires on every close path, after the hover-aware timer), guarded by an undone flag and the
       // existing store-row url re-check.
       let undone = false
+      // [w56 F1] capture the OWNER task at delete time: the undo closure fires up to 5s later.
+      // If the panel switched to another task in between, an unguarded undo spliced task A's
+      // attachment object into task B's list (indexOf misses -> appended at the end) and
+      // queueSave persisted it onto B's row — same cross-task corruption class as the w28
+      // attachments ownerTaskId contract / EpReminders sameTask guard.
+      const ownerTaskId = this.e && this.e.taskId
+      const sameTask = () => !!(this.e && this.e.taskId) && this.e.taskId === ownerTaskId
       const deleteFromDisk = () => {
         if (undone || !item.url) return
         // Data-safety guard: re-check the latest task row in the store before touching the disk. If the JSON update never landed (save failed / panel unmounted mid-write), the row still references the url — deleting the file then would corrupt the task's attachments. [w16 P2 fix] the recycleList counts too: with the undo toast pending, the task can be whole-deleted into the bin — there the todoList lookup misses, the guard passed, and the physical file was deleted anyway (a later bin restore revived a row whose attachment 404'd).
-        const row = this.$store.state.todo.todoList.concat(this.$store.state.todo.recycleList).find(t => t.taskId === (this.e && this.e.taskId))
+        const row = this.$store.state.todo.todoList.concat(this.$store.state.todo.recycleList).find(t => t.taskId === ownerTaskId)
         if (attachmentUrlPresent(row, item.url)) return
         // .catch: delete-file now surfaces structured errors instead of swallowing them (2026-09-11); this call is a fire-and-forget sweep — a failure must not become an unhandled rejection.
         // [maint-0925 D] the old catch(() => {}) discarded the structured error entirely: log it via the
@@ -632,12 +643,17 @@ export default {
       // would leak forever. Fall back to the old fixed-delay deletion (same store-row guard).
       if (!removeWithUndo(this,
         () => {
+          if (!sameTask()) return // [w56 F1] task switched mid-window: dropping is correct — the removal already lives on the owner's row
           const at = this[arrName].indexOf(item) // P2: indexOf — a captured idx goes stale when an earlier row is removed first (out-of-order undos)
           this[arrName].splice(at < 0 ? this[arrName].length : at, 1)
           this.markDirty(arrName === 'imgList' ? 'imgs' : 'files')
           this.queueSave({})
         },
         () => {
+          // [w56 F1] task switched mid-window: do NOT splice the old task's attachment into the
+          // new task's list (it landed at the end and was persisted by queueSave) — abandon and
+          // tell the user why.
+          if (!sameTask()) { this.$message.warning(this.$t('statsJ.EditPanel.undoStaleTaskMsg')); return }
           undone = true
           const at = this[arrName].indexOf(item)
           this[arrName].splice(at < 0 ? this[arrName].length : at, 0, item)

@@ -284,12 +284,17 @@ export default {
       const now = new Date()
       const { startMin, dur } = this.manualDraft(now.getHours(), now.getMinutes())
       this.editingId = null
-      this.draft = { create: true, startMin, dur, rest: 5, abandoned: false }
+      // [W44-F2] anchor the draft to the day it was OPENED: the save path and the overlap guard
+      // below must not re-read dayjs() at save time — a draft opened at 23:45 and saved at 00:05
+      // would otherwise land on the next day and be rejected by the future-booking guard.
+      // Same anchor-day contract as the edit channel (d21-A4: the DB derives dateKey from
+      // endTime; startMin here is minutes-of-day of the draft's anchor day).
+      this.draft = { create: true, day0: dayjs().startOf('day').valueOf(), startMin, dur, rest: 5, abandoned: false }
     },
     saveCreate () {
       const d = this.draft
       if (!d || !d.create) return
-      const startTs = dayjs().startOf('day').valueOf() + d.startMin * 60000
+      const startTs = d.day0 + d.startMin * 60000
       // [d21-A4] dateKey must derive from endTime, not startTs: the DB layer unconditionally
       // re-derives dateKey from endTime (see taskMenu.js's backfill), so a record straddling
       // midnight (endTime past 00:00) landed on the PREVIOUS day here and diverged from the DB.
@@ -302,7 +307,9 @@ export default {
       }
       // [w7] same overlap guard as the edit channel: a manual backfill may not stack onto an
       // existing same-day record of this task. Keep the form open for correction.
-      const today0 = dayjs().startOf('day').valueOf()
+      // [W44-F2] today0 is the DRAFT's anchor day (fixed at openAdd), not a freshly-read today —
+      // a draft opened 23:45 and saved 00:05 must overlap-check against the day it was seeded on.
+      const today0 = d.day0
       if (this.overlapsExisting(d, today0, null)) {
         this.$message.error(this.$t('statsE.w7.accountTimeOverlap'))
         return
@@ -320,6 +327,13 @@ export default {
     },
     minToDate (m) { const d = new Date(); d.setHours(0, 0, 0, 0); d.setMinutes(Math.max(0, Math.min(1439, Math.round(m)))); return d },
     dateToMin (d) { if (!(d instanceof Date)) return 0; return d.getHours() * 60 + d.getMinutes() }
+  },
+  // [W44-F2] this modal is permanently mounted (layout.vue) with a v-if inner root: at mount
+  // time $el is a comment node, so the a11y mixin's mounted-time root resolution finds nothing.
+  // Each open (taskId becoming truthy) re-resolves the dialog root once the DOM exists —
+  // restores the Tab focus trap and initial focus without changing the shared mixin's semantics.
+  watch: {
+    taskId (v) { if (v) this.$nextTick(() => this.ensureDlgRoot()) }
   },
   mounted () { injectStyle() },
 

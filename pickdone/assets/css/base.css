@@ -1215,7 +1215,7 @@ blockquote { border-left: 3px solid var(--brand); padding-left: 12px; color: var
 
 
 
-.img-preview-mask { position: fixed; inset: 0; background: rgba(0,0,0,.65); display: flex; align-items: center; justify-content: center; z-index: var(--z-notify); }
+.img-preview-mask { position: fixed; inset: 0; background: rgba(0,0,0,.65); display: flex; align-items: center; justify-content: center; z-index: var(--z-overlay); } /* [W69-F1] --z-notify -> --z-overlay: fullscreen aria-modal mask must sit above notifications per the overlay-tier contract */
 
 
 
@@ -1500,7 +1500,6 @@ img { -webkit-user-drag: none; }
     font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
   }
   #xs-print-root h1 { font-size: 20px; margin: 0 0 4px; }
-  #xs-print-root .eve-print-meta { font-size: var(--fs-sm); color: #888; margin: 0 0 12px; }
   #xs-print-root h2 { font-size: var(--fs-lg); margin: 14px 0 6px; padding-bottom: 4px; border-bottom: 1px solid #ddd; }
   #xs-print-root ul { list-style: none; margin: 0; padding: 0; }
   #xs-print-root li { padding: 4px 0; font-size: var(--fs-md); display: flex; align-items: baseline; gap: 8px; }
@@ -2005,7 +2004,7 @@ img { -webkit-user-drag: none; }
 .empty__text{margin-top:12px;color:var(--text-3); /* text-dim #9b9b9b 白底2.8:1(axe serious) */font-weight:400;font-size: var(--fs-md);line-height:18px}
 /* ---- F2. 回收站条目（原 RecycleBinItem scoped，限定于 .todo-list 下）---- */
 .todo-list .todo-box-list-item{position:relative;border-bottom:1px solid var(--line);background-color:var(--panel, #fff);padding:20px 26px;transition:all .3s cubic-bezier(.23,1,.32,1);box-sizing:border-box;display:flex;gap:15px}
-.todo-list .todo-box-list-item__append,.todo-list .todo-box-list-item__prepend{flex-shrink:0}
+.todo-list .todo-box-list-item__prepend{flex-shrink:0}
 .todo-list .todo-box-list-item__container{flex:1}
 .todo-list .todo-box-list-item__content{display:-webkit-box;overflow:hidden;color:var(--text-1);font-weight:400;font-size: var(--fs-base);line-height:20px;white-space:pre-line;text-overflow:ellipsis;overflow-wrap:break-word;-webkit-line-clamp:2;-webkit-box-orient:vertical;margin-bottom:12px}
 .todo-list .todo-box-list-item__workload{position:absolute;top:8px;left:0;bottom:8px;background-color:transparent;width:3px}
@@ -2014,9 +2013,6 @@ img { -webkit-user-drag: none; }
 .todo-list .todo-box-list-item__tools{display:flex;gap:15px}
 .todo-list .todo-box-list-item:hover{background-color:var(--hover-bg)}
 .todo-list .todo-box-list-item:active{background-color:var(--active-bg)}
-.todo-list .todo-box-list-item--is-drop{pointer-events:none}
-.todo-list .todo-box-list-item--is-drop:active,.todo-list .todo-box-list-item--is-drop:hover{background-color:var(--hover-bg)}
-.todo-list .todo-box-list-item--is-drag{background-color:var(--active-bg)}
 .todo-list .todo-box-list-item--selected,.todo-list .todo-box-list-item--selected:hover{background-color:#f5fafb}
 /* F2 补充（原 bd75649e 作用域，此前抽取遗漏）：日期后缀 12px 灰字 + 药丸操作组 */
 .todo-list .datetime{color:var(--text-dim);font-weight:400;font-size: var(--fs-sm);line-height:30px;white-space:nowrap}

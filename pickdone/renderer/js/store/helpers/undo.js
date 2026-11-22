@@ -22,6 +22,7 @@
  *     restores peer rows, and LWW on the peer arbitrates genuine edit conflicts.
  */
 import { planSnapshotRowSync, enqueueChipSync, fmtChipDay, snapshotForDelete, restoreSnapshot, clearTaskChips, moveTaskChips } from './planChips.js'
+import { parsePredecessors } from '../../utils/core.js'
 
 
 export const HISTORY_LIMIT = 50 // undo stack cap (entries)
@@ -260,6 +261,22 @@ export async function persistSnapshotDiffCore ({ commit }, { from, to, allowDele
       // UI flag at snapshot replay, otherwise a delete row inside a snapshot re-writes it back into
       // memory AND the durable store — the dirty field spreads forever via undo snapshots/sync.
       const clean = { ...row, status: 'update' }; delete clean.deleting
+      // [W71-F1] dangling-predecessor strip on undo-across-purge: the purge path strips purged ids
+      // from survivors (stripPurgedPredecessors, F2 invariant), but the PRE-purge snapshot this
+      // replay restores from still carries those ids in every survivor's predecessors. The row id
+      // guard above only skips the purged rows themselves; surviving rows written back verbatim
+      // would re-introduce dangling edges, get re-stamped and sync the stale references out to
+      // peers. With the durable-existence read already in hand, strip every predecessor id the
+      // durable store no longer knows — same resolution as stripPurgedPredecessors, without the
+      // extra updateTodoFields round-trip. A failed read (durableIds === null) keeps rows verbatim
+      // (the guard can never drop edges based on missing data).
+      if (durableIds && row.predecessors) {
+        try {
+          const preds = parsePredecessors(row.predecessors)
+          const kept = preds.filter(p => durableIds.has(p))
+          if (kept.length !== preds.length) clean.predecessors = kept
+        } catch { /* unparseable predecessors stay verbatim (parse errors never block a restore) */ }
+      }
       // [W8 fix] restore-wins re-stamp: the snapshot row still carries the updateTime of the state
       // being restored TO (i.e. the PRE-edit stamp). Writing it verbatim let a LAN peer's newer
       // LWW round (whose stamp postdates the snapshot) immediately roll the undo back. Re-stamp

@@ -1,5 +1,7 @@
 import { collectCascadeIds } from '../../store/category.js'
 import { showUndoToast } from '../../utils/undoToast.js'
+// [W50 F1] shared undo-link contract (confirm.js: "One helper, all call sites")
+import { undoLink } from '../../utils/confirm.js'
 
 /** D6 (2026-09-21) F4+F5 rework of category delete — ONE shared exit for the sidebar rows and the
  *  manage-categories modal (the modal used to carry a verbatim copy that drifted):
@@ -72,9 +74,12 @@ export async function deleteCategoryWithUndo (ctx, c) {
   })
   const h = window.Vue && window.Vue.h
   if (h && window.Vue) {
+    // [W50 F1] the bare styled <a> bypassed the shared undoLink contract (confirm.js: "One
+    // helper, all call sites") and was keyboard-dead — no role/tabindex/keydown within the 5s
+    // undo window. Same shared helper as deleteWithUndo / removeWithUndo / the tag modal.
     showUndoToast(ctx.$message.bind(ctx), [
       summary + '　',
-      h('a', { style: { color: 'var(--brand)', cursor: 'pointer' }, onClick: undo }, ctx.$t('statsJ.Confirm.undo'))
+      undoLink(h, ctx.$t('statsJ.Confirm.undo'), undo)
     ])
   }
   return true

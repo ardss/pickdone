@@ -347,6 +347,10 @@ export default {
         if (id) t = this.taskById.get(id)
       }
       if (!t) return
+      // [W73 F1] "completed tasks are immovable" — same W54 F1 / W53 F1 contract as DayDeck.onDrop
+      // and the list-row drag guard: the row can flip complete mid-drag, and a done row must not
+      // be reschedulable by dropping it into a time-block cell.
+      if (t.complete) return
       const ts = dayTs + hour * 3600000
       // [R4] reminder re-anchoring rides the shared crossDayMovePatch invariant (same root fix as
       // TodoItem drag / DayDeck drop / TodoBoxView batch-today): a reminder anchored to the old day
@@ -528,6 +532,15 @@ export default {
     })
   },
   watch: {
+    // [w46 F1 P3] grid language froze at build time: buildCalendarOptions evaluates getLocale()
+    // once, so a SettingsModal language switch left the FullCalendar headers/weekday cells in
+    // the OLD language until the view was left and re-entered. Rebuild the instance in place,
+    // keeping the user's current month (cursorTs is maintained by datesSet). The timeblock view
+    // needs no rebuild — its weekday labels run through reactive $t (tbDays computed).
+    '$i18n.locale' () {
+      if (this.view === 'timeblock' || !this.cal) return
+      this.$nextTick(() => this.renderCalendar(+this.cursorTs || undefined))
+    },
     fcEvents: {
       deep: false,
       handler (v) {
@@ -588,15 +601,13 @@ export default {
 .cal-fc.fc .fc-daygrid-more-link,
 .cal-fc.fc .fc-more-link { color: var(--text-2); font-size: var(--fs-xs); font-weight: 500; padding: 0 4px; }
 .cal-fc.fc .fc-daygrid-more-link:hover { color: var(--brand-text, #0a6f62); background: var(--gray-bg, #f5f7f7); border-radius: var(--radius-sm); }
-/* 浮层内已完成项弱化(浮层始终全量,含被折叠的) */
-.cal-more-pop__item.todo-pop-done { opacity: .55; }
 .cal-fc.fc .fc-daygrid-day-number .todo-daycell b { font-weight: 500; }
 /* 显示已完成=容器开关:不挂 show-done 时已完成事件直接 display:none(数据常驻,防 FC 重排抖动) */
 .cal-fc.fc:not(.show-done) .fc-event.todo-done-strike { display: none; }
 /* 未完成淡化改容器级:settings 开关不再重建 events(防 FC 重排抖动,同 blur) */
 .cal-fc.fc.dim .fc-event:not(.todo-done-strike) { filter: grayscale(1); opacity: .45; }
 /* 模糊日程:容器级滤镜(开关不再触发 FC 重排,见 CalendarView events classNames 注释) */
-.cal-fc.blur .fc-event, .cal-tb.blur .fc-event, .cal-tb.blur .tl-seg, .todo-privacy { filter: blur(3px); }
+.cal-fc.blur .fc-event, .cal-tb.blur .fc-event, .cal-tb.blur .tl-seg { filter: blur(3px); }
 /* 事件标题超长时省略号截断，不溢出格子；单格放不下由 dayMaxEvents 折叠进 +N more */
 .cal-fc.fc .fc-event-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-fc.fc .fc-daygrid-event { max-width: 100%; }
@@ -674,14 +685,10 @@ html[data-theme="dark"] .day-expand-btn { color: var(--text-3, #8a919c); }
 html[data-theme="dark"] .day-expand-btn:hover { background: var(--gray-bg, #22262e); color: var(--brand-text, var(--brand-bright, #35c2ae)); }
 /* 实现页容器（本应用布局壳）：占满内容区，顶栏为 page__top 等价物 */
 .cal-page{position:relative;padding:0;height:100%;display:flex;flex-direction:column}
-.cal-topbar{display:flex;align-items:center;gap:var(--space-2);padding:8px 12px;flex-shrink:0}
-.cal-scrollgrid{flex:1;display:flex;flex-direction:column;min-height:0;border:1px solid #ddd;border:1px solid var(--fc-border-color)}
 .fc-col-header-cell{border-right:1px solid var(--fc-border-color);text-align:center;background:var(--fc-page-bg-color)}
 .fc-col-header-cell:last-child{border-right:none}
 .fc-col-header-cell-cushion{display:inline-block;padding:2px 4px;text-decoration:none}
 .fc-daygrid-body{flex:1;display:flex;flex-direction:column;min-height:0}
-.cal-week-row{flex:1;display:grid;grid-template-columns:repeat(7,1fr);min-height:80px;border-bottom:1px solid var(--fc-border-color)}
-.cal-week-row:last-child{border-bottom:none}
 .fc-daygrid-day{position:relative;border-right:1px solid var(--fc-border-color);cursor:pointer}
 .fc-daygrid-day:last-child{border-right:none}
 .fc-day-today{background-color:rgba(255,220,40,.15);background-color:var(--fc-today-bg-color,rgba(255,220,40,.15))}
@@ -769,15 +776,4 @@ html[data-theme="dark"] .day-expand-btn:hover { background: var(--gray-bg, #2226
 .chk:hover { color: var(--brand, #0c8172); }
 .chk input[type="checkbox"] { accent-color: var(--brand, #0c8172); width: 13px; height: 13px; margin: 0; cursor: pointer; }
 .hr { height: 1px; background-color: var(--line); margin: var(--space-2) 0; border: none; }
-/* 限定到番茄钟控制区：裸 .btn 会波及回收站/待办箱的工具按钮 */
-.tomato__control .btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 5px;
-  font-size: 16px;
-  cursor: pointer;
-  background: none;
-  border: none;
-}
 </style>

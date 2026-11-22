@@ -140,7 +140,13 @@ const fetched = new Set()
 let fetchInflight = new Map()
 let cacheEpoch = 0
 const epochOf = new Map()
-export function invalidateEstimateCache () { fetched.clear(); fetchInflight = new Map(); epochOf.clear(); cacheEpoch++ }
+// [W43-F1 fix4] user-write epoch: setEstimate is the local authority — a user write that happens
+// AFTER a cold fetch was launched must not be overwritten by the fetch's (stale) DB read.
+// fetchStartSeq records the write sequence at fetch-registration time; flushCold drops any
+// fetched value for an id whose write sequence has moved past that snapshot.
+let writeSeq = 0
+const fetchStartSeq = new Map()
+export function invalidateEstimateCache () { fetched.clear(); fetchInflight = new Map(); epochOf.clear(); fetchStartSeq.clear(); cacheEpoch++ }
 
 // ---- microtask-batched cold-id queue ----
 let pendingCold = new Map() // taskId -> resolve fn
@@ -167,6 +173,14 @@ async function flushCold () {
     epochOf.set(id, cacheEpoch)
     try {
       const raw = values ? values[i] : null
+      // [W43-F1 fix4] the user wrote this id while the IPC roundtrip was in flight — the local
+      // write is authoritative (setEstimate already persisted it); the just-returned fetch value
+      // is stale relative to that write, so drop it instead of clobbering the user's edit.
+      if ((fetchStartSeq.get(id) ?? 0) < writeSeq) {
+        const resolveEarly = batch.get(id)
+        if (resolveEarly) resolveEarly()
+        continue
+      }
       if (raw !== null && raw !== undefined && raw !== '') {
         const n = Number(raw)
         if (Number.isFinite(n)) {
@@ -203,6 +217,7 @@ export function ensureEstimate (taskId) {
   if (state[taskId] !== undefined && epochOf.get(taskId) === cacheEpoch) { fetched.add(taskId); return }
   if (fetchInflight.has(taskId)) return fetchInflight.get(taskId)
   const p = queueColdFetch(taskId)
+  fetchStartSeq.set(taskId, writeSeq) // [W43-F1 fix4] snapshot the user-write epoch at fetch launch
   fetchInflight.set(taskId, p)
   p.finally(() => fetchInflight.delete(taskId))
   return p
@@ -279,6 +294,7 @@ function trimToCapacity () {
 
 export function setEstimate (taskId, n) {
   if (!taskId) return
+  writeSeq++ // [W43-F1 fix4] a user write invalidates any in-flight fetch's stale value for this id
   n = Math.max(MIN, Math.min(MAX, Math.round(n || 0)))
   if (n > 0) state[taskId] = n
   else delete state[taskId]

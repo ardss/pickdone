@@ -288,7 +288,16 @@ export default {
     // revives it via the targeted habits/reviveHabit / habits/reviveMoment mutations, which
     // splice just that entry back and clear its tombstone; everything else in state is untouched.
     delHabitWithUndo (h) {
-      const snap = { habit: { ...h, records: { ...(h.records || {}) } }, savedAt: Date.now() }
+      // [W38-F1] the snapshot must carry recordsAt / uncheckedAt too: without them a revived habit
+      // loses its per-day check-in stamps and un-check tombstones, and filterUncheckedDays
+      // (store/habits.js) then treats every historical check-in as tombstone-covered and silently
+      // deletes it on the next merge pass.
+      const snap = { habit: {
+        ...h,
+        records: { ...(h.records || {}) },
+        recordsAt: { ...(h.recordsAt || {}) },
+        uncheckedAt: { ...(h.uncheckedAt || {}) }
+      }, savedAt: Date.now() }
       this.$store.commit('habits/delHabit', h.id)
       this.undoToastFor(this.$t('statsB.HabitView.deletedToast', { n: h.name }),
         { mutation: 'habits/reviveHabit', payload: { habit: snap.habit } })

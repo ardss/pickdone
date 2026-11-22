@@ -2,7 +2,7 @@ import { tt } from './core.js'
 import { flyPaperPlane } from './paperPlane.js'
 import { showUndoToast } from './undoToast.js'
 import { removeRenewedInstance } from './repeatUndo.js'
-import { isRepeatTask } from './confirm.js'
+import { isRepeatTask, undoLink } from './confirm.js'
 import { safeUpsert } from '../store/helpers/todoPendingUpserts.js'
 import { snapshotForDelete } from '../store/helpers/planChips.js'
 /**
@@ -90,19 +90,25 @@ export function toggleCompleteWithUndo ({ store, message, todo, announce, fromEl
         // [uiux-2026-10-01 J2 P3] The undo is the feedback moment this toast exists for: leaving the
         // stale "已完成：… 撤销" toast on screen read as if the click never registered (and invited a
         // second click on a dead control). Close the undo toast and confirm the revert with the
-        // mirrored announce copy — same visible-confirmation contract as moveWithUndo's closeAll.
+        // mirrored announce copy.
         const doneText = tt('statsA.core.' + (wasComplete ? 'doneAnnounce' : 'undoneAnnounce'), { c: content || tt('statsJ.TodoItem.untitled') })
-        try { message.closeAll() } catch { /* mock or already closed */ }
+        // [W53 F1] close only OUR toast (confirm.js F2 contract): a blanket closeAll also killed any
+        // concurrent undo toast still inside its own 5s window. showUndoToast returns the
+        // message handle (captured below); the undo link closes exactly its own.
+        try { if (undoMsg && typeof undoMsg.close === 'function') undoMsg.close() } catch { /* mock or already closed */ }
         message({ type: 'success', message: doneText, duration: 2000 })
       }, (e) => {
         try { console.error('[completeAction] undo failed:', e) } catch { /* console may be gone */ }
         try { message({ type: 'error', message: tt('statsH.main.actionFailedMsg') + ((e && e.message) || ''), duration: 3000 }) } catch { /* toast must not throw */ }
       }).finally(() => { undoInFlight = false })
     }
-    showUndoToast(message, [
+    const undoMsg = showUndoToast(message, [
       tt('statsA.core.' + (wasComplete ? 'undoneAnnounce' : 'doneAnnounce'), { c: content || tt('statsJ.TodoItem.untitled') }) + '　',
       // The action word is uniformly "Undo" across the whole chain, no direction variants ("Re-complete" reads awkwardly, finalized by users)
-      window.Vue.h('a', { style: { color: 'var(--brand)', cursor: 'pointer' }, onClick: undo }, tt('statsA.core.undo'))
+      // [W45-F1] Use the shared undoLink helper (role/tabindex/Enter+Space keydown): the previous
+      // bare styled <a> was unreachable by keyboard, bypassing the undoLink contract that its
+      // comment claims covers "all call sites".
+      undoLink(window.Vue.h, tt('statsA.core.undo'), undo)
     ])
   }
   return p

@@ -233,7 +233,18 @@ export default {
         // edit panel's repeat row on the very task the rule was created from still reads
         // "设置重复" with no 规则/删除 entry point, and toggleComplete's auto-renew never fires
         // for the anchor day.
-        await this.$store.dispatch('todo/updateTodoFields', { taskId: tpl.taskId, patch: { repeatId } })
+        // [W52 F1] the anchor pre-write is NOT instance generation: a throw here used to fall
+        // into the outer catch, which reported a FABRICATED instance count ("0 made / N all
+        // failed") although zero instances were attempted. Guard it locally: report the pre-
+        // write failure honestly and stop before the loop.
+        try {
+          await this.$store.dispatch('todo/updateTodoFields', { taskId: tpl.taskId, patch: { repeatId } })
+        } catch (e) {
+          console.error('[repeat] anchor pre-write failed:', e)
+          this.$store.commit('ui/askRepeatEdit', null)
+          try { this.$message.error(this.$t('statsD.RepeatModal.ruleSaveFailed') + this.$t('statsH.main.actionFailedMsg')) } catch (err) { /* toast is best-effort */ }
+          return // finally resets generating
+        }
         // Authority = meta (same source as CLI; the 5175 shim implements meta too); the historical LS fallback was removed (2026-09-03 redundancy cleanup)
         // D6-F7: a failed rule save no longer fires its own toast mid-flow — it is folded into the
         // single summary toast below (with the renewal-disabled consequence spelled out)

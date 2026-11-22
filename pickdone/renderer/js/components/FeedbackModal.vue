@@ -101,13 +101,24 @@ export default {
   methods: {
     close () { this.$store.commit('ui/closeFeedback') },
     // D14-A11: Arrow Left/Right/Up/Down roving across the type radios (radio-group contract)
+    // [W57 F1] the roving tabindex moves with the selection (:tabindex="type===t.key ? 0 : -1"),
+    // so changing only the selection left DOM focus on the OLD button (tabindex=-1): screen
+    // readers kept announcing the previous radio and the next Tab resumed from the wrong spot.
+    // Focus now moves to the newly selected button in the same handler (roleButtonKey
+    // roleRadioActivate caliber: focus+select move together; focusing a tabindex=-1 element is
+    // valid and does not need the DOM patch to land first).
     onTypeKeydown (e) {
       const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']
       if (!keys.includes(e.key)) return
       e.preventDefault()
       const i = this.types.findIndex(t => t.key === this.type)
       const delta = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 1
-      this.type = this.types[(i + delta + this.types.length) % this.types.length].key
+      const ni = (i + delta + this.types.length) % this.types.length
+      this.type = this.types[ni].key
+      const group = e.currentTarget // @keydown is bound on the role=radiogroup container itself
+      const radios = group && typeof group.querySelectorAll === 'function' ? group.querySelectorAll('[role="radio"]') : []
+      const el = radios && radios[ni]
+      if (el && typeof el.focus === 'function') el.focus()
     },
     async submit () {
       if (!this.desc.trim()) { this.$message.warning(this.$t('feedback.needDesc')); return }

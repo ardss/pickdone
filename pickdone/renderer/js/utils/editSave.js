@@ -226,9 +226,22 @@ export function createSaveQueue (store, opts) {
     return Promise.all(outs)
   }
 
+  /** [W43-F1 fix1] "adopt remote" path: the user explicitly chose the peer copy (refreshFromStore),
+   *  so any unsaved local patch inside the 350ms debounce window must be DISCARDED, not flushed —
+   *  a flush would write the stale local patch over the remote row the user just asked to adopt
+   *  (stale-patch LWW overwrite of the peer edit). Drops the pending debounce map, the debounce
+   *  timer and the dirty flags wholesale. */
+  const discardPending = () => {
+    clearTimeout(timer)
+    timer = null
+    pending = {}
+    dirty = {}
+  }
+
   return {
     queueSave,
     flushSave,
+    discardPending,
     markDirty,
     /** Drain only `keysFilter` flags, returning their patch fragments (other flags stay dirty). */
     takeDirty: (keysFilter) => drain(keysFilter).patch,

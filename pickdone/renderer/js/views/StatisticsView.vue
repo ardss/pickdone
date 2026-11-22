@@ -12,8 +12,10 @@
             <!-- [W8] tablist arrow gesture: Left/Right switch views -->
             <div class="stat-view-tabs" role="tablist" :aria-label="$t('statsA.StatisticsView.ariaReviewViews')" @keydown="onStatTabKey">
               <button v-for="v in views" :key="v.key" class="stat-view-tab"
+                      :id="'stat-tab-' + v.key"
                       :class="{on: view===v.key}" role="tab" :aria-selected="view===v.key"
-                      tabindex="0" @click="view=v.key" @keydown.enter.prevent="view=v.key"><app-icon :name="v.icon" :size="13"/>{{ v.text }}</button>
+                      :aria-controls="'stat-tab-panel'" :tabindex="view===v.key ? 0 : -1"
+                      @click="view=v.key" @keydown.enter.prevent="view=v.key"><app-icon :name="v.icon" :size="13"/>{{ v.text }}</button>
             </div>
             <button class="mini" @click="openShare"><app-icon name="pic" :size="13"/> {{ $t('statsA.StatisticsView.shareCreate') }}</button>
             <button class="mini" @click="exportTable"><app-icon name="file" :size="13"/> {{ $t('statsA.StatisticsView.exportTable') }}</button>
@@ -32,7 +34,9 @@
         <div class="container">
           <empty-state v-if="!hasAnyData"><template #text>{{ $t('statsA.StatisticsView.emptyState') }}</template></empty-state>
 
-          <div v-else class="stat-subpage">
+          <!-- [W63-F1] tabpanel semantics: the tablist above now declares aria-controls, the panel is
+               labelled by the active tab and carries roving tabindex (active tab 0, others -1) -->
+          <div v-else id="stat-tab-panel" class="stat-subpage" role="tabpanel" :aria-labelledby="'stat-tab-' + view">
             <!-- [A12 fix] one visible line when errorCaptured swallowed a broken card (was console-only) -->
             <div v-if="cardError" class="stat-card-error" role="alert">{{ $t('statsA.StatisticsView.cardError') }}</div>
             <!-- Period switcher: segmented pills (shared by review and charts) -->
@@ -329,8 +333,11 @@ export default {
       // so displaying it as-is put an uncovered day in the label: 上周 10.12-10.19 (real last day
       // 10.18), 上月 09.01-10.01 (real last day 09.30), a custom to=10.07 range showed 10.07.
       // One millisecond back lands on the last covered day; wall-clock ends (end=now) are
-      // unaffected at MM.DD resolution.
-      return `${dayjs(start).format(FMT.cnDate)} - ${dayjs(Math.min(end, +dayjs().endOf('day')) - 1).format(FMT.cnDate)}`
+      // unaffected at MM.DD resolution. [w68 F3] custom ranges are fixed calendar bounds, not
+      // wall clocks: the endOf('day') clamp used to pull a FUTURE range's last day back to
+      // today, so the label disagreed with the KPI window. Clamp only wall-clock ends.
+      const wallClockEnd = this.period !== 'custom' ? Math.min(end, +dayjs().endOf('day')) : end
+      return `${dayjs(start).format(FMT.cnDate)} - ${dayjs(wallClockEnd - 1).format(FMT.cnDate)}`
     },
     customDraftDays () {
       if (!this.customDraft || !this.customDraft[0] || !this.customDraft[1]) return 0
@@ -374,7 +381,7 @@ export default {
     heatmap () {
       return buildHeatmap({ todos: this.todoList, records: this.tomatoRecordList, weeks: this.heatWeeks, nowTick: this.nowTick })
     },
-    giveUps7 () { return countGiveUps7(this.tomatoRecordList) },
+    giveUps7 () { void this.nowTick; return countGiveUps7(this.tomatoRecordList, this.nowTick) }, // [W43-F1 fix2] nowTick dep: bare Date.now() default had no reactive dependency, so the trailing-7-day window froze across midnight (achievements/KPI nowTick paradigm)
     /** Review headline: insights.js returns key+params, resolved here via $t (including localized focus duration format) */
     reviewHeadline () {
       const h = this.review.headline
@@ -543,15 +550,7 @@ html[data-theme="dark"] .hm-tip--below::after { border-top-color: transparent; b
   content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
   background: var(--brand);
 }
-.review-card__head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
-.review-card__head b { font-size: var(--fs-base); letter-spacing: 1px; color: var(--text-1); }
 .review-card__tag { font-size: var(--fs-xs); color: var(--brand); background: var(--brand-light); padding: 2px 8px; border-radius: var(--radius-pill); }
-.review-card__headline {
-  margin: 0 0 14px; padding: 12px 16px;
-  background: color-mix(in srgb, var(--brand) 8%, transparent);
-  border-left: 3px solid var(--brand); border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  font-size: var(--fs-lg); font-weight: 600; line-height: 1.6; color: var(--text-1);
-}
 .review-card__list { margin: 0; padding: 0; list-style: none; }
 .review-card__list li {
   display: flex; align-items: baseline; gap: var(--space-2);
@@ -567,8 +566,6 @@ html[data-theme="dark"] .hm-tip--below::after { border-top-color: transparent; b
   content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
   background: var(--brand);
 }
-.review-card__head b { font-size: var(--fs-base); letter-spacing: 1px; }
-.review-card__headline { font-size: 24px; font-weight: 800; margin: 14px 0 16px; letter-spacing: .3px; }
 .review-card__list li { font-size: var(--fs-base); padding: 7px 0; }
 .review-card__advice { margin-top: 18px; }
 .ach-fam { display: flex; align-items: center; gap: var(--space-3); padding: 10px 14px; border: 1px solid var(--line, #e4e7ed); border-radius: var(--radius-md, 10px); }

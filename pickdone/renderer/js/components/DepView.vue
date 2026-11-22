@@ -326,6 +326,10 @@ export default {
     },
     loadPos () {
       this.posMap = {}
+      // [W57 F1] no-bridge guard (same `window.todoAPI &&` convention as the component's other
+      // IO): a bridgeless host used to TypeError here on mounted. Without a bridge the posMap
+      // just stays empty (flushPos already carries the legacyDbCall fallback for saves).
+      if (!window.todoAPI || !window.todoAPI.dbCall) return
       // Sequence token: on rapid project switches, a stale response must not overwrite the newer posMap
       const seq = this._posSeq = (this._posSeq || 0) + 1
       window.todoAPI.dbCall('getMeta', this.posKey()).then(raw => {

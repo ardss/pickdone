@@ -33,7 +33,15 @@ export function buildExportRows (m, t, reviewHeadline, insightLines) {
   insightLines.forEach(line => rows.push([line]))
   rows.push([])
   rows.push([t('csvDate'), t('csvDoneCount'), t('csvFocusMins')])
-  m.doneByDay.forEach((d, i) => rows.push([d.label, d.value, m.focusByDay[i] ? m.focusByDay[i].value : 0]))
+  // [w56 F1] doneByDay and focusByDay are two independent keyed series (different key sets:
+  // a focus-only day has no done entry and vice versa). The old index pairing walked the
+  // doneByDay array and pulled focusByDay[i] — a focus-only day lost its whole row and any
+  // misaligned index shifted minutes onto the wrong date. Iterate the UNION of both key sets
+  // in date order and look each series up by its own key (missing -> 0).
+  const doneByLabel = new Map(m.doneByDay.map(d => [d.label, d.value]))
+  const focusByLabel = new Map(m.focusByDay.map(d => [d.label, d.value]))
+  const labels = Array.from(new Set([...doneByLabel.keys(), ...focusByLabel.keys()])).sort()
+  labels.forEach(label => rows.push([label, doneByLabel.get(label) || 0, focusByLabel.get(label) || 0]))
   return rows
 }
 

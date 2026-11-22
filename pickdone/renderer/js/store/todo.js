@@ -601,6 +601,12 @@ export default {
       // gets the chip snapshot restore, the deletedAt reset and the B5 dangling-repeatId guard —
       // the bin view used to dispatch bare updateTodoFields and silently skipped all three.
       const r = await dispatch('updateTodoFields', { taskId: todo.taskId, patch: { delete: false, deletedAt: 0, status: 'update', ...((todo && todo.dayPatch) || {}) } })
+      // [W71-F1] resolveForEdit's structured {notFound:true} is a truthy OBJECT — the bare `if (r)`
+      // treated it as success: the one-shot chip snapshot was consumed (restoreSnapshot empties the
+      // meta as a side effect, permanently losing it) and the caller showed a fake "Restored" toast.
+      // Align with toggleComplete's `r && !r.notFound` discipline: surface notFound as a rejection
+      // so every dispatch site (RecycleBinView / confirm.js / ui.js) lands on its error toast.
+      if (r && r.notFound) throw new Error(`restore failed: task ${todo && todo.taskId} no longer exists (notFound)`)
       if (r) {
         // D14-B4: a re-dating restore (dayPatch from RecycleBinView's restore-to-today / pick-date)
         // must re-home the snapshot chips onto the NEW day — verbatim restore used to resurrect

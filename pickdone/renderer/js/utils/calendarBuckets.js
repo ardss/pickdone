@@ -24,8 +24,8 @@ const DAY = 86400000
  * no bucket can fall outside what the grid renders; if a compact window ever comes back it must
  * be defined HERE and also applied as a bucket filter, never re-hardcoded in the view.
  */
-export const TB_HOUR_START = 0
-export const TB_HOUR_END = 24 // exclusive
+const TB_HOUR_START = 0
+const TB_HOUR_END = 24 // exclusive
 export const TB_HOURS = Array.from({ length: TB_HOUR_END - TB_HOUR_START }, (_, i) => TB_HOUR_START + i)
 
 /**

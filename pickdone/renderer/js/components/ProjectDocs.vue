@@ -88,6 +88,13 @@ export default {
       } catch (e) { if (token === this.loadToken) this.docs = [] }
     },
     persist (keyOverride) {
+      // W55-F1: a timer-driven persist left saveTimer set, so a later flushPending (project
+      // switch / unmount) saw a "pending" save that no longer existed and re-persisted the
+      // stale _pendingKey — the ownership guard rejected the write and flipped a spurious
+      // saveFailed ("action failed" footer on a fully saved document). Clearing the timer at
+      // persist entry makes the pending state truthful for both entry paths (timer/flush).
+      clearTimeout(this.saveTimer)
+      this.saveTimer = 0
       const key = keyOverride || keyOf(this.catId)
       // 归属再校验:key 指向的项目与当前 docs 的归属项目不一致(防抖跨越了项目切换)时放弃本次写,防止 A 项目文档写进 B 项目 meta
       // D14-C4: the abandonment is no longer SILENT — the dropped write flips the honest

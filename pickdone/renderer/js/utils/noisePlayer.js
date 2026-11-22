@@ -97,15 +97,17 @@ export async function startNoise (key, volume = .55) {
 }
 
 export function stopNoise () {
+  // [W54 F1] an in-flight startNoise parked in getBuffer's await must be invalidated too: without
+  // bumping the token, decode finishing after this stop passed both staleness guards and played
+  // audio for an already-aborted focus.
+  startToken++
   if (current) { try { current.src.stop() } catch (e) { /* */ } current = null }
 }
-
-export function setNoiseVolume (v) { if (current) current.gain.gain.value = clamp01(v) }
 
 /** Drop the cached decode for a key (undefined/null = all keys): the user replaced a custom white-noise file,
  *  and the permanent decoded cache would keep playing the old audio until restart. Passing the key that is
  *  currently playing also stops it so the next startNoise re-decodes. */
-export function invalidateNoise (key) {
+function invalidateNoise (key) {
   if (key == null) {
     decoded.clear()
     if (current) stopNoise()
@@ -116,7 +118,7 @@ export function invalidateNoise (key) {
 }
 
 // Default export = for main.js's `import noisePlayer from ...` usage (with only named exports, that import blows up the whole chain into a white screen under browser ESM)
-export default { startNoise, stopNoise, setNoiseVolume, invalidate: invalidateNoise, listenStopNoiseEvent }
+export default { startNoise, stopNoise, invalidate: invalidateNoise, listenStopNoiseEvent }
 
 /** U-17 (2026-09-20): wire the TomatoAbandonModal's 'tomato-stop-noise' custom event to the player
  *  (the modal's dispatch used to be dead code — nothing listened). Extracted here so the wiring is

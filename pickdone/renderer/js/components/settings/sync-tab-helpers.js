@@ -40,6 +40,15 @@ function feedIcon (kind) {
 function parseConnectAddress (input) {
   const s = String(input || '').trim()
   if (!s) return null
+  // W66 F2: bracketed IPv6 with port ("[::1]:58471") used to fall through the generic host:port
+  // match untouched and was dialed verbatim as a hostname → ENOTFOUND '[::1]:58471'. Strip the
+  // brackets first: host = inside the brackets, port = the captured digits.
+  const b = s.match(/^\[(.+)\]:(\d{1,5})$/)
+  if (b) {
+    const port = Number(b[2])
+    if (port >= 1 && port <= 65535) return { host: b[1], port }
+    return null
+  }
   const m = s.match(/^([^:]+):(\d{1,5})$/)
   if (m) {
     const port = Number(m[2])

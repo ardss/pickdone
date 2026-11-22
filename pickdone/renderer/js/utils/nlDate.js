@@ -20,6 +20,9 @@ import { mmToHHmm } from './tomatoShared.js'
  */
 const EN_MONTHS = { jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3, may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7, sep: 8, sept: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11 }
 const EN_WEEK = { sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2, tuesday: 2, wed: 3, weds: 3, wednesday: 3, thu: 4, thur: 4, thurs: 4, thursday: 4, fri: 5, friday: 5, sat: 6, saturday: 6 }
+// [W76 F4] full weekday words only: bare SHORT forms (sat/mon/thurs...) are common English
+// words/prose tokens ("we sat by the river") and must not book a date without a prefix
+const FULL_EN_WEEKDAYS = new Set(['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'])
 function parseEnglishDate (text, base) {
   let restText = text
   let date = null
@@ -47,11 +50,22 @@ function parseEnglishDate (text, base) {
   } else {
     const m24a = text.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/)
     if (m24a) {
-      h = parseInt(m24a[1], 10)
-      min = parseInt(m24a[2], 10)
-      hasTime = true
-      datePart = text.replace(m24a[0], '').trim()
-      restText = datePart
+      // [W76 F5] conservative context guard: a bare H:MM token alone is often a measurement, not
+      // a reminder time ("match ended 2:45" used to book a tomorrow-02:45 reminder and strip the
+      // token from the title). Only treat it as a time-of-day when a time-context keyword sits
+      // near it (at/today/tonight/tomorrow/yesterday/点/上午/下午/晚上/早上/中午…) or a date word
+      // accompanies it; otherwise the token stays in restText untouched. The illegal-time
+      // give-up and the past-time roll-forward below keep applying to genuinely consumed times.
+      const near = text.slice(Math.max(0, m24a.index - 32), m24a.index + m24a[0].length + 16)
+      const hasTimeCtx = /\b(?:at|today|tonight|tomorrow|yesterday)\b|[上下]?午|早上?|晚上?|中午|凌晨|深夜|点半|\d点/.test(near)
+      const hasDateWord = /\b(?:today|tonight|tomorrow|yesterday|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)\b|\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b|\d{4}\s*年/.test(text)
+      if (hasTimeCtx || hasDateWord) {
+        h = parseInt(m24a[1], 10)
+        min = parseInt(m24a[2], 10)
+        hasTime = true
+        datePart = text.replace(m24a[0], '').trim()
+        restText = datePart
+      }
     }
   }
 
@@ -126,6 +140,10 @@ function parseEnglishDate (text, base) {
         if (!date) {
           // on/this/next <weekday>
           m = lc.match(/\b(?:(on|this|next)\s+)?(sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)\b/)
+          // [W76 F4] bare SHORT weekday words (sat/sun/mon/thurs...) match anywhere in Latin
+          // input — "we sat by the river" booked next Saturday and rewrote the title. Short
+          // forms now require an on/this/next prefix; full words (saturday) stay bare-matchable.
+          if (m && !m[1] && !FULL_EN_WEEKDAYS.has(m[2])) m = null
           if (m) {
             const targetDow = EN_WEEK[m[2]]
             const baseDow = base.day() // 0=Sun
@@ -194,8 +212,18 @@ function parseEnglishDate (text, base) {
     // is re-checked and KEPT even if base has moved past it (e.g. an implicit date more than a
     // day behind): one corrective roll max — we never loop into multi-day shifts the user
     // did not ask for.
-    if (!explicitYear && d.isBefore(base)) d = d.add(1, 'day')
-    date = d
+    // [W41-F1] label sync: repo cross-midnight semantics (w30 [1b]) deliberately roll a past
+    // time +1 even over relative date words ("今天 3pm" → tomorrow) to keep such tasks usable —
+    // only year-pinned dates stay literal. The label must FOLLOW the rolled date: the old code
+    // kept 'today 15:00' on tomorrow's date, chip text and date diverged.
+    if (!explicitYear && d.isBefore(base)) {
+      d = d.add(1, 'day')
+      // [W41-F1] 'today' / 'today 15:00' → 'tomorrow' so the chip label follows the rolled date
+      label = label === 'today' ? 'tomorrow' : label.replace(/^today /, 'tomorrow ')
+      date = d
+    } else {
+      date = d
+    }
     label = (label ? label + ' ' : '') + mmToHHmm(h * 60 + min)
   }
   // restText is the input minus the consumed date/time words; '' is a valid result for
@@ -244,6 +272,8 @@ export function parseNaturalDate (text, base = dayjs()) {
     const explicitYear = /(?:^|\s)\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:$|\s)/.test(trimmedCn) ||
       /^\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*[日号]$/.test(trimmedCn)
     let withTime = d.hour(peeled.h).minute(peeled.min).second(0)
+    // [W41-F1] roll guard unchanged (w30 [1b] pins the corrective roll over relative date
+    // words; only year-pinned dates stay literal) — the label below already follows the date
     if (!explicitYear && withTime.isBefore(base)) withTime = withTime.add(1, 'day')
     return {
       date: withTime,

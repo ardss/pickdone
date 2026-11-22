@@ -660,23 +660,6 @@ export default {
   outline: 0;
   box-shadow: 0 0 0 3px var(--brand-focus-ring, rgba(15, 157, 143, .15));
 }
-.form-item__control__append {
-  flex-shrink: 0;
-  margin-left: 8px;
-  color: var(--text-3);
-  font-weight: 400;
-  font-size: var(--fs-base, 14px);
-  line-height: 1.4;
-}
-.form-item__tip {
-  width: 100%;
-  margin-top: 8px;
-  margin-left: 0;
-  color: var(--text-3);
-  font-size: var(--fs-sm, 12px);
-  line-height: 1.5;
-  word-break: break-word;
-}
 /* 空标签行（.form-item--bare）：无 label 文本的行（纯提示/入口按钮），label 不占位、
    control 靠左——否则空 span 参与布局，控件被 margin-left:auto 推到右缘悬空 */
 .form-item--bare .form-item__label { display: none; }
@@ -700,7 +683,6 @@ html[data-theme="dark"] .form-item__control input,
 html[data-theme="dark"] .form-item__control select {
   background: var(--gray-bg); border-color: var(--line-strong); color: var(--text-1);
 }
-html[data-theme="dark"] .form-item__tip { color: var(--text-3); }
 /* 页签底部分隔线：亮色硬编码 #f3f3f3 在暗色下是刺眼亮白线 */
 html[data-theme="dark"] .modal--settings .setting_tabs .el-tabs__header { border-bottom-color: var(--line); }
 

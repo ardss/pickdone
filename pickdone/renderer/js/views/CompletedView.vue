@@ -93,7 +93,10 @@ export default {
     initError () { return this.$store.state.todo.initError },
     // D14-B5: honor settings.expiredCompletedTodoRange (was a dead hard 30-day cap here, while
     // category/project pages already followed the setting via buildExpiryGroups)
-    groups () { return buildCompletedBuckets(this.list, undefined, this.$store.state.settings.expiredCompletedTodoRange) },
+    // [w68 F5] pass the store's day anchor explicitly: the old `undefined` today fell back to a
+    // bare wall-clock startOf('day') inside buckets.js (zero reactive deps), so the computed's
+    // day bucketing could drift from the store caliber around midnight. Same source sibling views use.
+    groups () { return buildCompletedBuckets(this.list, this.$store.state.todo.todayTimestamp, this.$store.state.settings.expiredCompletedTodoRange) },
     // [F4] completed buckets use stable keys ('done-today'/'done-yesterday'/…, no drifting
     // expired-<ts> prefix) so no TodoGroups-style pruning is needed; defaults keep every
     // group expanded (unchanged behavior)
@@ -102,7 +105,9 @@ export default {
   },
   methods: {
     // [F3 2026-10-18] retry after a failed todo/init — reruns the full load (getAll + computeViews)
-    retryInit () { this.$store.dispatch('todo/init', {}) },
+    // [W52 F1] the retry dispatch was bare: a second failure escaped as an unhandled rejection
+    // with zero feedback. Catch and report (actionFailedMsg), same shape as ProjectView.setColor.
+    retryInit () { this.$store.dispatch('todo/init', {}).catch(() => { this.$message.error(this.$t('statsH.main.actionFailedMsg')) }) },
     isCol (key) { return this.folded.includes(key) },
     // TS cast lives here: the structure guard rejects `as` expressions inside templates
     triggerTip (e) { (e.currentTarget as HTMLElement).click() },

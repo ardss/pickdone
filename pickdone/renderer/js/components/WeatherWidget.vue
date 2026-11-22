@@ -283,6 +283,12 @@ export default {
       this._shapeSeq = (this._shapeSeq || 0) + 1
       this.temp = null; this.code = null; this.city = ''; this.shape = null; this.error = ''
       this.locUnavailable = false
+      // [W72-F1] disable->re-enable must be a clean lineage (same contract as the manualCity/source
+      // [W37 P3] watchers): the exhausted retry budget, stale chip and pending-fetch flag used to
+      // survive reset() and the re-enabled widget went stale with zero retries.
+      this._retryCount = 0
+      this.stale = false
+      this._pendingFetch = false
     },
     /** City outline mini icon (async, may fail -- failure just means no icon).
      *  [Fault-4] response-order token: loadCityShape runs concurrently (auto-refresh + failure-path
@@ -322,7 +328,12 @@ export default {
       return { temp: Math.round(wj.current_weather.temperature), code: wj.current_weather.weathercode, city }
     },
     async fetchWeather () {
-      if (this._dead || !this.enabled || this.loading) return // re-entry guard: triggers during a fetch are ignored; _dead stops post-unmount re-entry [w27]
+      if (this._dead || !this.enabled) return // _dead stops post-unmount re-entry [w27]
+      // W55-F1: a refresh() during an in-flight fetch used to be silently swallowed by the
+      // loading re-entry guard — a user clicking refresh during the up-to-24s lock saw nothing
+      // happen. Queue exactly one re-run instead, same _pendingFetch contract as the
+      // manualCity/source watchers ([D19]/W12 above).
+      if (this.loading) { this._pendingFetch = true; return }
       // [D19] a fresh fetch starts from a clean slate: neither a leftover cityNotFound error nor a
       // stale Beijing-fallback label may survive next to the new result
       this.locUnavailable = false

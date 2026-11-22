@@ -28,18 +28,6 @@ export const SMOKE_ROUTES = [
   '/todo-list/recycle-bin'
 ]
 
-/** navKey -> page header title i18n key (source for layout.pageTitle) */
-export const NAV_TITLE = {
-  today: 'statsH.layout.navToday',
-  todayX: 'statsH.layout.navTodayX',
-  todoBox: 'statsH.layout.navTodoBox',
-  statistics: 'statsH.layout.navStatistics',
-  search: 'statsE.layout.searchPlaceholder',
-  calendar: 'statsH.layout.navCalendar',
-  completed: 'statsH.layout.navCompleted',
-  recycleBin: 'statsH.layout.navRecycleBin'
-}
-
 /** Route name -> navKey; parameterized routes (category/tag/project/filter) get dynamic keys built by the caller with the id */
 export function navKeyOfRoute (name) {
   return ROUTE_NAV[name] || null

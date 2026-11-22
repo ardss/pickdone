@@ -2,25 +2,18 @@
 export default {
   "app": { "name": "PickDone" },
   "settings": {
-    "title": "Settings",
-    "general": "General",
-    "appearance": "Appearance",
-    "language": "Language"
+    "title": "Settings"
   },
   "viewMore": {
-    "printTime": "Print time: ",
     "titleMenu": "View options menu",
     "title": "View Options",
-    "print": "Print this list",
     "sortCustom": "Sort: Custom",
     "sortByCreated": "Sort: By created time",
     "sortByDifficulty": "Sort: By difficulty",
     "sortGroup": "Sort order",
     "showCompleted": "Show completed",
-    "showCompletedExpired": "Show completed (expired group)",
     "showNoDate": "Show no-date events",
-    "checkFollowColor": "Checkbox follows list color",
-    "openEntry": "Open feedback panel"
+    "checkFollowColor": "Checkbox follows list color"
   },
   "feedback": {
     "title": "Feedback & Suggestions",
@@ -36,7 +29,6 @@ export default {
     "attachLog": "Attach diagnostic log (helps us locate issues; no task content included)",
     "cancel": "Cancel",
     "submit": "Submit feedback",
-    "submitted": "Feedback submitted. Thank you!",
     "close": "Close",
     "submittedLocal": "Saved on this device (feedback is only staged locally in this version; nothing has been uploaded)",
     "pendingNote": "{n} feedback entries staged on this device (not yet uploaded)",
@@ -46,12 +38,6 @@ export default {
     "needDesc": "Please describe the issue first"
   },
   "tomato": {
-    "panel": "Pomodoro panel",
-    "ready": "Ready",
-    "focusing": "Focusing",
-    "resting": "Resting",
-    "paused": "Paused",
-    "todayHarvest": "Today's pomodoros: ",
     "noiseNone": "None",
     "scPressKey": "Press keys…",
     "scCaptureHint": "Press the key combination you want, Esc to cancel",
@@ -104,10 +90,7 @@ export default {
     "enableTip": "Devices on the same LAN discover each other and sync task data peer-to-peer; off by default.",
     "deviceNameLabel": "Device name",
     "statusLabel": "Status",
-    "statusDisabled": "LAN sync is off",
-    "statusStarting": "Starting…",
     "deviceIdShort": "Device {id}",
-    "peersCount": "Peers: {n}",
     "lastRound": "Last round {time}",
     "neverRan": "Never synced",
     "errorPrefix": "Error: {msg}",
@@ -119,10 +102,8 @@ export default {
 
     "addPeerLabel": "Add device by IP",
     "addPeerHostPh": "e.g. 192.168.1.64 or 192.168.1.64:58471",
-    "addPeerBtn": "Add",
     "addPeerTip": "Use when auto-discovery is blocked by the router/firewall",
-    "addPeerOkMsg": "Device added",
-    "addPeerFailMsg": "Failed to add device",    "pairTargetLabel": "Pair with device",
+    "pairTargetLabel": "Pair with device",
     "pairInputPh": "6-digit code",
     "pairSubmitBtn": "Pair",
     "pairOkMsg": "Paired — syncing now",
@@ -152,7 +133,6 @@ export default {
     "relDays": "{n} d ago",
     "addDeviceLabel": "Add device",
     "connectBtn": "Connect & pair",
-    "connectSent": "Pairing request sent — waiting for the peer to confirm",
     "connectInvalidAddress": "Enter a valid address, e.g. 192.168.1.20:58471",
     "pairRejectedMsg": "The peer rejected the pairing request",
     "pairRequestTitle": "Pairing request",
@@ -209,7 +189,6 @@ export default {
     "unpairedByRemote": "Unpaired by the other device — pair again",
     "conflictSection": "Sync conflict backups",
     "conflictHint": "Data overwritten by a sync conflict is backed up here automatically — nothing is truly lost until you confirm, and you can restore anytime.",
-    "conflictEmpty": "No conflict backups",
     "conflictLostAt": "Lost at {time}",
     "conflictRestore": "Restore",
     "conflictRestored": "Backup restored",

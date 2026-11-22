@@ -107,13 +107,14 @@ import { FOCUS_INPUT_MAX_MINUTES } from '../../../shared/limits.mjs'
 import { localDayKey } from '../../../shared/date-key.mjs'
 import { toggleCompleteWithUndo } from '../utils/completeAction.js'
 import { removeWithUndo } from '../utils/confirm.js'
-import { taskContextMenu } from '../utils/taskMenu.js'
+import { taskContextMenu, overlapsTaskDayRecord } from '../utils/taskMenu.js'
 import * as dayPlans from '../utils/dayPlans.js'
 import { dayPlannedLoad, loadLevel } from '../utils/loadWarn.js'
 import { getEstimate } from '../utils/tomatoEstimate.js'
 import { mmToHHmm } from '../utils/tomatoShared.js'
 import { today0, dayShift } from '../utils/todayBounds.js'
 import { roleButtonActivate } from '../utils/roleButtonKey.js' // [D18-DOM3] Space+Enter button activation
+import { broadcastHoverTask } from '../utils/hoverLink.js' // [W62 F1] drive TodoItem row highlights as local state (no store-wide re-render)
 const DAY_START_H = 0
 const DAY_END_H = 23
 
@@ -339,7 +340,8 @@ export default {
       else this._railNarrowMql.removeListener(this._onRailNarrow)
     }
     // On unmount the pointer will never produce another mouseleave:hover highlight write to the global store; without clearing it would pollute unrelated task rows in the next view
-    this.$store.commit('ui/setHoverTask', '')
+    // [W62 F1] same clear, routed through unhoverTask so the row-side local flags flip too
+    this.unhoverTask()
   },
   computed: {
     /* Type-level bridge for the dr-rail :style binding; wraps the same value the template previously passed */
@@ -488,9 +490,12 @@ export default {
   },
   methods: {
     taskContextMenu (t, e) { taskContextMenu(this, t, e, { move: false, tomato: false }) },
-    /* Cross-highlight: hovering a fact block or a plan chip highlights everything of that task (list rows react via ui.hoverTaskId) */
-    hoverTask (id) { this.$store.commit('ui/setHoverTask', id) },
-    unhoverTask () { this.$store.commit('ui/setHoverTask', '') },
+    /* Cross-highlight: hovering a fact block or a plan chip highlights everything of that task.
+       [W62 F1] ui.setHoverTask stays for THIS component's dim classes; the TodoItem rows no
+       longer read the shared store field (every mounted row re-rendered per hover step) — they
+       get a targeted local-state flip via broadcastHoverTask instead. Same visible behavior. */
+    hoverTask (id) { this.$store.commit('ui/setHoverTask', id); broadcastHoverTask(id) },
+    unhoverTask () { this.$store.commit('ui/setHoverTask', ''); broadcastHoverTask('') },
     /* Measured axis: row heights are uneven due to plan content/min-height; segment pixels interpolate from the actually rendered rows (data-vrange = the row's virtual minute range); resize listener + plansByHour watcher keep it fresh */
     measureAxis () {
       if (!this.$el) return
@@ -557,6 +562,10 @@ export default {
       if (!taskId) return
       const t = this.taskById.get(taskId)
       if (!t) return
+      // [W73 F1] "completed tasks are immovable" (W54 F1 / W53 F1 contract, same guard shape as
+      // DayDeck.onDrop): a done row must not be accepted into the plan rail — the row can flip
+      // complete mid-drag, and a completed plan chip is a receipt, not a schedulable target.
+      if (t.complete) return
       const day = this.plans[this.today] || (this.plans[this.today] = {})
       const mm = this.hourLabel(h).slice(0, 2) + ':00'
       const move = this._dragPlan
@@ -571,7 +580,11 @@ export default {
         }
       }
       if (move && move.taskId === taskId && Array.isArray(day[taskId])) {
-        day[taskId].splice(move.idx, 1, { mm, id: move.planId }) /* In-rail chip drag = move that instance (id unchanged) */
+        /* [W54 F1] resolve the slot by planId, not the drag-time move.idx: an async reload between
+           dragstart and drop reorders the array, so the stale idx replaced the wrong chip while
+           updateChip wrote the dragged one (local/library fork). Same caliber as removePlan/W51-F1. */
+        const i = day[taskId].findIndex(c => c && c.id === move.planId)
+        if (i >= 0) day[taskId].splice(i, 1, { mm, id: move.planId }) /* In-rail chip drag = move that instance (id unchanged) */
         dayPlans.updateChip(move.planId, this.today, mm).catch(resync)
       } else if (Array.isArray(day[taskId])) {
         const id = uniquePlanUid(usedIds)
@@ -598,7 +611,12 @@ export default {
     // [F3-UX] dragend fires on cancel/drop-outside too: clear the highlight there, not just the plan
     onChipDragEnd () { this._dragPlan = null; this.dragOverHour = -1 },
     removePlan (p) {
-      const day = this.plans[this.today]
+      // [W51-F1] Capture the day ONCE at entry: `this.today` is a computed over ui.daySelectedTs, and
+      // the undo closures below fire up to 5s later — a day switch inside the undo window used to make
+      // both closures re-read the NEW day, writing the chip (local + SQLite) into the wrong date while
+      // the original day's chip was lost forever. Both closures use the captured dayKey.
+      const dayKey = this.today
+      const day = this.plans[dayKey]
       if (!day || !Array.isArray(day[p.taskId])) return
       const i = day[p.taskId].findIndex(e => e.id === p.planId) // Delete by planId (idx may have drifted due to async reloads)
       if (i < 0) return
@@ -606,7 +624,7 @@ export default {
       // Global contract "delete = 5s undo toast" (same as utils/confirm.js): the chip removal gets an undo window
       removeWithUndo(this,
         () => {
-          const d = this.plans[this.today]
+          const d = this.plans[dayKey]
           if (!d || !Array.isArray(d[p.taskId])) return
           const j = d[p.taskId].findIndex(e => e.id === p.planId)
           if (j >= 0) d[p.taskId].splice(j, 1)
@@ -614,10 +632,10 @@ export default {
           dayPlans.removeChips([p.planId]).catch(e => { this.reportPlanFail(e); this._onPlansChanged() })
         },
         () => {
-          const d = this.plans[this.today] || (this.plans[this.today] = {})
+          const d = this.plans[dayKey] || (this.plans[dayKey] = {})
           if (!Array.isArray(d[p.taskId])) d[p.taskId] = []
           d[p.taskId].push(entry)
-          dayPlans.addChips([{ taskId: p.taskId, day: this.today, mm: entry.mm, id: entry.id }]).catch(e => { this.reportPlanFail(e); this._onPlansChanged() })
+          dayPlans.addChips([{ taskId: p.taskId, day: dayKey, mm: entry.mm, id: entry.id }]).catch(e => { this.reportPlanFail(e); this._onPlansChanged() })
         })
     },
     /* Consistent plan-chip interactions: check to complete (reusing the undo chain) / select to start (tomato attach) / click the name to open the edit panel */
@@ -668,10 +686,21 @@ export default {
       const rec = (this.$store.state.tomato.tomatoRecordList || []).find(r => r && r.tomatoId === s.tomatoId)
       if (!rec) return
       const dur = Number(rec.focusDuration || 0)
-      const startMin = ((Number(rec.endTime) - dur * 60000) - this.selTs) / 60000
+      // [W76 F1] cross-midnight record rendered on the NEXT day's rail: the derived startMin is
+      // negative and the card clamps it to 0, so even a zero-edit save used to move start AND end
+      // by the clamped offset (stats shift, no visible change). Store the TRUE derived startTs as
+      // the draft's anchor; saveEntry applies user deltas to it instead of recomputing from the
+      // clamped startMin. startMin stays the clamped UI value (time picker display), and
+      // origStartMin records what the card showed so the delta is exact.
+      const anchorStartTs = Number(rec.endTime) - dur * 60000
+      const startMin = Math.max(0, Math.min(1439, Math.round((anchorStartTs - this.selTs) / 60000)))
       this.entryDraft = {
         create: false, tomatoId: rec.tomatoId,
-        startMin: Math.max(0, Math.min(1439, Math.round(startMin))),
+        // [W54 F1] anchor the card to the day it was opened on: this.selTs is a computed over the
+        // rail selection and can change while the card stays open — saveEntry must not follow it
+        dayTs: this.selTs,
+        anchorStartTs, origStartMin: startMin,
+        startMin,
         dur, rest: Number(rec.restDuration || 0),
         succeed: rec.succeed !== false, taskId: rec.focusTaskId || '', manual: !!rec.manual
       }
@@ -679,10 +708,18 @@ export default {
     },
     openCreateAt (e) {
       if (e && e.stopPropagation) e.stopPropagation()
-      // Start = click position (minute-level); only today is subject to the "can't backfill into the future" constraint; historical dates allow backfilling at any time
+      // [W76 F7] future days: saveEntry forbids ANY endTime in the future, so a create card opened
+      // on a future day (picked from the date strip / deep link) always failed at save — after
+      // silently relocating the clicked minute to nowMinutes()-30. Refuse the gesture up front
+      // with a message; no card. Today (and past days) keep the clamp: a click beyond the current
+      // wall-clock minute is pulled back to (now - 30min) so the backfill books into the past.
+      if (this.selTs > today0()) return this.$message.warning(this.$t('statsD.TomatoFocusRecord.invalidStartTime'))
+      // Start = click position (minute-level); [W58 F1] the "can't backfill into the future" clamp
+      // applies on EVERY pastable day: a rail click beyond the current wall-clock minute must not
+      // open a card whose save would book a not-yet-happened focus
       let startMin = this.railMinuteFromEvent(e)
-      if (this.isViewingToday && startMin > this.nowMinutes() - 1) startMin = Math.max(0, this.nowMinutes() - 30)
-      this.entryDraft = { create: true, tomatoId: null, startMin, dur: 25, rest: 5, succeed: true, taskId: '', manual: true }
+      if (startMin > this.nowMinutes() - 1) startMin = Math.max(0, this.nowMinutes() - 30)
+      this.entryDraft = { create: true, tomatoId: null, dayTs: this.selTs, startMin, dur: 25, rest: 5, succeed: true, taskId: '', manual: true }
       this.focusCard()
     },
     /** 补录卡打开即聚焦自身(不抢内部控件焦点,tabindex=-1),让 Esc 关闭无需先点一下卡片 */
@@ -691,11 +728,28 @@ export default {
     saveEntry () {
       const d = this.entryDraft
       if (!d) return
-      const base = this.selTs
-      const startTs = base + d.startMin * 60000
+      // [W54 F1] the card is anchored to the day it was opened on (dayTs): switching the rail's
+      // selected day while the card is open used to write the record into the NEW day (W51-F1
+      // removePlan family fix, applied to the create/edit save path here too)
+      const base = d.dayTs || this.selTs
+      // [W76 F1] edit path: apply the user's start delta to the TRUE anchor ts captured at
+      // openEntry — the card's startMin is the CLAMPED display value, so recomputing
+      // base + startMin*60000 used to shift a cross-midnight record's start (and end) by the
+      // clamp offset even on a zero-edit save. Create cards have no anchor: base math unchanged.
+      const startTs = d.create || d.anchorStartTs == null
+        ? base + d.startMin * 60000
+        : d.anchorStartTs + (d.startMin - (d.origStartMin != null ? d.origStartMin : d.startMin)) * 60000
       const endTs = startTs + Math.max(1, d.dur) * 60000
-      // [w31 P2] 今天不得记入未来(时间选择器可把 startMin 拨到 23:59/加大时长,endTs 落未来=记下未发生的专注);口径对齐 TomatoFocusRecordModal.saveAdd 的 sameDay&&end>now,置于分支前故编辑路径同样覆盖
-      if (this.isViewingToday && endTs > Date.now()) return this.$message.error(this.$t('statsD.TomatoFocusRecord.invalidStartTime'))
+      // [w31 P2][W58 F1] 任何一天都不得记入未来(原 isViewingToday 前提使未来日/深链入口漏网:
+      // 未来 endTime 专注记录直接落账虚增统计,即 W56 TomatoFocusRecordModal 无条件守卫的兄弟入口);
+      // 时间选择器可把 startMin 拨到 23:59/加大时长,endTs 落未来=记下未发生的专注;置于分支前故编辑路径同样覆盖
+      if (endTs > Date.now()) return this.$message.error(this.$t('statsD.TomatoFocusRecord.invalidStartTime'))
+      // [W58 F1] 同任务同日重叠守卫(w36 F1 的第四入口补漏:create/edit 两分支原先都不查,
+      // 其余三入口已由 w36 F1 覆盖);编辑路径经 selfId 排除自身记录
+      const dayKey = dayjs(endTs).format(FMT.date)
+      if (overlapsTaskDayRecord(this.$store.state.tomato.tomatoRecordList, {
+        dayKey, taskId: d.taskId || null, startTs, endTs, selfId: d.create ? null : d.tomatoId
+      })) return this.$message.error(this.$t('statsE.w7.accountTimeOverlap'))
       if (d.create) {
         this.$store.commit('tomato/addRecord', {
           // 随机尾:同分钟同时长补两条(合法场景)不再被幂等去重静默吞(与 TaskAccountModal 同款修复,dateKey 由 update/append 层按 endTime 重导)
@@ -738,6 +792,10 @@ export default {
       const taskId = e.dataTransfer.getData('text/plain')
       const t = taskId && this.taskById.get(taskId)
       if (!t) return
+      // [W73 F1] "completed tasks are immovable" (same W54 F1 / W53 F1 contract as onDrop above):
+      // a focus record must not be relinked to a DONE row — the record would document time spent
+      // on a task that was already finished before this drop.
+      if (t.complete) return
       this.$store.commit('tomato/updateRecordTask', { tomatoId: s.tomatoId, focusTaskId: taskId })
       this.$message.success(this.$t('statsG.DayRail.relinked', { n: t.taskContent || this.$t('statsE.TodayView.untitled') }))
     },
