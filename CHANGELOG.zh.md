@@ -1,4 +1,18 @@
 ## [Unreleased]
+### 新增
+- 原生 MCP Server：`pickdone mcp` 启动零依赖的 JSON-RPC 2.0 stdio 服务，暴露 7 个 AI 工具（`pickdone_overview` / `pickdone_list_tasks` / `pickdone_search_tasks` / `pickdone_add_task` / `pickdone_complete_task` / `pickdone_update_task` / `pickdone_weekly_review_context`）。默认只读；写入需 `--allow-writes` 加隔离 `TODO_DB_DIR`。`cli/SKILL.md` 内置 Claude Desktop / Cursor / Windsurf 一键接入配置，`docs/PRODUCT-V1-ROADMAP.md` 给出 V1 商业化路线（MIT 底座 + 买断 Pro）。
+- `docs/ARCHITECTURE-BOUNDARIES.md`：Core Tier（Electron 桌面端 + SQLite + AI CLI/MCP）与 Quarantine Tier（`server/billing`、`mobile`、`web`、`extension`、`vscode-extension` 冻结维护区）边界定稿，根目录与 `pickdone/AGENTS.md` 双指针同步四大工程铁律。
+
+### 变更
+- 门禁三级分层：pre-commit 降为秒级静态门（语法、staged eslint、环境边界、文件尺寸、源码契约、提交身份、波次命名测试拦截），全量单测池移入新建的 pre-push 层，终结 `[--no-verify]` 时代。新增测试文件命中 `wNN-`/`dNN-`/`roundN-`/`batch-` 等波次命名将在提交时被硬拦截。
+- 测试临时目录全部迁出仓库树：夹具统一落 `os.tmpdir()/pickdone-tests/`，`env-clean` 同时清扫命名空间根与历史家族，仓库树内 `.tmp-*` 残留归零。
+- 文档归口：`pickdone/docs/` 并入根 `docs/`（git mv 保留历史，引用全量更新）；44 个历史分支与冗余 worktree 打 `archive-*` tag 后移除，六个 SSD 工位合流回 `main`。
+
+### 修复
+- 从封存的 W34–W76 波次（`archive/w76-dirty-snapshot-20261122`）按分拣表移植 40 个主进程/DB/同步修复：启动恢复链顺序、撕裂态防护、LAN-sync stale-pin 逃生、marker 字节预算、UTF-16 安全截断、MetaGC SQL 聚合、Relay 重复帧游标、快照分块加固等，全部落在新 `src/main/db/` 与 `src/main/sync/` 领域目录内并保留兼容 re-export。
+- 渲染端/Store 同法移植：DayRail/QuickAdd/nlDate 交互修复、统计窗口语义、撤销/回收站加固、无障碍批次（Lightbox 焦点陷阱、tablist 语义）、dragover 热路径 memoization、已完成任务拖拽守卫；七个超限 SFC 解耦为领域模块（全部 .vue 回到 600 行以内），db.js/tomato/habits/main.js/todo/category 的超棘轮块同步拆分。
+- CLI 波次移植：`sort/deps/subtask` 强制只读 `--dry-run`（闭合 P1 隔离绕过）、严格数字旗标解析、负 `--limit` USAGE 拒绝、`edit --dry-run` 镜像 desc/category/difficulty、JSON 信封一致性、空白名分类不再出项目卡。
+- 发版门禁加固：linux `latest-linux*.yml` 对账审计真实 dist 根；js-yaml 缺失 fail-closed 不再静默跳过；Windows 三件套对账 `latest.yml` 与打包内 `resources/package.json`；发布日期改 Asia/Shanghai；找回 `release-finalize.mjs` 丢失的 `patchJsonLd` 导入。
 
 ### 修复
 - 导入去重在真实管线里终于生效。W53 的免时区身份键在生产路径是死代码：`rowsToItems` 总是先把 due 字符串转成毫秒数，而身份判断遇到数字直接跳过，于是跨时区的定时任务重复导入依旧发生。现在原始 due 字符串一路携带，存储侧由行内 `tz` + 时间重建同一身份。`2026-02-31` 这类越界日期改由 strict 解析（注册 `customParseFormat`）拒绝，不再悄悄滚到 3 月；导入指纹改用脱敏后的内容，含制表符或连续空格的标题不再永久重复；`packReminders` 与读取侧同一套归一化；Todoist labels 映射为 `#标签`，子任务丢失的日期/优先级计入报告。
