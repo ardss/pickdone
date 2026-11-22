@@ -212,32 +212,35 @@ test('deleteWithUndo undo path routes through todo/restoreFromRecycle (chips sna
 })
 
 /* ---------- projectdocs-false-saved-stamp ---------- */
-function loadProjectDocsPersist () {
+function loadProjectDocsPersist (commitImpl) {
   const src = read('renderer/js/components/ProjectDocs.vue')
   const a = src.indexOf('persist (keyOverride) {')
   // method block ends at the next method definition
   const b = src.indexOf('queueSave () {', a)
   assert.ok(a >= 0 && b > a, 'ProjectDocs.persist present')
   const chunk = src.slice(a, b).trim().replace(/,\s*$/,'')
-  return new Function('keyOf', `const methods = { ${chunk} }; return methods.persist`)(catId => 'projectDocs:' + catId)
+  // W78-F2: persist now references the module-scope commit facade — inject it as a
+  // closure stand-in (same shape the f5-projectdocs-race anchor uses).
+  return new Function('keyOf', 'commit', `const methods = { ${chunk} }; return methods.persist`)(catId => 'projectDocs:' + catId, commitImpl)
 }
 
 test('ProjectDocs persist: savedAt stamped only after a SUCCESSFUL setMeta; failure flips the honest state', async () => {
-  const persist = loadProjectDocsPersist()
+  // W78-F2: persist rides the command bus via commit('meta','put',...) — the loader
+  // injects a commit closure stand-in instead of stubbing window.todoAPI.dbCall.
   let rejectNext = false
   const calls = []
-  globalThis.window.todoAPI = {
-    dbCall (op, params) {
-      calls.push([op, params])
-      return rejectNext ? Promise.reject(new Error('ipc down')) : Promise.resolve(true)
-    }
+  const fakeCommit = (entity, verb, payload) => {
+    calls.push([entity, verb, payload])
+    return rejectNext ? Promise.reject(new Error('ipc down')) : Promise.resolve(true)
   }
+  const persist = loadProjectDocsPersist(fakeCommit)
   const comp = { catId: 7, _docsCatId: 7, docs: [{ id: 'd1' }], savedAt: 0, saveFailed: false, _saving: null }
   // success path still stamps
   persist.call(comp)
   await comp._saving
   assert.equal(comp.saveFailed, false)
   assert.ok(comp.savedAt > 0, 'success stamps savedAt')
+  assert.deepEqual(calls[0], ['meta', 'put', ['projectDocs:7', JSON.stringify([{ id: 'd1' }])]], 'bus op/args')
   // failure: no NEW stamp flip, honest failed state (pre-fix: .catch(()=>{}) then unconditional stamp)
   const before = comp.savedAt
   rejectNext = true

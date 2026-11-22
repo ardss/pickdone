@@ -55,7 +55,7 @@ test('f5 csv: assembleCsv neutralizes a hostile row through csvField (real behav
   const hostile = [['task', '=cmd|\' /C calc!A1', '+2+2', '@SUM(1)', 'benign -1']]
   const csv = assembleCsv(hostile, csvField)
   assert.ok(csv.startsWith('﻿'), 'output must carry the Excel BOM prefix')
-  const lines = csv.replace(/^﻿/, '').split('\n')
+  const lines = csv.replace(/^\uFEFF/, '').split('\n')
   assert.equal(lines.length, 1, 'one row -> one CSV line')
   const cells = lines[0].split(',')
   assert.equal(cells[0], '"task"')

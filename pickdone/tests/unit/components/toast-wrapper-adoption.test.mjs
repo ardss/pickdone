@@ -26,7 +26,7 @@ function extractMethod (file, name, params = '') {
   const sfc = readFileSync(path.join(ROOT, file), 'utf8')
   const m = sfc.match(new RegExp(`(?:async )?${name} \\([^)]*\\) \\{[\\s\\S]*?\\n {4}\\}`))
   assert.ok(m, `method ${name} found in ${file}`)
-  let src = m[0].replace(/ as (any|HTMLElement)\b/g, '')
+  const src = m[0].replace(/ as (any|HTMLElement)\b/g, '')
   // The method keeps its ORIGINAL signature (so `f` etc. stay bound); `params` become
   // closure-scope stand-ins for module-scope imports (e.g. EpAttachments' `logger`).
   // eslint-disable-next-line no-new-func

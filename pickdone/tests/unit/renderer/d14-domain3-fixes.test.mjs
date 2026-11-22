@@ -234,7 +234,9 @@ test('A14: EpAttachments invoke-level open failure toasts', () => {
   const src = read('renderer/js/components/edit-panel/EpAttachments.vue')
   const catchBlock = src.match(/open-file invoke failed[\s\S]*?\}\)/)
   assert.ok(catchBlock, 'catch block found')
-  assert.match(catchBlock[0], /ElMessage\(/, 'failure reaches the user, not only the log')
+  // W78-F2: toasts ride the $message wrapper (installToastBelowChrome offset), not raw EP.ElMessage
+  assert.match(catchBlock[0], /\$message\b[\s\S]*?m\(\{ type: 'error'/, 'failure reaches the user via the wrapper, not only the log')
+  assert.doesNotMatch(catchBlock[0], /ElMessage\(/, 'raw EP.ElMessage no longer used')
   for (const f of ['renderer/js/i18n/locales/zh-CN-J.js', 'renderer/js/i18n/locales/en-US-J.js']) {
     assert.match(read(f), /attachmentOpenFailed/, `attachmentOpenFailed exists in ${path.basename(f)}`)
   }
