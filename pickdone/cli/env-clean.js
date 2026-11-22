@@ -67,6 +67,11 @@ function collectTargets ({ all = false, appRoot }) {
   try {
     for (const entry of fs.readdirSync(appRoot, { withFileTypes: true })) {
       if (!entry.isDirectory() || !entry.name.startsWith('.tmp-')) continue
+      // W78 fix: `.tmp-daily-report/` is NOT fixture residue — it holds the maintenance-wave
+      // reports (task-book protocol step-5 deliverables). Sweeping it on the 12h staleness
+      // rule scheduled live deliverables for deletion; every OTHER stale `.tmp-*` dir still
+      // gets collected below.
+      if (entry.name === '.tmp-daily-report') continue
       const full = path.join(appRoot, entry.name)
       try { if (Date.now() - fs.statSync(full).mtimeMs < STALE_MS) continue } catch { continue }
       targets.push({ p: full, label: '仓库树 .tmp-* fixture 残留' })

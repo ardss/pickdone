@@ -133,7 +133,9 @@ test('EditPanel: subtask text click toggles the subtask (cursor:pointer now hone
   // [re-anchor] the click is now deferred ~250ms through onTextClick (w56 F1 click-vs-dblclick
   // separation) and routes into the same toggleSub(s); cursor:pointer stays honest.
   assert.match(src, /class="ep-sub-text"[^>]*@click="onTextClick\(s\)"/)
-  const body = src.match(/onTextClick \(s\) \{[\s\S]*?\n {4}\},/)[0]
+  const bodyMatch = src.match(/onTextClick \(s\) \{[\s\S]*?\n {4}\},/)
+  assert.ok(bodyMatch, 'onTextClick method body drifted in EpSubtasks.vue')
+  const body = bodyMatch[0]
   assert.match(body, /this\.toggleSub\(s\)/)
 })
 

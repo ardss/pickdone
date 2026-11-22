@@ -235,14 +235,32 @@ function init (mainWin) {
   // hangs BEFORE its first progress event (dead proxy at connect) used to never arm the watchdog
   // (only 'download-progress' armed it) and stall in 'downloading' forever.
   const armStallWatchdog = () => {
-    _lastProgressAt = Date.now()
+    const armedAt = Date.now()
+    _lastProgressAt = armedAt
     clearStallWatchdog()
-    _stallTimer = setTimeout(() => {
+    // Issue #229 root cause: the timer callback must be a NAMED closure that can re-arm.
+    // Node can deliver a setTimeout callback ~1ms EARLY (millisecond quantization on loaded
+    // CI runners). The old one-shot anonymous callback hit its `elapsed < window` guard and
+    // returned WITHOUT re-arming — the single timer was consumed, `_stallTimer` stayed null,
+    // and the watchdog was dead for the rest of the download (status stuck on 'downloading'
+    // forever; the Ubuntu CI symptom). Now an early fire re-arms a short timeout for the
+    // remaining window; a genuine stall (full window elapsed with no progress since arm)
+    // still fails through the same retry path as before.
+    const onStall = () => {
       _stallTimer = null
-      if (state.status !== 'downloading' || Date.now() - _lastProgressAt < STALL_WATCHDOG_MS) return
+      if (state.status !== 'downloading') return
+      const elapsed = Date.now() - armedAt
+      const stalled = _lastProgressAt <= armedAt && elapsed >= STALL_WATCHDOG_MS
+      if (!stalled) {
+        const remain = Math.max(1, STALL_WATCHDOG_MS - elapsed)
+        _stallTimer = setTimeout(onStall, remain)
+        if (_stallTimer.unref) _stallTimer.unref()
+        return
+      }
       log.warn('[Updater] download stalled: no progress for ' + (STALL_WATCHDOG_MS / 1000) + 's — failing into the retry path')
       markUpdateError(new Error('update download stalled (no progress for ' + (STALL_WATCHDOG_MS / 1000) + 's)'))
-    }, STALL_WATCHDOG_MS)
+    }
+    _stallTimer = setTimeout(onStall, STALL_WATCHDOG_MS)
     if (_stallTimer.unref) _stallTimer.unref()
   }
   _armStallWatchdog = armStallWatchdog // module-level so the manual downloadUpdate entry arms too

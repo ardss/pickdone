@@ -13,6 +13,10 @@ import path from 'node:path'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const { neutralizeCsvCell, csvField } = await import('../../../renderer/js/views/statistics/csv.js')
+// customRange.js pulls the renderer i18n module transitively; under plain node the i18n
+// environment guard degrades to a lookup stub as long as a bare `window` exists.
+globalThis.window = globalThis.window || globalThis
+const { assembleCsv } = await import('../../../renderer/js/views/statistics/customRange.js')
 
 test('f5 csv: dangerous formula prefixes are neutralized with a leading quote', () => {
   for (const dangerous of ['=SUM(A1:A2)', '+1+cmd', '-2+3', '@SUM(1)', '\tcmd', '\rfix']) {
@@ -40,11 +44,21 @@ test('f5 csv: csvField still quotes and doubles embedded quotes', () => {
 test('f5 csv: StatisticsView export path uses csvField (no raw inline quoting left)', () => {
   const view = readFileSync(path.join(ROOT, 'renderer/js/views/StatisticsView.vue'), 'utf8')
   assert.match(view, /import \{ csvField \} from '\.\/statistics\/csv\.js'/)
-  // [re-anchor] the row-assembly + serialization moved to statistics/customRange.js
-  // (assembleCsv/exportReviewCsv, structure-size ratchet); the parent delegates with csvField
-  // injected, so every cell still goes through the neutralizing quoter.
-  const range = readFileSync(path.join(ROOT, 'renderer/js/views/statistics/customRange.js'), 'utf8')
-  assert.match(range, /rows\.map\(r => r\.map\(c => csvField\(c\)\)\.join\(','\)\)\.join\('\\n'\)/)
   assert.match(view, /exportReviewCsv\(this, buildExportRows, csvField/)
   assert.ok(!view.includes("r.map(c => '\"' + String(c == null ? '' : c)"), 'old unguarded inline quoting must be gone')
+})
+
+test('f5 csv: assembleCsv neutralizes a hostile row through csvField (real behavior, issue iron-law #2)', () => {
+  // [de-regex] the row assembly is an EXPORTED pure helper (statistics/customRange.js) —
+  // call it instead of pinning its source text. A hostile row must come out BOM-prefixed
+  // with every dangerous cell neutralized and quoted.
+  const hostile = [['task', '=cmd|\' /C calc!A1', '+2+2', '@SUM(1)', 'benign -1']]
+  const csv = assembleCsv(hostile, csvField)
+  assert.ok(csv.startsWith('﻿'), 'output must carry the Excel BOM prefix')
+  const lines = csv.replace(/^﻿/, '').split('\n')
+  assert.equal(lines.length, 1, 'one row -> one CSV line')
+  const cells = lines[0].split(',')
+  assert.equal(cells[0], '"task"')
+  assert.ok(cells.slice(1, 4).every(c => c.startsWith('"\'')), 'every formula-prefix cell must be quoted behind the guard quote')
+  assert.equal(cells[4], '"benign -1"', 'plain cell still gets standard quoting')
 })

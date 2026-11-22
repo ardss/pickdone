@@ -291,7 +291,10 @@ test('D2#9: watchdog arms on the auto-download entry into downloading (zero prog
 })
 
 test('D2#9b: watchdog arms on the manual download entry too', async () => {
-  process.env.PICKDONE_UPDATER_STALL_MS = '40'
+  // W78/#229: 40ms sits BELOW the setTimeout granularity floor on loaded runners (the timer can
+  // be delivered ~1ms early and quantized up), which made this test flaky on Ubuntu CI. 80ms
+  // keeps the test fast while clearing the granularity floor.
+  process.env.PICKDONE_UPDATER_STALL_MS = '80'
   process.env.PICKDONE_UPDATER_RETRY_MS = '10'
   try {
     let availHandler = null
