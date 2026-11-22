@@ -261,9 +261,8 @@ export default defineComponent({
                     })
                 }
               }
-            }
-            this.$message.closeAll()
-          }).catch(e => {
+              this.$message.closeAll()
+            }).catch(e => {
             console.error('[sn-tags] tag-delete undo failed:', e)
             this.$message.error(this.$t('statsG.SideNav.syncFailMsg'))
           })

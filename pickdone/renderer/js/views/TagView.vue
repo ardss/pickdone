@@ -45,8 +45,11 @@ export default {
     tag () { return this.$route.params.id },
     /** All events under this tag (#tag matched in title and description), sorted by update time descending */
     tagged () {
+      // [w36 F1] live rows only: recycle-bin rows (t.delete) leaked into the tag page and their
+      // "reschedule" could silently rewrite dayStart/todoTime/reminderTime — same live caliber
+      // as store/helpers/todoComputeViews.js
       return this.$store.state.todo.todoList
-        .filter(t => extractTags(t.taskContent, t.taskDescribe).some(x => x.toLowerCase() === String(this.tag).toLowerCase()))
+        .filter(t => !t.delete && extractTags(t.taskContent, t.taskDescribe).some(x => x.toLowerCase() === String(this.tag).toLowerCase()))
         .sort((a, b) => b.updateTime - a.updateTime)
     },
     todayTs () { return this.$store.state.todo.todayTimestamp },
@@ -96,7 +99,12 @@ export default {
       // [A4] a failed reschedule used to bubble as an unhandled rejection with no toast (same
       // guard FilterView's delete already has), and n===0 fell through silently. Surface both.
       try {
-        const { n, snap }: any = await rescheduleExpired(this.$store.dispatch, this.$store.state.todo.todoList.filter(t => { const tags = extractTags(t.taskContent, t.taskDescribe); return tags.some(x => x.toLowerCase() === String(this.tag).toLowerCase()) }), ts)
+        // [w36 F1] reschedule only live rows — never recycle-bin rows
+        const { n, snap }: any = await rescheduleExpired(this.$store.dispatch, this.$store.state.todo.todoList.filter(t => {
+          if (t.delete) return false
+          const tags = extractTags(t.taskContent, t.taskDescribe)
+          return tags.some(x => x.toLowerCase() === String(this.tag).toLowerCase())
+        }), ts)
         if (n) {
           batchMoveWithUndo(this, {
             label: this.$t('statsC.Tag.rescheduled'),

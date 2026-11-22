@@ -18,15 +18,19 @@ export function csvField (v) {
 /** Data-review export table: KPI rows + narrative + per-day series, as raw cell rows.
  *  Moved verbatim from StatisticsView.exportTable (quoting stays at the call site). */
 export function buildExportRows (m, t, reviewHeadline, insightLines) {
+  // [w36 F1] baseline cells print the PERIOD-LENGTH equivalent (daily average x m.days), the same
+  // equal-length conversion as the UI's buildKpis (`base * m.days`) — a raw daily average sat
+  // next to a period total and read as a collapse/growth of the wrong magnitude.
+  const baseTotal = v => v * m.days
   const rows = [[t('csvPeriod'), m.label]]
   rows.push([t('csvMetric'), t('csvValue'), t('csvBaseline')])
-  rows.push([t('kpiDone'), m.done, m.baseline.done == null ? '' : fmtCount(m.baseline.done)])
+  rows.push([t('kpiDone'), m.done, m.baseline.done == null ? '' : fmtCount(baseTotal(m.baseline.done))])
   rows.push([t('csvAdded'), m.added, ''])
   rows.push([t('csvPlanned'), m.planned, ''])
   rows.push([t('kpiRate'), m.doneRate == null ? '' : Math.round(m.doneRate * 100) + '%', m.baseline.doneRate == null ? '' : Math.round(m.baseline.doneRate * 100) + '%'])
-  rows.push([t('csvFocusMins'), m.focusMins, m.baseline.focus == null ? '' : fmtCount(m.baseline.focus)])
+  rows.push([t('csvFocusMins'), m.focusMins, m.baseline.focus == null ? '' : fmtCount(baseTotal(m.baseline.focus))])
   rows.push([t('csvTomatoes'), m.tomatoCount, ''])
-  rows.push([t('kpiGiveup'), m.giveUps, m.baseline.giveUps == null ? '' : fmtCount(m.baseline.giveUps)])
+  rows.push([t('kpiGiveup'), m.giveUps, m.baseline.giveUps == null ? '' : fmtCount(baseTotal(m.baseline.giveUps))])
   rows.push([])
   rows.push([t('csvNarrative')])
   rows.push([reviewHeadline])

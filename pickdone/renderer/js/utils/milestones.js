@@ -33,6 +33,10 @@ export async function loadMilestones (categoryId) {
           const n = Number(m.date)
           return typeof m.date === 'string' ? { ...m, date: n } : m
         })
+        // [w36 F1] the read side must not depend on the write side's sort: CLI edits / cross-device
+        // merges can land the meta blob out of order, and DepView's projectInfo takes future[0] as
+        // "next milestone" — sort ascending (date only; Array.prototype.sort is stable) at load time
+        .sort((a, b) => (Number(a.date) || 0) - (Number(b.date) || 0))
       : []
   } catch { return [] }
 }

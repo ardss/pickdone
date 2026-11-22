@@ -134,6 +134,7 @@ import dialogA11y from '../utils/dialogA11y.js'
 import { secToHHmmss } from '../utils/tomatoShared.js'
 import { validManualStartTs } from '../utils/tomatoShared.js'
 import { dayShift } from '../utils/todayBounds.js'
+import { overlapsTaskDayRecord } from '../utils/taskMenu.js' // [w36 F1] same-task/same-day overlap guard
 
 // thin delegate — single source in utils/tomatoShared.js (extracted verbatim 2026-09-23)
 const fmtSec = secToHHmmss
@@ -315,6 +316,20 @@ export default {
         const end = f.startTs + f.focusTime * 60000
         if (end > Date.now()) {
           this.$message.error(this.$t('statsD.TomatoFocusRecord.invalidStartTime'))
+          return
+        }
+      }
+      // [w36 F1] same-task/same-day overlap guard (sibling of TaskAccountModal's
+      // overlapsExisting, message statsE.w7.accountTimeOverlap): a manual add must not book
+      // focus minutes the linked task's ledger already covers on that day
+      {
+        const f = this.addForm
+        const end = f.startTs + f.focusTime * 60000
+        const dayKey = dayjs(end).format(FMT.date)
+        if (overlapsTaskDayRecord(this.records, {
+          dayKey, taskId: f.focusTaskId || null, startTs: f.startTs, endTs: end
+        })) {
+          this.$message.error(this.$t('statsE.w7.accountTimeOverlap'))
           return
         }
       }

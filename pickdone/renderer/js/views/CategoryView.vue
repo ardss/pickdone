@@ -55,7 +55,8 @@ export default {
         const known = new Set(this.$store.state.category.list.filter(c => !c.delete).map(c => c.categoryId))
         return this.$store.state.todo.todoList.filter(t => !t.delete && (!t.categoryId || !known.has(t.categoryId)))
       }
-      return this.$store.state.todo.todoList.filter(t => t.categoryId === id)
+      // [w36 F1] live rows only (t.delete = recycle bin) — same live caliber as todoComputeViews
+      return this.$store.state.todo.todoList.filter(t => !t.delete && t.categoryId === id)
     },
     groups () {
       // Wave-5 dedup: the 7-bucket expiry grouping was verbatim-identical with ProjectView's

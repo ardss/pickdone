@@ -86,6 +86,9 @@ export async function rescheduleExpired (dispatch, todos, todayTs) {
   let n = 0
   const snap = []
   for (const t of todos) {
+    // [w36 F1] recycle-bin rows (t.delete) are inert: rescheduling them used to silently rewrite
+    // their dayStart/todoTime/reminderTime while they sat in the bin
+    if (t.delete) continue
     if (!t.complete && t.dayStart && t.dayStart < todayTs) {
       const startOfTs = ts => dayjs(ts).startOf('day').valueOf()
       const patch = crossDayMovePatch(t, todayTs, startOfTs)
