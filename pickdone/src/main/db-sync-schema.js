@@ -38,8 +38,8 @@ const canonBlobKey = k => k === 'habitsState' ? 'db.habitsState' : k
 // settings mirror can never tombstone them again. Key semantics of habits/moments untouched.
 // NOTE (fold side): folding an applied `deleted`/`deletedMoments` row back into db.habitsState
 // is routed by shared/settings-families.mjs HABITS_BLOB_FIELDS in lan-sync/apply-broadcast.js —
-// that file is outside this fix's scope; until it lists the two keys they fold into the SETTINGS
-// blob (rows still sync; the renderer blob restore needs the routing follow-up).
+// that file NOW lists both keys in HABITS_BLOB_FIELDS/HABITS_EXCLUSIVE_FIELDS (W77 F2 #6 comment
+// refresh; the earlier "until it lists the two keys" note was stale — the follow-up landed).
 const HABITS_BLOB_OWNED = new Set(['habits', 'moments', 'deleted', 'deletedMoments'])
 const blobOwnsRow = (blobKey, rowKey) =>
   blobKey === 'db.habitsState' ? HABITS_BLOB_OWNED.has(rowKey) : !HABITS_BLOB_OWNED.has(rowKey)

@@ -59,10 +59,14 @@ function normAbs (a) {
   return [...new Set(a.filter(v => Number.isFinite(v) && v > 0).map(Number))].sort((x, y) => x - y)
 }
 
-/** Pack the reminders column: offsets only → keep the old array shape (readable by older versions); extra absolute reminders present → object shape */
+/** Pack the reminders column: offsets only → keep the old array shape (readable by older versions); extra absolute reminders present → object shape.
+ *  W77 F2 #4: route through the SAME normOffsets/normAbs caliber the read side uses — the old
+ *  hand-rolled filters kept out-of-range (> ±43200), duplicate and unsorted values the read side
+ *  then destroyed, so re-writing a read-back object silently mutated the column (write-A/read-B
+ *  drift). Packing is now the exact inverse of parsing. */
 function packReminders (offsets, extra) {
-  const o = Array.isArray(offsets) ? offsets.filter(v => Number.isFinite(v) && v !== 0) : []
-  const x = Array.isArray(extra) ? extra.filter(v => Number.isFinite(v) && v > 0) : []
+  const o = normOffsets(offsets)
+  const x = normAbs(extra)
   if (!o.length && !x.length) return null
   if (!x.length) return JSON.stringify(o)
   return JSON.stringify({ o, x })
