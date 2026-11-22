@@ -120,19 +120,49 @@ module.exports = ({ open, commit, audit, CliError, dayjs, core, resolveTask, liv
     const userDefaults = (settingsDoc && settingsDoc().repeatDefaultSettings) || {}
     const rule = Object.assign({}, core.REPEAT_DEFAULTS, (userDefaults && typeof userDefaults === 'object') ? userDefaults : {})
     const type = opts.type || 'daily'
-    const interval = Math.max(1, parseInt(opts.interval, 10) || 1)
+    // W60-F2 #8: the numeric flags used to swallow bad input silently — `--interval abc` became 1,
+    // `--count abc` fell back to the engine default, `--monthday abc` became 1, and out-of-range
+    // --weekdays entries were silently dropped by the 1..7 filter (`--weekdays 0`, Sunday, vanished
+    // entirely). Strict parse now: a bare flag or non-integer is a USAGE error before anything is
+    // written. Sunday convention: the engine is Monday=1 … Sunday=7 (repeatOn derives dow 0 → 7),
+    // so an explicit --weekdays 0 (getDay()-style Sunday) is NORMALIZED to 7 — the option that keeps
+    // the existing engine semantics intact — instead of being filtered away.
+    const intFlag = (name, raw) => {
+      if (raw === undefined) return null
+      if (raw === true) throw new CliError(`--${name} needs a numeric value`, 'USAGE')
+      const s = String(raw).trim()
+      if (!/^\d+$/.test(s)) throw new CliError(`--${name} must be an integer; got "${raw}"`, 'USAGE')
+      return parseInt(s, 10)
+    }
+    const intervalOpt = intFlag('interval', opts.interval)
+    if (intervalOpt != null && intervalOpt < 1) throw new CliError(`--interval must be >= 1; got ${intervalOpt}`, 'USAGE')
+    const interval = intervalOpt == null ? 1 : intervalOpt
     // count: 0 = unspecified → keep the engine defaults (day 90 / week 52 / month 24 / year 5, same as the renderer's RepeatModal form);
     // the old Math.max(1, …) coerced an absent --count to repeatDayCount=1, so `repeat on --type daily` generated ZERO future instances
-    const count = parseInt(opts.count, 10) || 0
+    const count = intFlag('count', opts.count) ?? 0
     if (type === 'daily') { rule.repeatType = 'day'; rule.repeatInterval = interval; if (count) rule.repeatDayCount = count }
     else if (type === 'weekly') {
       // Fix (2026-09-19): --interval was ignored for weekly (hardcoded 1) while daily/monthly honored it
       rule.repeatType = 'week'; rule.repeatInterval = interval
-      if (opts.weekdays) rule.repeatWeekDays = String(opts.weekdays).split(/[,，]/).map(n => parseInt(n, 10)).filter(n => n >= 1 && n <= 7)
+      if (opts.weekdays != null) {
+        if (opts.weekdays === true || !String(opts.weekdays).trim()) throw new CliError('--weekdays needs a value (1=Mon … 7=Sun, comma-separated)', 'USAGE')
+        rule.repeatWeekDays = String(opts.weekdays).split(/[,，]/).map(tok => {
+          const s = tok.trim()
+          if (!/^\d+$/.test(s)) throw new CliError(`--weekdays entries must be integers (1=Mon … 7=Sun, 0 = Sunday); got "${tok}"`, 'USAGE')
+          const n = parseInt(s, 10)
+          if (n < 0 || n > 7) throw new CliError(`--weekdays entries must be 0-7 (0 = Sunday, normalized to 7); got ${n}`, 'USAGE')
+          return n === 0 ? 7 : n
+        })
+        if (!rule.repeatWeekDays.length) throw new CliError('--weekdays needs at least one day (1=Mon … 7=Sun)', 'USAGE')
+      }
       if (count) rule.repeatWeekCount = count
     } else if (type === 'monthly') {
       rule.repeatType = 'month'; rule.repeatInterval = interval
-      if (opts.monthday) rule.repeatMonthDays = [parseInt(opts.monthday, 10) || 1]
+      const md = intFlag('monthday', opts.monthday)
+      if (md != null) {
+        if (md < 1 || md > 31) throw new CliError(`--monthday must be 1-31; got ${md}`, 'USAGE')
+        rule.repeatMonthDays = [md]
+      }
       if (count) rule.repeatMonthCount = count
     } else if (type === 'yearly') {
       rule.repeatType = 'year'; rule.repeatInterval = interval

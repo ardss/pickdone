@@ -113,10 +113,15 @@ module.exports = async function runSync ({ opts, lib, emit }) {
         const mode = opts._[1]
         if (mode === 'on' || mode === 'off') {
           const r = lib.open().call('revisionsFlag', { on: mode === 'on' })
+          // W69-F2 fix 5: --json used to be ignored here (the only console.log-only paths in this
+          // file) — route through the same emit envelope every other sync sub-op uses
+          if (opts.json) return emit({ on: r.on })
           return console.log(`sync v2 revision recording: ${r.on ? 'ON' : 'OFF'}${mode === 'on' ? ' — writes now mint immutable revisions (v1 LAN sync unaffected)' : ''}`)
         }
         if (mode === 'state' || mode == null) {
-          return console.log(`sync v2 revision recording: ${lib.open().call('revisionsFlagState').on ? 'ON' : 'OFF'}`)
+          const on = lib.open().call('revisionsFlagState').on
+          if (opts.json) return emit({ on })
+          return console.log(`sync v2 revision recording: ${on ? 'ON' : 'OFF'}`)
         }
         throw new lib.CliError('usage: sync v2 <on|off|state>', 'USAGE')
       }

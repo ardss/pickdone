@@ -64,7 +64,9 @@ function readEntries ({ n = 50, action } = {}) {
     try { return JSON.parse(l) } catch { return { parseError: true, raw: l.slice(0, 200) } }
   })
   if (action) out = out.filter(e => e.action === action)
-  return out.slice(-n)
+  // W69-F2 fix 9: a negative n inverted slice(-n) into a nearly-whole-log dump and 0 meant
+  // slice(-0) === slice(0) = the WHOLE log — clamp to [1, 200] (same upper bound the CLI applies)
+  return out.slice(-Math.max(1, Math.min(parseInt(n, 10) || 50, 200)))
 }
 
 module.exports = { setContext, record, readEntries, auditFile, dataDir: () => require('./lib').userDataDir() }
