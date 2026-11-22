@@ -37,5 +37,15 @@ module.exports = function createSecurityLog ({ createJsonSettingStore, settingGe
     }, SECURITY_PERSIST_MIN_MS)
     securityPersistTimer.unref?.()
   }
-  return { loadSecurityLog, scheduleSecurityPersist, securitySettingStore, SECURITY_PERSIST_MIN_MS }
+  // W30 stop-path flush: clear the pending throttled timer and persist the ring synchronously
+  // while the node handle is still live (node-less stop just drains the timer; S6 degraded aborts).
+  function flushOnStop () {
+    try {
+      if (securityPersistTimer) { clearTimeout(securityPersistTimer); securityPersistTimer = null }
+      const state = getState()
+      const n = state && state.node
+      if (n && typeof n.getStatus === 'function' && securitySettingStore.canPersist()) settingPut(key, JSON.stringify(n.getStatus().security.slice(-20)))
+    } catch (e) { log.warn('[LanSync] security log flush on stop failed:', e.message) }
+  }
+  return { loadSecurityLog, scheduleSecurityPersist, flushOnStop, securitySettingStore, SECURITY_PERSIST_MIN_MS }
 }

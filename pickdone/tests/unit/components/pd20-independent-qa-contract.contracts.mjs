@@ -32,8 +32,8 @@ test('work context composes existing task subtasks, episodes, sources, and hando
 
 test('SourceRef retains a machine-local file boundary in LAN egress', () => {
   const keys = read('shared/machine-local-keys.mjs')
-  const egress = read('src/main/lan-sync-egress.js')
-  const epiOps = read('src/main/db-episode-ops.cjs')
+  const egress = read('src/main/sync/egress.js')
+  const epiOps = read('src/main/db/episodes.cjs')
   assert.match(keys, /export function isMachineLocalSourceRef/)
   assert.match(keys, /String\(providerId \|\| ''\) === 'file'/)
   assert.match(egress, /isMachineLocalSourceRef\(r\.providerId, r\.externalId\)/)
@@ -47,14 +47,14 @@ test('integrated candidate includes Board and work-episode Timeline alongside or
   assert.equal(existsSync(path.join(app, 'renderer/js/components/ProjectBoard.vue')), true)
   assert.equal(existsSync(path.join(app, 'renderer/js/components/ProjectTimeline.vue')), true)
   assert.ok(read('renderer/js/components/ProjectTimeline.vue').includes('this.taskTitles[String(e.taskId)]'), 'task titles are joined to work episodes')
-  assert.ok(!read('src/main/db-episode-ops.cjs').includes('timeline.length < 300'), 'no hidden 300-record truncation')
+  assert.ok(!read('src/main/db/episodes.cjs').includes('timeline.length < 300'), 'no hidden 300-record truncation')
   // Existing milestone timeline is a separate, pre-existing project feature.
   assert.match(view, /Milestone timeline/)
 })
 
 test('handoff UI and rollup expose recent work and continuation fields without claiming a full history', () => {
   const handoff = read('renderer/js/components/ProjectHandoff.vue')
-  const ops = read('src/main/db-episode-ops.cjs')
+  const ops = read('src/main/db/episodes.cjs')
   const work = read('renderer/js/components/editpanel/EditPanelWork.vue')
   assert.match(handoff, /queryEpisodesByCategory/)
   assert.match(handoff, /lastNextAction/)

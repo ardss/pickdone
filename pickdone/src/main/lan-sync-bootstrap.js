@@ -148,7 +148,7 @@ function persistPeerWatermarks () { return watermarkStore.persist(state && state
 /* ---------- security ring persistence (survives restarts; recent ring stays ephemeral) ---------- */
 // Extracted to lan-sync/security-log.js (size ratchet) — same injected-deps factory shape as
 // paired-peers.js; getState keeps the swappable module-level `state` (__test.setState) working.
-const { loadSecurityLog, scheduleSecurityPersist, securitySettingStore } = require('./lan-sync/security-log')({
+const { loadSecurityLog, scheduleSecurityPersist, flushOnStop: flushSecurityLogOnStop } = require('./lan-sync/security-log')({
   createJsonSettingStore, settingGet, settingPut, log, key: K_SECURITY_LOG, getState: () => state,
 })
 
@@ -413,13 +413,8 @@ async function restartSync ({ preserveEnabled = true } = {}) {
 async function stopSync () {
   // W30 (P3 2026-11-01): throttled security-persist moved above the node early-return — the old
   // `if (!state.node) return` skipped the flush AND the timer clear (lost ring writes on quit).
-  // A node-less stop just drains the timer; the guarded flush still needs a live node.
-  try {
-    if (securityPersistTimer) { clearTimeout(securityPersistTimer); securityPersistTimer = null }
-    const n = state.node
-    // Round-1 P0 guard getStatus (stale/mocked ref threw and masked the flush); S6: degraded aborts.
-    if (n && typeof n.getStatus === 'function' && securitySettingStore.canPersist()) settingPut(K_SECURITY_LOG, JSON.stringify(n.getStatus().security.slice(-20)))
-  } catch (e) { log.warn('[LanSync] security log flush on stop failed:', e.message) }
+  // Lives in lan-sync/security-log.js (size ratchet); node-less stop just drains the timer.
+  flushSecurityLogOnStop()
   const node = state.node
   if (!node) return
   for (const t of state.timers) { clearTimeout(t); clearInterval(t) }
