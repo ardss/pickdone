@@ -1,6 +1,10 @@
 /** Global + in-window shortcuts — moved from index.js with dependency injection */
 const { globalShortcut, ipcMain } = require('electron')
 const { makeSenderIsMain } = require('./handlers/shared')
+// W73-F2 #3: the isolation gate now uses the canonical check (TODO_DB_DIR OR TODO_USER_DATA_DIR) —
+// the old TODO_USER_DATA_DIR-only test let TODO_DB_DIR-only harnesses register REAL system-wide
+// hotkeys and steal them from the user's running instance. user-dir.js is plain-node safe.
+const { hasIsolationEnv } = require('./user-dir')
 
 /** P2 2026-09-19: normalize keyboard-event key names to the Accelerator vocabulary the saved
  *  config uses. The old `key === 'delete' ? 'delete' : key` ternary was a dead no-op that lost the
@@ -80,7 +84,7 @@ function createShortcuts ({ getMainWindow, showMainOrLock, quickAdd, i18n, log }
     for (const keyLabel of pendingConflictNotices.splice(0)) sendConflictNotice(win, keyLabel)
   }
   function registerGlobal (accel, onFire, keyLabel) {
-    if (process.env.TODO_USER_DATA_DIR) return true
+    if (hasIsolationEnv()) return true
     const attempt = () => {
       try { return globalShortcut.register(accel, onFire) } catch { return false }
     }

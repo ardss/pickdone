@@ -8,6 +8,9 @@ const log = require('electron-log')
 require('./log-isolation') // test isolation: redirect electron-log file transport into TODO_DB_DIR/TODO_USER_DATA_DIR
 const { attachLoadGuard } = require('./aux-load-guard')
 const db = require('./db')
+// W52 F2a: meta writes for the closed-marker go through the command bus (hooks visible to
+// undo-barrier / ls-mirror / watch resync) instead of raw db.call setMeta/deleteMeta.
+const bus = require('./command-bus')
 
 const W = 240
 const H = 320 // Fixed-height window: 240×86 card docked at the bottom, upper space reserved for the ⋮ menu/♪ noise/abandon-confirm expansion (2026-09-02 second decision: back to constant height)
@@ -165,19 +168,49 @@ function rebuildAfterHandshakeFailure (code) {
  *                 dock() is deliberately NOT a close (undock restores the same session intent).
  *   open paths  → show() AND undock() clear the marker (IPC 'show-tomato-float' from SettingsModal /
  *                 TomatoPanel / TomatoBar, tray undock, auto-show itself — harmless no-op there). */
-const CLOSED_BY_USER_KEY = 'tomatoFloatClosedByUser'
+// W52 F2a: the marker key moved into the machine-local `sync.` namespace — isMachineLocalMetaKey
+// filters every sync.* key by prefix (shared/machine-local-keys.mjs), so the marker can never
+// again egress to a peer and suppress its auto-show (the legacy exact-match enumeration in that
+// churn-frozen file is no longer load-bearing). Legacy key is migrated one-shot (see below).
+const CLOSED_BY_USER_KEY = 'sync.tomatoFloatClosedByUser'
+const LEGACY_CLOSED_BY_USER_KEY = 'tomatoFloatClosedByUser'
+let legacyClosedMarkerMigrated = false
+
+/** W52 F2a one-time legacy-key migration: read the old marker, write the new sync.* key, delete
+ *  the legacy key — all through the bus, preserveStamp (main-process internal write). Runs on the
+ *  first close/open marker event after the update; the renderer auto-show gate keeps a legacy
+ *  fallback read for the window before that first event. A failure retries on the next event. */
+function migrateLegacyClosedMarker () {
+  if (legacyClosedMarkerMigrated) return
+  try {
+    const legacy = db.call('getMeta', LEGACY_CLOSED_BY_USER_KEY)
+    if (legacy == null) { legacyClosedMarkerMigrated = true; return }
+    bus.commit('meta', 'put', [CLOSED_BY_USER_KEY, legacy], { preserveStamp: true })
+    bus.commit('meta', 'delete', LEGACY_CLOSED_BY_USER_KEY, { preserveStamp: true })
+    legacyClosedMarkerMigrated = true
+    log.info('[TomatoFloat] legacy closed-marker key migrated to ' + CLOSED_BY_USER_KEY)
+  } catch (e) { log.warn('[TomatoFloat] legacy closed-marker migration failed (will retry on next marker event)', e) }
+}
 
 function setUserClosed (closed) {
   try {
     if (!db.isOpen()) return // DB not initialized yet (early startup / bare unit env): nothing to persist
-    db.call(closed ? 'setMeta' : 'deleteMeta', closed ? [CLOSED_BY_USER_KEY, '1'] : CLOSED_BY_USER_KEY)
+    migrateLegacyClosedMarker()
+    // W52 F2a: bus-routed write (external-db-watch cliSync receipt precedent) — a raw db.call
+    // setMeta/deleteMeta skipped the undo-barrier/ls-mirror hooks, so every float close surfaced
+    // to the external-write watcher as a foreign CLI write (spurious full reload + undo wipe).
+    bus.commit('meta', closed ? 'put' : 'delete', closed ? [CLOSED_BY_USER_KEY, '1'] : CLOSED_BY_USER_KEY, { preserveStamp: true })
   } catch (e) { log.warn('[TomatoFloat] persist closed-marker failed', e) }
 }
 
 function isUserClosed () {
   try {
     if (!db.isOpen()) return false
-    return db.call('getMeta', CLOSED_BY_USER_KEY) === '1'
+    migrateLegacyClosedMarker()
+    if (db.call('getMeta', CLOSED_BY_USER_KEY) === '1') return true
+    // Migration-window fallback: the legacy key still holds the marker until the first marker
+    // event triggers migrateLegacyClosedMarker (read-only read, never a direct write).
+    return !legacyClosedMarkerMigrated && db.call('getMeta', LEGACY_CLOSED_BY_USER_KEY) === '1'
   } catch (e) { return false }
 }
 /** Re-clamp bounds after wake-from-sleep / monitor unplug: in click-through state the float cannot even be
@@ -618,6 +651,7 @@ module.exports = {
   __forceWin (w) { win = w }, // C8 test seam: inject a stub window so the guarded path is reachable
   __clearWin () { win = null }, // C8 test seam
   __rebuildAfterHandshakeFailure: rebuildAfterHandshakeFailure, // W22 test seam: user-intent skip path
+  __resetClosedMarkerMigration () { legacyClosedMarkerMigrated = false }, // W52 F2a test seam: one-shot legacy-key migration
   /** Show (setBounds + showInactive if already created; common practice: do not steal focus) */
   show () {
     crashRebuild.reset() // C10: an explicit user open is the strongest health signal — refill rebuild slots

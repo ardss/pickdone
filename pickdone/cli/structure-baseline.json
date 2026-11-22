@@ -13,8 +13,8 @@
       "net": null
     },
     "renderer/js/store/todo.js": {
-      "lines": 842,
-      "net": null
+      "lines": 837,
+      "net": 30158
     },
     "renderer/js/store/tomato.js": {
       "lines": 749,
@@ -32,13 +32,21 @@
       "lines": 801,
       "net": 27196
     },
-    "src/main/lan-sync/transport.js": {
-      "lines": 849,
-      "net": 22219
+    "src/main/index.js": {
+      "lines": 865,
+      "net": 26157
+    },
+    "src/main/lan-sync/index.js": {
+      "lines": 815,
+      "net": 22465
     },
     "src/main/lan-sync-bootstrap.js": {
       "lines": 815,
       "net": 22437
+    },
+    "src/main/sync-apply.js": {
+      "lines": 803,
+      "net": 21544
     }
   },
   "commitments": {}

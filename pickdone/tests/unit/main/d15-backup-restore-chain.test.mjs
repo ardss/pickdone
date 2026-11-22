@@ -86,7 +86,7 @@ test('drift guard: the SettingsDataTab whitelist carries the same families as db
 })
 
 test('B5 GC: projectDocs:<deadId> is collected, the live id is kept', () => {
-  const dead = computeMetaGc(['projectDocs:900', 'projectDocs:c1'], [{ id: 'c1' }], [])
+  const dead = computeMetaGc(['projectDocs:900', 'projectDocs:c1'], [{ id: 'c1' }], [], { metaStamps: { 'projectDocs:900': Date.now() - 25 * 3600000 } }) // W59 F2: aged-out stamp — sync-family dead-picks are grace-gated now (fail-closed skip without stamps)
   assert.ok(dead.includes('projectDocs:900'), 'purged category documents leak no more')
   assert.ok(!dead.includes('projectDocs:c1'))
 })

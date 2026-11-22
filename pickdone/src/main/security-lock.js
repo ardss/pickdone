@@ -97,6 +97,9 @@ function createSecurityLock ({ getMainWindow, showMainOrLock, readConfig, writeC
   // still logically locked. Intent is set when the lock engages and only cleared on unlock or the
   // disable-lock fallback.
   let lockingIntent = false
+  // W72-F2: whether lockAppNow hid the tomato-float (and it had been visible) — unlockAppNow
+  // re-shows it only when true, so a lock that hid nothing restores nothing.
+  let tomatoFloatHiddenByLock = false
 
   // D18 (2026-10-02): isLocked() sits on EVERY gated IPC call (todo-db:call, the fix-util poll
   // every 500ms) and used to readConfig() — a full config.json read with up to ~1.5s of
@@ -173,6 +176,16 @@ function createSecurityLock ({ getMainWindow, showMainOrLock, readConfig, writeC
       // lock gate (input loss with zero feedback). Same precedence index.js:88 already applies
       // to summoning: the quick-add surface must not exist while locked.
       try { require('./quick-add').hide() } catch { /* best-effort: lock must not depend on quick-add */ }
+      // W72-F2 (2026-11-21, LOW): the tomato-float window is always-on-top and keeps rendering
+      // task content ABOVE the lock screen. Hide it too, mirroring the quick-add best-effort
+      // pattern. Restore-on-unlock is visibility-aware: only a float that was visible before the
+      // lock is re-shown (a deliberately closed float must not pop open on unlock). Note
+      // tomato-float.hide() persists the user-closed marker across restarts — acceptable: a quit
+      // while locked leaves the float closed, and any explicit user open (show()) clears it.
+      try {
+        const tomatoFloat = require('./tomato-float')
+        tomatoFloatHiddenByLock = !!tomatoFloat.isVisible() && (() => { try { tomatoFloat.hide() } catch { return false } return true })()
+      } catch { tomatoFloatHiddenByLock = false /* lock must not depend on the float */ }
       if (lockWin && !lockWin.isDestroyed()) { lockWin.focus(); return }
       lockWin = new BrowserWindow({
       width: 400, height: 260, frame: false, resizable: false, closable: false,
@@ -284,6 +297,12 @@ function createSecurityLock ({ getMainWindow, showMainOrLock, readConfig, writeC
       const w = getMainWindow()
       if (w && !w.isDestroyed()) w.webContents.send('security-lock-off')
     } catch (e) { /* main window gone */ }
+    // W72-F2: restore the tomato-float only if the lock hid it (same restore-on-unlock shape as
+    // showMainOrLock restoring the main window below).
+    if (tomatoFloatHiddenByLock) {
+      tomatoFloatHiddenByLock = false
+      try { require('./tomato-float').show() } catch { /* best-effort */ }
+    }
     getMainWindow() // Ensure the main window exists (creation/focus side effects inside); showMainOrLock handles visibility
     showMainOrLock()
   }
@@ -313,6 +332,14 @@ function createSecurityLock ({ getMainWindow, showMainOrLock, readConfig, writeC
       if (stored.startsWith('enc1:')) {
         const { safeStorage } = require('electron')
         expected = safeStorage.decryptString(Buffer.from(stored.slice(5), 'base64'))
+        // W72-F2 (2026-11-21, LOW-M): an enc1: value that decrypts to the EMPTY string used to
+        // fall through to the `!expected` no-password branch below and verify TRUE for any input
+        // — a silent fail-open (e.g. a DPAPI reset producing garbage that happens to decrypt to
+        // '', or an empty-plaintext secret ever stored). Treat it exactly like the decrypt-throw
+        // failure path already made fail-closed in R3/U-12: log + disable-lock fallback.
+        if (expected === '') {
+          throw new Error('enc1: stored password decrypted to empty string')
+        }
       } else if (stored.startsWith('plain:')) {
         expected = stored.slice(6) // plaintext fallback when safeStorage is unavailable: unlocking must symmetrically strip the prefix (P0-3 fix)
       }

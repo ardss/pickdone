@@ -106,14 +106,23 @@ test('w16[1b]: table — encoded backslash and traversal variants can never read
 
 /* ---- [2] tomatoRunningSession is machine-local meta ---- */
 
-test('w16[2]: isMachineLocalMetaKey covers tomatoRunningSession and stays tighten-only', async () => {
+// W55 F2 update: the durable running-session row moved to the machine-local `sync.`
+// namespace ('sync.tomatoRunningSession', W52-F2a③ migration pattern). The bare legacy keys
+// in the old tighten-only corpus were never enumerated in machine-local-keys.mjs (the W55 P1:
+// the row egressed and peers overwrote it via meta LWW) — the machine-local classification
+// now holds BY CONSTRUCTION via the sync. prefix, and the bare legacy keys classify false.
+test('w16[2]: isMachineLocalMetaKey covers sync.tomatoRunningSession and stays tighten-only', async () => {
   const { isMachineLocalMetaKey } = await import(url.pathToFileURL(path.join(ROOT, 'shared', 'machine-local-keys.mjs')))
-  assert.equal(isMachineLocalMetaKey('tomatoRunningSession'), true,
+  assert.equal(isMachineLocalMetaKey('sync.tomatoRunningSession'), true,
     'the durable running-session row must never egress/ingress (quit-guard + reconcile state)')
+  assert.equal(isMachineLocalMetaKey('tomatoRunningSession'), false,
+    'W55 F2 documents the P1: the bare legacy key was never machine-local (hence the sync.* migration)')
+  assert.equal(isMachineLocalMetaKey('tomatoFloatClosedByUser'), false,
+    'W52 F2a precedent: the bare float-closed legacy key is likewise not machine-local')
   // tighten-only contract: previously-classified keys stay machine-local
   for (const k of ['sync.identity', '_stamp', 'securityLock.v1', 'cliTomatoStatus', 'cliSyncCmd',
-    'todosVersion', 'categoryLsMigrated', 'firedReminders:2026-10-28', 'reminderLastSeenAt',
-    'db.tomatoState', 'tomatoFloatClosedByUser', 'schemaVersion', 'metaConflictBackup.x']) {
+    'todosVersion', 'firedReminders:2026-10-28', 'reminderLastSeenAt',
+    'db.tomatoState', 'schemaVersion', 'metaConflictBackup.x']) {
     assert.equal(isMachineLocalMetaKey(k), true, 'regression (loosened): ' + k)
   }
   // a normal user-data meta key must still NOT match (a loosened predicate would silently stop syncing it)

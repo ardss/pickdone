@@ -245,4 +245,27 @@ function parseChineseNaturalDate (text, base, cnFullFormat = 'YYYY年M月D日') 
   }
 }
 
-export { parseChineseNaturalDate, parseDateCore, cnToNum, TIME_RE }
+/** W75-F2: English time-phrase peel (3pm / 3:30pm / 15:00), single-sourced here.
+ *  The renderer (renderer/js/utils/nlDate.js) owned this helper for its English branch and its
+ *  mixed CJK+English dispatch; the CLI had NO equivalent, so am/pm time inputs parsed in the App
+ *  but not the CLI. Both consumers now call this shared peel (renderer: verbatim replacement;
+ *  CLI: peel before the Chinese core, then apply the extracted clock time).
+ *  Returns {h, min, hasTime, text} where text is the input minus the phrase. */
+function peelEnglishTime (text) {
+  const m12 = text.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i)
+  if (m12) {
+    let h = parseInt(m12[1], 10)
+    const min = m12[2] != null ? parseInt(m12[2], 10) : 0
+    const pm = /pm/i.test(m12[3])
+    if (pm && h < 12) h += 12
+    if (!pm && h === 12) h = 0
+    return { h, min, hasTime: true, text: text.replace(m12[0], '').trim() }
+  }
+  const m24 = text.match(/([01]?\d|2[0-3]):([0-5]\d)/)
+  if (m24) {
+    return { h: parseInt(m24[1], 10), min: parseInt(m24[2], 10), hasTime: true, text: text.replace(m24[0], '').trim() }
+  }
+  return { h: 0, min: 0, hasTime: false, text }
+}
+
+export { parseChineseNaturalDate, parseDateCore, cnToNum, TIME_RE, peelEnglishTime }

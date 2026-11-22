@@ -472,6 +472,10 @@ function recordAppOp (op, params, opts) {
     // now records NOTHING, mirroring the "failed ops never leave a line" doctrine (no change =
     // no line).
     if (op === 'upsertCategory' && result === false) return
+    // W57 F2: same "no change = no line" contract for filterUpsert — it returns false when the
+    // upsert refused a blank name or changed nothing (identical row). The old path still landed
+    // a fake 'view.add' line with a degraded target (no result id to anchor it).
+    if (op === 'filterUpsert' && result === false) return
     appendEntry({
       ts: Date.now(),
       time: dayjs().format('YYYY-MM-DD HH:mm:ss'),

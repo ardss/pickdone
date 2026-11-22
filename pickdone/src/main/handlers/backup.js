@@ -49,6 +49,17 @@ function atomicWriteJson (fsMod, dir, name, text) {
  *  and is pruned first — acceptable by design: it is a same-second duplicate point, and it must
  *  never shadow a real timestamped snapshot in dedup/retention. Exhaustion (900 dup names)
  *  returns null and the caller reports failure. baseMs is kept in the signature for callers. */
+/** W34 (P3 2026-11-04): build the snapshot filename prefix. A tag whose sanitization empties out
+ *  (every char outside [a-z0-9-]) used to mint `evt--<stamp>.json`, which autoBackup's RE_EVT
+ *  cannot parse — such snapshots were classified into NO GFS tier and accumulated forever. An
+ *  empty-cleaned tag now falls back to the parseable default 'evt-unknown-'. Exported pure for
+ *  unit tests. */
+function snapshotTagPrefix (tag) {
+  if (!tag) return 'auto-'
+  const clean = String(tag).toLowerCase().replace(/[^a-z0-9-]/g, '')
+  return 'evt-' + (clean || 'unknown') + '-'
+}
+
 function uniqueSnapshotName (existsSync, dir, tag, stamp, baseMs) {
   void baseMs
   const name = tag + stamp + '.json'
@@ -218,6 +229,37 @@ function twinMatches (fsMod, filePath, jsonText) {
   } catch { return false } finally { try { if (fd != null) fsMod.closeSync(fd) } catch { /* best-effort */ } }
 }
 
+/** W62 F2 (2026-11-17): chunked twin of `fs.readFileSync(filePath, 'utf8')` for the renderer-facing
+ *  backup/critical-state reads — the full readFileSync materialized a whole-file Buffer AND the
+ *  decoded string simultaneously on the main thread (≤64MB ingress-capped snapshots → two full
+ *  copies, plus the IPC payload). Reads 1MB positional chunks via fd.readSync (the twinMatches /
+ *  newestRowCountChunked shape), decoding incrementally with StringDecoder so multi-byte UTF-8
+ *  sequences split across a chunk boundary still decode identically; only the returned string is
+ *  held whole. Byte-equivalent output for any input readFileSync would decode without throwing
+ *  (same chunks, same order, same decoder). Throws on open/read failure exactly like readFileSync,
+ *  so the callers' error classification is untouched. */
+function readFileTextChunked (fsMod, filePath) {
+  const CHUNK = 1024 * 1024
+  const { StringDecoder } = require('string_decoder')
+  let fd
+  try {
+    fd = fsMod.openSync(filePath, 'r')
+    const dec = new StringDecoder('utf8')
+    let out = ''
+    const buf = Buffer.alloc(CHUNK)
+    for (;;) {
+      const n = fsMod.readSync(fd, buf, 0, CHUNK, null)
+      if (n <= 0) break
+      // Buffer.from(view) copies the slice so the decoder never sees the reusable scratch again
+      // (dec.write may retain bytes across calls while awaiting a surrogate-pair continuation).
+      out += dec.write(Buffer.from(buf.buffer, buf.byteOffset, n))
+      if (n < CHUNK) break
+    }
+    out += dec.end()
+    return out
+  } finally { try { if (fd != null) fsMod.closeSync(fd) } catch { /* best-effort */ } }
+}
+
 
 /** M2b (P2 2026-10-23): chunked twin of dbRecovery.criticalBackupRowCount for the F1 empty-snapshot
  *  guard's "newest existing point" read — the guard used to readFileSync the ENTIRE newest snapshot
@@ -331,7 +373,9 @@ module.exports = function backupHandlers (ctx) {
         const pad = n => String(n).padStart(2, '0')
         const stamp = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds())
         // Lowercase uniformly: keeps evt snapshot naming consistent with autoBackup's case-sensitive RE_EVT (no i flag)
-        const tag = o.tag ? ('evt-' + String(o.tag).toLowerCase().replace(/[^a-z0-9-]/g, '') + '-') : 'auto-'
+        // W34 (P3): a tag sanitizing to empty now falls back to 'evt-unknown-' (see snapshotTagPrefix) —
+        // the old `evt--<stamp>.json` shape matched NO prune tier and accumulated forever.
+        const tag = snapshotTagPrefix(o.tag)
         // F21 (dw wave6 2026-09-24): same-tag same-second snapshots used to silently overwrite each
         // other (evt-<reason> events fire back-to-back; the atomic rename lands on the same name,
         // the earlier snapshot is gone, yet {ok:true} is still returned). See uniqueSnapshotName.
@@ -455,7 +499,8 @@ module.exports = function backupHandlers (ctx) {
       if (!/^(auto|evt)-.+.json$/.test(name)) return { ok: false, error: 'invalid backup file name' } // whitelisted naming, prevents path traversal
       const dir = resolveBackupDir(backupDir)
       try {
-        return { ok: true, text: fs.readFileSync(path.join(dir, name), 'utf8') }
+        // W62 F2: chunked fd read — content-equivalent to the old readFileSync (see readFileTextChunked)
+        return { ok: true, text: readFileTextChunked(fs, path.join(dir, name)) }
       } catch (err) {
         return fixUtil.classifyBackupError(err) === 'missing'
           ? { ok: false, error: 'backup file not found' }
@@ -496,7 +541,8 @@ module.exports = function backupHandlers (ctx) {
       // D10 (2026-09-27): classify like the sibling read-auto-backup — the blanket catch reported
       // EACCES/EBUSY on an EXISTING critical backup as "no backup exists", hiding a real
       // disaster-recovery asset from the renderer. Only a genuinely missing file returns null.
-      try { return fs.readFileSync(dbRecovery.criticalBackupPath(app.getPath('userData')), 'utf8') } catch (err) {
+      // W62 F2: chunked fd read — content-equivalent to the old readFileSync (see readFileTextChunked)
+      try { return readFileTextChunked(fs, dbRecovery.criticalBackupPath(app.getPath('userData'))) } catch (err) {
         if (fixUtil.classifyBackupError(err) === 'missing') return null
         err.message = 'critical backup exists but is unreadable: ' + (err && err.message || err)
         throw err
@@ -506,11 +552,13 @@ module.exports = function backupHandlers (ctx) {
 }
 module.exports.atomicWriteJson = atomicWriteJson
 module.exports.uniqueSnapshotName = uniqueSnapshotName
+module.exports.snapshotTagPrefix = snapshotTagPrefix // W34 (P3 2026-11-04) test surface
 module.exports.newestSameTag = newestSameTag
 module.exports.assertIngressSize = assertIngressSize
 module.exports.INGRESS_MAX_BYTES = INGRESS_MAX_BYTES
 module.exports.twinMatches = twinMatches
 module.exports.uniqueSnapshotName = uniqueSnapshotName // F21: unit-test seam — same-stamp collision naming without a wall clock
+module.exports.readFileTextChunked = readFileTextChunked // W62 F2: unit-test seam
 module.exports.criticalJsonPlausible = criticalJsonPlausible // D17: unit-test seam
 module.exports.buildAttachmentManifest = buildAttachmentManifest // F4: attachment-loss visibility seam
 module.exports.writeAttachmentSidecar = writeAttachmentSidecar // F4: unit-test seam

@@ -17,12 +17,23 @@ const path = require('path')
 
 const ARCHIVES_TO_KEEP = 4
 
+/** W41-F2 (P4): numeric-string compare that survives suffixes beyond MAX_SAFE_INTEGER — the
+ *  `<ms><pid><seq>` rotation stamps are 17-20+ digits, and the old Number() subtraction lost
+ *  precision there, mis-ordering archives so prune could delete a NEWER archive while keeping
+ *  an older one. Digit-only strings compare correctly by (length, lexicographic): longer is
+ *  bigger, equal length compares as numeric (no leading zeros are ever written). */
+function compareNumericSuffix (a, b) {
+  const sa = a.slice(a.lastIndexOf('.') + 1)
+  const sb = b.slice(b.lastIndexOf('.') + 1)
+  return sa.length !== sb.length ? sa.length - sb.length : (sa < sb ? -1 : sa > sb ? 1 : 0)
+}
+
 /** Keep at most the `keep` newest timestamped archives of `file`; delete the rest (best-effort). */
 function pruneArchives (file, keep = ARCHIVES_TO_KEEP) {
   const prefix = path.basename(file) + '.'
   const archives = fs.readdirSync(path.dirname(file))
     .filter(n => n.startsWith(prefix) && /^\d+$/.test(n.slice(prefix.length)))
-    .sort((a, b) => Number(a.slice(prefix.length)) - Number(b.slice(prefix.length)))
+    .sort(compareNumericSuffix)
   for (const name of archives.slice(0, Math.max(0, archives.length - keep))) {
     try { fs.unlinkSync(path.join(path.dirname(file), name)) } catch { /* best-effort */ }
   }

@@ -96,6 +96,10 @@ test('F2: upsertPeer without any dialable address SKIPS the peer (never 127.0.0.
 })
 
 test('F2: UDP fallback discovery stores the sender address (rinfo.address) as the peer host', async () => {
+  // Both instances live in THIS process on ONE host — the per-source upsert floor (500ms flood
+  // guard aimed at distinct machines) would drop one announcement per sweep and flip the drill
+  // red on timing alone. Opt out via the a52a658e seam (production keeps 500ms).
+  process.env.LAN_SYNC_UDP_UPSERT_MIN_INTERVAL_MS = '0'
   // Force the UDP fallback path (bonjour-service would otherwise take over) by making the
   // optional require fail for THIS require of discovery.js.
   const Module = require('module')

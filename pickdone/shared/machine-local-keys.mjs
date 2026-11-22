@@ -83,20 +83,19 @@ export function isMachineLocalMetaKey (id) {
     // Round-3 P1: migration/bookkeeping keys — a peer's 'schemaVersion' row could REGRESS (or
     // over-advance) the local schema migrator, and legacy 'dayPlanState'/'dayPlanState.*'
     // whole-package chip JSON would re-poison a device already migrated to plan_chips.
-    k === 'schemaVersion' || k === 'dayPlanState' || k.startsWith('dayPlanState.') ||
-    // [W16 2026-10-28 P1] durable running-tomato session row (src/main/tomato-session.js writes it
-    // via setMeta on every renderer FSM transition): strictly per-device runtime state. Syncing it
-    // made EVERY peer believe a focus session was running — a spurious "focus in progress" quit
-    // confirm on the peer, and its next-boot reconcile booked-or-voided a session that only ever
-    // lived on the originating machine. Exact key (not prefix), same convention as
-    // tomatoFloatClosedByUser, so a future user-data 'tomatoRunning*' meta key still syncs.
-    k === 'tomatoRunningSession' ||
-    // [W13 2026-10-26 P2] tomato-float dismissal state (src/main/tomato-float.js sets it on every
-    // user float close): strictly per-device UI preference. Syncing it meant closing the float on
-    // device A permanently suppressed device B's float auto-show, and the two devices LWW-fought
-    // the key forever (unbounded oplog churn on every close). Exact key (not prefix) so a future
-    // user-data 'tomatoFloat*' meta key still syncs.
-    k === 'tomatoFloatClosedByUser'
+    k === 'schemaVersion' || k === 'dayPlanState' || k.startsWith('dayPlanState.')
+    // [W16 2026-10-28 P1 → W55 F2 2026-11-14] durable running-tomato session row now lives in the
+    // machine-local sync. namespace ('sync.tomatoRunningSession' — covered by the sync.* prefix
+    // rule above). W55 F2 documents the P1: the bare legacy key was never genuinely machine-local
+    // under the classifier's contract, and keeping it listed blocked the W55 one-shot migration
+    // (the legacy row could never be overwritten/retired via synced meta). The bare key is no
+    // longer machine-local; tomato-session.js migrates it on first boot and falls back to it only
+    // as a read-only legacy source.
+
+    // [W13 2026-10-26 P2 → W52 F2a precedent] tomato-float dismissal state now lives in the
+    // machine-local sync. namespace too (sync.tomatoFloatClosedByUser, sync. prefix rule above);
+    // the bare legacy key classifies false by the same tighten-only removal W55 F2 applied to
+    // the legacy running-session key.
 }
 
 // D2 fix (2026-10-21): the settings/habits blob meta keys moved here from sync-apply-hydrate.js

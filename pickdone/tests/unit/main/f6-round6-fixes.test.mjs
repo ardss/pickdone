@@ -134,15 +134,21 @@ function loadAttachmentHandlers () {
   Module._load = origLoad
   return mod
 }
+// W50 F2: open-file now asserts the main-window sender — the harness must present a
+// main-window-shaped (e, win) pair so the gate passes and the locked/scheme branches run.
+const fakeWC = {}
+const mainWinPair = () => ({ e: { sender: fakeWC }, win: { webContents: fakeWC } })
 test('attachment handlers: open-file refuses while locked (r3: download/save-to-download dead channels deleted)', () => {
   const mod = loadAttachmentHandlers()
-  const h = mod({ isLocked: () => true, isSafeExternal: u => /^https?:/i.test(u), getMainWindow: () => null, broadcastWhiteNoiseUpdated: () => {} })
-  assert.rejects(() => h['open-file']({}, 'local://a.png'), /locked/)
+  const { e } = mainWinPair()
+  const h = mod({ isLocked: () => true, isSafeExternal: u => /^https?:/i.test(u), getMainWindow: () => ({ webContents: fakeWC }), broadcastWhiteNoiseUpdated: () => {} })
+  assert.rejects(() => h['open-file'](e, 'local://a.png'), /locked/)
   assert.equal('download-file-and-open' in h, false, 'dead channel must stay deleted')
   assert.equal('save-upload-file-to-download' in h, false, 'dead channel must stay deleted')
 })
 test('open-file: returns false for unknown schemes instead of a blanket true', async () => {
   const mod = loadAttachmentHandlers()
-  const h = mod({ isLocked: () => false, isSafeExternal: u => /^https?:/i.test(u), getMainWindow: () => null, broadcastWhiteNoiseUpdated: () => {} })
-  assert.equal(await h['open-file']({}, 'weird://x'), false)
+  const { e } = mainWinPair()
+  const h = mod({ isLocked: () => false, isSafeExternal: u => /^https?:/i.test(u), getMainWindow: () => ({ webContents: fakeWC }), broadcastWhiteNoiseUpdated: () => {} })
+  assert.equal(await h['open-file'](e, 'weird://x'), false)
 })

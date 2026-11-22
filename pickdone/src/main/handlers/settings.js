@@ -130,6 +130,16 @@ module.exports = function settingsHandlers (ctx) {
       // safely); writeConfig's mergeConfig filters it before any merge, and a direct
       // `delete clean.__proto__` is banned by eslint no-proto.
       const c = writeConfig(clean)
+      // W34 (P3 2026-11-04): under the config read-failed write gate writeConfig returns null —
+      // the old code kept going and ran `app.setLoginItemSettings` UNCONDITIONALLY (an OS side
+      // effect applied while NOTHING was persisted) and returned null with no error code, so no
+      // caller could tell the write had failed. Skip all side effects and surface the same
+      // structured degradation as set-app-locale above (C12 parity).
+      if (c == null) {
+        const err = new Error('notify-settings-updated: config is unreadable (read-failed gate) — patch NOT persisted, OS side effects skipped')
+        err.code = 'CONFIG_READ_FAILED'
+        throw err
+      }
       // c-wave fix (2026-10-13): a float-window write is white-noise-only (the float's entire
       // legitimate write surface; everything main-consumed was stripped above). Re-applying the
       // whole shortcut set on every white-noise toggle re-registered every global hotkey — a

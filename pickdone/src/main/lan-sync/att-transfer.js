@@ -95,9 +95,17 @@ function extractLocalKeys (row) {
     for (const item of list) {
       const url = item && item.url
       if (typeof url === 'string' && url.startsWith('local://')) {
+        // W16 PATH-form parity fix (W39 F2): since W16 the upload door mints `local:///<key>`
+        // (three slashes — key in the URL's path component), and the v10 migration rewrote all
+        // legacy FILE-form urls to PATH form. The old bare slice(8) kept the leading '/', so
+        // every extracted key carried one and the serve-side bad-id guard (/[\\/]/) rejected it:
+        // LAN attachment pulls failed permanently for ALL post-W16 attachments. Normalize exactly
+        // like attachments.js attachmentKeyOfUrl (the serve/unlink boundary): strip the leading
+        // slash, percent-decode, basename.
         let key = url.slice(8)
+        if (key.startsWith('/')) key = key.slice(1) // path-form: the key lives in the path component
         try { key = decodeURIComponent(key) } catch { /* malformed encoding: use raw */ }
-        if (key) out.push(key)
+        if (key) out.push(path.basename(key))
       }
     }
   }
@@ -297,7 +305,9 @@ function createAttachmentServer (deps = {}) {
     if (count >= perPeerCap) {
       try { require('electron-log').warn('[LanSync] att-req rate-capped for', peerId) } catch { /* noop */ }
       // (log-isolation now loads at module top — C8 2026-10-09)
-      emit({ type: 'att-end', sent: 0, missing: ids.length })
+      // W66-F1 (P3): flag the cap on the wire — the receiver's finishOk used to see a plain
+      // att-end "success" with zero context; the capped flag is the surface for the recent-ring entry.
+      emit({ type: 'att-end', sent: 0, missing: ids.length, capped: true, reason: 'rate-capped' })
       return { sent: 0, missing: ids.length, capped: true }
     }
     requestsByPeer.set(peerId, count + 1)
@@ -490,9 +500,17 @@ function createAttachmentPuller (opts = {}) {
     return true
   }
 
-  function finishOk () {
+  function finishOk (endMsg) {
     if (settled) return
     settled = true
+    // W66-F1 (P3): a capped att-end (rate-capped server / no-server capability gap) is
+    // batch-terminal but NOT a delivery failure — surface it through the onCapped callback
+    // (wired to the node's recent ring / syncEvent) and do NOT write the un-attempted ids
+    // into the 24h failed-set. Only an in-flight `current` (a cap that landed mid-batch) is
+    // settled like a failure below, as before.
+    if (endMsg && endMsg.capped && typeof opts.onCapped === 'function') {
+      try { opts.onCapped({ reason: String(endMsg.reason || 'capped'), sent: Number(endMsg.sent) || 0 }) } catch { /* surface is best-effort */ }
+    }
     // Fix (2026-10-09): att-end arriving mid-transfer used to discard an open `current`
     // without bookkeeping — its reserved byte budget stayed held for the rest of the round
     // and the id never entered the failed-set (a peer that truncates a batch could leave the
@@ -559,9 +577,15 @@ function createAttachmentPuller (opts = {}) {
         markFailed(idStr); return true
       }
       // Wave-B P2-2: the budget is reserved ONCE per id per round (guard above rejects re-metas).
+      // W55 F2: a budget skip is NOT a delivery failure — the sender reports the same condition
+      // as a retryable 'round-budget' att-missing, and the failure is purely a THIS-ROUND
+      // capacity artifact. Writing the id into the 24h failed-set here collapsed a >64MB first
+      // sync to <=64MB/day with no error surface. Skip the id for this round only: it is not
+      // reserved (no budget held), not in reservedIds, and the NEXT round's fresh budget can
+      // pull it (isFailed/noteMissing naturally re-request it).
       if (receivedBytes + size > maxBytes) {
-        try { require('electron-log').warn('[LanSync] attachment exceeds round byte budget, skipped:', idStr) } catch { /* noop */ }
-        markFailed(idStr); return true
+        try { require('electron-log').warn('[LanSync] attachment exceeds round byte budget, skipped (retryable next round):', idStr) } catch { /* noop */ }
+        return true
       }
       receivedBytes += size
       reservedIds.add(idStr)
@@ -639,7 +663,13 @@ function createAttachmentPuller (opts = {}) {
           // a full view reload happened to run). writeAtomic returns the FINAL stored basename —
           // `name-1` when a same-name-different-content conflict was renamed — so the host learns
           // where the bytes actually landed (the row's key keeps resolving via the alias map).
-          try { if (typeof opts.onArrived === 'function') opts.onArrived(id, finalName || id) } catch { /* notify is best-effort */ }
+          // W57 F2: the notification fires ONLY on a successful write (finalName non-null) — the
+          // old path fired it unconditionally, so a failed writeAtomic emitted a GHOST "arrived"
+          // signal carrying the raw id, misleading the renderer into refreshing for bytes that
+          // never landed.
+          if (finalName) {
+            try { if (typeof opts.onArrived === 'function') opts.onArrived(id, finalName) } catch { /* notify is best-effort */ }
+          }
         }
         current = null
       }
@@ -654,11 +684,22 @@ function createAttachmentPuller (opts = {}) {
         try { require('electron-log').warn('[LanSync] unsolicited att-missing rejected:', String(msg.id)) } catch { /* noop */ }
         return true
       }
+      // W57 F2: reason routing, the receive-side twin of the W55 F2 att-meta budget-skip fix.
+      // The sender reports round byte-budget exhaustion as att-missing{reason:'round-budget'} —
+      // the same THIS-ROUND capacity artifact W55 already handles on its own meta branch. The old
+      // path markFailed'd unconditionally, so a budget-exhausted first sync wrote the id into the
+      // 24h session failed-set and collapsed to <=64MB/day with no error surface. Retryable skip
+      // reasons are skipped for THIS round only (the next round's fresh budget re-requests via
+      // noteMissing); genuine delivery failures still enter the failed-set.
+      if (String(msg.reason || '') === 'round-budget') {
+        try { require('electron-log').warn('[LanSync] att-missing round-budget skip, retryable next round:', String(msg.id)) } catch { /* noop */ }
+        return true
+      }
       markFailed(String(msg.id))
       return true
     }
     if (type === 'att-end') {
-      finishOk()
+      finishOk(msg)
       return false // batch terminal: the round may finish
     }
     return true

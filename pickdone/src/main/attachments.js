@@ -173,7 +173,10 @@ async function saveAttachment ({ taskId, name, dataBase64 }) {
   const extPart = cleanName.slice(cleanName.length - ext.length - 1) // original-case '.<ext>'
   let stem = cleanName.slice(0, cleanName.length - ext.length - 1)
   if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(stem)) stem = '_' + stem
-  if (stem.length + extPart.length > 120) stem = stem.slice(0, 120 - extPart.length)
+  // W63-F2: surrogate-safe clamp — the bare `.slice(0, 120 - ext.length)` could split an emoji
+  // in the stem into lone surrogates (mojibake on disk). clipStemToUnits walks whole code points
+  // under the SAME code-unit budget, so the MAX_PATH guarantee is preserved.
+  if (stem.length + extPart.length > 120) stem = require('./sanitize').clipStemToUnits(stem, 120 - extPart.length)
   const displayName = stem + extPart
   // Strict base64 validation (2026-09-09 P2): Buffer.from(b64) is lenient — it decodes whatever prefix is
   // valid and never throws, so corrupted/truncated payloads used to land on disk silently. Require the

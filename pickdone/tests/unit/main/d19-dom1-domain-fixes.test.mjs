@@ -161,7 +161,7 @@ test('tomatoRunAnnounce family rule: unpaired ids GC-able, self + paired kept, i
   const dead2 = computeMetaGc(keys, [], [], { pairedDeviceIds: [], ownDeviceId: 'self' })
   assert.deepEqual(dead2, ['tomatoRunAnnounce.devA'])
   // The repeatRule family rule is untouched by the new branch.
-  assert.deepEqual(computeMetaGc(['repeatRule:r1'], [], [], { pairedDeviceIds: [] }), ['repeatRule:r1'])
+  assert.deepEqual(computeMetaGc(['repeatRule:r1'], [], [], { pairedDeviceIds: [], metaStamps: { 'repeatRule:r1': Date.now() - 25 * 3600000 } }), ['repeatRule:r1']) // W59 F2: aged-out stamp — sync families are fail-closed-skipped without stamps now
 })
 
 /* ---------- 8. config-store spin cap ---------- */

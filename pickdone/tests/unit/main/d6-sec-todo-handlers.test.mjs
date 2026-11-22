@@ -30,9 +30,12 @@ let failQueryTodos = false
 
 // '../db' stub: the real module with an armed failure injector for the purge-abort test.
 // (handlers/todo.js captures the module object at require time — same object identity here.)
+// W62 F2: the purge now derives ids + guard rows from ONE getAll read, so the failure
+// injector arms the getAll channel too — the abort contract (collect failure ⇒ purge
+// aborts before any deletion) is channel-agnostic and stays pinned either way.
 const dbStub = Object.assign(Object.create(null), realDb)
 dbStub.call = (op, params) => {
-  if (op === 'queryTodos' && failQueryTodos) throw new Error('injected collect failure')
+  if ((op === 'queryTodos' || op === 'getAll') && failQueryTodos) throw new Error('injected collect failure')
   return realDb.call(op, params)
 }
 const stubs = {

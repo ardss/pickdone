@@ -30,7 +30,8 @@ test('boot order: registerIpc/extWatch run before scheduler.reloadAll and Meta G
   const iRegisterIpc = src.indexOf('registerIpc()')
   const iExtWatch = src.indexOf('extWatch.watchDbForExternalWrites()')
   const iReloadAll = src.indexOf('scheduler.reloadAll')
-  const iMetaGc = src.indexOf("computeMetaGc(dbm.call('listMetaKeys')")
+  // W59 F2: the GC loop keys come from a pre-built gcMetaKeys + metaStamps aggregate, not an inline listMetaKeys call
+  const iMetaGc = src.indexOf('computeMetaGc(gcMetaKeys')
   const iInitLanSync = src.indexOf('initLanSync')
 
   assert.ok(iRegisterIpc !== -1, 'registerIpc() call present')

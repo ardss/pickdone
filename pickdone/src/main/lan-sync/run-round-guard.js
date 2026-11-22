@@ -16,7 +16,16 @@ module.exports = function makeGuardedRound (roundBody, { log, name = 'round' } =
     try { return await roundBody() } finally {
       inFlight = false
       // A kick fired mid-round: run exactly one follow-up round so its delta still ships.
-      if (queuedAgain) { queuedAgain = false; const t = setTimeout(() => { run() }, 50); t.unref?.() }
+      // W47 F2: the queued run() returns a Promise that used to be discarded — a follow-up
+      // roundBody rejection was an UNHANDLED REJECTION (process-fatal under strict handlers).
+      // Attach an explicit catch and demote it to a loud warning instead.
+      if (queuedAgain) {
+        queuedAgain = false
+        const t = setTimeout(() => {
+          run().catch(err => { try { log.warn('[LanSync] ' + name + ' follow-up round failed:', err && err.message) } catch { /* noop */ } })
+        }, 50)
+        t.unref?.()
+      }
     }
   }
   return run

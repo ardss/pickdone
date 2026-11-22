@@ -103,12 +103,17 @@ function quarantineFlushRows (state, op, list, err) {
       const cur = state.db.call('getMeta', key)
       if (cur != null) { const p = JSON.parse(cur); if (Array.isArray(p)) parked = p }
     } catch { /* unreadable prior blob: start a fresh list rather than failing the quarantine */ }
-    parked.push({ at: Date.now(), count: list.length, error: (err && err.message) || String(err), rows: [...list.slice(0, QUARANTINE_ROW_SAMPLE).map(quarantineEncodeRow), ...(list.length > QUARANTINE_ROW_SAMPLE ? [{ truncated: true, omitted: list.length - QUARANTINE_ROW_SAMPLE }] : [])] })
+    // W39 F2 (P2): a compact id list rides along with each parked entry — the relay pull path
+    // reads these to hold its cursor below parked rows across rounds (row-blob samples are
+    // truncated past QUARANTINE_ROW_SAMPLE, so ids are recorded separately and fully).
+    const ids = []
+    for (const r of list) { const id = r && r.id; if (id != null) ids.push(String(id)) }
+    parked.push({ at: Date.now(), count: list.length, ids, error: (err && err.message) || String(err), rows: [...list.slice(0, QUARANTINE_ROW_SAMPLE).map(quarantineEncodeRow), ...(list.length > QUARANTINE_ROW_SAMPLE ? [{ truncated: true, omitted: list.length - QUARANTINE_ROW_SAMPLE }] : [])] })
     while (parked.length > META_FLUSH_QUARANTINE_CAP) parked.shift()
     // Route through the bus facade like every other sync write (single-write-gate): the
     // quarantine meta blob is machine-local, but the write must still be manifest-validated.
     busWrite(state, 'setMeta', [key, JSON.stringify(parked)])
-    return { op, key, count: list.length }
+    return { op, key, count: list.length, ids }
   } catch (e) {
     log.warn('[LanSync] flush quarantine parking failed (log-only drop):', e && e.message)
     return null
@@ -145,6 +150,10 @@ function flushPendingWrites (state) {
   const buf = state.pendingWrites
   let ok = true
   const quarantined = []
+  // W39 F2 (P2): ids of rows PARKED in quarantine this flush. Parked != applied: the relay
+  // pull path must NOT ack parked rows into relay GC (its declared contract above) — it reads
+  // this list to hold its cursor verdict below them, same as a 'blocked' envelope.
+  const parkedIds = []
   // Per-buffer-op isolation (round-3 review): ONE malformed row used to throw out of a single
   // bulk op and leave every buffer dirty — the throw re-fired on every later flush, wedging
   // apply AND flush forever (poison-pill row). Now each op gets its own try/catch: a failing op
@@ -174,7 +183,7 @@ function flushPendingWrites (state) {
       // inspectable/recoverable, and surface the quarantine on the flush result so the bootstrap
       // can raise a Device Center syncEvent instead of failing silently.
       const entry = quarantineFlushRows(state, op, list, e)
-      if (entry) quarantined.push(entry)
+      if (entry) { quarantined.push(entry); for (const id of entry.ids) parkedIds.push(id) }
       else { ok = false; return false } // D18: parking failed — caller RETAINS the buffer segment
     }
     // D13 finding 3 (per-row rejection quarantine): the bulk ops no longer drop rows silently —
@@ -190,7 +199,7 @@ function flushPendingWrites (state) {
       log.error(`[LanSync] flush ${op}: ${rejected.length} of ${list.length} rows rejected by the bulk op — quarantined under ${META_FLUSH_QUARANTINE_PREFIX}${op}`)
       const err = new Error('per-row rejection: ' + rejected.map(r => (r && r.reason) || 'unknown').join('; ').slice(0, 300))
       const entry = quarantineFlushRows(state, op, rejected.map((r, i) => ({ ...list[r && r.index != null ? r.index : i], __rejectReason: (r && r.reason) || 'unknown' })), err)
-      if (entry) quarantined.push(entry)
+      if (entry) { quarantined.push(entry); for (const id of entry.ids) parkedIds.push(id) }
       else { ok = false; return false } // D18: parking failed — caller RETAINS the buffer segment
     }
     return true
@@ -213,13 +222,33 @@ function flushPendingWrites (state) {
     }
     state.pendingAnnounces = null
   }
-  return { ok, quarantined } // P0-1: false = at least one bulk op threw; the segment must not be acked
+  return { ok, quarantined, parked: parkedIds.length, parkedIds } // P0-1: false = at least one bulk op threw; the segment must not be acked
+}
+
+/** W39 F2 (P2): ids of todo rows currently parked in the machine-local quarantine blob —
+ *  the durable cross-round surface. A parked row was NEVER applied, so a relay pull must not
+ *  advance its cursor past the envelopes carrying these ids (relay GC would destroy the only
+ *  recoverable copy). Read-only helper; [] when the blob is absent/unreadable. */
+function quarantineTodoIds (state) {
+  try {
+    const cur = state.db.call('getMeta', META_FLUSH_QUARANTINE_PREFIX + 'todos')
+    if (cur == null) return []
+    const p = JSON.parse(cur)
+    if (!Array.isArray(p)) return []
+    const out = []
+    for (const entry of p) {
+      if (!entry || !Array.isArray(entry.ids)) continue
+      for (const id of entry.ids) out.push(String(id))
+    }
+    return out
+  } catch { return [] }
 }
 
 module.exports = {
   busFor,
   busWrite,
   flushRoutes,
+  quarantineTodoIds,
   // 2026-09-26 poison-row quarantine: where a failed flush parks its dropped rows.
   META_FLUSH_QUARANTINE_PREFIX,
   QUARANTINE_ROW_SAMPLE,

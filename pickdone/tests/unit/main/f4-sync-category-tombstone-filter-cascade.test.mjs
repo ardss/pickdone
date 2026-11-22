@@ -121,10 +121,18 @@ test('shared core purgeFiltersForCategoryVictims works store-free with the defau
   assert.equal(removed, 1)
   assert.equal(db.call('filterList').length, 0)
   assert.ok(db.call('getMeta', `catFiltersBak.${STAMP5}.810005`), 'backup written by the default writer')
-  // unstamped tombstone → legacy key shape, still readable by restoreFiltersBackup's fallback
+  // unstamped tombstone → W36 (P3): the key is now STAMPED with the current time — the legacy
+  // unstamped `catFiltersBak.<id>` shape had an undecidable age and leaked forever in the
+  // startup meta GC (computeMetaGc keeps unstamped keys unless the victim id is live again).
   assert.equal(db.call('upsertCategory', { id: 810006, userId: 840001, name: 'F4Core2', color: null, createdAt: 1, sort: 2, isFolder: 0, parentId: 0, deleted: 0 }), true)
   db.call('filterUpsert', { name: 'core2', conds: { catId: 810006 }, sort: 0 })
-  const removed2 = catOps.purgeFiltersForCategoryVictims({ call: (op, p) => db.call(op, p) }, [810006], 0)
+  const seenKeys = []
+  const removed2 = catOps.purgeFiltersForCategoryVictims(
+    { call: (op, p) => { if (op === 'setMeta') seenKeys.push(p[0]); return db.call(op, p) } },
+    [810006], 0)
   assert.equal(removed2, 1)
-  assert.ok(db.call('getMeta', 'catFiltersBak.810006'), 'legacy unstamped key shape (GC keeps it conservatively)')
+  const stampedKey = seenKeys.find(k => /^catFiltersBak\.\d+\.810006$/.test(k))
+  assert.ok(stampedKey, 'W36: deletedAt=0 tombstones get a stamped (GC-decidable) backup key')
+  assert.ok(Number(stampedKey.split('.')[1]) > Date.now() - 60000, 'the 0-stamp tombstone is stamped with the current time')
+  assert.ok(db.call('getMeta', stampedKey), 'backup written by the default writer under the stamped key')
 })

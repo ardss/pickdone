@@ -137,8 +137,10 @@ test('w7-3: fresh sync-family meta row is shielded; aged one still GCs; legacy n
   const keys = ['repeatRule:r1', 'projectDocs:c9', 'projectDeadline:c9', 'tomatoEstimateState:gone']
   const categories = [] // c9 not live locally
   const todos = [] // no repeatId anchors, no taskId 'gone'
-  // legacy behavior (no stamps): everything dead, unchanged
-  assert.deepEqual(shared.computeMetaGc(keys, categories, todos, { now: NOW }).sort(), [...keys].sort())
+  // W59 F2: legacy no-stamps call is now FAIL-CLOSED — sync-family keys are skipped for the
+  // round (a caller that cannot age replicated state must not delete it); only the non-sync
+  // dead key still collects.
+  assert.deepEqual(shared.computeMetaGc(keys, categories, todos, { now: NOW }), ['tomatoEstimateState:gone'])
   // with stamps: fresh (2h old) sync-family rows survive; aged (25h) still die; non-sync family unaffected
   const dead = shared.computeMetaGc(keys, categories, todos, {
     now: NOW,

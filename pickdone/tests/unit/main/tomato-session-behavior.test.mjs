@@ -50,7 +50,7 @@ const startPayload = over => ({
 })
 
 test('SESSION_KEY is the documented meta row key', () => {
-  assert.equal(SESSION_KEY, 'tomatoRunningSession')
+  assert.equal(SESSION_KEY, 'sync.tomatoRunningSession') // W55 F2: machine-local sync. namespace (legacy 'tomatoRunningSession' migrated)
 })
 
 test('createTomatoSession requires a db call accessor', () => {

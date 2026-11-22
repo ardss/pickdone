@@ -252,7 +252,10 @@ while ($true) {
       default { $r = '{"ok":false,"error":"unknown op"}' }
     }
   } catch {
-    $msg = [string]$_.Exception.Message -replace '[\\\\"]', ' '
+    # W73-F2 #2: a multi-line exception message used to split the newline-framed wire protocol —
+    # the response never parsed, the caller burned its 5s timeout and the respawn budget.
+    # Strip CR/LF/TAB along with backslash/quote before string-concatenating into the JSON line.
+    $msg = [string]$_.Exception.Message -replace '[\\\\"]', ' ' -replace '[\\r\\n\\t]', ' '
     $r = '{"ok":false,"error":"' + $msg + '"}'
   }
   $body = [string]$r

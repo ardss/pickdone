@@ -329,13 +329,19 @@ async function runCheck () {
       if (state.status !== 'ready' && !_downloading) {
         const message = String(e && e.message || e).slice(0, 200)
         const kind = classifyUpdateError(e)
-        const firstSeen = !(state.lastCheckError &&
-          state.lastCheckError.kind === kind && state.lastCheckError.message === message)
         state.status = 'error'; state.info = { message }
-        // A direct rejected checkForUpdates() can arrive WITHOUT an updater
-        // 'error' event. Compare the previous error BEFORE replacing it so
-        // the first FEED_MISSING remains visible without repeated toasts.
+        // #224 fixes 2+3: a check()-path failure (a manual check outside the autoUpdater 'error'
+        // event) carries the same classified failure so "no latest.yml for this tag" is readable
+        // from state instead of looking like a generic network failure.
+        // W47 F2: the old guard compared lastCheckError against ITSELF (it had already been
+        // overwritten two lines above), so firstSeen was always false — FEED_MISSING never
+        // broadcast and TRANSIENT broadcast on EVERY poll, the exact inverse of the intended
+        // semantics. Snapshot the previous failure BEFORE the write, like markUpdateError does.
+        const prev = state.lastCheckError
+        const firstSeen = !(prev && prev.kind === kind && prev.message === message)
         state.lastCheckError = { kind, message, at: Date.now() }
+        // #224 fix 2: same no-toast-storm rule as markUpdateError — a repeated identical
+        // FEED_MISSING failure is recorded but not re-broadcast (first occurrence only).
         if (kind !== 'FEED_MISSING' || firstSeen) broadcast()
       }
       return { active: true, ...state }

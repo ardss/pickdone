@@ -11,6 +11,13 @@ const fixUtil = require('../fix-util')
 const scheduler = require('../scheduler')
 const appAudit = require('../audit')
 const { makeAssertMainWindow } = require('./shared')
+// C8 (2026-10-09, W36): log-isolation at MODULE LOAD — the old inline require ran AFTER the warn
+// it accompanied, so under TODO_DB_DIR/TODO_USER_DATA_DIR the first warn leaked into the REAL
+// user log (exact pattern per tomato-announce.js / backup.js).
+require('../log-isolation')
+// Injectable-safe logger: electron-log is present in the app and unit-test node_modules; plain
+// environments without it degrade to a null logger (same posture as the old inline try/require).
+const log = (() => { try { return require('electron-log') } catch { return null } })()
 
 // Parsing (detectFormat + rowsToItems) of a <=20MB CSV can freeze the main thread
 // for seconds on six-figure-row exports (all window IPC + reminder scheduling stall).
@@ -37,8 +44,8 @@ function __workerRegistry () { return { outstanding: outstandingWorkers.size, le
 function __resetWorkerRegistry () { outstandingWorkers.clear(); leakedWorkers.clear() } // test-only
 
 function logTerminationFailure (err) {
-  try { require('electron-log').warn('[Import] parse worker terminate() failed', err) } catch { /* no logger available */ }
-  require('../log-isolation') // test isolation: redirect electron-log file transport into TODO_DB_DIR/TODO_USER_DATA_DIR
+  // W36: isolation is installed at module load (top of file) — this warn can never precede it.
+  try { log && log.warn && log.warn('[Import] parse worker terminate() failed', err) } catch { /* no logger available */ }
 }
 
 function runImportParse (text, format = 'auto') {

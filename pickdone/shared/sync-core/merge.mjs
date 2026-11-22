@@ -57,8 +57,14 @@ function compareRecency(a, b) {
 
 /** Content identity: every field except bookkeeping (updatedAt/seq/deletedAt markers/deviceId/id)
  *  and `userId` (an account identifier, not user content — peers stamp rows with their own local
- *  account id, so a userId-only difference must never count as a content conflict). */
-const BOOKKEEPING = new Set(['id', 'updatedAt', 'seq', 'deviceId', 'deletedAt', 'userId', 'author'])
+ *  account id, so a userId-only difference must never count as a content conflict).
+ *  W35 (P3 2026-11-04): `ts`/`entity` are transport/capture-shape stamps some producers attach
+ *  to the row envelope (oplog capture ts, entity tag) — the live call shape passes rows carrying
+ *  them, and they were NOT in the skip set, so two CONTENT-IDENTICAL rows differed only in ts and
+ *  contentDiffers reported a conflict, minting a junk conflictCopy (the contract "identical
+ *  content → null copy" broke; it only stayed invisible because sync-apply-content has its own
+ *  second guard). Same bookkeeping class as updatedAt/seq: never user content. */
+const BOOKKEEPING = new Set(['id', 'updatedAt', 'seq', 'deviceId', 'deletedAt', 'userId', 'author', 'ts', 'entity'])
 /** Key-order-insensitive JSON: peers build the payload object with different key insertion
  *  orders, so a content compare must sort keys recursively (round-3 fix). */
 export function stableStringify(v) {
@@ -176,6 +182,15 @@ export function mergeTomatoRows(local, remote) {
   if (!local.deleted && remote.deleted) {
     // Local live edit vs peer tombstone: the edit survives iff it is newer than the deletion.
     return effectiveTs(local) > effectiveTs(remote) ? { row: local } : { row: remote }
+  }
+  if (local.deleted && remote.deleted) {
+    // W37 (2026-11-06): two tombstones resolve by RECENCY (updatedAt/deletedAt total order,
+    // same rule as todos — see the module header and the B1 note above). The branch used to
+    // fall through to the focusDuration billing rule, so the tombstone carrying the LARGER
+    // focusDuration won even when it was the OLDER deletion: a newer deletedAt was overwritten
+    // by a stale one and the resurrect path then aged the winner wrongly.
+    const c = compareRecency(local, remote)
+    return { row: c >= 0 ? local : remote }
   }
   if (local.focusDuration !== remote.focusDuration) {
     return local.focusDuration > remote.focusDuration ? { row: local } : { row: remote }

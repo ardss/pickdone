@@ -102,104 +102,10 @@ const PRE_AUTH_MAX_LIFE_MS = 10 * 60 * 1000
 // control frame needs only a short window (a stalled peer must not hold the pairing flow).
 const PAIR_FLUSH_CAP_MS = 250
 
-/** Serialize + (optionally) encrypt one message onto the socket. Returns TRUE when the frame
- *  was handed to the socket, FALSE when the socket is dead/not writable (or the kernel write
- *  buffer rejected it). P2 2026-09-20: the send used to drop frames silently — callers (e.g. the
- *  attachment server streaming att-chunks) had no way to notice a dead peer and kept "serving"
- *  into the void until the receiver's 120s round deadline. */
-function send(socket, msg) {
-  if (!socket || socket.destroyed || !socket.writable) return false
-  // Post-auth (and post-pair-challenge where applicable) traffic is encrypted under the
-  // connection's key; socket._lanKey is null until a session/handshake key is established.
-  // Each encrypted frame carries a per-DIRECTION sequence number (starts at 0 on every
-  // connection; the peer enforces strictly-increasing — see unwrapInbound) so a captured
-  // frame cannot be replayed into the same connection.
-  const key = socket._lanKey
-  let line
-  if (key) {
-    const seq = socket._lanSendSeq || 0
-    socket._lanSendSeq = seq + 1
-    line = cipher.encryptFrame(key, msg, seq)
-  } else {
-    line = JSON.stringify(msg)
-  }
-  try {
-    // Single concat write, deliberately: a D21 two-write variant was legal framing-wise (write
-    // ordering holds) but delivered the newline as its own TCP segment on Linux, which broke
-    // naive per-data-event line parsers (our own snapshot mutual-busy harness). One write keeps
-    // one segment per frame; the near-32MB concat copy stays an accepted cost.
-    return socket.write(line + '\n') !== false
-  } catch {
-    return false
-  }
-}
-
-/** Send one message as an encrypted frame under an explicit key (pair-accept handshake).
- *  D17 P1: now returns TRUE when the frame was handed to the socket and FALSE on a dead or
- *  non-writable socket, mirroring send() — the pair flows must not report success (onPaired +
- *  per-pair persist) for a frame that never went out. */
-function sendEnc(socket, key, msg) {
-  if (!socket || socket.destroyed || !socket.writable) return false
-  try { return socket.write(cipher.encryptFrame(key, msg) + '\n') !== false } catch { return false }
-}
-
-/** D17 P1: destroy the socket only after its buffered outbound frames are flushed. The pairing
- *  flows used to destroy() immediately after writing pair-accept / pair-reject, DISCARDING frames
- *  still sitting in the user-space/kernel write buffer — the requester never saw the accept and
- *  the pairing dead-locked (acceptor had persisted, requester had nothing). Same flush discipline
- *  as connect()'s em.close (end() flushes buffered frames + FIN; destroy after 'close', a dead
- *  socket, or a cap (default 1s; D20-C13 pair accept/reject paths pass 250ms) so a stalled
- *  peer can never hold the flow open). */
-function flushThenDestroy(socket, capMs) {
-  if (!socket || socket.destroyed || !socket.writable) { try { socket.destroy() } catch { /* already dead */ } return }
-  let settled = false
-  const finish = () => {
-    if (settled) return
-    settled = true
-    try { socket.destroy() } catch { /* already dead */ }
-  }
-  const cap = setTimeout(finish, capMs > 0 ? capMs : 1000)
-  cap.unref?.()
-  socket.once('close', () => { clearTimeout(cap); finish() })
-  try {
-    socket.end(() => { /* flushed: 'close' fires right after */ })
-  } catch { finish() }
-}
-
-/** Decrypt an inbound encrypted frame under the connection's key (session key when
- *  established, else the pair handshake key), enforcing: encrypted frames require an
- *  established key (else sever), post-auth plaintext data messages are refused (else
- *  sever), and session frames carry a STRICTLY-INCREASING per-direction seq (replay or
- *  seq regression severs — conn.recvSeq starts at -1 per connection). ping/pong stays
- *  plaintext in both phases. Returns the decrypted message, or null when the connection
- *  was/should be severed. */
-function unwrapInbound(socket, conn, raw) {
-  if (!raw || typeof raw !== 'object') return raw
-  if (cipher.isEncFrame(raw)) {
-    const key = conn.sessionKey || conn.hsKey || null
-    if (!key) { socket.destroy(); return null } // encrypted before any key was established
-    try {
-      const msg = cipher.decryptFrame(key, raw)
-      if (conn.sessionKey) {
-        // Replay protection: session frames must be strictly increasing per direction. A
-        // replayed captured frame (or one with a regressed/missing seq) is rejected by the
-        // GCM-bound seq field — an attacker cannot re-stamp a frame without breaking the tag.
-        const seq = Number(raw.seq)
-        if (!Number.isInteger(seq) || seq <= conn.recvSeq) { socket.destroy(); return null }
-        conn.recvSeq = seq
-      }
-      return msg
-    } catch {
-      socket.destroy() // GCM tag failure = tampering or key mismatch
-      return null
-    }
-  }
-  if (conn.authorized && raw.type !== 'ping' && raw.type !== 'pong') {
-    socket.destroy() // post-auth traffic must be encrypted
-    return null
-  }
-  return raw
-}
+// W69 split (behavior-neutral, structure-ratchet): the per-frame wire helpers (send /
+// sendEnc / flushThenDestroy / unwrapInbound — cipher-only, low coupling) moved to
+// transport-frames.js; required back so the module.exports surface stays byte-identical.
+const { send, sendEnc, flushThenDestroy, unwrapInbound } = require('./transport-frames')
 
 /** Shared server-side connection state machine (auth gate + dispatch).
  *  pairGate(remoteAddress) -> boolean: server-level sliding-window rate limiter, applied to
@@ -208,7 +114,8 @@ function unwrapInbound(socket, conn, raw) {
  *  seenPairNonces: server-level Map (insertion-ordered) of client pair-request nonces — a nonce
  *  is single-use per server, so a captured pair-request cannot be replayed into a fresh accept. */
 function wireConnection(socket, { deviceId, pairingSecret, secretFor, getHandler, onPeer, onUnauthorized, verifyPairingCode, onPaired, pairGate, onPairRequest, onPairThrottled, pairConfirmTimeoutMs, seenPairNonces, authIdleMs }) {
-  const state = { peer: null, authorized: false, sessionKey: null, pairHs: null, recvSeq: -1 }
+  // pairPending: a two-way pair-request awaits the respondent's decision on THIS connection.
+  const state = { peer: null, authorized: false, sessionKey: null, pairPending: false, recvSeq: -1 }
   socket._lanSend = (msg) => send(socket, msg) // encrypted send for server-side handlers (index.js sendVia)
   // M-6 (2026-09-20): close AND error both invoke finish — without a guard a socket that errors
   // then closes emitted 'peer-closed' twice, double-counting peer bookkeeping upstream. Re-entry
@@ -221,6 +128,7 @@ function wireConnection(socket, { deviceId, pairingSecret, secretFor, getHandler
     // node:crypto internals are unreachable — documented in cipher.js).
     cipher.zeroize(state.sessionKey)
     state.sessionKey = null
+    state.pairPending = false // W47 F2: release the shared pairPending mutex on teardown (manual-code branch latches it too)
     if (state.peer) socket.emit('peer-closed', state.peer)
   }
   socket.on('close', finish)
@@ -238,18 +146,17 @@ function wireConnection(socket, { deviceId, pairingSecret, secretFor, getHandler
         // the short-lived code are the gate). Rate-limited to blunt online guessing.
         if (msg.type === 'pair-request') {
           // Rate limit is SERVER-level per remoteAddress (sliding 10-minute window), not
-          // per-connection: a per-connection counter resets on every reconnect, making online
-          // code guessing trivially cheap. Applies to BOTH pairing modes (6-digit manual and
-          // two-way confirmed) — a throttled attempt answers pair-reject/pair-ack and is
-          // surfaced via onPairThrottled so the Device Center security ring can show it.
+          // per-connection (a per-connection counter resets on reconnect, making online code
+          // guessing cheap). BOTH modes; throttled attempts answer pair-reject/pair-ack and
+          // surface via onPairThrottled for the Device Center security ring.
           const code = typeof msg.code === 'string' && msg.code ? msg.code : null
-          // Client half of the pair handshake key material (cipher.js): random 16B from the
-          // requester, plus the requester's EPHEMERAL ECDH public key (v2, 2026-09-18) — without
-          // it the accept key would be derivable by a passive sniffer from the transcript alone.
+          // Client half of the pair handshake key material (cipher.js): random 16B nonce plus
+          // the requester's EPHEMERAL ECDH pub (v2, 2026-09-18) — without it the accept key
+          // would be derivable by a passive sniffer from the transcript alone.
           const pairNonce = cipher.isValidToken(msg.nonce, cipher.SALT_BYTES) ? msg.nonce : ''
           const peerPub = typeof msg.pub === 'string' && msg.pub ? msg.pub : null
           // Single-use nonce: a captured pair-request transcript must not be replayable into a
-          // fresh pair-accept on a later connection (server-level, survives reconnects).
+          // fresh pair-accept later (server-level, survives reconnects).
           if (pairNonce && seenPairNonces) {
             if (seenPairNonces.has(pairNonce)) {
               if (code !== null) send(socket, { type: 'pair-ack', ok: false })
@@ -259,11 +166,9 @@ function wireConnection(socket, { deviceId, pairingSecret, secretFor, getHandler
             }
             // Bounded memory: a flood of pair-requests cannot grow the map without limit.
             // M-7 (2026-09-20): the old `size >= 4096 → clear()` wiped the WHOLE replay set on
-            // flood, un-replay-protecting every nonce captured before the flood (an attacker
-            // could forge 4096 junk requests then replay an old transcript). Map insertion
-            // order gives FIFO eviction: drop the OLDEST entry past an 8192-entry cap, so a
-            // 4096-strong forgery burst leaves earlier captured nonces rejected (cap 2x the
-            // burst = the replay window outlives any realistic flood; ~200KB worst case).
+            // flood, un-replay-protecting every nonce captured before it. FIFO eviction via Map
+            // insertion order: drop the OLDEST entry past an 8192-entry cap (2x a realistic
+            // forgery burst; ~200KB worst case) — earlier captured nonces stay rejected.
             if (seenPairNonces.size >= 8192) {
               const oldest = seenPairNonces.keys().next().value
               if (oldest !== undefined) seenPairNonces.delete(oldest)
@@ -287,12 +192,20 @@ function wireConnection(socket, { deviceId, pairingSecret, secretFor, getHandler
             return
           }
           if (code !== null) {
-            // Manual pairing: the peer proves knowledge of our currently displayed 6-digit code
-            // and receives the persisted pairing secret (same threat model as WPS push-button:
-            // the LAN + the short-lived code are the gate). The secret reply is ENCRYPTED under
-            // the ephemeral handshake key HKDF(code | ECDH(clientPriv,serverPub) | nonce |
-            // challenge) — see cipher.js for the honest threat scope (passive-sniffer safe;
-            // active MITM remains possible and is documented there).
+            // Manual pairing: the peer proves knowledge of our displayed 6-digit code and gets the
+            // persisted pairing secret (WPS push-button threat model). The reply is ENCRYPTED under
+            // HKDF(code | ECDH | nonce | challenge) — see cipher.js for the honest threat scope.
+            // W47 F2: the manual-code branch shares the state.pairPending mutex with the two-way
+            // branch below — a duplicate request on this connection used to re-run the whole flow
+            // (second freshSecret + second onPaired = permanently half-paired device). W44 parity.
+            if (state.pairPending) { send(socket, { type: 'pair-reject', error: 'request pending' }); socket.destroy(); return }
+            state.pairPending = true
+            // W66-F1 (P2): the latch happens BEFORE the fallible body (verifyPairingCode,
+            // cipher key derivation, sends). A synchronous throw used to escape into
+            // LineReader's dispatch-error path — which deliberately KEEPS the socket alive
+            // (D21) — wedging 'request pending' for every later pair-request on this
+            // connection forever. Clear the mutex on throw before rethrowing.
+            try {
             if (!verifyPairingCode || !verifyPairingCode(code)) {
               send(socket, { type: 'pair-ack', ok: false })
               socket.destroy()
@@ -313,11 +226,8 @@ function wireConnection(socket, { deviceId, pairingSecret, secretFor, getHandler
             // F1 (2026-09-28 drill): mint a FRESH per-pair secret instead of handing out the
             // global pairingSecret — a second pairing no longer invalidates earlier pairs.
             const freshSecret = randomBytes(32).toString('hex') // same shape as generatePairingSecret (isValidPairingSecret)
-            // D17 P1: the accept frame must actually leave before we record the pair. The old code
-            // fired onPaired (persisting the per-pair record) and destroyed the socket
-            // unconditionally — a dropped accept left the acceptor with a per-pair secret the
-            // requester NEVER received: a permanently auth-dead pairing. Only a successfully
-            // handed-off frame records the pair; the socket is destroyed AFTER the flush.
+            // D17 P1: only a successfully handed-off accept frame records the pair — a dropped
+            // accept must not persist a secret the requester never received; destroy AFTER flush.
             const acceptSent = sendEnc(socket, hsKey, { type: 'pair-accept', secret: freshSecret, deviceId })
             if (acceptSent && onPaired) onPaired({ deviceId: typeof msg.deviceId === 'string' ? msg.deviceId : '', host: socket.remoteAddress, secret: freshSecret,
               // Per-instance-port fix: the requester's LISTEN port from the pair-request, so the
@@ -325,35 +235,47 @@ function wireConnection(socket, { deviceId, pairingSecret, secretFor, getHandler
               port: Number.isInteger(msg.listenPort) && msg.listenPort > 0 && msg.listenPort <= 65535 ? msg.listenPort : null })
             flushThenDestroy(socket, PAIR_FLUSH_CAP_MS) // D20-C13: short cap for control frames
             return
+            } catch (err) { state.pairPending = false; throw err }
           }
           // Two-way confirmed pairing: an unpaired client asks {type:'pair-request', deviceName,
           // deviceId, pub} BEFORE auth; a human decides via respond(accept) within the confirm
-          // window (auto-reject + close on timeout, timer unref'd so it never holds the process
-          // open). Accept hands out the persisted pairing secret, encrypted under the ephemeral
-          // ECDH handshake key HKDF(ECDH | nonce | challenge): the challenge AND our ephemeral
-          // pub go out NOW (pre-decision) so both sides can derive the key before the human
-          // answers — the secret is never plaintext on the wire (see cipher.js for the honest
-          // threat scope).
+          // window (auto-reject + close on timeout, timer unref'd). Accept hands out the
+          // persisted pairing secret, encrypted under HKDF(ECDH | nonce | challenge): the
+          // challenge AND our ephemeral pub go out NOW (pre-decision) so both sides can derive
+          // the key before the human answers — the secret is never plaintext on the wire.
+          // W44 F3-1 (P2): ONE pending pair flow per connection — the shared `state.pairHs` slot
+          // used to be clobbered by a SECOND pending request, so flow 1's finish(accept) derived
+          // its key from flow 2's ECDH/nonce: an undecryptable accept that still "sent",
+          // onPaired fired, secret persisted = half-pairing (D17 P1 class). Duplicates are
+          // rejected outright (also kills the stacked close-listener/confirmTimer problem).
+          if (state.pairPending) {
+            send(socket, { type: 'pair-reject', error: 'request pending' })
+            socket.destroy()
+            return
+          }
+          state.pairPending = true
+          // W66-F1 (P2): same latch-before-fallible-body hazard as the manual-code branch —
+          // a throw from createPairEphemeral / send / the onPairRequest IPC fan-out escaped
+          // into LineReader's keep-socket dispatch-error path (D21) and wedged 'request
+          // pending' forever. Clear the mutex on throw before rethrowing; the confirmTimer +
+          // close-listener teardown below still runs its own finish(false) on destruction.
+          try {
           const serverEph = cipher.createPairEphemeral()
           const challenge = cipher.randomToken()
-          state.pairHs = { ecdh: serverEph.ecdh, peerPub, nonce: pairNonce, challenge }
           send(socket, { type: 'pair-challenge', challenge, pub: serverEph.pub })
-          // Round-4 P1: the pre-auth idle timeout (30s) would otherwise destroy this socket
-          // MID-decision — a respondent answering between 30s and the 60s confirm window
-          // closes found their dialog answer land on a dead socket. The human-decision window
-          // is already bounded by confirmTimer (PAIR_CONFIRM_TIMEOUT_MS, auto-reject + close),
-          // so disarm the idle timer here; the pair flow keeps its own deadline.
+          // Round-4 P1: disarm the pre-auth idle timeout (30s) — it would otherwise destroy this
+          // socket MID-decision; the human-decision window is already bounded by confirmTimer.
           if (socket.setTimeout) socket.setTimeout(0)
           let settled = false
-          // Round-5 P2: declare before finish() so the socket's early-close handler can clear the
-          // pending confirm window (see below).
+          // Round-5 P2: declared before finish() so the early-close handler can clear it (below).
           let confirmTimer = null
           const finish = (accept) => {
             if (settled) return
             settled = true
             clearTimeout(confirmTimer)
             if (accept) {
-              const hs = state.pairHs || { ecdh: serverEph.ecdh, peerPub, nonce: pairNonce, challenge }
+              // W44 F3-1: ONLY this flow's captured parameters — never a shared slot.
+              const hs = { ecdh: serverEph.ecdh, peerPub, nonce: pairNonce, challenge }
               let hsKey
               try {
                 hsKey = cipher.deriveHandshakeKey(hs)
@@ -387,9 +309,8 @@ function wireConnection(socket, { deviceId, pairingSecret, secretFor, getHandler
           }
           confirmTimer = setTimeout(() => finish(false), pairConfirmTimeoutMs || PAIR_CONFIRM_TIMEOUT_MS)
           confirmTimer.unref?.()
-          // Round-5 P2: clear the confirmTimer if the respondent's socket dies mid-confirm-window
-          // (peer walked away) — a settled flow is unaffected. W20 (P3, 2026-10-30): timer-clear
-          // alone left finish() un-run (pendingPair hung); finish(false) is dead-socket safe.
+          // Round-5 P2 + W20 (P3, 2026-10-30): clear the confirmTimer when the socket dies
+          // mid-window, AND still run finish(false) — timer-clear alone left pendingPair hung.
           socket.once('close', () => { if (confirmTimer) { clearTimeout(confirmTimer); confirmTimer = null } finish(false) })
           if (!onPairRequest) { finish(false); return }
           onPairRequest({
@@ -399,6 +320,7 @@ function wireConnection(socket, { deviceId, pairingSecret, secretFor, getHandler
             respond: finish,
           })
           return
+          } catch (err) { state.pairPending = false; throw err }
         }
         if (msg.type !== 'hello') {
           send(socket, { type: 'hello-ack', ok: false, protoVer: PROTO_VER, error: 'hello required' })

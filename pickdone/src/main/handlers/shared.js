@@ -47,6 +47,22 @@ function classifyCommitKey (payload) {
   return undefined
 }
 
+/** W71 F2 (P3): per-element twin of classifyCommitKey for row-LIST payloads. The single-key
+ *  classifier only ever saw payload[0] — a MIXED settingsRowPutMany / upsertMany batch whose
+ *  first element carried a machine-local key was classified "local" wholesale and skipped the
+ *  'ls-mirror' sync kick while its global elements still needed to reach peers. This returns
+ *  EVERY element's key candidate (same shape rules: row objects → .key, string/pair elements →
+ *  verbatim); the caller decides locality per key. Pure. Exported for unit tests. */
+function commitKeysOf (payload) {
+  if (typeof payload === 'string') return [payload]
+  if (Array.isArray(payload)) {
+    if (!payload.length) return []
+    return payload.map(el => (el && typeof el === 'object' && !Array.isArray(el)) ? el.key : el)
+  }
+  if (payload && typeof payload === 'object') return [payload.key]
+  return [undefined]
+}
+
 /** Arch review 2026-09-22 rec #5 (ls-mirror observability): a FAILED notifySyncChange kick
  * must not be lost silently — a lost kick means the change never reaches peers until some
  * later write happens to kick again. makeSyncKick wraps the notify so a throwing kick is
@@ -99,7 +115,7 @@ function makeSyncKick (notify, { timerMs = 750, setTimeout: st = setTimeout, cle
 // D3 (2026-09-24): implementation moved to the electron-free domain module
 // src/main/attachment-ownership.js (the CLI requires it without dragging electron-log in);
 // re-exported here so every existing consumer (handlers/*, tests) keeps its import path.
-const { ownsAttachmentFile } = require('../attachment-ownership')
+const { ownsAttachmentFile, filterSharedAttachmentFiles } = require('../attachment-ownership')
 
 /** Purge disk attachments after hard delete (filename prefix = taskId_, same rule as saveAttachment): warn-only on failure, never blocking.
  *  Lifecycle (2026-10-02): after the bulk unlink the device-local alias map is pruned — entries
@@ -123,55 +139,11 @@ function purgeAttachmentFiles (attachDir, ids, opts = {}) {
 }
 
 /** W30 (P2, F2 follow-up 2026-11-01): shared-reference guard for BATCH/cascade attachment deletes.
- *  The single-entry delete-file channel already refuses to unlink a file whose local:// key is
- *  still referenced by ANOTHER row (F2 2026-10-15, findKeyRefs) — but delete-todo-files,
- *  delete-todo-files-many, hardDelete's file cascade and purgeAttachmentFiles all unlinked purely
- *  by filename ownership, so a copy-pasted / repeat-template-shared key died silently with the
- *  first purged owner while other rows still pointed at it. This is the batch twin: given the
- *  candidate on-disk filenames and the CURRENT full row set ({deleted:null} — tombstones count,
- *  a recycle-bin row is one restore click away), drop every file whose key is still referenced by
- *  a row whose taskId is NOT in `excludeIds` (the rows about to die — hardDelete/purge pass them;
- *  delete-todo-files passes nothing, parity with delete-file which excludes nobody). Pure: files
- *  in, surviving-candidate files out, no IO.
- *
- *  `rows == null` means the caller could NOT read the row set (dbm.call threw) — that is
- *  "unknown", so the answer is "keep every file" ([]). It used to mean "skip the check", which
- *  turned a transient read failure into exactly the shared-file deletion this guard exists to
- *  prevent. A caller that genuinely wants the old unconditional unlink passes `rows: []` (a row
- *  set that really is empty). Reference scan is ONE pass over the rows (a Set of referenced
- *  keys), not findKeyRefs per file — batch scale. */
-function filterSharedAttachmentFiles (files, { rows = null, excludeIds = [] } = {}) {
-  const list = Array.isArray(files) ? files : [files]
-  if (rows == null) return [] // unknown row set: unlink nothing (an orphan is reclaimable, a shared file is not)
-  const excl = new Set((excludeIds || []).map(String))
-  const surviving = (rows || []).filter(r => r && r.taskId != null && !excl.has(String(r.taskId)))
-  if (!surviving.length) return list
-  // Key extraction mirrors attachments.attachmentKeyOfUrl verbatim (local:// prefix, optional
-  // path-form slash, decodeURIComponent fallback, basename). Inlined instead of required because
-  // attachments.js drags electron in at module top — the same electron-free-seam rationale that
-  // produced attachment-ownership.js; if the two ever drift, the drift can only over-keep files
-  // (safe direction), never unlink a referenced one.
-  const keyOfUrl = url => {
-    if (typeof url !== 'string' || !url.startsWith('local://')) return null
-    let k = url.slice(8)
-    if (k.startsWith('/')) k = k.slice(1)
-    try { k = decodeURIComponent(k) } catch { /* malformed encoding: raw key */ }
-    return path.basename(k)
-  }
-  const refs = new Set()
-  for (const row of surviving) {
-    for (const field of ['image', 'files']) {
-      let items
-      try { items = JSON.parse(row[field] || '[]'); if (!Array.isArray(items)) continue } catch { continue }
-      for (const item of items) {
-        const k = keyOfUrl(item && item.url)
-        if (k) refs.add(k)
-      }
-    }
-  }
-  if (!refs.size) return list
-  return list.filter(f => !refs.has(path.basename(String(f))))
-}
+ *  W58 F2: the implementation MOVED to src/main/attachment-ownership.js (electron-free domain
+ *  module) so the CLI purge could use the same guard without dragging electron-log in — this
+ *  file re-exports it, every existing consumer keeps its import path. See there for the full
+ *  contract doc. */
+
 
 /** Pure decision for the startup meta GC (extracted 2026-09-19 from index.js for unit testing —
  *  the P1 fix itself is the `deleted: 0` filter at the getAll call site in index.js, so the
@@ -217,7 +189,11 @@ function computeMetaGc (metaKeys, categories, todos, opts = {}) {
   const live = new Set((categories || []).map(c => String(c.id || c.categoryId)))
   // D22 (P3): repeatRule keys stay keyed to LIVE rows only (deliberate P1 decision 2026-09-19 —
   // a rule referenced only by recycle-bin rows is dead) — hence the deleted filter here.
-  const liveRids = new Set((todos || []).filter(t => !t.deleted).map(t => t.repeatId).filter(Boolean))
+  // W52 F2a: the filter used to read `!t.deleted` — but the app-form row carries `delete`
+  // (db-rows.js maps deleted=1 to `delete: !!r.deleted`), so `t.deleted` was always undefined
+  // and the filter was a constant true: every rule key referenced ONLY by recycle-bin rows was
+  // treated as live and never GC'd. Back to the deliberate live-only rule via `!t.delete`.
+  const liveRids = new Set((todos || []).filter(t => !t.delete).map(t => t.repeatId).filter(Boolean))
   // D22 (P3): per-TASK meta families (tomatoEstimateState / planChipsSnapshot / snowDedup) must
   // survive while the row is still restorable from the recycle bin: a tombstoned row is one
   // restore click away from being live again, and restore never reseeds its estimate. The old
@@ -244,7 +220,10 @@ function computeMetaGc (metaKeys, categories, todos, opts = {}) {
     m = k.match(/^snowDedup:(.+?):/)
     if (m && !liveTaskIds.has(m[1])) { dead.push(k); continue }
     m = k.match(/^(?:projectDeadline|projectMilestones):(.+)$/)
-    if (m && !live.has(m[1])) dead.push(k)
+    // W49 F2 (2026-11-13): this was the loop's ONLY dead-push without a `continue` — a matched
+    // key kept falling through the remaining family rules instead of terminating its iteration
+    // like every other branch (behavior-neutral today, structurally fragile tomorrow).
+    if (m && !live.has(m[1])) { dead.push(k); continue }
     // D10 (2026-09-27): per-category project fields follow the same lifecycle rule as
     // projectDeadline/projectMilestones above — a purged category leaves its status/flag rows dead.
     m = k.match(/^projectStatus:(.+)$/)
@@ -300,6 +279,16 @@ function computeMetaGc (metaKeys, categories, todos, opts = {}) {
       const ts = syncMetaStamp(opts, k)
       return ts == null || now - ts >= grace
     })
+  }
+  // W59 F2 (2026-11-16, P2): fail-closed backstop — a caller that supplies NO metaStamps at all
+  // (the exact production bug: the boot call site forgot to wire them, so this whole function's
+  // grace filter was dead code and sync families fell back to legacy local-activity GC) must not
+  // silently GC replicated sync-state families it cannot age. Skipping them costs one deferred
+  // GC round; deleting a peer-referenced row destroys the peer's rule/deadline/docs (see the W7
+  // threat model above). Deliberate `syncMetaGraceMs: 0` callers keep the unconditional legacy
+  // behavior — opting OUT of the grace filter is explicit and stays honored.
+  if (grace > 0) {
+    return dead.filter(k => !SYNC_META_FAMILY_RE.test(k))
   }
   return dead
 }
@@ -384,4 +373,4 @@ function crashRelaunchDecision (persistedRelaunchCount, { cap = CRASH_RELAUNCH_C
   return Number(persistedRelaunchCount) >= cap ? 'give-up' : 'relaunch'
 }
 
-module.exports = { makeAssertMainWindow, makeSenderIsMain, purgeAttachmentFiles, filterSharedAttachmentFiles, ownsAttachmentFile, computeMetaGc, classifyCommitKey, makeSyncKick, stripForbiddenSettingsKeys, FLOAT_FORBIDDEN_SETTINGS_KEYS, isLiveTextFresh, TOMATO_LIVE_TTL_MS, crashRelaunchDecision, CRASH_RELAUNCH_CAP, openExternalSafely }
+module.exports = { makeAssertMainWindow, makeSenderIsMain, purgeAttachmentFiles, filterSharedAttachmentFiles, ownsAttachmentFile, computeMetaGc, classifyCommitKey, commitKeysOf, makeSyncKick, stripForbiddenSettingsKeys, FLOAT_FORBIDDEN_SETTINGS_KEYS, isLiveTextFresh, TOMATO_LIVE_TTL_MS, crashRelaunchDecision, CRASH_RELAUNCH_CAP, openExternalSafely }

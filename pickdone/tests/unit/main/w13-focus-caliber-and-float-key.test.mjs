@@ -53,7 +53,10 @@ test('Fix1: upsertMany APPLIES a LOWER focusMinutes (LAN snapshot/flush landing 
 })
 
 test('Fix2: tomatoFloatClosedByUser classifies machine-local; neighbors unchanged', () => {
-  assert.equal(isMachineLocalMetaKey('tomatoFloatClosedByUser'), true, 'float dismissal is per-device UI state')
+  // W52 F2a: the key now lives in the machine-local sync. namespace — the bare legacy key was
+  // retired from the classifier (same tighten-only removal W55 F2 applied to tomatoRunningSession).
+  assert.equal(isMachineLocalMetaKey('sync.tomatoFloatClosedByUser'), true, 'float dismissal is per-device UI state (sync. namespace)')
+  assert.equal(isMachineLocalMetaKey('tomatoFloatClosedByUser'), false, 'bare legacy key is no longer machine-local (W52 F2a migration)')
   // neighbors must stay as they were: exact key, not a prefix family
   assert.equal(isMachineLocalMetaKey('tomatoFloatClosedByUserX'), false, 'suffixed key must stay syncable (exact match)')
   assert.equal(isMachineLocalMetaKey('tomatoRunAnnounce.dev1'), false, 'user-data tomato announce key stays syncable')

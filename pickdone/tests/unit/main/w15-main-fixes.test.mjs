@@ -41,7 +41,7 @@ test('w15[1a]: the db-oplog factory invokes the injected onAppendFailure hook on
 
 test('w15[1b]: db.js wires onAppendFailure into the oplog factory as a REAL property (not a commented line)', () => {
   const src = fs.readFileSync(new URL('../../../src/main/db.js', import.meta.url), 'utf8')
-  const factoryCall = src.slice(src.indexOf("require('./db-oplog')("), src.indexOf("}), syncSchema ="))
+  const factoryCall = src.slice(src.indexOf("require('./db/oplog')("), src.indexOf("}), syncSchema ="))
   const hit = factoryCall.match(/^\s*onAppendFailure: info => \{.*emitOplogAppendFailure.*\}/m)
   assert.ok(hit, 'red before the fix: onAppendFailure must be a live object property of the factory argument, never commented out')
   assert.ok(factoryCall.includes('require(\'./lan-sync-bootstrap\')'), 'the hook surfaces via the lazy lan-sync-bootstrap require')

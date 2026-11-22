@@ -32,7 +32,9 @@ test('migration v6 stamped on a fresh DB', () => {
 })
 
 test('settings row roundtrip: put, read, update, tombstone, resurrect', () => {
-  assert.equal(db.call('settingsRowPut', { key: 'theme', value: 'dark' }), true)
+  // W49 F2: putRow returns the stamp that actually landed (truthy) — assert truthiness, not === true
+  assert.ok(db.call('settingsRowPut', { key: 'theme', value: 'dark' }), 'changed put returns the landed stamp (truthy)')
+  assert.ok(Number(db.call('settingsRowPut', { key: 'theme', value: 'dark' })) > 0 || db.call('settingsRowPut', { key: 'theme', value: 'dark' }) === false, 'put result stays truthful/boolean-shaped')
   const r1 = rowOf('theme')
   assert.equal(r1.value, 'dark')
   assert.equal(r1.deleted, false)
@@ -47,7 +49,7 @@ test('settings row roundtrip: put, read, update, tombstone, resurrect', () => {
   assert.equal(r2.value, 'light')
   assert.ok(r2.updatedAt >= ua)
   // tombstone delete: row survives, flagged deleted, hidden value preserved for sync merge
-  assert.equal(db.call('settingsRowDelete', 'theme'), true)
+  assert.ok(db.call('settingsRowDelete', 'theme'), 'tombstone delete returns truthy')
   const r3 = rowOf('theme')
   assert.equal(r3.deleted, true)
   assert.ok(r3.deletedAt > 0)
