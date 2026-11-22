@@ -1,3 +1,11 @@
+## [Unreleased]
+
+### Fixed
+- Import dedup now works in the real pipeline. The W53 timezone-free identity key was dead code in production: `rowsToItems` always converted due strings to epoch ms before the identity check bailed on numeric input, so cross-timezone timed re-imports still duplicated. The raw due string is now carried through and the stored side reconstructs the same identity from row `tz` + time. Out-of-range dates like `2026-02-31` are now rejected by strict parsing (registered `customParseFormat`) instead of silently rolling to March; import fingerprints use sanitized content so titles with tabs or doubled spaces stop duplicating forever; `packReminders` applies the same normalization as the read side; Todoist labels map to `#tags` and dropped subtask date/priority rows are counted into the report.
+- Rest-phase give-up now claims the phase before settling, so a concurrent float tick can no longer double-settle a cancelled rest and notify over it; idle-path give-up early-returns instead of emitting clear/idle announcements for a phase this window never saw running. Voiding an expired focus compares against the phase's own planned duration stamp, so lowering the timer setting mid-focus no longer voids a real completed focus.
+- Boot order: settings now load before the category init merges LS tombstones, so a freshly synced machine's "never purge" retention setting is honored instead of the 30-day default baking the merge. Habits persist refuses (loudly) once a future-schema blob has been seen, closing the downgrade-drown hole where one edit erased future-version data.
+- Hygiene: dead empty `previewSuffix` i18n slot removed from both locales and RepeatModal; always-true assertion removed from boot-contract; stale test headers corrected (dw2-taskmenu, misc-ipc); orphaned `.tmp-*` dirs now swept by the env-clean family manifests (both ESM and CJS copies kept in sync).
+
 ## [0.4.0-beta.41] - 2026-11-20
 
 ### Added
