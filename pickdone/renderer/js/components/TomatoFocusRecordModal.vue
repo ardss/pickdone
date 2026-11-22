@@ -152,12 +152,17 @@ export default {
       // matching the ledger's practical review window.
       TL_MIN_OFFSET: -30,
       expandedId: null as any,
-      highlightId: null as any
+      highlightId: null as any,
+      // [w68 F1] reactive tick bumped on modal open / each manual save: addCountToday reads
+      // localStorage via loadRuntime, which has zero reactive deps, so the computed cached its
+      // first value for the whole modal session and the quota display/gate froze.
+      addTick: 0
     }
   },
   computed: {
     records () { return this.$store.state.tomato.tomatoRecordList || [] },
     addCountToday () {
+      void this.addTick // [w68 F1] reactive dep — see data() comment
       // 跨零点按日期核对:昨日剩余额不得显示成今日可用(2026-09-05 复核 P2)
       const rt = loadRuntime()
       const d = rt.tomatoRecordAddDate ? dayjs(rt.tomatoRecordAddDate).format(FMT.date) : ''
@@ -277,6 +282,7 @@ export default {
         return
       }
       this.addForm = { startTs: Date.now(), focusTime: 25, resetTime: 5, focusTaskId: null, focusText: '' }
+      this.addTick++ // [w68 F1] refresh addCountToday quota on every modal open
       this.$store.commit('ui/toggleTomatoRecordAdd', true)
     },
     async saveAdd () {
@@ -328,6 +334,7 @@ export default {
           succeed: true, status: 'local'
         })
         saveRuntime({ tomatoRecordAddDate: Date.now(), tomatoRecordAddCount: usedCount + 1 }) // 日期+计数同写,跨零点不串账
+        this.addTick++ // [w68 F1] refresh addCountToday/addLeft after each manual save
         this.$message.success(this.$t('statsD.TomatoFocusRecord.addSuccess'))
         this.$store.commit('ui/toggleTomatoRecordAdd', false)
       } finally { this.addSaving = false }

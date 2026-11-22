@@ -219,21 +219,22 @@ export default {
       // Fallback must not use DEFAULT_CAT_COLOR (brand cyan; white contrast 3.36 fails): use the same-family deep teal as --brand-text, white contrast 5.9
       return c ? c.categoryColor : '#0a6f62'
     },
-    async loadLunarMap () {
+    async loadLunarMap (anchorTs) {
       try {
+        // [w49 F1] the mounted snapshot froze: lazily merge the missing ranges so lunarMap always covers cursor ±2 months
+        const month0 = dayjs(anchorTs || undefined).startOf('month'); const winStart = month0.subtract(2, 'month'); const winEnd = month0.add(2, 'month').endOf('month')
+        const covered = d => this._lunarWinStart && this._lunarWinEnd && !d.isBefore(this._lunarWinStart) && !d.isAfter(this._lunarWinEnd)
+        if (covered(winStart) && covered(winEnd)) return
         const mod: any = await LUNAR()
         const cal = mod.calendar || mod.default || mod
-        const m = {}
-        const first = dayjs().startOf('month').subtract(2, 'month')
-        for (let i = 0; i < 150; i++) {
-          const d = first.add(i, 'day')
+        const m = this.lunarMap || {} // merge into the existing map (incremental, never clobber)
+        for (let d = winStart; !d.isAfter(winEnd); d = d.add(1, 'day')) {
+          if (covered(d)) continue // previously covered range: keep the merged entry
           const r = cal.solar2lunar(d.year(), d.month() + 1, d.date())
-          if (r) {
-            m[d.format(FMT.date)] = r.festival || r.lunarFestival || r.Term ||
-              (r.IDayCn === '初一' ? r.IMonthCn : r.IDayCn)
-          }
+          if (r) m[d.format(FMT.date)] = r.festival || r.lunarFestival || r.Term || (r.IDayCn === '初一' ? r.IMonthCn : r.IDayCn)
         }
         this.lunarMap = m
+        this._lunarWinStart = winStart; this._lunarWinEnd = winEnd
         if (this.cal) this.cal.render()
       } catch (e) { /* lunar calendar is optional */ }
     },
@@ -467,14 +468,16 @@ export default {
       const host = this.$refs.fcEl
       if (!host) return
       const hr = host.getBoundingClientRect()
+      const pageRect = (this.$el && this.$el.getBoundingClientRect) ? this.$el.getBoundingClientRect() : hr // [w49 F1] single base = .cal-page root: it also holds the toolbar above fcEl
       const dr = (dayEl && dayEl.getBoundingClientRect) ? dayEl.getBoundingClientRect() : null
-      const anchorX = dr ? dr.left + dr.width / 2 : hr.left + hr.width / 2
-      const anchorY = dr ? dr.top + 20 : hr.top + 40
+      const anchorX = dr ? dr.left + dr.width / 2 : pageRect.left + pageRect.width / 2
+      const anchorY = dr ? dr.top + 20 : pageRect.top + 40
       this.morePop = {
         date: ts,
-        events: this.fcEvents.filter(ev => ev.start === ts),
-        left: Math.min(Math.max(8, anchorX - hr.left - 110), Math.max(8, hr.width - 228)),
-        top: Math.min(Math.max(8, anchorY - hr.top), Math.max(8, hr.height - 120))
+        // [w34 F1.2] normalized day matching (DayDateStrip [w18] caliber): drifted/ISO-string starts never matched `ts` under strict ===
+        events: this.fcEvents.filter(ev => dayStart(ev.start) === dayStart(ts)),
+        left: Math.min(Math.max(8, anchorX - pageRect.left - 110), Math.max(8, pageRect.width - 228)),
+        top: Math.min(Math.max(8, anchorY - pageRect.top), Math.max(8, pageRect.height - 120))
       }
       // [D18-DOM3] the popup is a role=dialog: move keyboard focus into it on open (Esc is bound on
       // the container itself, so focus must land there for the close key to be reachable)
@@ -541,6 +544,8 @@ export default {
       if (this.view === 'timeblock' || !this.cal) return
       this.$nextTick(() => this.renderCalendar(+this.cursorTs || undefined))
     },
+    // [w49 F1] lazy lunar window: re-anchor on navigation so badges never fall out of the mounted snapshot
+    cursorTs (v) { this.loadLunarMap(+v || undefined) },
     fcEvents: {
       deep: false,
       handler (v) {

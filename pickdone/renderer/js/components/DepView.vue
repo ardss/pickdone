@@ -151,6 +151,11 @@ export default {
   computed: {
     projects () { return this.$store.getters['projectV2/all'].map(p => ({ categoryId: p.projectId, categoryName: p.name, categoryColor: p.color || 'var(--brand)' })) },
     wireColor () {
+      // W66 F2: getComputedStyle is a one-shot DOM read with no reactivity — a theme switch left
+      // the wires/marker on the previous brand color. Touch the reactive colorMode setting so the
+      // computed re-evaluates on theme change; the CSS-variable read stays as the value source
+      // (it resolves --brand for whichever theme is applied at evaluation time).
+      void (this.$store && this.$store.state.settings && this.$store.state.settings.colorMode)
       const s = getComputedStyle(document.documentElement).getPropertyValue('--brand')
       return (s || '#0f9d8f').trim() || '#0f9d8f'
     },
@@ -226,7 +231,10 @@ export default {
     },
     /** Currently highlighted target card id (wraps around; '' when not in connect mode) */
     connectTargetId () {
-      const tg = this.connectTargets()
+      // W66 F2: connectTargets is a computed property, not a method — calling it as a function
+      // threw TypeError the moment connect mode started (connectTargetId sits in the template's
+      // class binding, so entering connect mode crashed the render).
+      const tg = this.connectTargets
       if (!tg.length) return ''
       const i = ((this.connectTargetIdx % tg.length) + tg.length) % tg.length
       return tg[i].taskId
@@ -251,9 +259,13 @@ export default {
   },
     mounted () {
       // 有项目时默认聚焦第一个项目(按项目看整体链路是本视图的主用法);固定项目(项目页内嵌)时不覆盖
-      if (this.fixedProjectId == null && this.projectId == null && this.projects.length) this.projectId = this.projects[0].categoryId
-      this.loadMs()
-      this.loadPos()
+      // W66 F2: assigning projectId here fires the projectId watcher, which already runs
+      // loadMs/loadPos — the explicit calls below used to run a second redundant round.
+      // Load explicitly ONLY when the watcher will NOT fire (embedded fixed project, or no
+      // projects to focus — the latter still needs the 'all' posMap).
+      const focusFirst = this.fixedProjectId == null && this.projectId == null && this.projects.length
+      if (focusFirst) this.projectId = this.projects[0].categoryId
+      else { this.loadMs(); this.loadPos() }
       this.$nextTick(this.drawWires)
       // round3-ux-perf-5: rAF-gate the resize redraw (same pattern as onGripMove) — drawWires
       // reads getBoundingClientRect per card and rebuilds every wire path, which ran per resize
@@ -503,7 +515,7 @@ export default {
       this.connectTargetIdx = 0
     },
     moveConnectTarget (delta) {
-      const n = this.connectTargets().length
+      const n = this.connectTargets.length // W66 F2: computed, not a method (see connectTargetId)
       if (!n) return
       this.connectTargetIdx = ((this.connectTargetIdx + delta) % n + n) % n
     },

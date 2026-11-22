@@ -107,22 +107,25 @@ import { PROJECT_STATUSES, normalizeStatus, statusI18nKey, STATUS_FILTER_I18N_KE
 import EmptyState from '../components/EmptyState.vue'
 import { roleButtonActivate } from '../utils/roleButtonKey.js' // [A9] Space+Enter button activation
 
-/** Project stats sharing the same semantics as ProjectView/stats and the CLI's projectStatus */
+/** Project stats sharing the same semantics as ProjectView/stats and the CLI's projectStatus.
+ *  W53 F1: recycle-bin rows are filtered here too (defense in depth beside the projects computed's
+ *  source filter) — done/total/overdue/lastActivity must never count soft-deleted rows. */
 function projectStats (list, today0) {
-  const done = list.filter(t => t.complete)
+  const live = (list || []).filter(t => !t.delete)
+  const done = live.filter(t => t.complete)
   const today0n = today0 || +dayjs().startOf('day')
-  const started = list.reduce((m, t) => Math.min(m, t.createTime || m), Infinity)
+  const started = live.reduce((m, t) => Math.min(m, t.createTime || m), Infinity)
   return {
-    total: list.length,
+    total: live.length,
     doneCount: done.length,
-    progress: list.length ? Math.round(done.length / list.length * 100) : 0,
+    progress: live.length ? Math.round(done.length / live.length * 100) : 0,
     // [D15-A5] `estimate` IS accumulated focus minutes post-X2 (db-rows.js: estimate=r.focusMinutes) —
     // summing it yields MINUTES and the "专注 {n} 分钟" label is the correct rendering. Same field,
     // same semantic as ProjectView's stats.focusMinutes and TodoItem's focus-minutes pill.
-    focusMinutes: list.reduce((s, t) => s + (t.estimate || 0), 0),
+    focusMinutes: live.reduce((s, t) => s + (t.estimate || 0), 0),
     startedAt: isFinite(started) ? started : 0,
     lastActivity: done.reduce((m, t) => Math.max(m, t.completedAt || 0), 0),
-    overdue: list.filter(t => !t.complete && t.dayStart > 0 && t.dayStart < (today0n || today0)).length
+    overdue: live.filter(t => !t.complete && t.dayStart > 0 && t.dayStart < (today0n || today0)).length
   }
 }
 

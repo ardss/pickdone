@@ -47,8 +47,13 @@ export default {
       const id = this.catId
       if (id === -1 || isNaN(this.catId)) {
         // No category list: categoryId is 0 or does not belong to any existing category
-        const known = new Set(this.$store.state.category.list.map(c => c.categoryId))
-        return this.$store.state.todo.todoList.filter(t => !t.categoryId || !known.has(t.categoryId))
+        // [w36 F1] live rows only (t.delete = recycle bin) — same live caliber as todoComputeViews
+        // [w49 F1] the `known` set used to include tombstone ids (setListFromDb intentionally keeps
+        // them), while getters['category/byId'] answers null for soft-deleted categories (= the
+        // uncategorized fallback): those tasks rendered with the uncategorized color yet never
+        // entered THIS page. Only live rows count as "known".
+        const known = new Set(this.$store.state.category.list.filter(c => !c.delete).map(c => c.categoryId))
+        return this.$store.state.todo.todoList.filter(t => !t.delete && (!t.categoryId || !known.has(t.categoryId)))
       }
       return this.$store.state.todo.todoList.filter(t => t.categoryId === id)
     },

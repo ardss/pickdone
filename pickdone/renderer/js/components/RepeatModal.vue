@@ -193,7 +193,15 @@ export default {
         }
       } catch { /* unreadable rule: keep the default-seeded form */ }
     },
-    patch (p) { Object.assign(this.form, p) },
+    // W74-F1: entering the 'year' branch force-resets repeatInterval to 1. The interval row is
+    // hidden for yearly rules (template v-if), but the repeat engine still multiplies it
+    // (repeat-core ~y + yi*interval), so a stale interval left over from a previous day/week/month
+    // selection silently turned a yearly rule into every-N-years. The row stays hidden — yearly
+    // rules are single-year-step by UI contract; the reset just keeps the stored value honest.
+    patch (p) {
+      if (p && p.repeatType === 'year') this.form.repeatInterval = 1
+      Object.assign(this.form, p)
+    },
     async generate () {
       if (!this.templateTodo) return
       // [A3 fix] a task with no date can never anchor a series: the old path persisted the rule,
@@ -267,6 +275,19 @@ export default {
             const t = dayjs(tpl.reminderTime)
             remind = d.hour(t.hour()).minute(t.minute()).second(0).valueOf()
           }
+          // W74-F1 (mirror of shared/repeat-core.mjs renewalCarryFields D20-DOMB3 / P2 2026-10-15):
+          // deadlineTs and reminderExtra are ABSOLUTE timestamps anchored to the instance's day.
+          // The old verbatim carry left every generated instance born overdue (deadline stuck on
+          // the template's day) with past-dated extras forcing scheduler needsCatchUp full
+          // reloads. Re-anchor each by the pure day diff between the generated day and the
+          // template day — the same dayDiff semantics renewalCarryFields applies on renewal.
+          const tplDayStart = +new Date(tpl.todoTime).setHours(0, 0, 0, 0)
+          const genDayStart = +new Date(d.valueOf()).setHours(0, 0, 0, 0)
+          const carryDayDiff = genDayStart - tplDayStart
+          const carryDeadlineTs = (tpl.deadlineTs > 0) ? tpl.deadlineTs + carryDayDiff : 0
+          const carryExtra = (Array.isArray(tpl.reminderExtra) ? tpl.reminderExtra : [])
+            .filter(v => Number.isFinite(v) && v > 0)
+            .map(v => v + carryDayDiff)
           try {
             await this.$store.dispatch('todo/addTodo', {
               categoryId: tpl.categoryId,
@@ -279,10 +300,10 @@ export default {
               // D18-DOM2 (B6 convergence via shared/repeat-core.mjs renewalCarryFields — see its doc):
               // quadrant/extra attrs now carry into generated instances (attachments already did)
               priority: tpl.priority || 0,
-              deadlineTs: tpl.deadlineTs || 0,
+              deadlineTs: carryDeadlineTs,
               important: tpl.important || 0,
               urgent: tpl.urgent || 0,
-              todoReminderExtra: Array.isArray(tpl.reminderExtra) ? tpl.reminderExtra : [],
+              todoReminderExtra: carryExtra,
               repeatId,
               // Generated instances always start unchecked, matching the store's ensureNextRepeatInstance semantics
               todoSublist: (function(){ try { const list = JSON.parse(tpl.subtasks || 'null'); return Array.isArray(list) ? list.map(x => ({ ...x, checked: false })) : list } catch (e) { return null } })(),

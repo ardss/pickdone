@@ -260,8 +260,9 @@ export default {
     },
     user () { return this.$store.state.auth.user },
     todoBoxCount () { return this.$store.getters['todo/views'].todoBoxCount },
-    /* Recycle bin badge: count of soft-deleted entries (the original footer button migrated to the account row, user-finalized) */
-    recycleCount () { return this.$store.state.todo.todoList.filter(t => t.delete).length },
+    /* Recycle bin badge: count of soft-deleted entries (the original footer button migrated to the account row, user-finalized)
+       [W49-F1] count the recycleList bucket — setAllRows/upsertLocal move delete rows out of todoList, so a todoList delete-filter was always 0 */
+    recycleCount () { return this.$store.state.todo.recycleList.length },
 
     /* Category list dual-getter mapping (the computed was previously missing; template/new-category relied on undefined and the list never rendered = "new category was simply broken") */
     hierarchical () { return this.$store.getters['category/hierarchical'] },

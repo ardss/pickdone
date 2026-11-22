@@ -162,6 +162,7 @@
  */
 import {dayjs, DAY_MS, rescheduleExpired, FMT, rangeDays } from '../utils/core.js'
 import { buildProjectTrend7, buildProjectTimeline, calculateProjectStats } from '../utils/projectViewDerived.js'
+import { dayShift, dayStart } from '../utils/todayBounds.js'
 import { batchMoveWithUndo } from '../utils/confirm.js'
 import { crossDayRevertPatch } from '../utils/crossDayMove.js' // [reschedule-undo-reminder fix]
 import { buildExpiryGroups, staleDoneExclusive } from '../utils/expiryGroups.js'
@@ -284,7 +285,11 @@ export default {
     /* ---- Deadline (meta projectDeadline:<id>, same source as the CLI); daysLeft<0 means overdue ---- */
     daysLeft () {
       if (!this.deadlineTs) return null
-      return Math.ceil((this.deadlineTs - this.todayTs) / DAY_MS)
+      // W74-F1: calendar day diff instead of raw-ms division (banned by buckets.js) — a DST 25h
+      // day made ceil report "2 days left" for tomorrow, and ceil disagreed with dueStateOf on
+      // time-bearing deadlines. dayStart (the todayBounds single source) on both sides agrees
+      // with dueStateOf below.
+      return dayjs(dayStart(this.deadlineTs)).diff(dayjs(dayStart(this.todayTs)), 'day')
     },
     /* ---- N2 milestone management rows: once tasks are linked, progress = linked task completion ratio (Linear style); otherwise purely date-driven ---- */
     milestoneRows () {

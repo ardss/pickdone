@@ -155,7 +155,7 @@
       </div>
     </div>
 
-    <div v-if="previewImg" ref="previewMask" tabindex="-1" class="img-preview-mask" role="dialog" aria-modal="true" :aria-label="$t('statsJ.EditPanel.imagePreview')" @click.self="previewImg=null" @keydown.esc="previewImg=null" @keydown.tab.prevent="$refs.previewMask.focus()">
+    <div v-if="previewImg" ref="previewMask" tabindex="-1" class="img-preview-mask" role="dialog" aria-modal="true" :aria-label="$t('statsJ.EditPanel.imagePreview')" @click.self="previewImg=null" @keydown.esc="previewImg=null" @keydown.tab.prevent="onPreviewTab">
       <!-- sec-synced-remote-img-beacon: previewImg is only minted from EpAttachments' gated 'preview'
            emit (local:// only) — the isRenderableAttachmentUrl check here is defensive so a stale or
            hostile value can never bind :src and turn the preview mask into a beacon. -->
@@ -280,7 +280,12 @@ export default {
     today0 () { return this.$store.state.todo.todayTimestamp }
   },
   watch: {
-    previewImg (v) { if (v) this.$nextTick(() => { const el = this.$refs.previewMask; if (el) el.focus() }) },
+    // [W63-F1] on close (Esc / backdrop / close-x) focus returns to the edited task row
+    // (refocusRow caliber, same as collapse()); on open the mask shell takes focus as before.
+    previewImg (v) {
+      if (v) this.$nextTick(() => { const el = this.$refs.previewMask; if (el) el.focus() })
+      else this.refocusRow(this.e && this.e.taskId)
+    },
     '$store.state.ui.rightSidebarTodoEdit.taskId': { immediate: true, handler () { this.hydrate() } },
     '$store.state.ui.rightSidebarTodoEdit.visible': {
       immediate: true,
@@ -362,6 +367,17 @@ export default {
     if (this._sortable) { try { this._sortable.destroy() } catch (err) { /* already destroyed */ } this._sortable = null }
   },
   methods: {
+    // [W63-F1] image lightbox Tab cycle: exactly two stops (mask shell <-> close-x). The old
+    // `tab.prevent -> focus mask` handler yanked focus back from ANY Tab press, so the declared
+    // close button was permanently unreachable by keyboard.
+    onPreviewTab (e) {
+      const mask = this.$refs.previewMask
+      const x = mask && mask.querySelector('.close-x')
+      if (!x) { if (mask) mask.focus(); return }
+      const toX = e.target !== x
+      this.$nextTick(() => { (toX ? x : mask).focus() })
+    },
+    // Locale-aware month/day label (same convention as CalendarView's fmtDate): the fixed 'M/D' once showed numeric-only dates under the English UI, off-contract with the FMT format system
     fmtMd (ts) { return getLocale() === 'en-US' ? dayjs(ts).format('MMM D') : dayjs(ts).format(FMT.cnDate) },
     /* ===== Save pipeline wrappers (impl: utils/editSave.js) ===== */
     queueSave (patch) { if (this._save) this._save.queueSave(patch) },

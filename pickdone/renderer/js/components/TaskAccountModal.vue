@@ -151,8 +151,12 @@ export default {
       if (!d) return false
       if (d.create) return true
       const orig = this.records.find(x => x.tomatoId === d.tomatoId)
-      if (!orig) return false
-      return !(Math.round(orig.startMin) === d.startMin && orig.dur === d.dur && orig.rest === d.rest && orig.abandoned === d.abandoned)
+      // [W48 F1] an edit draft whose record was deleted OUTSIDE the modal (other window / CLI)
+      // used to read as clean here — requestClose() then dropped the unsaved edits silently.
+      // Missing original = the draft no longer matches anything saveable: treat as dirty so the
+      // discard confirmation still guards it.
+      if (!orig) return true
+      return !(Math.round(orig.startMin) === Math.round(d.startMin) && orig.dur === d.dur && orig.rest === d.rest && orig.abandoned === d.abandoned)
     },
     // [w7] overlap guard shared by the edit confirm and the manual-add path: two records of the
     // same task anchored on the same day may not book the same minutes-of-day interval.

@@ -176,6 +176,15 @@ export default {
     list () { return this.$store.getters['todo/views'].todoBox },
     selectedId () { const ed = this.$store.state.ui.rightSidebarTodoEdit; return ed.visible ? ed.taskId : null }
   },
+  watch: {
+    // [W73 F1] switching the category filter while batch mode is on must drop the checked set:
+    // checkedIds previously kept the now-invisible rows, so the count badge promised N and a
+    // batch op silently hit rows the user could no longer see (toggleBatch clears too, but the
+    // filter switch does not exit batch mode).
+    'settings.todoBoxCategoryId' () {
+      if (this.batchMode && this.checkedIds.length) this.checkedIds = []
+    }
+  },
   methods: {
     // [F3 2026-10-18] retry after a failed todo/init — reruns the full load (getAll + computeViews)
     // [W52 F1] the retry dispatch was bare: a second failure escaped as an unhandled rejection

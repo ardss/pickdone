@@ -457,6 +457,10 @@ export default {
     bindMaskOnce () { this._maskTimer = setTimeout(() => { this._maskTimer = null; if (this._isDestroyed) return; document.addEventListener('click', this.maskClickHide) }, 300) },
     saveName () {
       if (!String(this.nameDraft || '').trim()) this.nameDraft = this.userName // empty input does not save; echo the original name back
+      // [W72-F1] an untouched draft holds the TRANSLATED default-user label ($t('statsA.core.offlineUser'));
+      // persisting it on blur wrote userRenamed:true and defeated the core.js default-name migration forever.
+      // Mount-time snapshot + no-op when the trimmed draft is unchanged (same pattern as the shortcuts tab's _shortcutSnapshot).
+      if (String(this.nameDraft || '').trim() === this._nameDraftSnapshot) return
       this.renameUser(this.nameDraft)
     },
     set (patch) {
@@ -593,6 +597,9 @@ export default {
     if (target && this.tabs.some(t => t[0] === target)) this.tab = target
     if (target) this.$store.commit('ui/consumeSettingsTargetTab')
     this.bindMaskOnce()
+    // [W72-F1] snapshot the mount-time name draft (the translated default label for an offline user):
+    // a blur on an untouched field must not persist that label as a user rename
+    this._nameDraftSnapshot = String(this.nameDraft || '').trim()
     this.loadUpdStatus()
     if (window.todoAPI.onUpdaterEvent) this._updUn = window.todoAPI.onUpdaterEvent(d => this.applyUpdStatus(d))
   },
