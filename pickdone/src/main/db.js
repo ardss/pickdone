@@ -6,13 +6,13 @@ const i18nM = require('./i18n')
 const fs = require('fs')
 const crypto = require('crypto')
 const LIMITS = require('../../shared/limits.mjs') // focus-duration clamp constants (single source, audit item 4); require(esm) — Node >= 22.12
-const { normalizeContent, rowToTodo, todoToRow, setSyncAuthor, selfSyncAuthor, matchTodoKeywordTerms, matchTodoKeyword, keywordLimitWindow } = require('./db-rows')
+const { normalizeContent, rowToTodo, todoToRow, setSyncAuthor, selfSyncAuthor, matchTodoKeywordTerms, matchTodoKeyword, keywordLimitWindow } = require('./db/rows')
 // snowDedup key-cap (R5 P3): past the cap, older-than-30d entries are pruned (see bumpSnow).
 // electron-log only exists inside the packaged App; the standalone CLI (extraResources bundle) has no // node_modules/electron-log, so fall back to a no-op logger instead of crashing at require time
 let log
 try { log = require('electron-log') } catch { log = { info () {}, warn () {}, error () {} } }
 require('./log-isolation') // test isolation: file transport -> TODO_DB_DIR/TODO_USER_DATA_DIR
-const oplog = require('./db-oplog')({
+const oplog = require('./db/oplog')({
   getDb: () => db,
   log,
   getPurgeChips: () => purgeChipsScratch,
@@ -20,8 +20,8 @@ const oplog = require('./db-oplog')({
   onAppendFailure: info => { try { require('./lan-sync-bootstrap').emitOplogAppendFailure(info) } catch { /* surfacing is best-effort */ } },
 }), syncSchema = require('./db-sync-schema')({ getDb: () => db, log })
 // Sync v2 write-path recorder (flag-gated, see db-revisions.cjs): mirrors the oplog // contract — never fails an already-committed write, warn + continue on error.
-const revisions = require('./db-revisions.cjs')({ getDb: () => db, log })
-const oplogKeepLimit = require('./db-oplog').oplogKeepLimit // D3 2026-09-24: SYNC_OPLOG_KEEP single source (was a bare 10000 clamp literal)
+const revisions = require('./db/revisions.cjs')({ getDb: () => db, log })
+const oplogKeepLimit = require('./db/oplog').oplogKeepLimit // D3 2026-09-24: SYNC_OPLOG_KEEP single source (was a bare 10000 clamp literal)
 
 let Database = null
 function loadDriver () {
@@ -63,7 +63,7 @@ function stmtsClearAll () { for (const k of Object.keys(stmts)) delete stmts[k];
 /** One-time migration of an existing plaintext DB to an encrypted DB (real body extracted to
  *  db-enc-migrate.cjs for the size ratchet — this wrapper binds the module-owned state). */
 function migratePlainToEncrypted (dir, file, key) {
-  return require('./db-enc-migrate.cjs').migratePlainToEncrypted(
+  return require('./db/enc-migrate.cjs').migratePlainToEncrypted(
     { db, SCHEMA, log, migrateFailHook, onDegraded: () => { encMigrationDegraded = true } },
     dir, file, key)
 }
@@ -119,7 +119,7 @@ function initInner (userDataPath) {
   let key = null
   let hadKeyFile = false
   try {
-    key = require('./db-key-read').readDbKeyWithRetry(keyFile)
+    key = require('./db/key-read').readDbKeyWithRetry(keyFile)
     hadKeyFile = key != null
   } catch (e) {
     log.warn('[TodoDB] db.key unreadable after backoff retries — failing init as transient:', e.message)
@@ -227,7 +227,7 @@ function initInner (userDataPath) {
   // ===== schemaVersion single migrator: migrations run once only, no longer re-executed on every startup (probe-style column adds / unconditional UPDATEs are implicit migration debt) =====
   const getVer = () => { try { const r = db.prepare("SELECT value FROM meta WHERE key='schemaVersion'").get(); return Number(r && r.value) || 0 } catch { return 0 } }
   const setVer = v => db.prepare('INSERT INTO meta (key, value) VALUES (\'schemaVersion\', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(String(v))
-  const MIGRATIONS = require('./db-migrations')(syncSchema, migrationsOverride)
+  const MIGRATIONS = require('./db/migrations')(syncSchema, migrationsOverride)
   let ver = getVer()
   // C2 (P1 2026-09-24) 迁移循环设防:此前任一迁移抛错直接冒泡 → init 永久失败、整库打不开
   // (比带损启动更糟)。现在单条迁移抛错转中断:结构化日志 + 停在当前版本(schemaVersion 不推进,
@@ -314,7 +314,7 @@ function initInner (userDataPath) {
   applyConnPragmas()
 
   // [D13 #10] repeat-day uniqueness re-ensure (idempotent; after encryption finalization, which recreates fresh DBs from SCHEMA and drops the v9 index; skipped under the C2 test seam)
-  if (!migrationsOverride) { try { require('./db-migrations').ensureRepeatDayUniqueness(db) } catch (e) { log.warn('[TodoDB] repeat-day uniqueness ensure failed (non-fatal):', e && e.message) } }
+  if (!migrationsOverride) { try { require('./db/migrations').ensureRepeatDayUniqueness(db) } catch (e) { log.warn('[TodoDB] repeat-day uniqueness ensure failed (non-fatal):', e && e.message) } }
 
 
   const cols = Object.keys(todoToRow({ taskId: '' }))
@@ -436,18 +436,18 @@ function assertHasTaskId (t) {
   }
 }
 
-const makeBulkOps = require('./db-bulk-ops')(() => db, () => OPS)
+const makeBulkOps = require('./db/bulk-ops')(() => db, () => OPS)
 // Per-task meta-key GC helpers (snowDedup / planChipsSnapshot) moved to db-meta-gc.cjs verbatim:
-const { deleteSnowDedupKeysFor, deleteChipsSnapshotKeysFor, deleteEstimateKeysFor, pruneSnowDedupPastCap } = require('./db-meta-gc.cjs')(() => db)
+const { deleteSnowDedupKeysFor, deleteChipsSnapshotKeysFor, deleteEstimateKeysFor, pruneSnowDedupPastCap } = require('./db/meta-gc.cjs')(() => db)
 // Category / filter / stats / plan-chip / tomato-ledger op groups extracted verbatim to their own
 // modules (structure-size ratchet). Thin delegates in OPS below keep every db.call surface,
 // return shape and the internal _dayBounds/_recToRow/_rowToRec seams unchanged; `db` is read at
 // call time so the delegates always hit the live handle.
 const categoryOps = require('./db-category-ops')
 const filterOps = require('./db-filter-ops')
-const statsOps = require('./db-stats-ops')
-const planOps = require('./db-plan-ops')
-const tomatoOps = require('./db-tomato-ops')
+const statsOps = require('./db/stats-ops')
+const planOps = require('./db/plans')
+const tomatoOps = require('./db/tomato-ops')
 // B9 purge chip-capture scratch (single-process synchronous db.call → oplog append): the purge
 // ops physically DELETE plan_chips inside their transaction, so the oplog expansion (which runs
 // POST-op and can only re-query surviving rows) cannot recover the doomed chip ids. The ops
@@ -636,39 +636,39 @@ const OPS = {
   tomatoUpdateById: (...a) => tomatoOps.tomatoUpdateById(db, ...a),
   tomatoRemoveByIds: (...a) => tomatoOps.tomatoRemoveByIds(db, ...a),
   tomatoMigrateFromMeta: (...a) => tomatoOps.tomatoMigrateFromMeta(db, stmts, ...a),
-  episodePut: (...a) => require('./db-episode-ops.cjs').episodePut(db, ...a), // S1 v11 episode/source/tasksource ops (impl db-episode-ops.cjs); queryEpisodesByTask (pd20 S3) = read-only renderer-shaped episode read for the EditPanel 'continue work' section — whitelisted in handlers/todo.js, no manifest row (read-only class)
-  episodeRemoveIds: (...a) => require('./db-episode-ops.cjs').episodeRemoveIds(db, ...a),
-  sourcePut: (...a) => require('./db-episode-ops.cjs').sourcePut(db, ...a),
-  sourceRemoveByIds: (...a) => require('./db-episode-ops.cjs').sourceRemoveByIds(db, ...a),
-  taskSourcePut: (...a) => require('./db-episode-ops.cjs').taskSourcePut(db, ...a),
-  taskSourceRemove: (...a) => require('./db-episode-ops.cjs').taskSourceRemove(db, ...a),
-  queryEpisodesByTask: (...a) => require('./db-episode-ops.cjs').queryEpisodesByTask(db, ...a),
-  querySourcesByTask: (...a) => require('./db-episode-ops.cjs').querySourcesByTask(db, ...a), // pd20 handoff copy: read-only source-ref read (canonicalUri composed in db-episode-ops.cjs) — whitelisted with queryEpisodesByTask, no manifest row (read-only class)
-  queryEpisodesByCategory: (...a) => require('./db-episode-ops.cjs').queryEpisodesByCategory(db, ...a), // pd20 P1-01 project work-handoff: per-task episode rollup for a category's live todos (impl db-episode-ops.cjs; read-only → whitelisted with queryEpisodesByTask in handlers/todo.js, no manifest row)
+  episodePut: (...a) => require('./db/episodes.cjs').episodePut(db, ...a), // S1 v11 episode/source/tasksource ops (impl db-episode-ops.cjs); queryEpisodesByTask (pd20 S3) = read-only renderer-shaped episode read for the EditPanel 'continue work' section — whitelisted in handlers/todo.js, no manifest row (read-only class)
+  episodeRemoveIds: (...a) => require('./db/episodes.cjs').episodeRemoveIds(db, ...a),
+  sourcePut: (...a) => require('./db/episodes.cjs').sourcePut(db, ...a),
+  sourceRemoveByIds: (...a) => require('./db/episodes.cjs').sourceRemoveByIds(db, ...a),
+  taskSourcePut: (...a) => require('./db/episodes.cjs').taskSourcePut(db, ...a),
+  taskSourceRemove: (...a) => require('./db/episodes.cjs').taskSourceRemove(db, ...a),
+  queryEpisodesByTask: (...a) => require('./db/episodes.cjs').queryEpisodesByTask(db, ...a),
+  querySourcesByTask: (...a) => require('./db/episodes.cjs').querySourcesByTask(db, ...a), // pd20 handoff copy: read-only source-ref read (canonicalUri composed in db-episode-ops.cjs) — whitelisted with queryEpisodesByTask, no manifest row (read-only class)
+  queryEpisodesByCategory: (...a) => require('./db/episodes.cjs').queryEpisodesByCategory(db, ...a), // pd20 P1-01 project work-handoff: per-task episode rollup for a category's live todos (impl db-episode-ops.cjs; read-only → whitelisted with queryEpisodesByTask in handlers/todo.js, no manifest row)
   // pd20 S1 closure (migration v14): work_findings / work_decisions ops (impl db-episode-ops.cjs).
   // puts/removes are manifest rows (finding.put/removeIds, decision.put/removeIds); the two
   // queries are read-only view models whitelisted in handlers/todo.js (queryEpisodesByTask class).
-  findingPut: (...a) => require('./db-episode-ops.cjs').findingPut(db, ...a),
-  findingRemoveIds: (...a) => require('./db-episode-ops.cjs').findingRemoveIds(db, ...a),
-  decisionPut: (...a) => require('./db-episode-ops.cjs').decisionPut(db, ...a),
-  decisionRemoveIds: (...a) => require('./db-episode-ops.cjs').decisionRemoveIds(db, ...a),
-  queryFindingsByTask: (...a) => require('./db-episode-ops.cjs').queryFindingsByTask(db, ...a),
-  queryDecisionsByTask: (...a) => require('./db-episode-ops.cjs').queryDecisionsByTask(db, ...a),
-  findingAllRows: (...a) => require('./db-episode-ops.cjs').findingAllRows(db, ...a),
-  findingTombstones: (...a) => require('./db-episode-ops.cjs').findingTombstones(db, ...a),
-  decisionAllRows: (...a) => require('./db-episode-ops.cjs').decisionAllRows(db, ...a),
-  decisionTombstones: (...a) => require('./db-episode-ops.cjs').decisionTombstones(db, ...a),
+  findingPut: (...a) => require('./db/episodes.cjs').findingPut(db, ...a),
+  findingRemoveIds: (...a) => require('./db/episodes.cjs').findingRemoveIds(db, ...a),
+  decisionPut: (...a) => require('./db/episodes.cjs').decisionPut(db, ...a),
+  decisionRemoveIds: (...a) => require('./db/episodes.cjs').decisionRemoveIds(db, ...a),
+  queryFindingsByTask: (...a) => require('./db/episodes.cjs').queryFindingsByTask(db, ...a),
+  queryDecisionsByTask: (...a) => require('./db/episodes.cjs').queryDecisionsByTask(db, ...a),
+  findingAllRows: (...a) => require('./db/episodes.cjs').findingAllRows(db, ...a),
+  findingTombstones: (...a) => require('./db/episodes.cjs').findingTombstones(db, ...a),
+  decisionAllRows: (...a) => require('./db/episodes.cjs').decisionAllRows(db, ...a),
+  decisionTombstones: (...a) => require('./db/episodes.cjs').decisionTombstones(db, ...a),
   // pd20 LAN sync (2026-11-05): raw row reads for the sync engine's snapshot/seed enumeration and
   // the pair-collapse lookups (sync-apply ingress). Main-internal only — NOT in handlers/todo.js
   // read whitelist, so the renderer cannot reach them (same class as appendOplogPointers).
-  episodeAllRows: (...a) => require('./db-episode-ops.cjs').episodeAllRows(db, ...a),
-  episodeTombstones: (...a) => require('./db-episode-ops.cjs').episodeTombstones(db, ...a),
-  sourceAllRows: (...a) => require('./db-episode-ops.cjs').sourceAllRows(db, ...a),
-  sourceTombstones: (...a) => require('./db-episode-ops.cjs').sourceTombstones(db, ...a),
-  taskSourceAllRows: (...a) => require('./db-episode-ops.cjs').taskSourceAllRows(db, ...a),
-  taskSourceTombstones: (...a) => require('./db-episode-ops.cjs').taskSourceTombstones(db, ...a),
-  sourceFindPair: (...a) => require('./db-episode-ops.cjs').sourceFindPair(db, ...a),
-  taskSourceFindPair: (...a) => require('./db-episode-ops.cjs').taskSourceFindPair(db, ...a),
+  episodeAllRows: (...a) => require('./db/episodes.cjs').episodeAllRows(db, ...a),
+  episodeTombstones: (...a) => require('./db/episodes.cjs').episodeTombstones(db, ...a),
+  sourceAllRows: (...a) => require('./db/episodes.cjs').sourceAllRows(db, ...a),
+  sourceTombstones: (...a) => require('./db/episodes.cjs').sourceTombstones(db, ...a),
+  taskSourceAllRows: (...a) => require('./db/episodes.cjs').taskSourceAllRows(db, ...a),
+  taskSourceTombstones: (...a) => require('./db/episodes.cjs').taskSourceTombstones(db, ...a),
+  sourceFindPair: (...a) => require('./db/episodes.cjs').sourceFindPair(db, ...a),
+  taskSourceFindPair: (...a) => require('./db/episodes.cjs').taskSourceFindPair(db, ...a),
   captureIngest: (...a) => OPS.setMetaMany(...a), // S4 capture door dedupe-index pair — same setMetaMany impl, distinct op so manifest one-op-one-command holds alongside meta.putMany
   // Delta read for the (future) sync engine and tests: oplog rows strictly after sinceSeq, oldest first.
   // limit guards the first pull on a large existing log; callers page through via the returned max seq.
@@ -753,7 +753,7 @@ function call (op, params) {
 
 // Sync v2 revision/DVV/adjudicate introspection + flag ops — cluster moved to
 // db-revisions-ops.js (structure-size ratchet, S2/S4); machine-local, never in WRITE_OPS.
-require('./db-revisions-ops')(OPS, revisions, () => db)
+require('./db/revisions-ops')(OPS, revisions, () => db)
 
 const { WRITE_OPS, isWriteOp } = require('./db-write-ops.cjs')
 syncSchema.registerOps(OPS, WRITE_OPS, oplog)

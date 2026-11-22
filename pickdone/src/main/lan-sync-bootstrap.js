@@ -82,7 +82,7 @@ function ensureIdentity () {
   }
   // Provenance stamp (protocol v3): from here on, local todo writes are authored. The db side
   // loads the persisted identity at init too — this covers first-boot creation.
-  try { require('./db-rows').setSyncAuthor(deviceId) } catch { /* stamping is best-effort */ }
+  try { require('./db/rows').setSyncAuthor(deviceId) } catch { /* stamping is best-effort */ }
   let deviceName = settingGet(K_DEVICE_NAME)
   if (!deviceName || typeof deviceName !== 'string' || !deviceName.trim()) {
     // 2026-10-10 (CTO sweep B#7): NOT os.hostname() — the name is advertised pre-auth via mDNS/UDP to the whole LAN; an opaque PickDone-<id4> leaks nothing and users rename it in Device Center anyway.
@@ -96,7 +96,7 @@ function ensureIdentity () {
 /* The apply/hydration/flush pipeline lives in ./sync-apply.js (line ratchet, round-3 review);
  * the delegates below bind the bootstrap's module-level `state` singleton to it. */
 const syncApply = require('./sync-apply')
-const { SYNC_OPLOG_KEEP, oplogKeepLimit } = require('./db-oplog') // D3 2026-09-24: oplog page size derives from the ring retention (was bare 10000s)
+const { SYNC_OPLOG_KEEP, oplogKeepLimit } = require('./db/oplog') // D3 2026-09-24: oplog page size derives from the ring retention (was bare 10000s)
 const createHydrationCache = () => syncApply.createHydrationCache(state)
 const localUserId = () => syncApply.localUserId(state)
 const applyRowSafe = row => syncApply.applyRowSafe(state, row)
@@ -112,7 +112,7 @@ const readMaxOplogSeq = () => syncApply.readMaxOplogSeq(state)
 // Egress/ingress surface extracted to ./lan-sync-egress.js (structure-size ratchet). The
 // factory closes over THIS module's state singleton via getState (state is assigned in
 // initLanSync, after this require line runs — the accessor defers to call time).
-const { createLocalStoreAdapter, withPeerDeviceId, ingestSnapshotAssembled, ingestSnapshotChunked, buildSegmentsWrapped } = require('./lan-sync-egress').createEgressSurface({
+const { createLocalStoreAdapter, withPeerDeviceId, ingestSnapshotAssembled, ingestSnapshotChunked, buildSegmentsWrapped } = require('./sync/egress').createEgressSurface({
   getState: () => state, log, emitSyncEvent, syncApply, busWrite, flushPendingWrites, finalizeIngest,
   oplogKeepLimit, SYNC_OPLOG_KEEP, CURSOR_META_KEY, SYNC_SCHEMA_VERSION
 })

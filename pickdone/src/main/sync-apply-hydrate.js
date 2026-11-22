@@ -10,7 +10,7 @@
  * the lan-sync-bootstrap and the test harness keep their single require surface.
  */
 
-const { SYNC_OPLOG_KEEP, oplogKeepLimit } = require('./db-oplog') // D3 2026-09-24: oplog page size derives from the ring retention (was bare 10000s)
+const { SYNC_OPLOG_KEEP, oplogKeepLimit } = require('./db/oplog') // D3 2026-09-24: oplog page size derives from the ring retention (was bare 10000s)
 // Domain-1 F-A1 (2026-09-23): the machine-local setting predicate lives in
 // shared/machine-local-keys.mjs — single source; the manifest imports the same module.
 const { isMachineLocalSettingKey, isMachineLocalSourceRef } = require('../../shared/machine-local-keys.mjs')
