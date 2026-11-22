@@ -55,7 +55,22 @@ if (stagedDirty.length) {
   }
 }
 
-const tsOf = (spec) => Number(git(['log', '-1', '--format=%ct', '--', spec])) || 0
+// W62 F3 port (from archive/w76 fc685755): per-file `git log -1 --format=%ct -- <file>` spawns
+// (one per tracked asset, ~20 process launches on every commit) are merged into a SINGLE
+// `git log --format=%ct --name-only` walk over the watched dirs + index.html. Each file's
+// last-commit timestamp is its FIRST occurrence in the newest-to-oldest log; verdict and
+// output semantics are unchanged (measured upstream: 1931ms → 113ms for the whole stage).
+const logRaw = git(['log', '--format=%ct', '--name-only', '--', ...WATCHED, 'renderer/index.html'])
+const lastCommitTs = new Map()
+{
+  let curTs = null
+  for (const line of logRaw.split('\n')) {
+    if (/^\d+$/.test(line)) { curTs = Number(line); continue }
+    const f = line.trim()
+    if (f && curTs !== null && !lastCommitTs.has(f)) lastCommitTs.set(f, curTs)
+  }
+}
+const tsOf = (spec) => lastCommitTs.get(spec) || 0
 // (gitOk probe moved to the top — w26: it used to run after the first git calls, too late.)
 const htmlTs = tsOf('renderer/index.html')
 const assetFiles = git(['ls-files', ...WATCHED]).split('\n').filter(f => ASSET_EXT.test(f))

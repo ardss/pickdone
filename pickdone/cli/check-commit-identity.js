@@ -26,7 +26,11 @@ const gitEnv = () => {
   return e
 }
 const git = a => execFileSync('git', a, { cwd: ROOT, encoding: 'utf8', env: gitEnv() })
-const PERSONAL = /@(?:[a-z0-9-]+\.)*(?:qq|foxmail|163|126|sina|gmail|outlook|hotmail|yahoo)\.(?:com|net|cn)$/i
+// W71 F3 port (from archive/w76 61ac1fb8): the suffix pattern required EXACTLY one TLD tail,
+// so a two-part form like user@qq.com.cn (personal provider on a .com.cn second-level registry
+// domain) escaped the match entirely — the metadata leak the W28 hardening closed, back through
+// a different door. Optional second tail from the same country-set closes it.
+const PERSONAL = /@(?:[a-z0-9-]+\.)*(?:qq|foxmail|163|126|sina|gmail|outlook|hotmail|yahoo)\.(?:com|net|cn)(?:\.(?:com|cn|net))?$/i
 const SEP = '\x1f' // %x1f: user.name/user.email cannot legally contain a unit separator
 
 module.exports = { PERSONAL }

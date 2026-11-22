@@ -25,12 +25,14 @@ const path = require('path')
 //     实测后枚举真实产出前缀（mkdtempSync/isolatedTmpDir/withTmpDir/newTmpLib 调用点），宁可
 //     少清（漏网的靠 tmp-dir.mjs 抽取式 sweeper 兜）也不误删无关目录。
 const TEST_TMP_FAMILY = /^(?:todo-|todo-cov-|jrelay-|cov-ratchet-test-|ratchet-test-|vp-linux-sha-|lan-sync-|pd-|journey-|relay-|pickdone-|\.tmp-|d(?:3|4|6|7|9|1[0-5]|1[789]|2[0-2]|25|26)-|r(?:1|4c?|6|17)-)/
-// W77 2026-11-22: `.tmp-` joins the family, synced to tests/lib/tmp-dir.mjs FAMILY_FALLBACK.
-// Fixture-generating tests (e.g. gate-must-fail-golden.test.mjs) mkdtemp dot-prefixed
-// `.tmp-<family>-<rand>` dirs; the prefix is a git-ignored fixture namespace
-// (pickdone/.gitignore `.tmp-*` at any depth), so no real source file starts with it.
-// Unlike the other families these orphans pile up in the REPO TREE, not os.tmpdir() —
-// the repo-tree sweep below collects them.
+// W77 2026-11-22: `.tmp-` joins the family for the legacy os.tmpdir() root sweep; repo-tree
+// `.tmp-<family>-<rand>` fixture orphans are collected by the dedicated repo-tree sweep below
+// (git-ignored namespace, no real source file starts with it).
+// lane1 M3 (synced with tests/lib/tmp-dir.mjs TESTS_TMP_ROOT): new suite temp dirs live under
+// os.tmpdir()/pickdone-tests/ — everything in there is suite-owned by construction, so the
+// family filter does not apply under it (stale + dead-pid guards still do). Legacy root-level
+// family dirs above keep the prefix filter.
+const TESTS_TMP_ROOT = path.join(os.tmpdir(), 'pickdone-tests')
 // Same safety doctrine as the tmp-dir.mjs preflight sweeper: a FRESH directory may belong to a
 // suite running RIGHT NOW (deleting it mid-run cascades MODULE_NOT_FOUND into unrelated tests),
 // and a live `pid<N>` marker means an owning process still exists — never touch either.
@@ -39,15 +41,25 @@ const STALE_MS = 12 * 60 * 60 * 1000
 function collectTargets ({ all = false, appRoot }) {
   const targets = []
   const tmp = os.tmpdir()
-  for (const entry of fs.readdirSync(tmp)) {
-    if (!TEST_TMP_FAMILY.test(entry)) continue
+  const consider = (dir, entry, scoped, label) => {
+    if (!scoped && !TEST_TMP_FAMILY.test(entry)) return
     const pidM = entry.match(/pid(\d+)/)
     // w29 fix(2026-11-01): only ESRCH proves the owner is gone. On Windows process.kill(pid, 0)
     // throws EPERM for a LIVE process owned by someone else — treating any catch as "dead" used
     // to delete a running suite's temp dir mid-flight (same semantics as tmp-dir.mjs pidDead).
-    if (pidM) { try { process.kill(Number(pidM[1]), 0); continue } catch (e) { if (!e || e.code !== 'ESRCH') continue } }
-    try { if (Date.now() - fs.statSync(path.join(tmp, entry)).mtimeMs < STALE_MS) continue } catch { continue }
-    targets.push({ p: path.join(tmp, entry), label: '测试临时 userData' })
+    if (pidM) { try { process.kill(Number(pidM[1]), 0); return } catch (e) { if (!e || e.code !== 'ESRCH') return } }
+    try { if (Date.now() - fs.statSync(path.join(dir, entry)).mtimeMs < STALE_MS) return } catch { return }
+    targets.push({ p: path.join(dir, entry), label })
+  }
+  // lane1 M3: the namespaced pickdone-tests/ base first (scoped: every entry is suite-owned),
+  // then the legacy os.tmpdir() root with the prefix-family filter.
+  try {
+    for (const e of fs.readdirSync(TESTS_TMP_ROOT, { withFileTypes: true })) {
+      if (e.isDirectory()) consider(TESTS_TMP_ROOT, e.name, true, '测试临时 userData(pickdone-tests)')
+    }
+  } catch { /* base dir not created yet */ }
+  for (const entry of fs.readdirSync(tmp)) {
+    consider(tmp, entry, false, '测试临时 userData')
   }
   // W77 2026-11-22: repo-tree `.tmp-*` fixture orphans (SIGKILLed test children bypass the
   // suite's own afterEach debris sweep). Same stale guard as above; only DIRECTORIES under

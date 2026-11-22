@@ -25,15 +25,21 @@ function isBuildArtifactDir (name) {
  *  opts.skipDirs: directory basenames to prune (dot-directories are always pruned).
  *  opts.exts: extensions to include; `.d.ts` is always excluded.
  *  Vanished/unreadable entries are skipped rather than thrown (a file deleted between readdir and
- *  stat used to crash the old hand-rolled statSync walkers, e.g. check-esm-graph). */
-function listFiles (dir, { skipDirs = DEFAULT_SKIP_DIRS, exts = DEFAULT_EXTS, out = [] } = {}) {
+ *  stat used to crash the old hand-rolled statSync walkers, e.g. check-esm-graph).
+ *  opts.errors: optional ARRAY — every swallowed readdir failure is reported into it as the
+ *  unreadable directory path. Consumers (check-boot-order default mode, W71 F3) use the count to
+ *  fail closed instead of green-lighting a scan surface that silently collapsed to 0 files. */
+function listFiles (dir, { skipDirs = DEFAULT_SKIP_DIRS, exts = DEFAULT_EXTS, out = [], errors = null } = {}) {
   let entries
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return out }
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch (err) {
+    if (errors) errors.push(`${dir} (${err.code || 'readdir failed'})`)
+    return out
+  }
   for (const e of entries) {
     const full = path.join(dir, e.name)
     if (e.isDirectory()) {
       if (isBuildArtifactDir(e.name) || e.name.startsWith('.')) continue
-      listFiles(full, { skipDirs, exts, out })
+      listFiles(full, { skipDirs, exts, out, errors })
     } else if (e.isFile() && exts.includes(path.extname(e.name)) && !e.name.endsWith('.d.ts')) {
       out.push(full)
     }

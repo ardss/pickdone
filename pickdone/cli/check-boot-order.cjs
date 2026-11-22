@@ -228,7 +228,23 @@ function main () {
     }
     files = stagedMain.map(f => path.join(ROOT, f))
   } else {
-    files = listFiles(TARGET)
+    // W71 F3 port (from archive/w76 61ac1fb8): default mode must not ignore the shared walker's
+    // readdir errors — a vanished/unreadable src/main would collapse the scan to a green
+    // "scanned 0 files" pass (lib-filescan swallows the readdir failure silently). Fail closed
+    // like the --staged missing-file breaker above: readdirErrors > 0 or a missing TARGET dir
+    // with zero files is a broken scan surface, never fake-green. A readable but genuinely
+    // EMPTY dir stays green (GATE_ROOT fixture trees legitimately scan nothing).
+    const readdirErrors = []
+    files = listFiles(TARGET, { errors: readdirErrors })
+    const surfaceBroken = readdirErrors.length > 0 || !fs.existsSync(TARGET)
+    if (files.length === 0 && surfaceBroken) {
+      console.error(`✗ boot-order: src/main 扫描面塌缩为 0 且目录缺失/读取失败（改名/权限错误），拒绝假绿: ${TARGET}`)
+      if (readdirErrors.length) console.error('  ' + readdirErrors.join('\n  '))
+      process.exit(1)
+    }
+    if (readdirErrors.length) {
+      console.error('  ⚠ boot-order: src/main 部分子目录读取失败（扫描面缩小，大声告警）:\n  ' + readdirErrors.join('\n  '))
+    }
   }
 
   const errors = []

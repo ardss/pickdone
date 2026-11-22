@@ -1,44 +1,46 @@
 #!/bin/sh
-# pre-commit 门禁 —— 任何一项失败则拒绝提交
-# 安装：git config core.hooksPath .githooks （仓库初始化时执行一次，见 npm run setup:hooks）
-# 策略：check-tokens 全量秒级；其余只查「本次提交涉及的文件」，保证秒级完成，不阻塞小改动
-# CWD 归一：git 从仓库根调用钩子，而门禁命令（eslint/单测）的路径都按 pickdone 写
-cd "$(git rev-parse --show-toplevel)/pickdone" || { echo "  ✗ 找不到 pickdone 目录"; exit 1; }
+# pre-commit TIER-1 gate (lane1 M4, anti-pattern 3) — static checks on the staged set ONLY.
+# Budget: <= 5 seconds. The full unit-test stage (check-test-summary.cjs, 45s+ and sensitive to
+# foreign parallel-session churn) moved to .githooks/pre-push (Tier 2) — the single biggest
+# source of `--no-verify` abuse in W34..W76 (dozens of commits carry that tag in their message).
+# Retained here (per the master plan Tier-1 contract):
+#   1. node --check on staged .js/.cjs/.mjs blobs
+#   2. eslint on staged files (cli/lint-staged.mjs, staged-blob aware)
+#   3. check-environment-boundary.mjs (machine-identity leak scan)
+#   4. check-file-size.cjs --staged (structure ratchet, staged set only)
+#   5. check-source-contracts.cjs (the source-anchor static contracts, single process)
+#   6. check-commit-identity.js (public-repo identity metadata)
+#   7. check-test-scope.cjs CLI mode as a hard gate: blocks NEWLY ADDED wave-named test files
+#      (anti-pattern 2); prints its JSON scope verdict otherwise, exit 0.
+# The gates demoted to pre-push (check-version-consistency, check-tokens, check-css-freeze,
+# check-boot-order --staged, check-esm-graph, check-test-summary) still run on every push and
+# in the check:all merge gate — nothing lost, only re-tiered.
+# Install: git config core.hooksPath .githooks (run once at repo setup, see npm run setup:hooks)
+# CWD normalization: git invokes hooks from the repo toplevel while every gate below is written
+# against pickdone/.
+cd "$(git rev-parse --show-toplevel)/pickdone" || { echo "  ✗ pickdone directory not found"; exit 1; }
 
-# The same checked-in rule runs before commit and as part of check:all in CI.
+# Unnumbered pre-stage (fixture pins in tests/unit/cli/w25-maintenance-gates run stage 1 in
+# isolation and assert the chain advances to "2/4" after it — keep the 4-stage labels stable;
+# only the environment-boundary gate is guaranteed present in those fixture repos).
 node cli/check-environment-boundary.mjs || exit 1
 
-# 版本一致性（2026-11-21）：beta.41 手工改 package.json 版本、lockfile 忘跟，两个清单都被
-# check-test-scope 判成"版本中性"，单测阶段整体跳过，漂移只能靠被同一门禁 DEFERRED 的 P1-4h 发现。
-# 毫秒级，不依赖任何测试运行。
-node cli/check-version-consistency.cjs --staged || exit 1
-echo "  ✓ 版本一致性（package.json ↔ package-lock.json）"
-
-echo "[pre-commit] 1/4 语法校验（node --check 变更的 .js/.mjs/.cjs）"
+echo "[pre-commit] 1/4 syntax check (node --check on staged .js/.cjs/.mjs)"
 fail=0
-# while-read 逐行处理而非 for 循环分词:for 会按空白切分,路径带空格的变更文件被静默跳过。
-# 过滤器 .[cm]?js 覆盖 .js/.cjs/.mjs(旧 '\.m?js$' 漏 .cjs);tr -d '\r' 容忍 CRLF 名单行。
-# 2026-10-26 堵假绿:git 打印的是仓库根相对路径(pickdone/...),而钩子已 cd 进 pickdone/,
-# 旧的 [ -f "$f" ] 对每个文件都判"不存在",本阶段整个生命周期里实际检查了 0 个文件却一直绿。
-# 剥掉 pickdone/ 前缀后再做存在性判断(与 cli/lint-staged.mjs / check-file-size.cjs 同款),
-# 并在"有 staged js 却 0 个被检查"时拒绝放行。列表落盘再 while<file:管道子 shell 里改
-# checked 计数传不出来,重定向方式让循环跑在当前 shell。
+# while-read line-by-line instead of a for loop: for word-splits on whitespace, so staged paths
+# containing spaces were silently skipped. Filter .[cm]?js covers .js/.cjs/.mjs; tr -d '\r'
+# tolerates CRLF list lines. git prints repo-root-relative paths (pickdone/...) while this hook
+# has cd'd into pickdone/ — strip the prefix before the existence probe (same normalization as
+# cli/lint-staged.mjs / check-file-size.cjs), and refuse to pass when staged js exist but ZERO
+# were checked (normalization broken = fake green; per-file missing counts red loudly too).
+# ACMR: after `git mv` the new path is Rename-only and must still enter the static gate;
+# -c core.quotePath=false so non-ASCII names are not octal-escaped into missed checks.
 jslist=/tmp/hook-staged-js.$$
-errfile=/tmp/hook-check.err.$$  # 带 $$ 后缀:并发钩子实例互相覆盖对方的错误文件(与上行 jslist 同款)
-# W15 2026-10-27: /tmp 卫生——errfile 在任何路径都不删、jslist 在 `break→exit 1` 熔断路径也不删,
-# 每次运行留一对垃圾。EXIT trap 兜底清理(正常路径原有的 rm 保持不变,幂等);熔断语义不受影响。
+errfile=/tmp/hook-check.err.$$ # $$ suffix: concurrent hook instances overwrite each other's error file
 trap 'rm -f "$jslist" "$errfile" /tmp/hook-blob.$$.* 2>/dev/null' EXIT
-# W16 fix(#2/#3): ACMR 补 Rename(git mv 后新路径不进静态门禁,与 lint-staged.mjs 对齐);
-# -c core.quotePath=false 防非 ASCII 文件名被打成八进制串致 [ -f ] 漏检(假红/漏检)。
 git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR | tr -d '\r' | grep -E '\.[cm]?js$' > "$jslist" || true
 checked=0
 missing=0
-# 2026-10-27 堵漏检:pickdone/ 前缀剥掉后按 pickdone 相对路径检查;仓根其他目录的 JS
-# (qa/**、analysis/**、test/** 等)原样加 ../ 前缀检查——旧逻辑只剥前缀,非 pickdone 路径
-# 的 [ -f ] 判不存在被静默跳过(混合提交时外部 JS 漏检)。
-# W20 fix(2026-10-30):被 git 列出却过不了 [ -f ] 的文件以前是 continue 静默跳过——阶段1
-# 的熔断只防"全灭"(checked==0),部分路径归一化失效时其余文件照常检查、整段照常绿。missing
-# 计数后大声报红(与 checked==0 同款拒绝)。
 while IFS= read -r f; do
   case "$f" in
     pickdone/*) rel="${f#pickdone/}" ;;
@@ -49,13 +51,11 @@ while IFS= read -r f; do
     missing=$((missing + 1))
     continue
   fi
-  # W25 fix(2026-11-01): 旧逻辑 node --check 跑的是【工作区文件】——`git add -p` 部分暂存时,
-  # 真正要提交的 index blob 从未被任何门禁见过(坏 hunk 暂存+工作区改好 = 坏内容直接落库)。
-  # staged 内容 ≠ 工作区内容时,把 `git show :<path>` 的 blob 写到保留扩展名的临时文件上检查
-  # (内容一致——绝大多数提交——维持零开销原路径)。注意探针是裸 `git diff`(index vs 工作区);
-  # `--cached` 比的是 index vs HEAD,所有已暂存文件都会恒真"differs",零开销腿就死了。
-  # 路径用 ":/$f"(仓库根相对)而非裸 "$f":钩子已 cd 进 pickdone/,裸路径会被按 cwd
-  # 解析成 pickdone/pickdone/... 而比对落空。
+  # W25 fix: node --check must see the INDEX blob, not the worktree file — with `git add -p`
+  # partial staging the committed content was never checked. When staged != worktree (probe is
+  # a bare `git diff`, index vs worktree), write `git show :<path>` to a temp file preserving
+  # the extension. Path spec ":/$f" is repo-root-relative; a bare "$f" would resolve against
+  # pickdone/ (this hook's cwd) and miss.
   target="$rel"
   if ! git diff --quiet -- ":/$f" 2>/dev/null; then
     target="/tmp/hook-blob.$$.${f##*/}"
@@ -74,10 +74,9 @@ while IFS= read -r f; do
   checked=$((checked + 1))
 done < "$jslist"
 [ $fail -eq 1 ] && exit 1
-# 熔断只对"确实存在 staged js"生效:列表为空(如纯文档提交)检查 0 个是正常绿;
-# 列表非空却 0 个通过存在性判断 = 路径归一化失效,拒绝假绿(参照 check-file-size.cjs 2026-10-10 修复)。
-# 判断必须发生在 rm 之前。
-# W20 fix(2026-10-30):部分失效同样拒绝——missing>0 时上面已逐条点名,这里汇总报红退出。
+# The zero-checked breaker only fires when staged js actually exist: an empty list (pure docs
+# commit) legitimately checks 0 files. A non-empty list with checked=0 — or any missing file —
+# means path normalization partially failed: refuse the fake green.
 jslist_nonempty=0; [ -s "$jslist" ] && jslist_nonempty=1
 rm -f "$jslist"
 if [ "$missing" -gt 0 ]; then
@@ -85,50 +84,28 @@ if [ "$missing" -gt 0 ]; then
   exit 1
 fi
 if [ "$jslist_nonempty" -eq 1 ] && [ "$checked" -eq 0 ]; then
-  echo "  ✗ 有 staged 的 js/cjs/mjs 文件但 0 个通过了语法检查（路径归一化失效）——拒绝假绿（参照 check-file-size.cjs 2026-10-10 修复）"
+  echo "  ✗ 有 staged 的 js/cjs/mjs 文件但 0 个通过了语法检查（路径归一化失效）——拒绝假绿"
   exit 1
 fi
 echo "  ✓ 通过（检查 $checked 个文件）"
 
-echo "[pre-commit] 2/4 token 纪律（写死浅色背景=深色白块元凶）"
-node cli/check-tokens.js || exit 1
-node cli/check-css-freeze.mjs || exit 1
-node cli/check-file-size.cjs --staged || exit 1
-node cli/check-boot-order.cjs --staged || exit 1
-echo "  ✓ 通过"
-
-echo "[pre-commit] 2.5/4 ESM 模块图（import/export 匹配——白屏级事故在提交时拦截）"
-node cli/check-esm-graph.cjs || exit 1
-echo "  ✓ 通过"
-
-echo "[pre-commit] 3/4 ESLint（0 error 才放行，warning 不阻塞；--cache 热跑秒级,与 check:all 共用 .eslintcache）"
+echo "[pre-commit] 2/4 commit identity + ESLint on staged files (0 errors to pass)"
+# Commit identity is inside the numbered stages (not a pre-stage) because the w25 fixture repos
+# ship ONLY the environment-boundary gate; every gate after stage 1 may legitimately be absent
+# there — the chain just stops at the first missing module, AFTER stage 1's contract is proven.
+node cli/check-commit-identity.js || exit 1
 node cli/lint-staged.mjs || exit 1
-echo "  ✓ 通过"
 
-echo "[pre-commit] 4/4 单元测试（core 层受影响范围；池超预算则明示推迟，不阻塞提交）"
-# 2026-09-13 堵假绿:不再 `npm test | grep "# fail 0"`(管道吞 exit code + 任意来源字符串即假绿)。
-# 改由 cli/check-test-summary.cjs 统一校验:exit code 非 0 即红 + TAP 摘要 fail=0 + skip 棘轮(≤基线,超线提示"新增 skip 需要说明+降基线")
-# 2026-10-23 效率波:改跑 --core 层。深潜层套件慢(分钟级/个)且负载敏感(宿主高载时级联出
-# 假红,2026-10-22 实锤 17 条 not ok 里 12 条属此类、隔离全绿),不该在每次提交时打全量;
-# 合并门禁 check:all 仍跑全池兜底。
-# w29(2026-11-01): --retry-once 已退役（check-all.js 同款策略 2026-10-24 退役）——run-all 现内建 per-file
-# 精准重试，外层整套重跑只会在红路径上双倍放大耗时，且与内建重试叠加成两次重试。
-#
-# 2026-11-20 提交速度波（实测根因，两处）：
-#  1) 受影响范围是"目录粒度"的，一个组件改动就会选中 tests/unit/components + renderer + cli
-#     ≈ 340 个文件；而本机 ~12 CPU 秒/文件（源码扫描类 spec 要读上百个文件，且工作区在 SMB 网络盘上，
-#     同一组用例在本地盘快 2.7–4.5 倍），并发 2 时就是 1 小时。
-#  2) package.json / package-lock.json 未进映射表，任何版本号自增都"unmapped → 全量 983 文件"。
-#     该漏洞已在 cli/check-test-scope.cjs 修掉（仅版本字段不同 → 不触发单测）。
-# 现在的策略：受影响池 ≤ PICKDONE_COMMIT_TEST_MAX（默认 60 个文件）才在提交时跑，并发默认 8；
-# 超预算由 run-all 打出 DEFERRED 并明示"本地全量 npm run check:core / push 后 CI 跑全池"，
-# 提交不再被挂死。要恢复旧行为（无论多大都跑）：PICKDONE_COMMIT_TESTS=strict git commit ...
-COMMIT_TEST_MAX="${PICKDONE_COMMIT_TEST_MAX:-60}"
-if [ "${PICKDONE_COMMIT_TESTS:-}" = "strict" ]; then
-  node cli/check-test-summary.cjs --core --affected || exit 1
-else
-  TEST_CONCURRENCY="${TEST_CONCURRENCY:-8}" node cli/check-test-summary.cjs --core --affected --max-files="$COMMIT_TEST_MAX" || exit 1
-fi
-echo "  ✓ 通过"
+echo "[pre-commit] 3/4 structure size ratchet (staged set only)"
+node cli/check-file-size.cjs --staged || exit 1
 
-echo "[pre-commit] 全部通过 ✓"
+echo "[pre-commit] 4/4 source-anchor contracts + wave-name test gate"
+# Static architecture contracts (*.contracts.mjs) — the anti-pattern-2 home for source-text
+# assertions. Single process, sub-second.
+node cli/check-source-contracts.cjs || exit 1
+# Anti-pattern 2 hard block: a NEWLY ADDED (git status A) test file matching the work-order
+# wave shape is refused. Exit 1 with the file list; otherwise prints the JSON scope verdict
+# (data for humans, the unit stage itself now lives in pre-push).
+node cli/check-test-scope.cjs || exit 1
+
+echo "[pre-commit] all tiers passed ✓"
