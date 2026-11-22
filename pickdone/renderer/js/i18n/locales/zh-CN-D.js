@@ -207,7 +207,6 @@ export default {
       "noBase": "未找到基准事件",
       "noDate": "没有日期",
       "previewPrefix": "重复预览：",
-      "previewSuffix": "",
       "generated": "已生成重复实例",
       "truncated": "（仅展示部分）",
       "noBaseDate": "该任务没有日期——请先为任务设置日期，再生成重复系列",

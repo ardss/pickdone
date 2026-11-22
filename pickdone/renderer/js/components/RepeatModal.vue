@@ -85,7 +85,7 @@
             <label><el-switch :model-value="form.statutoryWorkdays" @change="v=>patch({statutoryWorkdays:v})"/></label> {{ $t('statsD.RepeatModal.workdaysOnly') }}<span class="hint-q" role="img" :title="$t('statsD.RepeatModal.workdayHint')" :aria-label="$t('statsD.RepeatModal.workdayHint')">?</span>
           </div>
 
-          <div class="rm-preview">{{ $t('statsD.RepeatModal.previewPrefix') }}<b>{{previewCount}}</b>{{ $t('statsD.RepeatModal.previewSuffix') }}</div>
+          <div class="rm-preview">{{ $t('statsD.RepeatModal.previewPrefix') }}<b>{{previewCount}}</b></div>
           </template>
           <div v-else class="rm-base">{{ $t('statsD.RepeatModal.noBase') }}</div>
         </div>

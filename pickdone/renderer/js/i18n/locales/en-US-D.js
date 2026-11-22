@@ -207,7 +207,6 @@ export default {
       "noBase": "Base event not found",
       "noDate": "No date",
       "previewPrefix": "Repeat preview: ",
-      "previewSuffix": "",
       "generated": "Repeat instances generated",
       "truncated": "(partial)",
       "noBaseDate": "This task has no date — set a date on the task before generating a repeat series",

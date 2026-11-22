@@ -81,9 +81,14 @@ const STALE_MS = 12 * 60 * 60 * 1000
 //     prefixes (grep over mkdtempSync/isolatedTmpDir/withTmpDir/newTmpLib call sites):
 //     d3/d4/d6/d7/d9/d10-d15/d17-d22/d25/d26, r1/r4/r4c/r6/r17. os.tmpdir() is a shared
 //     surface — a bare prefix family would rmSync user dirs like `d1-tools` / `r42-notes`.
+// W77 2026-11-22: `.tmp-` joins the family — fixture-generating tests (e.g. gate-must-fail-
+// golden.test.mjs) mkdtemp dot-prefixed `.tmp-<family>-<rand>` dirs that already leaked two
+// repo-tree fossils (.tmp-gate-golden-i18n-nonascii-*, .tmp-w36-i18n-mixed-*). The prefix is
+// deliberately dot-headed: it is a git-ignored fixture namespace (pickdone/.gitignore `.tmp-*`
+// at any depth), so no real source file or user-named dir starts with it — safe to sweep.
 // w29: exported so the w29 sync-anchor test can prove this manifest and cli/env-clean.js's
 // TEST_TMP_FAMILY stay behaviorally equal (direct sharing is blocked by the CJS/ESM boundary).
-export const FAMILY_FALLBACK = /^(todo-|todo-cov-|jrelay-|cov-ratchet-test-|ratchet-test-|vp-linux-sha-|lan-sync-|pd-|journey-|relay-|pickdone-|d(3|4|6|7|9|1[0-5]|1[789]|2[0-2]|25|26)-|r(1|4c?|6|17)-)/
+export const FAMILY_FALLBACK = /^(todo-|todo-cov-|jrelay-|cov-ratchet-test-|ratchet-test-|vp-linux-sha-|lan-sync-|pd-|journey-|relay-|pickdone-|\.tmp-|d(3|4|6|7|9|1[0-5]|1[789]|2[0-2]|25|26)-|r(1|4c?|6|17)-)/
 
 let cachedPrefixes = null
 function collectPrefixesFromSources () {

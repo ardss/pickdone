@@ -24,7 +24,13 @@ const path = require('path')
 //     `d1-tools`、`r42-notes` 等（stale>12h）会被 rmSync recursive 误删。逐个 grep tests/|cli/
 //     实测后枚举真实产出前缀（mkdtempSync/isolatedTmpDir/withTmpDir/newTmpLib 调用点），宁可
 //     少清（漏网的靠 tmp-dir.mjs 抽取式 sweeper 兜）也不误删无关目录。
-const TEST_TMP_FAMILY = /^(?:todo-|todo-cov-|jrelay-|cov-ratchet-test-|ratchet-test-|vp-linux-sha-|lan-sync-|pd-|journey-|relay-|pickdone-|d(?:3|4|6|7|9|1[0-5]|1[789]|2[0-2]|25|26)-|r(?:1|4c?|6|17)-)/
+const TEST_TMP_FAMILY = /^(?:todo-|todo-cov-|jrelay-|cov-ratchet-test-|ratchet-test-|vp-linux-sha-|lan-sync-|pd-|journey-|relay-|pickdone-|\.tmp-|d(?:3|4|6|7|9|1[0-5]|1[789]|2[0-2]|25|26)-|r(?:1|4c?|6|17)-)/
+// W77 2026-11-22: `.tmp-` joins the family, synced to tests/lib/tmp-dir.mjs FAMILY_FALLBACK.
+// Fixture-generating tests (e.g. gate-must-fail-golden.test.mjs) mkdtemp dot-prefixed
+// `.tmp-<family>-<rand>` dirs; the prefix is a git-ignored fixture namespace
+// (pickdone/.gitignore `.tmp-*` at any depth), so no real source file starts with it.
+// Unlike the other families these orphans pile up in the REPO TREE, not os.tmpdir() —
+// the repo-tree sweep below collects them.
 // Same safety doctrine as the tmp-dir.mjs preflight sweeper: a FRESH directory may belong to a
 // suite running RIGHT NOW (deleting it mid-run cascades MODULE_NOT_FOUND into unrelated tests),
 // and a live `pid<N>` marker means an owning process still exists — never touch either.
@@ -43,6 +49,17 @@ function collectTargets ({ all = false, appRoot }) {
     try { if (Date.now() - fs.statSync(path.join(tmp, entry)).mtimeMs < STALE_MS) continue } catch { continue }
     targets.push({ p: path.join(tmp, entry), label: '测试临时 userData' })
   }
+  // W77 2026-11-22: repo-tree `.tmp-*` fixture orphans (SIGKILLed test children bypass the
+  // suite's own afterEach debris sweep). Same stale guard as above; only DIRECTORIES under
+  // appRoot match, and `.tmp-*` is git-ignored, so real sources can never be caught.
+  try {
+    for (const entry of fs.readdirSync(appRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !entry.name.startsWith('.tmp-')) continue
+      const full = path.join(appRoot, entry.name)
+      try { if (Date.now() - fs.statSync(full).mtimeMs < STALE_MS) continue } catch { continue }
+      targets.push({ p: full, label: '仓库树 .tmp-* fixture 残留' })
+    }
+  } catch { /* a missing appRoot has nothing to sweep */ }
   targets.push({ p: path.join(appRoot, 'tests', '.artifacts'), label: '测试日志产物' })
   targets.push({ p: path.join(appRoot, '.dev-data'), label: '开发数据目录(.dev-data)' })
   // cli-3: `--all` was a dead flag (collected but never consulted). It now means exactly one
