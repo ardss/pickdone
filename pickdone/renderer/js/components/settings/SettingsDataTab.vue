@@ -151,7 +151,10 @@ const META_RESTORE_PREFIXES = [
   'projectMilestones:',
   'projectDocs:',
   'projectCategoryIds',
-  'userTags'
+  'userTags',
+  // W80-F4: project-v2 identity + membership keys restore in lockstep with the main-side whitelist
+  'pd.project.v2:',
+  'pd.taskProject.v2:'
 ]
 
 export default {

@@ -6,6 +6,19 @@ import { clearSnapshot } from '../../utils/dayPlans.js'
 import { scrubMilestonesForPurged } from '../../utils/milestones.js'
 import { pruneEstimatesForPurged } from '../../utils/tomatoEstimate.js'
 import { commit as commitCommand } from "../../utils/commandBus.js"
+import { TASK_PROJECT_V2_PREFIX } from '../../../../shared/project-v2.mjs'
+
+/** [W80-F4] Drop the purged tasks' `pd.taskProject.v2:<taskId>` membership meta keys through the
+ *  same meta-delete command door as the other per-task families. Without this a purged task leaks
+ *  an orphan membership key forever, and projectV2Keys enumerates it into every future backup.
+ *  Best-effort like the adjacent snapshot/estimate cleanup — a missed key is orphaned garbage,
+ *  never data loss. Plain prefix concatenation (not taskProjectKey) so legacy numeric ids skip
+ *  cleanly instead of throwing on the tid_ shape guard. */
+async function dropTaskProjectKeys (ids) {
+  for (const id of ids) {
+    try { await commitCommand('meta', 'delete', TASK_PROJECT_V2_PREFIX + id) } catch { /* absent is fine */ }
+  }
+}
 
 export async function purgeIdsCore ({ commit, dispatch, rootState, state }, ids) {
     // Discrete op: break the 400ms undo merge so following edits don't fuse into the purge step
@@ -37,6 +50,8 @@ export async function purgeIdsCore ({ commit, dispatch, rootState, state }, ids)
     // Drop the purged tasks' pomodoro-estimate meta keys from the renderer mirror: hardDeleteMany owns the DB keys
     // server-side; the id-based prune drops the local mirror so a recycled numeric id cannot resurrect a stale estimate (review M-C5).
     try { if (done.length) pruneEstimatesForPurged(done) } catch {}
+    // W80-F4: the purged rows' project-v2 membership keys die here too (see dropTaskProjectKeys)
+    if (done.length) await dropTaskProjectKeys(done)
     if (done.length) {
       // D17: scrub across ALL live categories, not just the purged rows' own ones — a milestone of
       // ANOTHER project category may link the purged id (CLI parity: cli/lib.js scans every key).
@@ -86,6 +101,8 @@ export async function purgeAllRecycleCore ({ commit, dispatch, rootState, state 
     for (const id of ids) clearSnapshot(id)
     // maint-d7: parity with purgeIds/review M-C5/CLI purge — drop the purged rows' estimate meta keys (local mirror; DB keys are purged server-side per row).
     try { pruneEstimatesForPurged(ids) } catch {}
+    // W80-F4: parity with purgeIds — the whole bin's membership keys die with the rows
+    await dropTaskProjectKeys(ids)
     // Round-3 P1/D17: the bulk path once skipped the milestone scrub — ALL live categories (cross-category links), CLI parity.
     const purgedCatIds = [...new Set((((rootState && rootState.category) || {}).list || []).filter(c => c && !c.delete).map(c => c.categoryId))]
     commit('hardRemove', ids)

@@ -448,7 +448,7 @@ function purgeRecycleBin () {
   // Snapshot meta must die with the rows (review P2 2026-09-11): the App's purge path clears
   // planChipsSnapshot:<id>, the CLI purge left the meta behind — a later task-id collision could
   // backfill a purged task with someone else's chips, and the meta rows just leaked.
-  for (const r of rows) { try { commit('meta', 'delete', 'planChipsSnapshot:' + r.taskId) } catch { /* absent is fine */ } try { commit('meta', 'delete', ESTIMATE_KEY_PREFIX + r.taskId) } catch { /* M-11: estimate key dies with the row too */ } }
+  for (const r of rows) { try { commit('meta', 'delete', 'planChipsSnapshot:' + r.taskId) } catch { /* absent is fine */ } try { commit('meta', 'delete', ESTIMATE_KEY_PREFIX + r.taskId) } catch { /* M-11: estimate key dies with the row too */ } try { commit('meta', 'delete', 'pd.taskProject.v2:' + r.taskId) } catch { /* W80-F4: project-v2 membership key dies with the row too (renderer parity, helpers/todoPurge.js) */ } }
   // W7 P3 (2026-10-23, computeMetaGc parity — src/main/handlers/shared.js): the purge snapshot also
   // captures `repeatRule:<rid>` (maint/d23 P3) but the cleanup never deleted it — a fully-purged
   // group's rule leaked forever (and the App-side rule lifecycle keys repeatRule to LIVE rows only,

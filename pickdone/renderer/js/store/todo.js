@@ -682,6 +682,28 @@ export default {
           }
         } catch (e) { console.warn('[todo] dependency re-validation failed after restore:', e) }
       }
+      // [W80-F4 stale project-membership guard] a `pd.taskProject.v2:<taskId>` key pointing at a
+      // since-deleted (tombstoned) or missing project record would restore a ghost membership:
+      // projectV2.refresh maps membership keys regardless of the project record's deleted flag, so
+      // the restored task silently reappears in a project the user already deleted. Same resolution
+      // idiom as the dangling-repeatId guard above: drop the stale membership key instead of
+      // restoring it verbatim; the task itself is NOT rolled back. A failed project-record read
+      // keeps the key (mirrors the repeatRule read-failure discipline — only a real absence
+      // / explicit tombstone strips the link).
+      if (r && !r.notFound) {
+        try {
+          const mKey = 'pd.taskProject.v2:' + todo.taskId
+          const projectId = await window.todoAPI.dbCall('getMeta', mKey)
+          if (projectId) {
+            let rec = null
+            try { rec = JSON.parse(await window.todoAPI.dbCall('getMeta', 'pd.project.v2:' + projectId) || 'null') } catch (e) { rec = undefined } // undefined = read failed, keep the link
+            if (rec === null || (rec && rec.deleted === true)) {
+              await commitCommand('meta', 'delete', mKey)
+              console.warn('[todo] restored task', todo.taskId, 'linked to a deleted project (' + projectId + ') — stale membership key dropped')
+            }
+          }
+        } catch (e) { console.warn('[todo] project-membership re-validation failed after restore:', e) }
+      }
       // Discrete op: break the 400ms undo merge so a following edit doesn't fuse into the restore step
       commit('historyBreakMerge')
       return depCycleStripped ? Object.assign({}, r, { _depCycleStripped: true }) : r
