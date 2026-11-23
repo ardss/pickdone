@@ -96,4 +96,26 @@ function runCategoryCleanupEmpty ({ opts, lib, emit }) {
   return
 }
 
-module.exports = { parseArgs, fail, runCategoryCleanupEmpty }
+/* ---- W80 F1 (size-split): isolation-gate policy tables, moved verbatim from pickdone.js ---- */
+const GATED_WRITE_SUBOPS = {
+  category: ['add', 'rename', 'move', 'rm', 'delete', 'cleanup-empty'],
+  tag: ['rename', 'rm', 'delete'],
+  view: ['add', 'rm', 'delete'],
+  plan: ['set', 'rm', 'remove'],
+  attachment: ['add', 'rm', 'remove'],
+  milestone: ['add', 'rm', 'link', 'unlink'],
+  settings: ['set'],
+  tomato: ['start', 'stop', 'attach', 'backfill'],
+  // pd20 (2026-11-05) P0-4: the work sub-commands that WRITE (episode/source recording,
+  // W80: plus finding/decision recording) — reads (context/episodes/handoff/list-*) stay ungated.
+  work: ['add-episode', 'add-source', 'add-finding', 'add-decision']
+  // (sync not listed here: gated whole-command above — every sub-op writes a cliSyncCmd row)
+}
+// The `work` command follows the worktaskId convention (cli/lib-work.cjs runWork):
+// opts._[0] is the TASK reference and opts._[1] is the sub-command, so for `work` the
+// write sub-op lives one positional later than for every other command. Comparing
+// opts._[0] directly (the taskId) against the gated list never matched — W61-class
+// sibling bypass where `work <id> add-*` wrote the real user DB ungated (W80 F1).
+const resolveWriteSub = (cmd, opts) => (cmd === 'work' ? opts._[1] : opts._[0])
+
+module.exports = { parseArgs, fail, runCategoryCleanupEmpty, GATED_WRITE_SUBOPS, resolveWriteSub }

@@ -29,7 +29,7 @@ lib.audit.setContext(process.argv.slice(2))
 // Extracted to cli-entry-helpers.cjs (file-size gate): parseArgs (W69-F2 flag parity), the
 // process-level fail() envelope writer, and the `category cleanup-empty` output wrapper.
 const { HELP, assertKnownFlags } = require('./cli-help.cjs')
-const { parseArgs, fail, runCategoryCleanupEmpty } = require('./cli-entry-helpers.cjs')
+const { parseArgs, fail, runCategoryCleanupEmpty, GATED_WRITE_SUBOPS, resolveWriteSub } = require('./cli-entry-helpers.cjs')
 const { isDateClear, isReminderClear, fmtTodoLine, summarizeChanges } = require('./cli-format.cjs')
 
 /* ================= command dispatch ================= */
@@ -69,26 +69,7 @@ async function main () {
   // below stayed false even with --dry-run and the case body ran the real sortTask write. Now
   // --dry-run reaches the case and previews read-only (gate contract: dry passes, non-dry gates).
   const GATED_WRITE = new Set([...WRITE_CMDS, 'import', 'purge', 'clean'])
-  const GATED_WRITE_SUBOPS = {
-    category: ['add', 'rename', 'move', 'rm', 'delete', 'cleanup-empty'],
-    tag: ['rename', 'rm', 'delete'],
-    view: ['add', 'rm', 'delete'],
-    plan: ['set', 'rm', 'remove'],
-    attachment: ['add', 'rm', 'remove'],
-    milestone: ['add', 'rm', 'link', 'unlink'],
-    settings: ['set'],
-    tomato: ['start', 'stop', 'attach', 'backfill'],
-    // pd20 (2026-11-05) P0-4: the work sub-commands that WRITE (episode/source recording,
-    // W80: plus finding/decision recording) — reads (context/episodes/handoff/list-*) stay ungated.
-    work: ['add-episode', 'add-source', 'add-finding', 'add-decision']
-    // (sync not listed here: gated whole-command above — every sub-op writes a cliSyncCmd row)
-  }
-  // The `work` command follows the worktaskId convention (cli/lib-work.cjs runWork):
-  // opts._[0] is the TASK reference and opts._[1] is the sub-command, so for `work` the
-  // write sub-op lives one positional later than for every other command. Comparing
-  // opts._[0] directly (the taskId) against the gated list never matched — W61-class
-  // sibling bypass where `work <id> add-*` wrote the real user DB ungated (W80 F1).
-  const resolveWriteSub = (cmd, opts) => (cmd === 'work' ? opts._[1] : opts._[0])
+  // W80 (size-split): GATED_WRITE_SUBOPS + resolveWriteSub moved to cli-entry-helpers.cjs
   const isGatedWrite = (cmd, opts) => {
     if (GATED_WRITE.has(cmd) && !opts['dry-run']) return true
     const sub = opts._[0]

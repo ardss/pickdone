@@ -19,7 +19,7 @@ import { commit as commitCommand } from "../utils/commandBus.js"
 import { safeUpsert, flushPendingUpserts, queuePendingUpsert, pendingUpserts, supersedePendingRow, adoptDuplicateWinnerRow } from './helpers/todoPendingUpserts.js'
 import { deproxyRows } from './helpers/todoViews.js'
 import { snapshotString } from './helpers/snapshotString.js'
-import { purgeIdsCore, purgeAllRecycleCore, purgeExpiredRecycleCore } from './helpers/todoPurge.js'
+import { purgeIdsCore, purgeAllRecycleCore, purgeExpiredRecycleCore, dropStaleProjectMembership, stripRestoreDependencyCycle } from './helpers/todoPurge.js'
 // View-computation + sync cores (pure relocation, structure-size ratchet — actions below are thin wrappers)
 import { buildViews } from './helpers/todoComputeViews.js'
 import { syncTodosCore } from './helpers/todoSync.js'
@@ -599,7 +599,8 @@ export default {
       return ids
     },
 
-    async restoreFromRecycle ({ commit, dispatch }, todo) {
+    async restoreFromRecycle (ctx, todo) {
+      const { commit, dispatch } = ctx
       // [F2 2026-10-17 restore twin guard] the schema-v9 partial UNIQUE index idx_todos_repeat_day
       // (recurGroupId + scheduledDay, live rows only) rejects a restore whose repeat group ALREADY
       // has a live instance on the same day (peer/CLI renewed the chain while this instance sat in
@@ -665,44 +666,14 @@ export default {
           console.warn('[todo] restored task', todo.taskId, 'had a dangling repeatId (rule meta GCed) — restored as a non-repeating task')
         }
       }
-      // [F2 2026-10-17 post-restore dependency-cycle re-validation] the write-time guard in
-      // updateTodoFields (wouldCycle) only sees LIVE rows — while this task sat in the recycle bin
-      // a peer could close a cycle through it (x → t1 → x), and restoring then produced a live
-      // cycle the guard would have rejected at write time. Re-validate the restored row once and
-      // strip its predecessors when they now close a loop; the restore itself is NOT rolled back
-      // (stripping a dep edge is the least destructive resolution and the row content is intact).
+      // [F2 2026-10-17 + W80-F4] post-restore re-validation (helpers in todoPurge.js, W80 size-split):
+      // a recycled row is invisible to the write-time guards, so once it comes back we re-check it —
+      // predecessors that now close a dependency cycle are stripped (restore NOT rolled back), and a
+      // membership key pointing at a since-deleted project is dropped (ghost-membership guard).
       let depCycleStripped = false
       if (r && !r.notFound) {
-        try {
-          const preds = parsePredecessors(r.predecessors)
-          if (preds.length && wouldCycle(this.state.todo.todoList, todo.taskId, preds)) {
-            await dispatch('updateTodoFields', { taskId: todo.taskId, patch: { predecessors: null, status: 'update' } })
-            depCycleStripped = true
-            console.warn('[todo] restored task', todo.taskId, 'closed a dependency cycle — predecessors stripped (the recycled row was invisible to the write-time guard)')
-          }
-        } catch (e) { console.warn('[todo] dependency re-validation failed after restore:', e) }
-      }
-      // [W80-F4 stale project-membership guard] a `pd.taskProject.v2:<taskId>` key pointing at a
-      // since-deleted (tombstoned) or missing project record would restore a ghost membership:
-      // projectV2.refresh maps membership keys regardless of the project record's deleted flag, so
-      // the restored task silently reappears in a project the user already deleted. Same resolution
-      // idiom as the dangling-repeatId guard above: drop the stale membership key instead of
-      // restoring it verbatim; the task itself is NOT rolled back. A failed project-record read
-      // keeps the key (mirrors the repeatRule read-failure discipline — only a real absence
-      // / explicit tombstone strips the link).
-      if (r && !r.notFound) {
-        try {
-          const mKey = 'pd.taskProject.v2:' + todo.taskId
-          const projectId = await window.todoAPI.dbCall('getMeta', mKey)
-          if (projectId) {
-            let rec = null
-            try { rec = JSON.parse(await window.todoAPI.dbCall('getMeta', 'pd.project.v2:' + projectId) || 'null') } catch (e) { rec = undefined } // undefined = read failed, keep the link
-            if (rec === null || (rec && rec.deleted === true)) {
-              await commitCommand('meta', 'delete', mKey)
-              console.warn('[todo] restored task', todo.taskId, 'linked to a deleted project (' + projectId + ') — stale membership key dropped')
-            }
-          }
-        } catch (e) { console.warn('[todo] project-membership re-validation failed after restore:', e) }
+        depCycleStripped = await stripRestoreDependencyCycle({ dispatch, state: this.state }, todo.taskId, r)
+        await dropStaleProjectMembership(todo.taskId, k => window.todoAPI.dbCall('getMeta', k))
       }
       // Discrete op: break the 400ms undo merge so a following edit doesn't fuse into the restore step
       commit('historyBreakMerge')

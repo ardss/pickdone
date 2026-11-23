@@ -2,6 +2,7 @@
  *  ratchet): purgeIds / purgeAllRecycle / purgeExpiredRecycle + the stripPurgedPredecessors
  *  helper. Vuex actions stay thin delegates in the store module; behavior identical. */
 import { dayjs, reportError, parsePredecessors } from '../../utils/core.js'
+import { wouldCycle } from '../../utils/deps.js'
 import { clearSnapshot } from '../../utils/dayPlans.js'
 import { scrubMilestonesForPurged } from '../../utils/milestones.js'
 import { pruneEstimatesForPurged } from '../../utils/tomatoEstimate.js'
@@ -18,6 +19,48 @@ async function dropTaskProjectKeys (ids) {
   for (const id of ids) {
     try { await commitCommand('meta', 'delete', TASK_PROJECT_V2_PREFIX + id) } catch { /* absent is fine */ }
   }
+}
+
+/** [W80-F4 stale project-membership guard, W80 size-split out of todo.js bin-restore] a
+ *  `pd.taskProject.v2:<taskId>` key pointing at a since-deleted (tombstoned) or missing project
+ *  record would restore a ghost membership: projectV2.refresh maps membership keys regardless of
+ *  the project record's deleted flag, so the restored task silently reappears in a project the
+ *  user already deleted. Same resolution idiom as the dangling-repeatId guard: drop the stale
+ *  membership key instead of restoring it verbatim; the task itself is NOT rolled back. A failed
+ *  project-record read keeps the key (mirrors the repeatRule read-failure discipline — only a
+ *  real absence / explicit tombstone strips the link). */
+export async function dropStaleProjectMembership (taskId, getMeta) {
+  try {
+    const mKey = TASK_PROJECT_V2_PREFIX + taskId
+    const projectId = await getMeta(mKey)
+    if (projectId) {
+      let rec = null
+      try { rec = JSON.parse(await getMeta('pd.project.v2:' + projectId) || 'null') } catch (e) { rec = undefined } // undefined = read failed, keep the link
+      if (rec === null || (rec && rec.deleted === true)) {
+        await commitCommand('meta', 'delete', mKey)
+        console.warn('[todo] restored task', taskId, 'linked to a deleted project (' + projectId + ') — stale membership key dropped')
+      }
+    }
+  } catch (e) { console.warn('[todo] project-membership re-validation failed after restore:', e) }
+}
+
+/** [F2 2026-10-17 post-restore dependency-cycle re-validation, W80 size-split out of todo.js] the
+ *  write-time guard in updateTodoFields (wouldCycle) only sees LIVE rows — while this task sat in
+ *  the recycle bin a peer could close a cycle through it (x → t1 → x), and restoring then produced
+ *  a live cycle the guard would have rejected at write time. Re-validate the restored row once and
+ *  strip its predecessors when they now close a loop; the restore itself is NOT rolled back
+ *  (stripping a dep edge is the least destructive resolution and the row content is intact).
+ *  Returns whether an edge was stripped (surfaces as `_depCycleStripped` on the restore result). */
+export async function stripRestoreDependencyCycle ({ dispatch, state }, taskId, row) {
+  try {
+    const preds = parsePredecessors(row.predecessors)
+    if (preds.length && wouldCycle(state.todo.todoList, taskId, preds)) {
+      await dispatch('updateTodoFields', { taskId, patch: { predecessors: null, status: 'update' } })
+      console.warn('[todo] restored task', taskId, 'closed a dependency cycle — predecessors stripped (the recycled row was invisible to the write-time guard)')
+      return true
+    }
+  } catch (e) { console.warn('[todo] dependency re-validation failed after restore:', e) }
+  return false
 }
 
 export async function purgeIdsCore ({ commit, dispatch, rootState, state }, ids) {

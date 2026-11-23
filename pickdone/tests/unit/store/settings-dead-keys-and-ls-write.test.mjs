@@ -45,7 +45,7 @@ test('F4: load() sheds the dead keys from a legacy localStorage blob', async () 
     showHolidayMarkers: false,
     tomatoTime: 30
   }
-  localStorage.setItem('settingsState', JSON.stringify(legacy))
+  globalThis.localStorage.setItem('settingsState', JSON.stringify(legacy))
   const mod = await import('../../../renderer/js/store/settings.js')
   const state = mod.default.state // vuex module: the store module's `state: load()` snapshot
   for (const k of DEAD_KEYS) {
@@ -57,14 +57,14 @@ test('F4: load() sheds the dead keys from a legacy localStorage blob', async () 
 test('F6: writeLsBlob returns true on a successful write and false when storage blocks it', async () => {
   const mod = await import('../../../renderer/js/store/settings.js')
   const state = { ...mod.DEFAULT_SETTINGS, _lsAt: 1 }
-  const realSetItem = localStorage.setItem.bind(localStorage)
+  const LS = globalThis.localStorage; const realSetItem = LS.setItem.bind(LS)
   assert.equal(mod.writeLsBlob(state), true, 'successful write reports success')
 
   let failNext = false
   const warnings = []
   const origWarn = console.warn
   console.warn = (...a) => { warnings.push(a.join(' ')) }
-  localStorage.setItem = (k, v) => {
+  globalThis.localStorage.setItem = (k, v) => {
     if (failNext && k === 'settingsState') { throw new Error('quota exceeded') }
     return realSetItem(k, v)
   }
@@ -73,7 +73,7 @@ test('F6: writeLsBlob returns true on a successful write and false when storage 
     assert.equal(mod.writeLsBlob(state), false, 'storage-blocked write reports failure to the caller')
     assert.ok(warnings.some(w => w.includes('settingsState')), 'safeSet still console.warns the failure')
   } finally {
-    localStorage.setItem = realSetItem
+    LS.setItem = realSetItem
     console.warn = origWarn
   }
 })
