@@ -213,7 +213,14 @@ function todoToRow (t) {
       categoryId: t.categoryId,
       version: t.version,
       syncAuthor: t.syncAuthor,
-      userId: t.userId
+      userId: t.userId,
+      // W80-F3: handoff targeting (migration v13, G2 zone-2 contract) — rowToTodo reads these
+      // four columns back, so the canonical aliasing branch must carry them through too or
+      // disaster-restore / bridge-ingress whole-row writes silently nulled them.
+      handoffTo: t.handoffTo,
+      handoffFrom: t.handoffFrom,
+      handoffNote: t.handoffNote,
+      handoffAckedAt: t.handoffAckedAt
     }
   }
   const todoTime = t.todoTime || 0
@@ -279,7 +286,16 @@ function todoToRow (t) {
     // Provenance: caller-supplied syncAuthor wins (sync apply / LWW winner keeps the ORIGINAL
     // author across hops — this field must survive the round trip); otherwise this device wrote
     // the version right now. NULL = written before the identity existed or before v7.
-    syncAuthor: t.syncAuthor != null && t.syncAuthor !== '' ? String(t.syncAuthor) : selfSyncAuthor()
+    syncAuthor: t.syncAuthor != null && t.syncAuthor !== '' ? String(t.syncAuthor) : selfSyncAuthor(),
+    // W80-F3: handoff targeting passthrough (migration v13, G2 zone-2) — rowToTodo reads these
+    // columns back, and the upsert column set is derived from todoToRow's keys (db.js buildUpsertSql),
+    // so omitting them here silently NULLed handoff data on every whole-row write (restore
+    // re-import, LAN-sync landing, cross-platform bridge ingress). Same normalization as
+    // rowToTodo: NULL strings, 0 ack stamp; absent = not a handoff, never fabricated.
+    handoffTo: t.handoffTo != null && t.handoffTo !== '' ? String(t.handoffTo) : null,
+    handoffFrom: t.handoffFrom != null && t.handoffFrom !== '' ? String(t.handoffFrom) : null,
+    handoffNote: t.handoffNote != null && t.handoffNote !== '' ? String(t.handoffNote) : null,
+    handoffAckedAt: t.handoffAckedAt || 0
   }
 }
 
