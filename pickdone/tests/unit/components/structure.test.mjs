@@ -214,7 +214,8 @@ test('structure: main process keeps stdout/stderr EPIPE tolerance and uncaughtEx
   // STRUCTURAL LOCK: 2026-08-30 EPIPE P0 (parent shell exit took the stdout pipe; electron-log writes raised uncaught
   // exceptions popping the main-process error dialog) — refactor will false-red, real bugs stay green; candidate for
   // behavior conversion (would require spawning the packaged Electron binary against a closed pipe; no such harness today)
-  const src = fs.readFileSync(rel('src/main/index.js'), 'utf8')
+  // W79 size-split: the guards now live in src/main/process-error-guards.js, required by index.js
+  const src = fs.readFileSync(rel('src/main/process-error-guards.js'), 'utf8')
   assert.ok(src.includes("stream.on('error'"), 'stdout/stderr missing error swallowing - a broken pipe will crash the main process')
   assert.ok(src.includes("uncaughtException"), 'missing uncaughtException filter')
   assert.ok(src.includes("e.code === 'EPIPE'"), 'uncaughtException does not filter EPIPE')

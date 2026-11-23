@@ -270,7 +270,10 @@ test('migrateData rejects the same targets validateTarget rejects', async () => 
 // ---------- index.js wiring anchors (source-level, no electron boot) ----------
 
 test('index.js wiring: env branch stays BEFORE the boot-redirect branch (test isolation wins)', async () => {
-  const src = fs.readFileSync(path.join(process.cwd(), 'src/main/index.js'), 'utf8')
+  // W79 size-split: the branches moved verbatim into src/main/boot-env.js (required by index.js
+  // before ready) — the isolation ordering contract follows the code.
+  const src = fs.readFileSync(path.join(process.cwd(), 'src/main/boot-env.js'), 'utf8')
+  assert.ok(fs.readFileSync(path.join(process.cwd(), 'src/main/index.js'), 'utf8').includes("require('./boot-env')"), 'index.js still wires boot-env before ready')
   const envIdx = src.indexOf("if (process.env.TODO_USER_DATA_DIR) app.setPath('userData', process.env.TODO_USER_DATA_DIR)")
   const bootIdx = src.indexOf("const bootRedirect = require('./data-location.cjs').readBootRedirect()")
   const elseIdx = src.indexOf("else if (bootRedirect) app.setPath('userData', bootRedirect)")
@@ -544,12 +547,14 @@ test('readBootRedirectState: ok / missing / invalid / none, and readBootRedirect
 
 test('startup honesty anchors: index.js surfaces a missing boot target; preload pushes progress', () => {
   const idx = fs.readFileSync(path.join(process.cwd(), 'src/main/index.js'), 'utf8')
-  assert.match(idx, /readBootRedirectState\(\)/, 'index.js snapshots the boot state')
+  // W79 size-split: the snapshot lives in boot-env.js; index.js consumes it before whenReady
+  const bootEnv = fs.readFileSync(path.join(process.cwd(), 'src/main/boot-env.js'), 'utf8')
+  assert.match(bootEnv, /readBootRedirectState\(\)/, 'boot-env.js snapshots the boot state')
   const notice = fs.readFileSync(path.join(process.cwd(), 'src/main/boot-notice.cjs'), 'utf8')
   assert.match(notice, /dataLocMissingTitle/, 'missing-target dialog wired (boot-notice.cjs)')
   assert.match(notice, /status !== 'missing'/, 'notice no-ops unless the target truly vanished')
   // the snapshot must be taken in the same module-init region as the setPath branches (before ready)
-  const snapIdx = idx.indexOf('const bootRedirectState =')
+  const snapIdx = idx.indexOf("require('./boot-env')")
   const readyIdx = idx.indexOf('app.whenReady()')
   assert.ok(snapIdx > -1 && readyIdx > -1 && snapIdx < readyIdx, 'boot state read before whenReady')
   const pre = fs.readFileSync(path.join(process.cwd(), 'src/preload/index.js'), 'utf8')
