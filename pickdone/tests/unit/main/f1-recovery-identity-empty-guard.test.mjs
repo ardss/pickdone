@@ -137,3 +137,62 @@ test('F1-4: no metaState segment in the backup → demotion conservatively skipp
     assert.equal(upserts[0].repeatId, 'r1', 'an old backup without meta state must not lose its repeat rules')
   } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 }) }
 })
+
+/* ---------- W80-F3: project-v2 entities survive the disaster restore ---------- */
+
+test('W80-F3: restoreMetaEntriesFromCriticalBackup restores pd.project.v2 / pd.taskProject.v2 entries', () => {
+  const metaPuts = []
+  const raw = { backup: { metaState: JSON.stringify({ schemaV: 1, entries: [
+    { key: 'pd.project.v2:prj_legacy_7', value: '{"id":"prj_legacy_7","name":"Work"}' },
+    { key: 'pd.taskProject.v2:task-1', value: '"prj_legacy_7"' },
+    { key: 'pd.taskProject.v2:task-2', value: '"prj_native_9"' }
+  ] }) } }
+  const n = dbRecovery.restoreMetaEntriesFromCriticalBackup(raw, pair => metaPuts.push(pair))
+  assert.equal(n, 3, 'red before the fix: the whitelist dropped both prefixes, so projects and every task assignment were lost on restore')
+  assert.deepEqual(metaPuts.map(p => p[0]).sort(), ['pd.project.v2:prj_legacy_7', 'pd.taskProject.v2:task-1', 'pd.taskProject.v2:task-2'])
+})
+
+/* ---------- W80-F3: restore strips dangling predecessor edges ---------- */
+
+/* W80-F3 fixture: the todoState importer is not re-exported through the dbRecovery facade —
+ * load the pure-with-callbacks module directly (w32-f2-maintenance-fixes precedent). */
+const restoreModule = require_(path.resolve(import.meta.dirname, '../../../src/main/db-recovery-restore.cjs'))({
+  parseSegment: seg => {
+    let o = seg || {}
+    if (typeof o === 'string') { try { o = JSON.parse(o) } catch { return {} } }
+    return o
+  },
+  criticalBackupPath: ud => path.join(ud, 'critical-state-backup.json'),
+  logWarn: () => {},
+  SUPPORTED_SCHEMA_V: 1,
+  attLoss: {}
+})
+
+test('W80-F3: restoreTodoRowsFromCriticalBackup strips predecessor edges pointing outside the restore', () => {
+  const imported = []
+  const raw = { backup: { todoState: JSON.stringify({ schemaV: 1, todoList: [
+    { taskId: 'a', taskContent: 'A', predecessors: '["b","ghost-id"]' },
+    { taskId: 'b', taskContent: 'B', predecessors: '["a"]' },
+    // the purged row `c` is filtered out by the taskId-less filter: nothing may keep pointing at it
+    { taskId: '', taskContent: 'dropped row' }
+  ], recycleList: [] }) } }
+  const n = restoreModule.restoreTodoRowsFromCriticalBackup(raw, rows => imported.push(...rows))
+  assert.equal(n, 2, 'only rows with a taskId import')
+  const a = imported.find(r => r.taskId === 'a')
+  assert.deepEqual(JSON.parse(a.predecessors), ['b'], 'red before the fix: the dangling edge survived verbatim')
+  const b = imported.find(r => r.taskId === 'b')
+  assert.deepEqual(JSON.parse(b.predecessors), ['a'], 'edges inside the restored set are kept verbatim')
+})
+
+test('W80-F3: restore keeps array-shaped predecessors and leaves unparseable columns verbatim', () => {
+  const imported = []
+  const raw = { backup: { todoState: JSON.stringify({ schemaV: 1, todoList: [
+    { taskId: 'x', taskContent: 'X', predecessors: ['y', 'ghost'] },
+    { taskId: 'y', taskContent: 'Y', predecessors: 'not-json{{' }
+  ] }) } }
+  restoreModule.restoreTodoRowsFromCriticalBackup(raw, rows => imported.push(...rows))
+  const x = imported.find(r => r.taskId === 'x')
+  assert.deepEqual(JSON.parse(x.predecessors), ['y'], 'array-shaped input is normalized and stripped the same way')
+  const y = imported.find(r => r.taskId === 'y')
+  assert.equal(y.predecessors, 'not-json{{', 'a malformed predecessors column is left for the writer-side guard, not corrupted further')
+})

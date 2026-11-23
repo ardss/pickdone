@@ -45,9 +45,10 @@ function atomicWriteJson (fsMod, dir, name, text) {
  *  returned). D17 (2026-10-02): the collision resolution is a `-dup<n>` suffix AFTER the stamp
  *  instead of the old +1s..+900s stamp bumps — the bumps minted FUTURE-dated names, so a real
  *  snapshot landing seconds later collided with (and atomically overwrote) a dedup'd-away dup.
- *  A suffixed name parses as ts=0 in the GFS sort (fix-util.backupNameTs), i.e. it sorts oldest
- *  and is pruned first — acceptable by design: it is a same-second duplicate point, and it must
- *  never shadow a real timestamped snapshot in dedup/retention. Exhaustion (900 dup names)
+ *  Contract note (W80-F3 comment fix): fix-util.backupNameTs parses a `-dup<n>` suffix back to
+ *  its BASE stamp (ordering layer — a dup must not rank against a stale twin); the dup→0 rule
+ *  lives ONLY in the pruning layer (autoBackup.rankTs), which ranks a dup oldest so it is pruned
+ *  first. Exhaustion (900 dup names)
  *  returns null and the caller reports failure. baseMs is kept in the signature for callers. */
 /** W34 (P3 2026-11-04): build the snapshot filename prefix. A tag whose sanitization empties out
  *  (every char outside [a-z0-9-]) used to mint `evt--<stamp>.json`, which autoBackup's RE_EVT
