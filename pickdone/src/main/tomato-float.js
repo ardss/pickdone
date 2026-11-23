@@ -7,6 +7,7 @@ const path = require('path')
 const log = require('electron-log')
 require('./log-isolation') // test isolation: redirect electron-log file transport into TODO_DB_DIR/TODO_USER_DATA_DIR
 const { attachLoadGuard } = require('./aux-load-guard')
+const { createFloatReopenGuard, REOPEN_DELAY_MS } = require('./float-reopen-guard')
 const db = require('./db')
 // W52 F2a: meta writes for the closed-marker go through the command bus (hooks visible to
 // undo-barrier / ls-mirror / watch resync) instead of raw db.call setMeta/deleteMeta.
@@ -134,6 +135,11 @@ function reportRecoveryExhausted (code) {
  *  handler but consumes the SAME windowed budget via crashRebuild). Destroy → delayed reopen: the
  *  500ms gap lets 'closed' reset the module state before reopen() lazily recreates a fresh window
  *  (same shape as the crash path). */
+/* W79 F2: shared quit-guarded destroy+delayed-reopen tail for BOTH rebuild paths (handshake
+ * failure + render-process-gone) — see float-reopen-guard.js for the why (both paths used to
+ * schedule reopen() with NO quit guard). index.js threads `() => quitting` via setQuitProbe. */
+const floatReopen = createFloatReopenGuard({ getWindow: () => win, reopen: () => module.exports.reopen(), log })
+
 function rebuildAfterHandshakeFailure (code) {
   stopDrag()
   stopHitPoll()
@@ -153,8 +159,8 @@ function rebuildAfterHandshakeFailure (code) {
   }
   if (!crashRebuild.allow()) { reportRecoveryExhausted(code); return }
   log.warn('[TomatoFloat] ' + code + ' — rebuilding float window (' + crashRebuild.count + '/' + CRASH_REBUILD_CAP + ' auto-rebuilds in the last 5min)')
-  try { if (win && !win.isDestroyed()) win.destroy() } catch (e) { /* already gone */ }
-  setTimeout(() => { try { module.exports.reopen() } catch (e) { log.warn('[TomatoFloat] handshake-failure rebuild failed', e) } }, 500)
+  // W79 F2: guarded destroy + delayed reopen (quit guard at arm time AND fire time)
+  floatReopen.destroyAndScheduleReopen(code)
 }
 
 /* ---- "user explicitly closed the float" marker (F12, 2026-09-24 adversarial-review round 2) ----
@@ -407,7 +413,8 @@ function create () {
     stopHitPoll()
     try { if (win && !win.isDestroyed()) win.destroy() } catch (e) { /* already gone */ } // 'closed' 会复位 win=null
     if (wasVisible && crashRebuild.allow()) {
-      setTimeout(() => { try { module.exports.reopen() } catch (e) { log.warn('[TomatoFloat] 崩溃重建失败', e) } }, 500)
+      // W79 F2: guarded destroy+delayed reopen, shared with the handshake-failure path above
+      floatReopen.destroyAndScheduleReopen('render-process-gone')
     } else if (wasVisible) {
       reportRecoveryExhausted('render-process-gone') // W16: structured one-shot report (logs in EN above)
       log.error('[TomatoFloat] 崩溃重建超限(' + CRASH_REBUILD_CAP + ' 次),浮窗不再自动重建,等待用户手动打开')
@@ -651,6 +658,9 @@ module.exports = {
   __forceWin (w) { win = w }, // C8 test seam: inject a stub window so the guarded path is reachable
   __clearWin () { win = null }, // C8 test seam
   __rebuildAfterHandshakeFailure: rebuildAfterHandshakeFailure, // W22 test seam: user-intent skip path
+  setQuitProbe: fn => floatReopen.setQuitProbe(fn), // W79 F2: index.js threads `() => quitting` (same predicate as securityLock/windowManager)
+  __floatReopen: floatReopen, // W79 F2 test seam: quit-guarded reopen tail (injectable delay)
+  REOPEN_DELAY_MS, // W79 F2: rebuild reopen delay constant
   __resetClosedMarkerMigration () { legacyClosedMarkerMigrated = false }, // W52 F2a test seam: one-shot legacy-key migration
   /** Show (setBounds + showInactive if already created; common practice: do not steal focus) */
   show () {

@@ -160,6 +160,11 @@ async function quitFromTray () {
   } finally { quitFromTrayGuard.exit() }
 }
 async function quitFromTrayInner () {
+  // W79 F2: a tray-quit click (or deferred exit-mode requestUserQuit) landing inside the 0.5-2.5s
+  // flush window (quitting) or after it (flushDone) used to re-enter and pop the "focus is active,
+  // quit?" confirm dialog MID-TEARDOWN over an unstoppable quit (the durable session row is only
+  // cleared inside flushNow). Pure decision unit-tested in quit-guards tests.
+  if (!shouldRunQuitConfirm({ quitting, flushDone })) return
   state.quitByUser = true
   // P2 2026-09-23: a running pomodoro used to die silently on tray-quit — the ledger only ever // records on completeFocus/giveUp, so the in-progress session vanished with no confirm and no record. Ask before tearing everything down (the tray stays alive until confirmed).
   // TQ-1 (2026-10-03): the confirm gate now consults the DURABLE 'tomatoRunningSession' meta row // (written by every renderer FSM transition, main or float window), not the tray-text lease. // The lease (tomatoLiveText) was a display artifact: a throttled/crashed renderer let a live
@@ -635,7 +640,11 @@ function dbApi () { return proxyDb() }
 let quitting = false // re-entrancy guard for the will-quit flush window (see below)
 let flushDone = false // flush window finished; second will-quit passes through so the native quit event (updater autoInstallOnAppQuit) fires
 // D10 (2026-09-27): quit-chain guards (extracted to quit-guards.js for plain-node testability).
-const { createHangFallback, createReentrancyGuard, shouldRunQuitFlush } = require('./quit-guards')
+const { createHangFallback, createReentrancyGuard, shouldRunQuitFlush, shouldRunQuitConfirm } = require('./quit-guards')
+// W79 F2: thread the SAME quit predicate into the float's destroy+reopen rebuild paths that
+// securityLock/createWindowManager already receive, so a float crash/handshake failure right
+// before quit commitment cannot schedule a fresh BrowserWindow into teardown.
+tomatoFloat.setQuitProbe(() => quitting)
 // D10 (2026-09-27): the 3s hang fallback is armed BEFORE the awaited flush steps (see flushNow) —
 // the old code created it only after the sync stop / dbm.close() resolved, so a never-settling
 // await left the windowless process hung forever with no timer.
@@ -725,6 +734,10 @@ app.on('before-quit', () => {
 // P3 (2026-10-09): Windows shutdown/logoff fires Electron's `session-end` and kills the process WITHOUT running the before-quit/will-quit chain (preventDefault is not honored),
 // so the scheduler's reminder-dedupe watermark (flushFiredNow, 60s debounce) was silently lost on every plain OS shutdown. Sync best-effort ONLY (session-end cannot do async work reliably);
 // the renderer's debounced dbMirror writes (≤2s) live in renderer memory with no sync channel, so they CANNOT be flushed from main — main persists only its own state; the rest is a known limit.
+// W79 F2 honest-skip ledger: session-end CANNOT do async work, so the will-quit flush steps are skipped here BY DESIGN, each with its own backstop —
+//   1) dbm.close() / WAL checkpoint: skipped; a lost checkpoint is the same hard-kill class as a power cut (SQLite replays the WAL on next boot, no torn state).
+//   2) LAN/relay sync stop (stopSyncForQuit / relay stopForQuit): skipped; their async settle-point persists never run, but peer watermarks/TTL and the next round reconcile the missed round.
+//   3) tomatoSession.clear(): skipped; startup reconciliation books-or-voids the durable running-session row on the next boot (a phase that survives only because a crash skipped the clear is exactly what reconciliation exists for).
 app.on('session-end', () => { try { scheduler.flushFiredNow() } catch { /* scheduler not initialized / flush failed — best-effort */ } })
 app.on('window-all-closed', e => { /* stay resident in the tray, do not quit */ })
 app.on('will-quit', (event) => {
