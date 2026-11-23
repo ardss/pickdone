@@ -11,9 +11,12 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 
+// Fail-closed (W79-F3, same doctrine as cli/check-source-contracts.cjs): a missing or empty
+// scan dir means the guard would assert over zero files — vacuous green. Explode instead.
 function walk (dir, acc = []) {
   const abs = path.join(ROOT, dir)
-  if (!fs.existsSync(abs)) return acc
+  if (!fs.existsSync(abs)) throw new Error(`walk: scan dir missing — ${dir} (vacuous guard, fail closed)`)
+  if (!acc.length && !fs.readdirSync(abs).length) throw new Error(`walk: scan dir empty — ${dir} (vacuous guard, fail closed)`)
   for (const f of fs.readdirSync(abs)) {
     const p = path.join(dir, f)
     if (fs.statSync(path.join(ROOT, p)).isDirectory()) walk(p, acc)
@@ -54,4 +57,8 @@ test('sfc-gate: CSP stays free of unsafe-eval and vendor Vue stays runtime-only'
 test('sfc-gate: renderer entry is the Vite module source form', () => {
   const html = fs.readFileSync(path.join(ROOT, 'renderer/index.html'), 'utf8')
   assert.ok(html.includes('<script type="module" src="/js/main.js">'), 'entry must be the Vite-processed module source (/js/main.js)')
+})
+
+test('sfc-gate: walker fails closed on a missing scan dir (W79-F3 vacuous-walker pin — a vanished renderer/js must turn the guard red, not green)', () => {
+  assert.throws(() => walk('renderer/js/does-not-exist-w79'), /vacuous guard, fail closed/)
 })

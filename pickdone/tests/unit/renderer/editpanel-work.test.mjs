@@ -161,7 +161,7 @@ function mountPanel ({ settings = {}, episodes = EPISODES, sources = [], commitI
     return Promise.resolve('minted-' + commitCalls.length)
   }
   // The S2 pure function arrives via EditPanel's provide (deps-injected here as a mock; production
-  // wires the real one from utils/handoff.js). Real signature: buildHandoff(episodes, sources, task)
+  // wires the real one from shared/handoff.mjs, moved from renderer/js/utils/handoff.js). Real signature: buildHandoff(episodes, sources, task)
   // → { text, json } — the clipboard gets `.text`.
   const handoffCalls = []
   const buildHandoff = (eps, srcs, task) => {

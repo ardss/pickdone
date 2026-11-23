@@ -19,8 +19,11 @@ const exists = p => fs.existsSync(rel(p))
 /* ---------- 1. template tag balance ---------- */
 
 // .vue SFC 拆解 helper(2026-09-05 SFC 迁移:模板从 JS 字符串迁入 .vue)
+// Fail-closed(W79-F3,同 check-source-contracts.cjs doctrine):扫描目录缺失=守卫空转假绿,
+// 必须显式爆红,而不是返回 [] 让所有断言空过。
 const walkVue = (dir, acc = []) => {
-  if (!fs.existsSync(rel(dir))) return acc
+  if (!fs.existsSync(rel(dir))) throw new Error(`walkVue: scan dir missing — ${dir} (vacuous guard, fail closed)`)
+  if (!acc.length && !fs.readdirSync(rel(dir)).length) throw new Error(`walkVue: scan dir empty — ${dir} (vacuous guard, fail closed)`)
   for (const f of fs.readdirSync(rel(dir))) {
     const p = dir + '/' + f
     if (fs.statSync(rel(p)).isDirectory()) walkVue(p, acc)
@@ -481,4 +484,8 @@ test('structure: SFC style blocks must never be scoped (global cascade contract 
     }
   }
   assert.deepEqual(bad, [], '<style scoped> found (breaks global cascade contract):\n' + bad.join('\n'))
+})
+
+test('structure: template walker fails closed on a missing scan dir (W79-F3 vacuous-walker pin — a vanished renderer/js must turn the guard red, not green)', () => {
+  assert.throws(() => walkVue('renderer/js/does-not-exist-w79'), /vacuous guard, fail closed/)
 })

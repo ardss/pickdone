@@ -91,15 +91,20 @@ const DOCS_ONLY = /(^|\/)(docs\/.*|[^/]*\.md|[^/]*\.png|[^/]*\.jpe?g|[^/]*\.gif|
 
 /* ---- wave-named NEW test files (anti-pattern 2, lane1 M2) --------------------------------
  * 600+ tests are named after work-order waves (w29-*, d17-*, round6-*, batch-*, fix-*,
- * maint-*, qc-*). The name encodes WHEN the assertion was written, not WHAT it pins, so the
- * suite tree rots into an unfindable timeline. NEW (git status A) test files matching the
- * wave shape are BLOCKED outright: assertions belong in the domain test file they exercise
+ * maint-*, qc-*, and the later vocabulary f5-*, pd20-*, dw2-*, j-audit-*, qa-*). The name
+ * encodes WHEN the assertion was written, not WHAT it pins, so the suite tree rots into an
+ * unfindable timeline. NEW (git status A) test files matching the wave shape are BLOCKED
+ * outright: assertions belong in the domain test file they exercise
  * (tests/unit/<domain>/<subject>.test.mjs); static architecture contracts belong in
  * .contracts.mjs scanned by check-source-contracts.cjs. Modified/renamed EXISTING wave files
  * are not touched by this rule (deleting/merging them is Lane 5's job, not this gate's).
  * Pure + exported so tests/unit/gates pins the behavior without a git fixture. */
 
-const WAVE_TEST_NAME_RE = /^(w\d+|d\d+|round\d+|batch|fix|maint|qc)[-_]/i
+// W79-F3: the tree grew a second wave vocabulary the original alternation missed (f5-/f6-,
+// pd20-, dw2-, j-audit-*, qa-*). Extend rather than rewrite; the gate still only blocks
+// NEWLY ADDED (git --diff-filter=A + status 'A') files, so existing wave-named files are
+// never retroactively flagged.
+const WAVE_TEST_NAME_RE = /^(w\d+|d\d+|round\d+|batch|fix|maint|qc|f\d+|pd\d+|dw\d+|j|qa)[-_]/i
 
 const IS_TEST_FILE = /(?:^|\/)(?:tests|test)\/|\.test\.(?:mjs|js|cjs)$/i
 
@@ -296,7 +301,7 @@ if (require.main === module) {
   // Hard block first (lane1 M2): newly ADDED wave-named test files are refused outright.
   const violations = stagedWaveViolations()
   if (violations.length) {
-    console.error('✗ 测试命名门禁:以下 NEWLY ADDED 测试文件命中工单波次命名(w\\d+|d\\d+|round\\d+|batch|fix|maint|qc + -/_)，拒绝入库:\n  ' + violations.join('\n  '))
+    console.error('✗ 测试命名门禁:以下 NEWLY ADDED 测试文件命中工单波次命名(w\\d+|d\\d+|round\\d+|batch|fix|maint|qc|f\\d+|pd\\d+|dw\\d+|j|qa + -/_)，拒绝入库:\n  ' + violations.join('\n  '))
     console.error('  修复:断言写入被测领域的既有测试文件(tests/unit/<domain>/<subject>.test.mjs);静态架构契约写入 .contracts.mjs 交由 check-source-contracts.cjs 扫描。')
     process.exit(1)
   }
