@@ -78,11 +78,17 @@ async function main () {
     milestone: ['add', 'rm', 'link', 'unlink'],
     settings: ['set'],
     tomato: ['start', 'stop', 'attach', 'backfill'],
-    // pd20 (2026-11-05) P0-4: the work sub-commands that WRITE (episode/source recording) —
-    // reads (context/episodes/handoff) stay ungated.
-    work: ['add-episode', 'add-source']
+    // pd20 (2026-11-05) P0-4: the work sub-commands that WRITE (episode/source recording,
+    // W80: plus finding/decision recording) — reads (context/episodes/handoff/list-*) stay ungated.
+    work: ['add-episode', 'add-source', 'add-finding', 'add-decision']
     // (sync not listed here: gated whole-command above — every sub-op writes a cliSyncCmd row)
   }
+  // The `work` command follows the worktaskId convention (cli/lib-work.cjs runWork):
+  // opts._[0] is the TASK reference and opts._[1] is the sub-command, so for `work` the
+  // write sub-op lives one positional later than for every other command. Comparing
+  // opts._[0] directly (the taskId) against the gated list never matched — W61-class
+  // sibling bypass where `work <id> add-*` wrote the real user DB ungated (W80 F1).
+  const resolveWriteSub = (cmd, opts) => (cmd === 'work' ? opts._[1] : opts._[0])
   const isGatedWrite = (cmd, opts) => {
     if (GATED_WRITE.has(cmd) && !opts['dry-run']) return true
     const sub = opts._[0]
@@ -97,7 +103,7 @@ async function main () {
     // two positionals whose first is not `list` can only be the shortcut (the read forms are
     // bare `plan`, `plan list [date]` or `plan <date>` with a single positional)
     if (cmd === 'plan') return opts._.length >= 2 && sub !== 'list'
-    return !!(GATED_WRITE_SUBOPS[cmd] && GATED_WRITE_SUBOPS[cmd].includes(sub))
+    return !!(GATED_WRITE_SUBOPS[cmd] && GATED_WRITE_SUBOPS[cmd].includes(resolveWriteSub(cmd, opts)))
   }
   if (isGatedWrite(cmd, opts) && !opts.yesIKnow) lib.assertIsolationForWrite()
   const dry = !!opts['dry-run'] && WRITE_CMDS.includes(cmd)

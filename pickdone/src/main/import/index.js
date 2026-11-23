@@ -64,27 +64,39 @@ class ImportError extends Error {
 }
 
 /* ================= CSV parsing (RFC 4180: quoted fields, "" escapes, CRLF) ================= */
+// Each parsed row carries a parallel `quoted` flag array (attached as a property on the row
+// array): a field is flagged when it was wrapped in double quotes. cell() uses it to trim
+// only UNQUOTED fields — W80 F7: trimming a quoted title silently corrupted content like
+// "  padded title  " that the user's export deliberately quoted.
 function parseCsv (text) {
   if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1) // BOM
   const rows = []
-  let row = [], field = '', inQuotes = false
+  let row = [], rowQ = [], field = '', fieldQuoted = false, inQuotes = false
+  const endField = () => { row.push(field); rowQ.push(fieldQuoted); field = ''; fieldQuoted = false }
+  const endRow = () => {
+    endField()
+    if (row.length > 1 || row[0] !== '') {
+      // Non-enumerable: deepEqual on parseCsv rows (the documented parser contract) must not
+      // see the flag — only cell() consumes it.
+      Object.defineProperty(row, 'quoted', { value: rowQ, enumerable: false })
+      rows.push(row)
+    }
+    row = []; rowQ = []
+  }
   for (let i = 0; i < text.length; i++) {
     const c = text[i]
     if (inQuotes) {
       if (c === '"') {
         if (text[i + 1] === '"') { field += '"'; i++ } else inQuotes = false
       } else field += c
-    } else if (c === '"') inQuotes = true
-    else if (c === ',') { row.push(field); field = '' }
+    } else if (c === '"' && field === '') { inQuotes = true; fieldQuoted = true }
+    else if (c === ',') endField()
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && text[i + 1] === '\n') i++
-      row.push(field); field = ''
-      if (row.length > 1 || row[0] !== '') rows.push(row) // drop blank lines
-      row = []
+      endRow()
     } else field += c
   }
-  row.push(field)
-  if (row.length > 1 || row[0] !== '') rows.push(row)
+  endRow()
   return rows
 }
 
@@ -96,7 +108,9 @@ function headerMap (row) {
 }
 const cell = (row, m, name) => {
   const i = m[name]
-  return i == null ? '' : String(row[i] == null ? '' : row[i]).trim()
+  if (i == null) return ''
+  const raw = String(row[i] == null ? '' : row[i])
+  return row.quoted && row.quoted[i] ? raw : raw.trim()
 }
 
 /* ================= format detection ================= */

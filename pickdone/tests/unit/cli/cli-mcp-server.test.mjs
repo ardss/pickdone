@@ -178,3 +178,55 @@ test('startServer: a non-JSON input line answers with a parse error and the loop
   assert.equal(lines[0].error.code, -32700, 'the garbage line got a structured parse error')
   assert.equal(lines[1].id, 9, 'the loop kept serving after the garbage line')
 })
+
+/* ---- W80 F4/F5 + truncation meta tests ---- */
+
+test('initialize echoes a supported requested protocolVersion, answers its own on mismatch (W80 F4)', () => {
+  const echo = handleMessage({ jsonrpc: '2.0', id: 10, method: 'initialize', params: { protocolVersion: '2024-11-05' } })
+  assert.equal(echo.result.protocolVersion, '2024-11-05', 'a supported request is echoed verbatim')
+  const mismatch = handleMessage({ jsonrpc: '2.0', id: 11, method: 'initialize', params: { protocolVersion: '1900-01-01' } })
+  assert.equal(mismatch.result.protocolVersion, '2024-11-05', 'an unsupported request gets the server-supported version, not a blind echo')
+})
+
+test('JSON-RPC batch arrays are processed element-wise and answered with a response array (W80 F5)', () => {
+  const batch = handleMessage([
+    { jsonrpc: '2.0', id: 20, method: 'ping' },
+    { jsonrpc: '2.0', method: 'notifications/initialized' }, // notification: no response entry
+    { jsonrpc: '2.0', id: 21, method: 'resources/list' } // unknown method → -32601 inside the batch
+  ])
+  assert.ok(Array.isArray(batch), 'a batch gets an array response')
+  assert.equal(batch.length, 2, 'notifications produce no entry in the batch response')
+  assert.equal(batch[0].id, 20)
+  assert.deepEqual(batch[0].result, {})
+  assert.equal(batch[1].id, 21)
+  assert.equal(batch[1].error.code, -32601)
+  const empty = handleMessage([])
+  assert.equal(empty.error.code, -32600, 'an empty batch is a single -32600 per spec')
+})
+
+test('tools/list no longer advertises the unsupported all flag for pickdone_list_tasks', () => {
+  const res = handleMessage({ jsonrpc: '2.0', id: 22, method: 'tools/list' })
+  const list = res.result.tools.find(t => t.name === 'pickdone_list_tasks')
+  assert.ok(!('all' in list.inputSchema.properties), 'the advertised schema must not carry an all key lib.listTodos ignores')
+  assert.ok(!list.description.includes('all:true'), 'the description must not advertise all:true either')
+})
+
+test('pickdone_list_tasks answers {tasks, truncated, hint} — truncation becomes meta, no phantom row (W80 F3)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pickdone-mcp-trunc-'))
+  try {
+    const [, , addA, addB, listRes] = await rpcSession(['--allow-writes'], { TODO_DB_DIR: dir, MCP_ALLOW_WRITES: '1' }, [
+      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } },
+      { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'pickdone_add_task', arguments: { content: 'trunc probe a #w80trunc' } } },
+      { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'pickdone_add_task', arguments: { content: 'trunc probe b #w80trunc' } } },
+      { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'pickdone_list_tasks', arguments: { keyword: 'w80trunc', limit: 1 } } }
+    ])
+    assert.ok(!addA.result.isError, 'fixture task A created')
+    const data = JSON.parse(listRes.result.content[0].text)
+    assert.deepEqual(Object.keys(data).sort(), ['hint', 'tasks', 'truncated'], 'the result is the structured {tasks, truncated, hint} envelope')
+    assert.equal(data.tasks.length, 1, 'the row cap held')
+    assert.equal(data.truncated, true, 'truncation is surfaced as machine-readable meta')
+    assert.ok(typeof data.hint === 'string' && data.hint.includes('truncated'), 'the hint text rides as meta, not as a task row')
+    assert.ok(data.tasks.every(t => t.taskId != null), 'no phantom sentinel task row (taskId null) is emitted')
+  } finally { try { fs.rmSync(dir, { recursive: true, force: true }) } catch {} }
+})

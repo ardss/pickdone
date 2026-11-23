@@ -6,13 +6,16 @@
  * Data access is DELEGATED to the existing CLI lib (pickdone/cli/lib.js) — the same SQLite
  * single source the CLI and the App use. Nothing here re-implements data access.
  *
- * Default posture is READ-ONLY: the four write-capable tools refuse to run unless BOTH
+ * Write posture: the three write-capable tools (add/complete/update task) refuse to run unless BOTH
  *   1. the server was started with writes enabled (`pickdone mcp --allow-writes` or
  *      MCP_ALLOW_WRITES=1), AND
  *   2. the CLI's own isolation gate passes (lib.assertIsolationForWrite — an explicit
- *      TODO_DB_DIR pointing at an isolated data dir; the real user DB is never touched
+ *      TODO_DB_DIR pointing at an isolated data dir; the real user DB is never written
  *      from an MCP session without that explicit override).
- * This mirrors the CLI's `--dry-run`/isolation contract at the server boundary.
+ *
+ * Read posture (honest statement, W80 F6): read tools are NOT isolated — they open the
+ * real user database unless the server process is started with TODO_DB_DIR set, exactly
+ * the same documented contract as the CLI's own read commands.
  *
  * Framing: newline-delimited JSON (one request per line, one response per line).
  * Launch (from Claude Desktop / Cursor / Windsurf / any MCP host):
@@ -28,6 +31,10 @@ const lib = require('./lib.js')
 
 const SERVER_INFO = { name: 'pickdone-mcp', version: '1.0.0' }
 const PROTOCOL_VERSION = '2024-11-05'
+// Versions this server can actually speak (W80 F4): an initialize request asking for an
+// unsupported version gets OUR latest supported version back (per the MCP spec — the client
+// then disconnects if it cannot work with it), not a blind echo of the requested string.
+const SUPPORTED_PROTOCOL_VERSIONS = ['2024-11-05']
 
 /* ---------------- tool registry ---------------- */
 
@@ -48,7 +55,17 @@ const listTasks = (args = {}) => {
     limit: Number.isFinite(Number(args.limit)) ? Number(args.limit) : undefined,
     quad
   })
-  return rows.map(t => ({ taskId: t.taskId, content: t.taskContent, date: t.todoTime || null, done: !!t.complete, category: t.categoryId ?? null, priority: t.priority ?? null }))
+  // W80 F3: lib.listTodos appends a truncation sentinel row ({taskId:null, truncated:true, hint
+  // in a non-enumerable taskContent}) when the row cap cut the result. Project it as result
+  // meta instead of a phantom task: machines see truncated:true + the hint, and no fake row
+  // with taskId null rides in the task list.
+  const sentinel = rows.find(r => r && r.truncated === true && r.taskId == null)
+  const tasks = rows.filter(r => r !== sentinel).map(t => ({ taskId: t.taskId, content: t.taskContent, date: t.todoTime || null, done: !!t.complete, category: t.categoryId ?? null, priority: t.priority ?? null }))
+  return {
+    tasks,
+    truncated: !!sentinel,
+    hint: sentinel ? sentinel.taskContent : null
+  }
 }
 
 const searchTasks = (args = {}) => {
@@ -116,12 +133,11 @@ const TOOLS = [
   },
   {
     name: 'pickdone_list_tasks',
-    description: 'List PickDone tasks. Defaults to today; range: today|tomorrow|week|next7d|overdue|future; use noDate:true for the inbox, all:true for everything, quad q1..q4 for quadrants.',
+    description: 'List PickDone tasks. Defaults to today; range: today|tomorrow|week|next7d|overdue|future; use noDate:true for the inbox, quad q1..q4 for quadrants. Result is {tasks, truncated, hint} — truncated:true means the row cap cut the list (raise limit).',
     inputSchema: {
       type: 'object',
       properties: {
         range: { type: 'string', enum: ['today', 'tomorrow', 'week', 'next7d', 'overdue', 'future'] },
-        all: { type: 'boolean', description: 'ignore the date window and list everything' },
         done: { type: 'boolean' },
         noDate: { type: 'boolean', description: 'inbox tasks without a date' },
         keyword: { type: 'string' },
@@ -223,8 +239,12 @@ function toolText (payload, isError = false) {
 function dispatch (msg) {
   const { id, method, params } = msg
   if (method === 'initialize') {
+    const requested = params && params.protocolVersion
+    // W80 F4: echo the requested version only when we support it; otherwise answer with the
+    // server's own supported version (MCP spec — the client decides whether to continue).
+    const agreed = requested && SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : PROTOCOL_VERSION
     return rpcResult(id, {
-      protocolVersion: (params && params.protocolVersion) || PROTOCOL_VERSION,
+      protocolVersion: agreed,
       capabilities: { tools: {} },
       serverInfo: SERVER_INFO
     })
@@ -266,8 +286,16 @@ function dispatch (msg) {
   return rpcError(id, -32601, `method not found: ${method}`)
 }
 
-/** Handle one parsed JSON-RPC message (exported for tests). */
+/** Handle one parsed JSON-RPC message or batch (exported for tests). */
 export function handleMessage (msg) {
+  // W80 F5: JSON-RPC 2.0 batch — the 2024-11-05 protocol we declare allows array bodies, but
+  // they used to be rejected wholesale as "not a JSON-RPC 2.0 message". Process element-wise
+  // and answer with an array of responses (notifications inside a batch produce no entry).
+  // Per spec, an empty batch is a single -32600 error.
+  if (Array.isArray(msg)) {
+    if (!msg.length) return rpcError(null, -32600, 'invalid request: empty batch')
+    return msg.map(entry => handleMessage(entry)).filter(res => res !== null)
+  }
   if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0') {
     return rpcError(null, -32600, 'invalid request: not a JSON-RPC 2.0 message')
   }
