@@ -10,6 +10,12 @@ import { SETTINGS_MANIFEST, SECRET_KEYS } from '../../../shared/settings-manifes
 export const SETTINGS_SCHEMA_V = 1
 
 export const DEFAULT_SETTINGS = {
+  // [W79-F4] dead-key removal (2026-11-23): showCompleteNoDate, isDefaultSubTaskFolded,
+  // showTodoCheckboxOrder, isCalendarBackgroundUserSelected and showHolidayMarkers were
+  // persisted/synced/sanitized but read by NOTHING in the renderer (consumer scan; the first
+  // four sat on the orphan backlog since the 2026-09-25 scan, showHolidayMarkers was already
+  // self-documented dead by the B5 control removal). Dropped from this table and the CLI
+  // manifest whitelist; load() strips them from stored blobs so synced/legacy copies shed them.
   foldedTodoList: ['today-done', 'day-done'], // folded group keys (completed groups folded by default, finalized by users 2026-08-30)
   isCompleteWithSubtasks: true,
   isTodoEditModalCloseAutoSave: true,
@@ -19,7 +25,6 @@ export const DEFAULT_SETTINGS = {
   enableHardwareAcceleration: true,
   maxRepeat: '2',
   showNoDate: true,
-  showCompleteNoDate: true,
   showComplete: true,
   developerMode: false, // developer mode: master gate for unfinished/structural experiments (today-x, habit, deps)
   showTodayXModule: false, // today experimental view (two-layer gate: developerMode && this)
@@ -36,27 +41,23 @@ export const DEFAULT_SETTINGS = {
   // Do not delete or rewrite existing episodes/sources when hiding the UI.
   workEpisode: { enabled: false },
   calendarBackground: 'list', // list|theme|system
-  isCalendarBackgroundUserSelected: false,
   enableSecurityLock: false,
   securityLockPassword: '',
   isShowSubTask: true,
   isCalendarDimUncompleted: true,
   isShowCalendarPrivacyMode: false,
   isShowCalendarCompleted: false, // maint-d7: read/written by CalendarView + ViewMoreMenu — was undeclared, so updateExternal/inbound sync silently stripped it (LAN sync / machine change = lost toggle)
-  isDefaultSubTaskFolded: false,
   calendarFontSize: 'medium', // small|medium|large
   weekStartDay: 'mon', // mon|sun
   newTodoDefaultSort: 'top', // top|bottom
   dailyTomatoTarget: 8, // daily tomato target (user-changeable; the product doesn't bake in a "normal amount" judgment)
   dailyLoadWarnThreshold: 10, // per-day planned-tomato load warning (0 = off); consumed by the Today capacity band and project-panel load badges
-  showHolidayMarkers: true,
   todoDescriptionDisplayLineNumber: 3,
   notificationTimeoutInterval: 300000,
   calendarCategory: 0,
   searchDateRange: '',
   searchComplete: '',
   searchCategory: '',
-  showTodoCheckboxOrder: true,
   newTodoCategoryId: 0,
   calendarFontColor: 'white', // white|black
   whiteNoiseAudio: '',

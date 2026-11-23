@@ -200,11 +200,10 @@ const ORPHAN_BACKLOG = {
   // orphan backlog found by the 2026-09-25 consumer scan — declared + synced but nothing in the
   // renderer reads them. Removal (or implementation) is a product decision; they are recorded
   // here so NO NEW orphan can sneak in silently.
-  showCompleteNoDate: 'orphan (2026-09-25 scan) — no renderer read point; backlog',
+  // [W79-F4] showCompleteNoDate / isCalendarBackgroundUserSelected / isDefaultSubTaskFolded /
+  // showTodoCheckboxOrder were REMOVED from DEFAULT_SETTINGS and the CLI manifest (settings-schema
+  // header note); their backlog entries went with them.
   calendarBackground: 'orphan (2026-09-25 scan) — no renderer read point; backlog',
-  isCalendarBackgroundUserSelected: 'orphan (2026-09-25 scan) — no renderer read point; backlog',
-  isDefaultSubTaskFolded: 'orphan (2026-09-25 scan) — no renderer read point; backlog',
-  showTodoCheckboxOrder: 'orphan (2026-09-25 scan) — no renderer read point; backlog',
   calendarFontColor: 'orphan (2026-09-25 scan) — no renderer read point; backlog'
 }
 

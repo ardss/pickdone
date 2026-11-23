@@ -18,7 +18,7 @@
 export const SECRET_KEYS = ['securityLockPassword', 'securityLockQuestion']
 
 export const SETTINGS_MANIFEST = {
-  boolean: ['autoDownloadUpdates', 'enableTomatoFloating', 'weatherEnabled', 'taskFlyAnimation', 'closeActionMinimize', 'isCompleteWithSubtasks', 'isTodoEditModalCloseAutoSave', 'isCompleteCheckboxColorFollow', 'runWhenComputerStart', 'hideMainWindowOnStartup', 'enableHardwareAcceleration', 'showNoDate', 'showCompleteNoDate', 'showComplete', 'developerMode', 'showTodayXModule', 'showHabitModule', 'showProjectsModule', 'showDepsModule', 'isShowSubTask', 'isCalendarDimUncompleted', 'isShowCalendarPrivacyMode', 'isDefaultSubTaskFolded', 'showHolidayMarkers', 'showTodoCheckboxOrder', 'enableSecurityLock', 'autoBackupEnabled', 'isCalendarBackgroundUserSelected', 'isShowCalendarCompleted', 'sidebarCollapsed', 'catFold', 'showTagPanel'],
+  boolean: ['autoDownloadUpdates', 'enableTomatoFloating', 'weatherEnabled', 'taskFlyAnimation', 'closeActionMinimize', 'isCompleteWithSubtasks', 'isTodoEditModalCloseAutoSave', 'isCompleteCheckboxColorFollow', 'runWhenComputerStart', 'hideMainWindowOnStartup', 'enableHardwareAcceleration', 'showNoDate', 'showComplete', 'developerMode', 'showTodayXModule', 'showHabitModule', 'showProjectsModule', 'showDepsModule', 'isShowSubTask', 'isCalendarDimUncompleted', 'isShowCalendarPrivacyMode', 'enableSecurityLock', 'autoBackupEnabled', 'isShowCalendarCompleted', 'sidebarCollapsed', 'catFold', 'showTagPanel'],
   number: ['dailyTomatoTarget', 'dailyLoadWarnThreshold', 'recycleBinAutoDeleteDays', 'notificationTimeoutInterval', 'todoDescriptionDisplayLineNumber', 'autoBackupIntervalMin', 'autoBackupKeep', 'whiteNoiseVolume', 'tomatoTime', 'restTime',
     // Category-id settings are NUMBERS on the App side (renderer store/settings.js DEFAULT_SETTINGS: newTodoCategoryId: 0,
     // todoBoxCategoryId: -1) and the render path filters with strict equality (store/todo.js todoBoxCategoryId !== -1,
@@ -87,14 +87,13 @@ export const SETTINGS_MANIFEST = {
     autoDownloadUpdates: true, enableTomatoFloating: true, weatherEnabled: false, taskFlyAnimation: true,
     closeActionMinimize: true, isCompleteWithSubtasks: true, isTodoEditModalCloseAutoSave: true,
     isCompleteCheckboxColorFollow: true, runWhenComputerStart: false, hideMainWindowOnStartup: false,
-    enableHardwareAcceleration: true, showNoDate: true, showCompleteNoDate: true, showComplete: true,
+    enableHardwareAcceleration: true, showNoDate: true, showComplete: true,
     // showProjectsModule mirrors renderer DEFAULT_SETTINGS (pd20 lane B 2026-11-07 graduation):
     // the CLI's settingsEffective reports the App-run default, so a stale false here would
     // contradict the visible Project entry on a fresh install.
     developerMode: false, showTodayXModule: false, showHabitModule: false, showProjectsModule: true,
     showDepsModule: false, isShowSubTask: true, isCalendarDimUncompleted: true, isShowCalendarPrivacyMode: false,
-    isDefaultSubTaskFolded: false, showHolidayMarkers: true, showTodoCheckboxOrder: true,
-    enableSecurityLock: false, autoBackupEnabled: true, isCalendarBackgroundUserSelected: false,
+    enableSecurityLock: false, autoBackupEnabled: true,
     isShowCalendarCompleted: false, sidebarCollapsed: false, catFold: false, showTagPanel: true,
     // number
     dailyTomatoTarget: 8, dailyLoadWarnThreshold: 10, recycleBinAutoDeleteDays: 30,

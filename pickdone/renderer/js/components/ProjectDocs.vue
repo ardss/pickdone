@@ -146,7 +146,14 @@ export default {
         // into the ORIGINAL project's meta list regardless of what the view currently shows:
         // re-read that project's docs array, splice the doc back at its old position, write it
         // back directly (NOT via persist(), which is bound to the now-current project).
+        // [W79-F5] the project itself can be DELETED inside the same 5s window: re-check the
+        // category still exists in the category store before any put, otherwise the undo would
+        // resurrect a doc under the deleted project's orphaned meta key. Gone = skip with the
+        // same best-effort silence as a failed restore (the doc stays deleted).
+        const catExists = () => !!(((this.$store && this.$store.state.category && this.$store.state.category.list) || []))
+          .some(c => c && String(c.categoryId) === String(catId) && !c.delete)
         if (this.catId !== catId || this._docsCatId !== catId) {
+          if (!catExists()) return
           try {
             const raw = await window.todoAPI.dbCall('getMeta', keyOf(catId))
             const arr = JSON.parse(raw || '[]')
@@ -157,6 +164,7 @@ export default {
           } catch (e) { /* best-effort restore; the doc stays deleted as before */ }
           return
         }
+        if (!catExists()) return
         this.docs.splice(Math.min(idx, this.docs.length), 0, doc)
         this.activeId = doc.id
         this.persist()

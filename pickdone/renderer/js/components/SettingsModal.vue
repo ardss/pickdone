@@ -426,11 +426,18 @@ export default {
       // Shortcut dirty-state lives in the child tab (always mounted via v-show, so the ref is stable after mount)
       const sc = this.$refs.shortcutsTab
       if (sc && sc.isDirty()) {
+        // [W79-F3] re-entry latch: the mask click, the document click listener, Esc and the
+        // close-x all funnel into close(), and each re-entry while the $confirm dialog is open
+        // stacked ANOTHER identical dialog on top. One dialog only: latch before $confirm, clear
+        // in both outcomes (resolve = discard+close, reject = user backed out, door reopens).
+        if (this._discardConfirmOpen) return
+        this._discardConfirmOpen = true
         this.$confirm(this.$t('statsE.SettingsModal.scDiscardConfirm'), this.$t('statsH.SettingsModal.tabShortcuts'), { type: 'warning' })
           .then(() => {
+            this._discardConfirmOpen = false
             sc.discard()
             this.$store.commit('ui/toggleSettings', false)
-          }).catch(() => {})
+          }).catch(() => { this._discardConfirmOpen = false })
         return
       }
       this.$store.commit('ui/toggleSettings', false)

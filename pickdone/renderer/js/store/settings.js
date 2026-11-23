@@ -52,6 +52,9 @@ function load () {
   if (merged.shortcutKeySettings === DEFAULT_SETTINGS.shortcutKeySettings) merged.shortcutKeySettings = { ...DEFAULT_SHORTCUTS }
   // Strip volatile keys already migrated to runtimeState (leftovers in old localStorage)
   delete merged.autoBackupLastAt; delete merged.tomatoRecordAddCount; delete merged.tomatoRecordAddDate
+  // [W79-F4] shed the removed dead keys (see settings-schema.js DEFAULT_SETTINGS header note):
+  // they are no longer declared/synced, so legacy LS/DB blobs must not keep carrying them.
+  for (const dead of ['showCompleteNoDate', 'isDefaultSubTaskFolded', 'showTodoCheckboxOrder', 'isCalendarBackgroundUserSelected', 'showHolidayMarkers']) delete merged[dead]
   coerceNumericSettings(merged)
   // maint-d7: legacy tomatoTimeDefault/restTimeDefault carried the real user values while the live
   // keys tomatoTime/restTime were undeclared (stripped by inbound-sync sanitization). Migrate the
@@ -87,8 +90,12 @@ let mirrorTimer = null
 const MIRROR_AT_KEY = 'settingsMirrorAt'
 /** Live module state reference for the quit-flush hook (persist is only ever called with this module's state) */
 let liveState = null
-/** Synchronous LS write (shared by the debounce timer and the quit flush) */
-function writeLsBlob (state) {
+/** Synchronous LS write (shared by the debounce timer and the quit flush). Exported so
+ *  degraded-host callers (and tests) can observe the outcome. [W79-F6] returns
+ *  safeSet's outcome: a storage-blocked context (quota / privacy mode) used to report success
+ *  while the blob never landed — safeSet already console.warns, this just propagates the
+ *  failure so callers can tell. */
+export function writeLsBlob (state) {
   // W48 F1: restamp AT LS write time. persist() stamps at apply time, but the whole-package
   // write lands 150ms later via the debounce — an apply-time stamp written late made a STALE
   // blob's write order disagree with its stamp, and the peer's `next._lsAt < cur._lsAt` guard
@@ -96,8 +103,9 @@ function writeLsBlob (state) {
   // mirror). The blob's stamp must reflect actual write order; the apply-time stamp in persist()
   // stays so the storage-event guard still sees the freshest local activity before the flush.
   state._lsAt = Date.now()
-  safeSet(LS_KEY, JSON.stringify({ ...state, schemaV: SETTINGS_SCHEMA_V }))
+  const ok = safeSet(LS_KEY, JSON.stringify({ ...state, schemaV: SETTINGS_SCHEMA_V }))
   try { localStorage.setItem(MIRROR_AT_KEY, String(Date.now())) } catch (e) { /* empty */ }
+  return ok
 }
 function mirrorBlob (state) {
   return { ...state, _savedAt: Date.now(), schemaV: SETTINGS_SCHEMA_V }

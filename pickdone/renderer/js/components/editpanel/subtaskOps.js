@@ -52,13 +52,25 @@ export function subIndexByKey (vm, sub) {
 }
 
 export function delSubWithUndo (vm, sub, removeWithUndo) {
+  // [W79-F1] capture the OWNER task at delete time: the undo closure fires up to 5s later and
+  // subIndexByKey re-derives the anchor against whatever list the panel currently holds. If the
+  // panel hydrated another task in the window, an unguarded undo spliced task A's subtask into
+  // task B's list (key miss -> appended at the end) and queueSave persisted it onto B's row.
+  // Same cross-task corruption class the attachments module fixed with its ownerTaskId guard
+  // (edit-panel/attachments.js removeFileWithUndo).
+  const ownerTaskId = vm.e && vm.e.taskId
+  const sameTask = () => !!(vm.e && vm.e.taskId) && vm.e.taskId === ownerTaskId
   removeWithUndo(vm,
     () => {
+      if (!sameTask()) return // task switched mid-window: the removal already lives on the owner's row
       const at = subIndexByKey(vm, sub)
       vm.subList.splice(at < 0 ? vm.subList.length : at, 1)
       vm.markDirty('subtasks'); vm.queueSave({})
     },
     () => {
+      // [W79-F1] task switched mid-window: do NOT splice the old task's subtask into the new
+      // task's list — abandon the undo and tell the user why (same message as attachments).
+      if (!sameTask()) { vm.$message.warning(vm.$t('statsJ.EditPanel.undoStaleTaskMsg')); return }
       const at = subIndexByKey(vm, sub)
       vm.subList.splice(at < 0 ? vm.subList.length : at, 0, sub)
       vm.markDirty('subtasks'); vm.queueSave({})
