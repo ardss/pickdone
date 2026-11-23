@@ -19,6 +19,7 @@
 - 休息阶段放弃前先认领相位，浮动窗 tick 并发不再把已取消的休息二次结算并重复播报；空闲态放弃提前返回，不再为这个窗口从未见过的相位发 clear/idle 公告。过期专注作废改为对照相位自己的计划时长戳，专注中途调小番茄时长不再吞掉一次真实完成的专注。
 - 启动顺序：设置先于分类 init 合并 LS 墓碑加载，刚同步完的机器上「永不清理」的保留设置被尊重，而不是被 30 天默认值抢先定格。习惯模块见过未来 schema 的 blob 后持久化响亮拒绝，堵住降级淹没：一次编辑就抹掉未来版本数据的洞。
 - 卫生：删除两个语言分片里恒为空的 `previewSuffix` 死槽位及 RepeatModal 的死插值；删掉 boot-contract 里恒真断言；修正陈旧测试头注释（dw2-taskmenu、misc-ipc）；孤儿 `.tmp-*` 目录纳入 env-clean 家族清单清扫（ESM/CJS 两份同步维护）。
+- W80 维护波：CLI work 隔离门现在能拦住 `work <id> add-*` 写操作（此前子命令解析错位一个位置参数，finding/decision 记录绕过了隔离库门禁——P0）；恢复的任务保留交接字段（`handoffTo/From/Note/AckedAt` 曾在某条写入分支被丢弃），restore 重打 `pd.project.v2`/`pd.taskProject.v2` meta 家族（备份/恢复此前会静默丢掉它们——HIGH）；清除任务时连带删除项目成员键，恢复指向已删项目的任务会丢弃过期成员键而不是复活幽灵成员；MCP server 不再广播已删工具，分页返回诚实的截断元信息，batch 数组逐元素校验，协议版本协商补齐；FilterView/SearchView 排序与搜索窗口全应用对齐（NaN 安全比较器、缺 taskSort 沉底、年窗口边界基于 `dayStart`）；带引号的 CSV 单元格导入后保留引号。
 
 ## [0.4.0-beta.41] - 2026-11-20
 
