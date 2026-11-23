@@ -37,7 +37,12 @@ export function matchText (target, query, opt = {}) {
     if (pyQuery && pyTarget.includes(pyQuery)) return true
   }
   if (enableFuzzy && q.length >= 2) {
-    if (similarity(g.slice(0, Math.max(q.length * 2, 6)), q) >= fuzzyThreshold) return true
+    // W80-F2 P3: window floor raised 6 -> 24 so tokens up to 24 chars are fully covered and a
+    // typo past the old ~prefix window can still match; threshold stays 0.6. Note the window
+    // never exceeds the token itself (slice clamps), and the 0.6 threshold still requires the
+    // query length to be comparable to the window (Levenshtein on unequal lengths is >= the gap),
+    // so short queries against long tokens keep failing by design.
+    if (similarity(g.slice(0, Math.min(g.length, Math.max(q.length * 2, 24))), q) >= fuzzyThreshold) return true
   }
   return false
 }
@@ -80,7 +85,14 @@ export function matchTodo (todo, query, opt) {
  *  and this function is designed to feed v-html — a planted bug; passthrough removed 2026-09-02)
  *  D6 (2026-09-21): multi-term queries (whitespace-split, same split as matchTodo) highlight EACH
  *  term — the old whole-query regex could only match the raw "milk bread" string, so nothing was
- *  ever highlighted on a two-term search. Single-term behavior is unchanged. */
+ *  ever highlighted on a two-term search. Single-term behavior is unchanged.
+ *  W80-F2 P2 (documented limit): matchText can match via NFKC normalization, pinyin, or fuzzy
+ *  similarity, none of which correspond to a literal occurrence of the query in the text. This
+ *  function highlights ONLY literal (escaped) occurrences. A row matched via pinyin/fuzzy may
+ *  therefore show NO highlight — that is honest, not a bug: we do not fabricate spans around
+ *  text that does not contain the query. An offset-mapped NFKC path was considered and rejected:
+ *  NFKC can change character counts AND escapeHtml shifts offsets (the string is escaped before
+ *  matching, feeding v-html), so index mapping is neither cheap nor safe here. */
 export function highlightHTML (text, query, cls = 'search-highlight') {
   const s = escapeHtml(String(text == null ? '' : text))
   const terms = splitQueryTerms(query) // [W73 F1] same tokenizer as matchTodo (strips wrapping quotes)

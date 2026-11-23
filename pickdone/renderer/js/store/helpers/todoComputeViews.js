@@ -136,10 +136,16 @@ export function buildViews (todoState, settings) {
     return Math.round((dsNum - today) / DAY_MS) === -1
   })
 
+  // W80-F2 P1: these two groups admit rows via loop 2's `!t.dayStart || t.dayStart <= today`
+  // (dayStart may be undefined/NaN/0 — the documented no-date admission path above), so the raw
+  // `a.dayStart - b.dayStart` subtraction returned NaN for those rows (implementation-defined
+  // order, reshuffling on every recompute — the exact bug class the P3 caliber at the top of this
+  // file documents). Same dsNum normalization as the bucketing loop keeps the comparator total.
+  const dsOf = t => (typeof t.dayStart === 'number' && Number.isFinite(t.dayStart)) ? t.dayStart : 0
   return {
     recent: {
-      expiredCompleted: recentExpiredCompleted.sort((a, b) => a.dayStart - b.dayStart),
-      expiredUncompleted: recentExpiredUncompleted.sort((a, b) => a.dayStart - b.dayStart),
+      expiredCompleted: recentExpiredCompleted.sort((a, b) => dsOf(a) - dsOf(b)),
+      expiredUncompleted: recentExpiredUncompleted.sort((a, b) => dsOf(a) - dsOf(b)),
       today: applySort(todayList),
       tomorrow: tomorrowList,
       dayAfterTomorrow: after2List,

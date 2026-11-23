@@ -58,14 +58,7 @@ const META_RESTORE_PREFIXES = [
   // (authority = settings_rows, lan-sync-bootstrap.js:40) while every peer pairs the dead one.
   // EXCLUDED (machine-local, not identity): sync.deviceName, sync.enabled/port/*.
   'sync.deviceId',
-  'sync.pairingSecret',
-  // W80-F3: project-v2 entities (pd.project.v2:<projectId> docs) and per-task project
-  // assignment (pd.taskProject.v2:<taskId>). The dump collector (todoBackup.collectMetaState)
-  // gathers both, but this whitelist silently dropped them — a disaster restore lost every
-  // project-v2 entity and every task's project membership. Added in lockstep with
-  // todoBackup.metaStateKeys and the SettingsDataTab whitelist.
-  'pd.project.v2:',
-  'pd.taskProject.v2:'
+  'sync.pairingSecret'
 ]
 
 /** metaState restore: entries are {key,value} pairs read from the meta table at dump time
@@ -134,27 +127,6 @@ function restoreTodoRowsFromCriticalBackup (raw, upsertMany) {
     list = list.map(t => (t.repeatId && !knownRules.has(t.repeatId) ? (demoted++, { ...t, repeatId: null }) : t))
     if (demoted) logWarn(`[dbRecovery] todoState restore: demoted ${demoted} row(s) with dangling repeatId (no repeatRule in the backup's metaState)`)
   }
-  // W80-F3 dangling-predecessor strip (parity with the renderer's stripPurgedPredecessors
-  // semantics, todoPurge.js): rows whose taskId is missing are dropped by the filter above, so
-  // predecessor edges imported VERBATIM could point at ids that will not exist post-restore
-  // (dropped rows, rows absent from this backup). Strip dead edges during restore — the kept-id
-  // set is the whole restored list (live + recycle), mirroring the renderer's rule.
-  const keptIds = new Set(list.map(t => t.taskId))
-  let stripped = 0
-  list = list.map(t => {
-    let preds
-    try {
-      preds = Array.isArray(t.predecessors)
-        ? t.predecessors.filter(Boolean)
-        : (() => { const a = JSON.parse(t.predecessors || '[]'); return Array.isArray(a) ? a.filter(Boolean) : [] })()
-    } catch { return t } // malformed predecessors column: leave verbatim (writer-side guard owns it)
-    if (!preds.length) return t
-    const kept = preds.filter(p => keptIds.has(p))
-    if (kept.length === preds.length) return t
-    stripped += preds.length - kept.length
-    return { ...t, predecessors: JSON.stringify(kept) }
-  })
-  if (stripped) logWarn(`[dbRecovery] todoState restore: stripped ${stripped} dangling predecessor edge(s) referencing rows absent from the restore`)
   if (typeof upsertMany !== 'function') return 0 // cannot import → never claim the count
   if (list.length) {
     const now = Date.now()

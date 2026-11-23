@@ -111,7 +111,13 @@ export default {
         // F2-P3: createTime ASC tiebreaker per sortMode.js's custom spec — import-path ties
         // (sort=0) used to fall back to Array.sort's unstable input order and diverged from the Today page.
         // B8 (2026-09-24): display order is taskSort DESCENDING (sortMode.js custom mode) — the old ascending readout put pinned tasks at the bottom
-        .sort((a, b) => ((b.taskSort || 0) - (a.taskSort || 0)) || ((a.createTime || 0) - (b.createTime || 0)))
+        // W80-F2 P2: taskSort fallback aligned with sortMode.js's custom-mode numOr(-Infinity) —
+        // `(b.taskSort || 0)` sorted rows without a manual order to the MIDDLE (and conflated a
+        // legit 0 with missing); the spec puts missing taskSort at the BOTTOM in descending order.
+        .sort((a, b) => {
+          const numOr = (v, fb) => (typeof v === 'number' && Number.isFinite(v)) ? v : fb
+          return (numOr(b.taskSort, -Infinity) - numOr(a.taskSort, -Infinity)) || (numOr(a.createTime, 0) - numOr(b.createTime, 0))
+        })
     },
     selectedId () { return this.$store.state.ui.rightSidebarTodoEdit.taskId }
   },

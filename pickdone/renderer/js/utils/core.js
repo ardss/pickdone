@@ -4,6 +4,7 @@
  */
 import i18n, { lookupMessage, getLocale } from '../i18n/index.js'
 import { crossDayMovePatch } from './crossDayMove.js'
+import { dayStart } from './todayBounds.js' // W80-F2: day-midnight single source (no new inline startOf('day') sites — counted ratchet)
 // UMD globals (index.html script tags): read once at top level (node tests inject window first via setup.mjs, then import);
 // when missing, the error is deferred to first call — no longer blowing up the import chain (audit S4)
 function g (k) {
@@ -209,8 +210,14 @@ export function dateBadgeColor (todo, store) {
   // today green / overdue red / future gray-blue; grayed out when complete
   if (todo.complete) return 'var(--text-4)'
   const t = store?.state?.todo?.todayTimestamp || Date.now()
-  const diff = dayjs(todo.todoTime).startOf('day').diff(dayjs(t).startOf('day'), 'day')
-  if (!todo.todoTime) return 'var(--text-3)'
+  // W80-F2 P3: the badge must follow the grouping key (dayStart), not the raw todoTime — all
+  // grouping buckets use dayStart, so a row with drifted todoTime but dayStart today used to
+  // render a false overdue (red) badge while sitting in a today group. Falls back to the
+  // day-start of todoTime when dayStart is absent (undated = BOTH absent). Day bounds route
+  // through todayBounds.dayStart (the day-caliber single source).
+  const base = todo.dayStart || (todo.todoTime ? dayStart(todo.todoTime) : 0)
+  if (!base) return 'var(--text-3)'
+  const diff = Math.round((dayStart(base) - dayStart(t)) / 86400000)
   if (diff < 0) return '#ce3a31'
   if (diff === 0) return '#457f0e'
   return 'var(--text-3)'

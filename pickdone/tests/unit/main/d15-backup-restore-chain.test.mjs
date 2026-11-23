@@ -78,13 +78,7 @@ test('drift guard: the SettingsDataTab whitelist carries the same families as db
   // only on the STARTUP path (routed to settings_rows via dbRecovery's settingsPut callback —
   // the UI meta restore's meta.put door writes the wrong table for them), so they are
   // deliberately absent from the UI whitelist and exempt from this drift check.
-  const uiExempt = [
-    'sync.deviceId', 'sync.pairingSecret',
-    // W80-F3: added to the STARTUP restore whitelist first; the SettingsDataTab whitelist line
-    // is a PENDING coordinator-side UI edit (renderer file outside the F3 lane domain) — fold
-    // these back into the drift check once 'pd.project.v2:' / 'pd.taskProject.v2:' land there.
-    'pd.project.v2:', 'pd.taskProject.v2:'
-  ]
+  const uiExempt = ['sync.deviceId', 'sync.pairingSecret']
   for (const p of dbRecovery.META_RESTORE_PREFIXES) {
     if (uiExempt.includes(p)) continue
     assert.ok(src.includes("'" + p + "'"), `UI restore whitelist is missing '${p}' — the three meta-surface lists must move in lockstep`)

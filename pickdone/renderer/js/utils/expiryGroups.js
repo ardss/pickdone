@@ -23,11 +23,16 @@ import { calTitle } from './buckets.js'
 export function buildExpiryGroups ({ list, settings, today, t, keys, extraGroups }) {
   const R1 = rangeDays(settings.expiredCompletedTodoRange, 7)
   const R2 = rangeDays(settings.expiredUncompletedTodoRange, 30)
-  const bucket = f => list.filter(f).sort((a, b) => b.taskSort - a.taskSort || b.createTime - a.createTime)
+  // W80-F2 P1: CLI/legacy rows can carry non-numeric taskSort/createTime/dayStart; the raw
+  // subtraction comparators returned NaN (implementation-defined order in every group).
+  // numOr mirrors utils/sortMode.js: taskSort missing -> -Infinity (bottom in desc order,
+  // same custom-mode fallback as sortMode.js:24), timestamps missing -> 0.
+  const numOr = (v, fb) => (typeof v === 'number' && Number.isFinite(v)) ? v : fb
+  const bucket = f => list.filter(f).sort((a, b) => (numOr(b.taskSort, -Infinity) - numOr(a.taskSort, -Infinity)) || (numOr(b.createTime, 0) - numOr(a.createTime, 0)))
   const g = []
   const expDone = bucket(x => x.complete && x.dayStart && x.dayStart < today && x.dayStart >= dayShift(today, -R1))
   if (expDone.length) g.push({ key: 'catExpDone', title: t(keys.expDone, { r: rangeLabel(settings.expiredCompletedTodoRange, t) }), todos: expDone, showDate: true, hasSettings: true })
-  const expUndo = bucket(x => !x.complete && x.dayStart && x.dayStart < today && x.dayStart >= dayShift(today, -R2)).sort((a, b) => a.dayStart - b.dayStart)
+  const expUndo = bucket(x => !x.complete && x.dayStart && x.dayStart < today && x.dayStart >= dayShift(today, -R2)).sort((a, b) => numOr(a.dayStart, 0) - numOr(b.dayStart, 0))
   if (expUndo.length) g.push({ key: 'catExpUndo', title: t(keys.expUndo, { r: rangeLabel(settings.expiredUncompletedTodoRange, t) }), todos: expUndo, showDate: true, color: 'color2', hasSettings: true, hasRecomplete: true })
   const td = bucket(x => !x.complete && x.dayStart === today)
   if (td.length) g.push({ key: 'catToday', title: calTitle(today), todos: td, color: 'color3' })

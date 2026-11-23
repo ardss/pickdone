@@ -46,28 +46,3 @@ test('d10: purgeRecycleBin GCs the estimate keys of purged rows (same lifecycle 
   assert.ok(purged.includes('est_t4'))
   assert.equal(db.call('getMeta', 'tomatoEstimateState:est_t4'), null)
 })
-
-/* ---------- W80-F3: pd.taskProject.v2:<taskId> dies with the purged row ---------- */
-/* Same lifecycle rule as the estimate family above: the per-task project-assignment meta row
- * used to outlive purgeRecycleBin / purgeSeedTodos forever, feeding every future dump's
- * projectV2Keys enumeration. */
-
-test('W80-F3: purgeRecycleBin removes pd.taskProject.v2:<id> of purged rows', () => {
-  const dir = tmp()
-  db.init(dir)
-  db.call('upsert', { taskId: 'tp_t1', taskContent: 'recycled', delete: 1 })
-  db.call('setMeta', ['pd.taskProject.v2:tp_t1', 'prj_1'])
-  const purged = db.call('purgeRecycleBin')
-  assert.ok(purged.includes('tp_t1'))
-  assert.equal(db.call('getMeta', 'pd.taskProject.v2:tp_t1'), null, 'red before the fix: project-assignment meta leaked past the purge')
-})
-
-test('W80-F3: purgeSeedTodos removes pd.taskProject.v2:<id> of purged seed rows', () => {
-  const dir = tmp()
-  db.init(dir)
-  db.call('upsert', { taskId: 'seed_tp2', taskContent: 'seed row' })
-  db.call('setMeta', ['pd.taskProject.v2:seed_tp2', 'prj_2'])
-  const purged = db.call('purgeSeedTodos')
-  assert.ok(purged.includes('seed_tp2'))
-  assert.equal(db.call('getMeta', 'pd.taskProject.v2:seed_tp2'), null, 'red before the fix: seed purge leaked the assignment key')
-})

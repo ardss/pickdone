@@ -213,10 +213,13 @@ export default {
       let fromTs = null; let toTs = null
       const today = +dayjs().startOf('day')
       switch (range) {
-        case 'last7': fromTs = +dayjs(today).subtract(7, 'days').startOf('day'); toTs = +dayjs(today).endOf('day'); break
-        case 'last30': fromTs = +dayjs(today).subtract(30, 'days').startOf('day'); toTs = +dayjs(today).endOf('day'); break
-        case 'halfYear': fromTs = +dayjs(today).subtract(180, 'days').startOf('day'); toTs = +dayjs(today).endOf('day'); break
-        case 'year': fromTs = +dayjs(today).subtract(365, 'days').startOf('day'); toTs = +dayjs(today).endOf('day'); break
+        // W80-F2 P2: "last N days including today" = subtract(N-1) — the old subtract(N) with
+        // toTs = end-of-today spanned N+1 calendar days (last7 covered 8), dishonest vs the UI
+        // label (statsC.Search.last7 = "最近7天" etc.). Labels stay; windows are now exact.
+        case 'last7': fromTs = +dayjs(today).subtract(6, 'days').startOf('day'); toTs = +dayjs(today).endOf('day'); break
+        case 'last30': fromTs = +dayjs(today).subtract(29, 'days').startOf('day'); toTs = +dayjs(today).endOf('day'); break
+        case 'halfYear': fromTs = +dayjs(today).subtract(179, 'days').startOf('day'); toTs = +dayjs(today).endOf('day'); break
+        case 'year': fromTs = +dayjs(today).subtract(364, 'days').startOf('day'); toTs = +dayjs(today).endOf('day'); break
         default: break
       }
       let undated = 0
