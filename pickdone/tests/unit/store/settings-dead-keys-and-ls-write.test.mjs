@@ -15,6 +15,11 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
+/* settings.js touches localStorage at module load — stub before any dynamic import */
+globalThis.localStorage = globalThis.localStorage || {
+  getItem: () => null, setItem: () => {}, removeItem: () => {}
+}
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const read = p => readFileSync(path.join(ROOT, p), 'utf8')
 

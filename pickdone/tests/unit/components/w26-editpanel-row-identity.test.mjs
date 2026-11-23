@@ -55,6 +55,10 @@ function makePanelHost (subs) {
   const removeWithUndo = (self, doRemove, undo) => { undoCalls.push(undo); doRemove() }
   const host = {
     subList: subs,
+    // W79-F1: delSubWithUndo captures vm.e.taskId as the undo owner — a single-task harness
+    // (this suite's scope) always stays on the same task, so the guard must see a stable `e`.
+    e: { taskId: 7 },
+    $message: { warning: () => {} },
     $t: k => k,
     $announce: null,
     markDirty () {},
