@@ -222,12 +222,19 @@ module.exports = ({ open, commit, audit, CliError, dayjs, core, resolveTask, liv
       // the raw timestamp made reminders fire on the template's original date). estimate stays 0 and
       // carries NO meta write-back — historical D5-parity known gap, preserved as-is.
       const tplRem = t.reminderTime > 0 ? +dayjs(ts).hour(dayjs(t.reminderTime).hour()).minute(dayjs(t.reminderTime).minute()).second(0).millisecond(0) : 0
-      commit('todo', 'put', buildRenewalInstance(t, { todoTime: ts, reminderTime: 0 }, {
+      // W81 F2 (2026-11-24): the minted instance's taskSort is written BACK into the shared
+      // allRows snapshot. Without this, multiple instances landing on the SAME day in one
+      // batch all computed their sort from a stale snapshot and received an identical
+      // taskSort — violating the min-512 descending-chain contract (and colliding on any
+      // unique-sort constraint). Each iteration now sees its predecessors.
+      const inst = buildRenewalInstance(t, { todoTime: ts, reminderTime: 0 }, {
         todoTime: ts,
         reminderTime: tplRem,
         extra: { repeatId: rid },
         allRows
-      }))
+      })
+      commit('todo', 'put', inst)
+      allRows.push({ dayStart: dayStartOf(ts), taskSort: inst.taskSort })
       made++
     }
     audit.record({ action: 'repeat.on', targets: [t], changes: [{ after: { rid, rule, made } }], note: 'repeat set, ' + made + ' future instance(s) generated' })

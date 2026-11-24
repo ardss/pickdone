@@ -8,10 +8,17 @@ const { localDayKey } = require('../src/main/fix-util.js') // P3-8: single sourc
 module.exports = ({ commit, open, readTomatoState, writeTomatoCmd }) => {
 /** [F2 2026-10-17] Is a RUNNING focus currently bound to this taskId (durable session row first, last command receipt as fallback)? Only a FRESH receipt counts — cliTomatoState is a single slot that survives App death, so without the freshness bound a long-gone session would still trigger the detach write. 15s mirrors the renderer's receipt write cadence with generous slack. */
 function focusBoundTo (taskId) {
+  // W81 F2 (2026-11-24): W55 F2 migrated the durable session row to 'sync.tomatoRunningSession'
+  // (src/main/tomato-session.js SESSION_KEY) and DELETES the legacy key after migration — reading
+  // only the old key left this probe permanently empty on migrated machines, so the detach write
+  // never fired (completion record booked to a recycle-bin task). Read the new key first; fall
+  // back to the legacy key for one version's worth of pre-migration DBs.
   try {
-    const sess = JSON.parse(open().call('getMeta', 'tomatoRunningSession') || 'null')
+    let sess = null
+    try { sess = JSON.parse(open().call('getMeta', 'sync.tomatoRunningSession') || 'null') } catch { /* corrupt new-key row: try legacy */ }
+    if (!sess) { try { sess = JSON.parse(open().call('getMeta', 'tomatoRunningSession') || 'null') } catch { /* corrupt legacy row */ } }
     if (sess && sess.status === 'startTomatoTime' && sess.attachTaskId === taskId) return 'session'
-  } catch { /* absent/corrupt row: fall through to the receipt */ }
+  } catch { /* absent/corrupt rows: fall through to the receipt */ }
   try {
     const st = readTomatoState()
     if (st && st.status === 'startTomatoTime' && st.attach && st.attach.taskId === taskId &&
