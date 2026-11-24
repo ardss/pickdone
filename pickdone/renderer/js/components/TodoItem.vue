@@ -156,6 +156,11 @@ let dragActive = false
 // ignored there) — suppresses the drop-time duplicate of the sortIgnored toast in _writeSort;
 // reset in onDragEnd, which always fires after a drag (drop included)
 let dragSortBlocked = false
+// [W82-F1 P2] same-day reorder comparator normalizer (same shape as expiryGroups.js): CLI/legacy
+// rows can carry non-numeric taskSort; raw subtraction returned NaN and made Array.sort's order
+// implementation-defined, so the dirty order was batch-written back by _writeSort. Missing
+// taskSort -> -Infinity (bottom in desc order, same custom-mode fallback as sortMode.js).
+const numOrTaskSort = v => (typeof v === 'number' && Number.isFinite(v)) ? v : -Infinity
 // [QA r1-P1] Escape-key evidence for the dropEffect==='none' outside release. That value is
 // ambiguous BY NATURE: an Esc cancel and a real release onto an OLE target that refuses
 // text/move (mspaint & friends) both report 'none' at dragend — nothing inside the event
@@ -393,6 +398,11 @@ export default {
       // Cross-day drag = reschedule the task to the target day (e.g. yesterday's unfinished task -> drag into the today group)
       if ((dragged.dayStart || 0) !== (target.dayStart || 0)) {
         const newDay = target.dayStart || +dayjs().startOf('day')
+        // [W82-F1 P3] dropping a dated row onto a NO-DATE row: newDay falls back to today, which
+        // can equal the dragged row's own dayStart (same-day) — the "move" was then a no-op write
+        // that still announced "moved to <today>". A genuine no-date -> today move keeps working
+        // (missing dayStart -> 0 !== newDay). Silent return: no write, no toast.
+        if (newDay === (dragged.dayStart || 0)) return
         // Preserve the task's time-of-day: todoTime/reminderTime/reminderExtra follow the new day only when they
         // were anchored to the old day; a real datetime (e.g. 14:30) must survive the move
         // (mirrors DayDeck.onDrop semantics)
@@ -410,7 +420,7 @@ export default {
       // Take the same-day ordered list; after reordering, refresh taskSort for the affected segment via the midpoint algorithm (one batched DB write)
       const list = st.todoList
         .filter(t => !t.delete && !t.complete && t.dayStart === target.dayStart)
-        .sort((a, b) => b.taskSort - a.taskSort)
+        .sort((a, b) => numOrTaskSort(b.taskSort) - numOrTaskSort(a.taskSort))
       const from = list.findIndex(t => t.taskId === draggedId)
       const to = list.findIndex(t => t.taskId === target.taskId)
       if (from < 0 || to < 0) return
@@ -454,7 +464,7 @@ export default {
       if (!raw || raw.delete || raw.complete || !raw.dayStart) return
       const list = st.todoList
         .filter(t => !t.delete && !t.complete && t.dayStart === raw.dayStart)
-        .sort((a, b) => b.taskSort - a.taskSort)
+        .sort((a, b) => numOrTaskSort(b.taskSort) - numOrTaskSort(a.taskSort))
       const i = list.findIndex(t => t.taskId === raw.taskId)
       const j = i + dir
       if (i < 0 || j < 0 || j >= list.length) return

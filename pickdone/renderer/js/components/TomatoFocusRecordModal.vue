@@ -204,13 +204,17 @@ export default {
         const s = Math.max(start, dayStart)
         const e = Math.min(end, dayEnd)
         totalMin += (e - s) / 60000
+        // [W82-F1 P3] position by the day's real span, not a hard-coded 86400000: across a DST
+        // transition the day is 23h/25h, so /86400000 shifted every segment and pushed late
+        // segments past the bar. dayEnd - dayStart is the true day length.
+        const daySpan = dayEnd - dayStart
         // One pomodoro unit = one rectangle (user-finalized): focus in brand color, rest as an orange segment squared up at the tail, no longer split into two blocks
-        const uLeft = ((s - dayStart) / 86400000) * 100
-        const uFocusW = Math.max(0.4, ((e - s) / 86400000) * 100)
+        const uLeft = ((s - dayStart) / daySpan) * 100
+        const uFocusW = Math.max(0.4, ((e - s) / daySpan) * 100)
         let uRestPct = 0
         if (r.restDuration > 0) {
           const rs = Math.min(e + r.restDuration * 60000, dayEnd)
-          if (e < rs) uRestPct = ((rs - e) / 86400000) * 100
+          if (e < rs) uRestPct = ((rs - e) / daySpan) * 100
         }
         const uWidth = Math.max(0.4, uFocusW) + Math.max(0, uRestPct)
         // One unit, one solid rectangle (user-finalized: no yellow/orange; rest is not shown separately)

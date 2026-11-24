@@ -26,12 +26,18 @@
 import { calTitle } from '../utils/buckets.js'
 import { dayShift } from '../utils/todayBounds.js'
 import { tagStaleDone } from '../utils/expiryGroups.js' // [B9] completed fallback predicate
-import { rescheduleExpired, rangeLabel } from '../utils/core.js'
+import { rescheduleExpired, rangeLabel, rangeDays } from '../utils/core.js'
 import { batchMoveWithUndo } from '../utils/confirm.js'
 import { crossDayRevertPatch } from '../utils/crossDayMove.js' // [reschedule-undo-reminder fix]
 import { extractTags } from '../utils/search.js'
 import TodoGroupBlock from '../components/TodoGroupBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
+
+// [W82-F1 P2] shared numeric normalizer (same shape as expiryGroups.js): CLI/legacy rows can
+// carry non-numeric taskSort/updateTime/dayStart; raw subtraction comparators returned NaN
+// (implementation-defined order in every group). taskSort missing -> -Infinity (bottom in desc
+// order, same custom-mode fallback as sortMode.js), timestamps missing -> 0.
+const numOr = (v, fb) => (typeof v === 'number' && Number.isFinite(v)) ? v : fb
 
 export default {
   name: 'TagView',
@@ -50,14 +56,20 @@ export default {
       // as store/helpers/todoComputeViews.js
       return this.$store.state.todo.todoList
         .filter(t => !t.delete && extractTags(t.taskContent, t.taskDescribe).some(x => x.toLowerCase() === String(this.tag).toLowerCase()))
-        .sort((a, b) => b.updateTime - a.updateTime)
+        // [W82-F1 P2] CLI/legacy rows can carry non-numeric updateTime; the raw subtraction
+        // returned NaN (implementation-defined order). Same numOr caliber as expiryGroups.js:
+        // timestamps missing -> 0 (sinks to the bottom in this desc order).
+        .sort((a, b) => (numOr(b.updateTime, 0) - numOr(a.updateTime, 0)))
     },
     todayTs () { return this.$store.state.todo.todayTimestamp },
     groups () {
       const s = this.$store.state.settings
-      const num = v => parseInt(String(v).replace(/[^0-9]/g, ''), 10) || 7
-      const R1 = num(s.expiredCompletedTodoRange)
-      const R2 = num(s.expiredUncompletedTodoRange || '30d')
+      // [W82-F1 P2] shared rangeDays() (utils/core.js) instead of a hand-rolled parseInt:
+      // expiredCompletedTodoRange='today'/'yesterday' are semantic options (1/2 days) that the
+      // number extraction lost (it NaN-fell back to 7). The expired-uncompleted fallback aligns
+      // with expiryGroups.js (30), replacing the dead '30d' string default here.
+      const R1 = rangeDays(s.expiredCompletedTodoRange)
+      const R2 = rangeDays(s.expiredUncompletedTodoRange, 30)
       const list = this.tagged
       const today = this.todayTs
       const doneIn = arr => arr.filter(t => t.complete && t.dayStart && t.dayStart < today && t.dayStart >= dayShift(today, -R1))
@@ -65,9 +77,9 @@ export default {
       const g = []
       const expDone = doneIn(list)
       if (expDone.length) g.push({ key: 'tagExpDone', title: this.$t('statsC.Tag.expDoneTitle', { n: rangeLabel(s.expiredCompletedTodoRange, this.$t) }), todos: expDone, showDate: true, hasSettings: true })
-      const expUndo = undoIn(list).sort((a, b) => a.dayStart - b.dayStart)
+      const expUndo = undoIn(list).sort((a, b) => numOr(a.dayStart, 0) - numOr(b.dayStart, 0))
       if (expUndo.length) g.push({ key: 'tagExpUndo', title: this.$t('statsC.Tag.expUndoTitle', { n: rangeLabel(s.expiredUncompletedTodoRange, this.$t) }), todos: expUndo, showDate: true, color: 'color2', hasSettings: true, hasRecomplete: true })
-      const bucket = f => list.filter(f).sort((a, b) => b.taskSort - a.taskSort || b.createTime - a.createTime)
+      const bucket = f => list.filter(f).sort((a, b) => (numOr(b.taskSort, -Infinity) - numOr(a.taskSort, -Infinity)) || (numOr(b.createTime, 0) - numOr(a.createTime, 0)))
       const td = bucket(t => !t.complete && t.dayStart === today)
       if (td.length) g.push({ key: 'tagToday', title: this.calTitle(today), todos: td, color: 'color3' })
       // [D13 A1] a task scheduled today and completed today matched no bucket (doneIn requires
