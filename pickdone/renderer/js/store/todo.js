@@ -703,10 +703,8 @@ export default {
         can be deleted outright (the day tick still calls it). */
     async computeViews ({ commit, state, dispatch }) {
       commit('setTodayTs', Date.now())
-      // Cross-midnight fix (2026-11-24): bump the explicit invalidation token so the `views`
-      // getter re-derives after a quiet day rollover — setTodayTs alone only invalidates when
-      // the midnight value actually differs, and viewEpoch is the getter's designed
-      // belt-and-braces channel (see state.viewEpoch) for exactly this day-tick path.
+      // Cross-midnight fix (2026-11-24): bump the explicit invalidation token (viewEpoch, the
+      // getter's designed belt-and-braces channel) so `views` re-derives after a quiet day rollover.
       commit('bumpViewEpoch')
       dispatch('purgeExpiredRecycle')
     },

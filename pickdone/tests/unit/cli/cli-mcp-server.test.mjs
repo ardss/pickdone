@@ -214,7 +214,7 @@ test('tools/list no longer advertises the unsupported all flag for pickdone_list
 test('pickdone_list_tasks answers {tasks, truncated, hint} — truncation becomes meta, no phantom row (W80 F3)', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pickdone-mcp-trunc-'))
   try {
-    const [, , addA, addB, listRes] = await rpcSession(['--allow-writes'], { TODO_DB_DIR: dir, MCP_ALLOW_WRITES: '1' }, [
+    const [, , addA, , listRes] = await rpcSession(['--allow-writes'], { TODO_DB_DIR: dir, MCP_ALLOW_WRITES: '1' }, [
       { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } },
       { jsonrpc: '2.0', id: 2, method: 'tools/list' },
       { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'pickdone_add_task', arguments: { content: 'trunc probe a #w80trunc' } } },
