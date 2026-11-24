@@ -220,7 +220,34 @@ function todoToRow (t) {
       handoffTo: t.handoffTo,
       handoffFrom: t.handoffFrom,
       handoffNote: t.handoffNote,
-      handoffAckedAt: t.handoffAckedAt
+      handoffAckedAt: t.handoffAckedAt,
+      // Full rich-column passthrough (bridge-ingress data-loss fix, 2026-11-24): the upsert
+      // column set is derived from todoToRow's keys (db.js buildUpsertSql), so a canonical
+      // whole-row put that omitted any of these view-model keys made the row land with the
+      // DEFAULT for every rich column — a mobile peer pushing a task with subtasks / multi
+      // reminders / priority / sort / recurrence / images / attachments wiped them on the
+      // desktop and the wipe fanned out via the oplog. Canonical names below (db column
+      // names, exactly what dto.mjs taskFromDto restores) alias onto the view-model keys the
+      // mapper body reads. The packed reminders string rides the remindersRaw corridor so it
+      // is preserved verbatim (no re-pack round trip); an old-style numeric array maps to
+      // the offsets input instead.
+      subtasks: t.subtasks,
+      predecessors: t.predecessors,
+      priority: t.priority,
+      taskSort: t.sort,
+      estimate: t.focusMinutes,
+      difficulty: t.difficulty,
+      repeatId: t.recurGroupId,
+      image: t.imageUrls,
+      files: t.fileAttach,
+      important: t.important,
+      urgent: t.urgent,
+      status: t.status,
+      tz: t.tz,
+      syncTime: t.syncTime,
+      ...(typeof t.reminders === 'string'
+        ? { remindersRaw: t.reminders }
+        : (Array.isArray(t.reminders) ? { reminderOffsets: t.reminders } : {}))
     }
   }
   const todoTime = t.todoTime || 0

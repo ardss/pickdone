@@ -26,7 +26,19 @@ export const TASK_DTO_FIELDS = [
   // Handoff targeting (v13, G2 zone-2): the desktop's addressed-device fields ride the
   // pull verbatim; rows without them (pre-v13, ordinary tasks) simply omit the keys —
   // pickKnown only copies fields present on the row, so old payloads stay byte-compatible.
-  'handoffTo', 'handoffFrom', 'handoffNote', 'handoffAckedAt'
+  'handoffTo', 'handoffFrom', 'handoffNote', 'handoffAckedAt',
+  // Rich task payload (2026-11-24): the remaining persisted todos columns, so a mobile push
+  // can carry the full row and a pull can hydrate it — without these, every bridge put landed
+  // on the desktop with defaults for subtasks/reminders/priority/sort/recurrence/images/
+  // attachments (the alias branch in db-rows todoToRow mapped only the scalar columns).
+  // pickKnown still copies only fields present on the row, so legacy payloads stay
+  // byte-compatible; names are the db column names 1:1 (no second alias table).
+  'syncTime', 'status', 'tz', 'priority', 'sort', 'focusMinutes', 'difficulty',
+  'important', 'urgent', 'recurGroupId', 'subtasks', 'predecessors',
+  'imageUrls', 'reminders'
+  // NOTE: 'fileAttach' is deliberately NOT here — it holds device-local filesystem paths
+  // and must never cross the wire (pinned by dto-mapping's "no device-private filesystem
+  // path" contract). Raw-row callers (LAN sync upsert) still carry it outside the DTO.
 ]
 
 export const CATEGORY_DTO_FIELDS = [

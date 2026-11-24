@@ -91,6 +91,13 @@ function isTombstoneEntry (m) {
   return !!(m && typeof m === 'object' && m.deleted === true)
 }
 
+/** Positive epoch-ms tombstone stamp, or null when absent/garbage (same caliber as
+ *  src/main/tombstone.js positiveMs — a stamp is a positive ms or it does not exist). */
+function tombstoneStampOf (m) {
+  const n = Number(m && m.deletedAt)
+  return Number.isFinite(n) && n > 0 ? n : null
+}
+
 function resolveEntry (a, b) {
   const aDel = isTombstoneEntry(a)
   const bDel = isTombstoneEntry(b)
@@ -101,7 +108,13 @@ function resolveEntry (a, b) {
   } else if (aDel || bDel) {
     const del = aDel ? a : b
     const live = aDel ? b : a
-    const dt = Number(del.deletedAt) || 0
+    const dt = tombstoneStampOf(del)
+    // Stamp-less tombstone (legacy peer delete without a deletedAt): an explicit delete
+    // event no live age can refute. Reading its stamp as 0 used to let ANY live entry with
+    // a positive updatedAt outrank it — and since the retention filter read 0 as 30-days
+    // stale, the tombstone was then pruned on the spot, the peer's live copy resurrected
+    // the entry on the next union round, and the two peers ping-ponged forever.
+    if (dt == null) return del
     const lt = Number(live.updatedAt)
     if (!Number.isFinite(lt)) return del // stamp-less live entry: the explicit delete wins
     return lt > dt ? live : del // delete holds ties (>=)
@@ -147,7 +160,14 @@ export function mergeBlobMetaValue (key, localVal, incomingVal) {
   // coarse-grained by design (day-level horizon), so both peers prune the same entries.
   const now = Date.now()
   const out = [...merged.values()]
-    .filter(m => !(isTombstoneEntry(m) && now - (Number(m.deletedAt) || 0) > TOMBSTONE_RETENTION_MS))
+    // Stamp-less tombstones are NEVER prunable: their stamp is not "epoch" (0), it is
+    // unknown — pruning on 0 would resurrect them via the peer's live copy forever
+    // (see resolveEntry). Only a positive deletedAt ages out through the window.
+    .filter(m => {
+      if (!isTombstoneEntry(m)) return true
+      const st = tombstoneStampOf(m)
+      return st == null || now - st <= TOMBSTONE_RETENTION_MS
+    })
     .sort((a, b) => {
     const d = sortKeyOf(key, a) - sortKeyOf(key, b)
     // W7 (2026-10-23): the bare numeric compare is not a TOTAL order — entries with EQUAL sort

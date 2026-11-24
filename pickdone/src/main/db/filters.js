@@ -6,6 +6,7 @@
 // cli/lib.js applyViewConds and renderer FilterView.vue — the three copies could drift silently)
 const { normConds, parseConds } = require('../../../shared/filter-core.mjs') // require(esm) — Node >= 22.12
 const { isBlankishName } = require('../blankish-name.cjs')
+const { tombstoneStamps, positiveMs } = require('../tombstone.js')
 
 // W76-F2 (LOW-M): structured guard-refusal surface, mirroring db-category-ops
 // lastCategoryGuardError. Cleared on every invocation, set only on blank-name INSERT refusals.
@@ -97,7 +98,14 @@ exports.filterDelete = (db, id, opts = {}) => {
   // db.call passes params verbatim: the sync path sends [id, {deletedAt, updatedAt}] as one arg
   if (Array.isArray(id)) { opts = id[1] || {}; id = id[0] }
   const now = Date.now()
-  const dAt = (opts && opts.deletedAt) || now
-  const r = db.prepare('UPDATE filters SET deleted=1, deletedAt=?, updatedAt=? WHERE id = ? AND deleted=0').run(dAt, (opts && opts.updatedAt) || dAt, id)
+  // Stamp resolution lives in tombstone.js (one rule for all delete paths — same as plan
+  // chips / tomato ledger, plans.js + tomato-ops.js). The raw `opts.deletedAt || now` guard
+  // used to let the STRING "0" (or a negative / garbage value — all truthy) land verbatim in
+  // the INTEGER tombstone column: the row then read as epoch-old and lost LWW against every
+  // peer live copy. A tombstone stamp is a POSITIVE epoch-ms or it is absent.
+  const o = opts && typeof opts === 'object' ? opts : {}
+  const dAt = tombstoneStamps(o, { deletedAt: now }).deletedAt ?? now
+  const updatedAt = positiveMs(o.updatedAt) ?? dAt
+  const r = db.prepare('UPDATE filters SET deleted=1, deletedAt=?, updatedAt=? WHERE id = ? AND deleted=0').run(dAt, updatedAt, id)
   return r.changes > 0
 }
