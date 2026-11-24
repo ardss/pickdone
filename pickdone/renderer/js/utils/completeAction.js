@@ -43,6 +43,19 @@ export function toggleCompleteWithUndo ({ store, message, todo, announce, fromEl
   // immediate click affordance (hover-pause owns its lifetime), not a success report —
   // moving it post-resolve broke perceived responsiveness without fixing any state.
   Promise.resolve(p).then((merged) => {
+    // [notFound honesty 2026-11-24] updateTodoFields resolves a durable-store miss with the
+    // structured { notFound: true } OBJECT (todo.js resolveForEdit) — truthy, so the bare
+    // announce below reported "completed" for a write that never landed (the checkbox stayed
+    // unchecked). Align with the store's `r && !r.notFound` discipline (toggleComplete's
+    // renewal gate, restore's W71-F1 rejection): a not-found resolution lands on the same
+    // failure toast as a rejection, and no success announce / unlock feedback plays.
+    if (merged && merged.notFound) {
+      try { console.error('[completeAction] completion failed: task not found:', todo && todo.taskId) } catch { /* console may be gone */ }
+      if (message) {
+        try { message({ type: 'error', message: tt('statsH.main.actionFailedMsg'), duration: 3000 }) } catch { /* toast must not throw */ }
+      }
+      return
+    }
     if (announce) announce(tt('statsA.core.' + (wasComplete ? 'undoneAnnounce' : 'doneAnnounce'), { c: content }))
     // dependency unlock feedback: when completion makes dependents ready, surface them once (advisory; dep feature is devMode-gated)
     const names = merged && merged._unlocked
@@ -54,7 +67,7 @@ export function toggleCompleteWithUndo ({ store, message, todo, announce, fromEl
     }
   })
   // Paper plane: after completion, fly from the original row position to the sidebar "Achieved" entry (can be disabled via settings/reduced-motion)
-  if (fromPoint) Promise.resolve(p).then(() => flyPaperPlane(fromPoint, tt('statsJ.DoneEntry.label'))).catch(() => {})
+  if (fromPoint) Promise.resolve(p).then((merged) => { if (merged && merged.notFound) return; return flyPaperPlane(fromPoint, tt('statsJ.DoneEntry.label')) }).catch(() => {})
   if (message) {
     // Complete → "Undo" (un-complete); un-complete → "Restore completion". Symmetric in both directions, unified 5s duration (same as delete undo)
     let undoInFlight = false

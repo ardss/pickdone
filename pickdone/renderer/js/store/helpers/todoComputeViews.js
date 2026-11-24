@@ -22,7 +22,17 @@ import { showNoDateFilter, buildCalendarList } from './todoViews.js'
 /** @param {{todoList: Array, recycleList: Array}} todoState @param {object} settings */
 export function buildViews (todoState, settings) {
   const { expCompletedDays, expUncompletedDays, upcomingDays } = daysRangeTs(settings)
-  const today = dayjs().startOf('day').valueOf()
+  /* Cross-midnight caliber fix (2026-11-24): the grouping basis is the REACTIVE
+     store.todo.todayTimestamp (normalized to local midnight by setTodayTs), not a bare wall-clock
+     read — a wall-clock read with no state dependency left Today/Yesterday/Recent answering with
+     YESTERDAY's buckets after a quiet midnight until an unrelated row write (same class of bug the
+     habits module fixed in habits.js reactiveTodayTs). The getter also tracks viewEpoch
+     (todo.js state), which the computeViews day-tick action bumps explicitly, so both
+     invalidation channels fire on rollover. Wall clock stays only as the unit-test fallback for
+     plain-object todo states without a todayTimestamp field. */
+  const today = todoState.todayTimestamp
+    ? dayjs(todoState.todayTimestamp).startOf('day').valueOf()
+    : dayjs().startOf('day').valueOf()
   const live = todoState.todoList.filter(t => !t.delete)
 
   const recentExpiredCompleted = []

@@ -701,7 +701,15 @@ export default {
         grouping basis and purge expired recycle-bin rows. The groups themselves are a getter, so
         this no longer computes or stores anything — call sites that only wanted a fresh `views`
         can be deleted outright (the day tick still calls it). */
-    async computeViews ({ commit, dispatch }) { commit('setTodayTs', Date.now()); dispatch('purgeExpiredRecycle') },
+    async computeViews ({ commit, state, dispatch }) {
+      commit('setTodayTs', Date.now())
+      // Cross-midnight fix (2026-11-24): bump the explicit invalidation token so the `views`
+      // getter re-derives after a quiet day rollover — setTodayTs alone only invalidates when
+      // the midnight value actually differs, and viewEpoch is the getter's designed
+      // belt-and-braces channel (see state.viewEpoch) for exactly this day-tick path.
+      commit('bumpViewEpoch')
+      dispatch('purgeExpiredRecycle')
+    },
 
     /** Trigger a "cloud sync" action — offline implementation: increment the local version and mark everything sync.
         Implementation extracted verbatim to helpers/todoSync.js (structure-size ratchet). */

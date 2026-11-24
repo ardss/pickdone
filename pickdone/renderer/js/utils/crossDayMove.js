@@ -9,6 +9,25 @@
  * DayDeck.onDrop never moved reminderTime (orphaning the reminder on the old day).
  */
 
+import { dayShift } from './todayBounds.js'
+
+/** [DST fix 2026-11-24] Calendar day delta between two midnights. Even across a DST transition
+ *  both operands are local midnights, so the rounded division is the exact calendar-day count
+ *  (23h/25h days round correctly) — this is a day-COUNT computation, not day STEPPING, so the
+ *  day-arithmetic guard's duration-divisor exemption applies. */
+function dayDelta (fromDay, toDay) {
+  return Math.round((toDay - fromDay) / 86400000)
+}
+
+/** Move an anchored timestamp onto the new day keeping its local WALL-CLOCK time-of-day via the
+ *  sanctioned calendar primitive (todayBounds.dayShift). The previous `newDay + (t - startOfDay(t))`
+ *  re-anchored by MILLISECOND offset: across a DST transition the old day's offset encodes a
+ *  different wall time on the new day (fall-back: an hour early; spring-forward: an hour late),
+ *  exactly the 24h-ms stepping weekGrid.js forbids. */
+function reAnchor (ts, diffDays) {
+  return dayShift(ts, diffDays)
+}
+
 /** Build the patch for moving `dragged` to the new day `newDay`.
  *  - todoTime: follows the new day only when anchored to the old day, keeping its time-of-day
  *    (a 14:30 schedule stays 14:30 on the new day; a pure midnight day marker stays a marker).
@@ -23,8 +42,10 @@
 export function crossDayMovePatch (dragged, newDay, startOfDay) {
   const patch = { dayStart: newDay }
   const origDay = (dragged && dragged.dayStart) || 0
-  if (dragged.todoTime && startOfDay(dragged.todoTime) === startOfDay(origDay)) {
-    patch.todoTime = newDay + (dragged.todoTime - startOfDay(dragged.todoTime))
+  const diffDays = dayDelta(origDay, newDay)
+  const thirdDayTodoTime = dragged.todoTime && startOfDay(dragged.todoTime) !== startOfDay(origDay)
+  if (dragged.todoTime && !thirdDayTodoTime) {
+    patch.todoTime = reAnchor(dragged.todoTime, diffDays)
   } else if (!dragged.todoTime) {
     // No-time task: anchor to the new day (all-day marker) so the DB's scheduledDay derivation
     // agrees with memory — a dayStart-only patch silently reverted on the next re-hydration.
@@ -35,10 +56,10 @@ export function crossDayMovePatch (dragged, newDay, startOfDay) {
     // moved, so the DB's scheduledDay (derived from todoTime, db-rows.js todoToRow) kept the row
     // on the old day and the move reverted on the next re-hydration. Keep the time-of-day and
     // re-anchor to the new day so memory and DB agree after restart.
-    patch.todoTime = newDay + (dragged.todoTime - startOfDay(dragged.todoTime))
+    patch.todoTime = reAnchor(dragged.todoTime, dayDelta(startOfDay(dragged.todoTime), newDay))
   }
   if (dragged.reminderTime && startOfDay(dragged.reminderTime) === startOfDay(origDay)) {
-    patch.reminderTime = newDay + (dragged.reminderTime - startOfDay(dragged.reminderTime))
+    patch.reminderTime = reAnchor(dragged.reminderTime, diffDays)
   }
   const extras = Array.isArray(dragged.reminderExtra) ? dragged.reminderExtra : []
   if (extras.length) {
@@ -46,7 +67,7 @@ export function crossDayMovePatch (dragged, newDay, startOfDay) {
     const next = extras.map(x => {
       if (x && startOfDay(x) === startOfDay(origDay)) {
         shifted = true
-        return newDay + (x - startOfDay(x))
+        return reAnchor(x, diffDays)
       }
       return x
     })
