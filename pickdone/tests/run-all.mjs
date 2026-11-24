@@ -56,21 +56,36 @@ const appRoot = process.env.GATE_META_APP_ROOT
 // host's runtime state — they stay out of the quick regression (and out of pre-commit, which
 // must never be hostage to dev-host state); each runs as a dedicated check:all ③ live stage.
 // NOTE: exclusion is by bare FILENAME across all suites — never reuse these names elsewhere.
-const EXCLUDE = new Set(['e2e.test.mjs', 'integration-ui.test.mjs', 'overlay-visibility.test.mjs',
+// P2 guard (2026-11-24 W81-F4): each entry maps its bare name to its REGISTERED repo-relative
+// path. After discovery, a bare-name hit at any OTHER path used to be silently dropped from
+// the run with the gate fully green — that is now a hard red (see the collision guard below),
+// same fail-closed doctrine as the DEEP_FILES missing-entry check.
+const EXCLUDE = new Map([
+  ['e2e.test.mjs', 'tests/e2e.test.mjs'],
+  ['integration-ui.test.mjs', 'tests/integration-ui.test.mjs'],
+  ['overlay-visibility.test.mjs', 'tests/integration/overlay-visibility.test.mjs'],
   // 2026-10-27 core-journey E2E regressions (tests/e2e-journeys/): live-Electron pool targets
   // run by run-interactions-shared.mjs as dedicated check:all ③ live stages — same class as
   // e2e.test.mjs, never in the quick/pre-commit regression (boots + dev-host state).
-  'j-todo-core.test.mjs', 'j-habit-moment.test.mjs', 'j-rail-stats-settings.test.mjs',
-  'j-attachment-image.test.mjs', // W29 (2026-11-01) paste-image live journey — same live-Electron pool class
-  'j-pd20-episode.test.mjs', // pd20 (2026-11-03) work-episode live journey — same live-pool class (run-interactions-shared target)
-  'j-pd20-extension.test.mjs', // pd20 (2026-11-04) MV3 capture live journey (real Chrome + unpacked extension) — same live class
-  'j-pd20-deeplink-drop.test.mjs', // pd20 (2026-11-10) S6 deep link + drag-drop live journey (real Electron + synthetic uri-list drop) — same live class; standalone node --test stage
-  'j-pd20-finding-decision.test.mjs', // pd20 (2026-11-10) S1 Finding/Decision J1 journey — CLI-driven on an isolated TODO_DB_DIR library (no Electron), runs standalone via node --test as its own targeted stage; pool-classified here per the e2e-journeys doctrine
-  'j-win-snippet-live.test.mjs', // pd20 (2026-11-04) MANUAL live stage (TODO_WIN_SNIPPET_LIVE=1): real Win+Shift+S SendInput — never in pools (drives the real mouse/keyboard)
+  ['j-todo-core.test.mjs', 'tests/e2e-journeys/j-todo-core.test.mjs'],
+  ['j-habit-moment.test.mjs', 'tests/e2e-journeys/j-habit-moment.test.mjs'],
+  ['j-rail-stats-settings.test.mjs', 'tests/e2e-journeys/j-rail-stats-settings.test.mjs'],
+  // W29 (2026-11-01) paste-image live journey — same live-Electron pool class
+  ['j-attachment-image.test.mjs', 'tests/e2e-journeys/j-attachment-image.test.mjs'],
+  // pd20 (2026-11-03) work-episode live journey — same live-pool class (run-interactions-shared target)
+  ['j-pd20-episode.test.mjs', 'tests/e2e-journeys/j-pd20-episode.test.mjs'],
+  // pd20 (2026-11-04) MV3 capture live journey (real Chrome + unpacked extension) — same live class
+  ['j-pd20-extension.test.mjs', 'tests/e2e-journeys/j-pd20-extension.test.mjs'],
+  // pd20 (2026-11-10) S6 deep link + drag-drop live journey (real Electron + synthetic uri-list drop) — same live class; standalone node --test stage
+  ['j-pd20-deeplink-drop.test.mjs', 'tests/e2e-journeys/j-pd20-deeplink-drop.test.mjs'],
+  // pd20 (2026-11-10) S1 Finding/Decision J1 journey — CLI-driven on an isolated TODO_DB_DIR library (no Electron), runs standalone via node --test as its own targeted stage; pool-classified here per the e2e-journeys doctrine
+  ['j-pd20-finding-decision.test.mjs', 'tests/e2e-journeys/j-pd20-finding-decision.test.mjs'],
+  // pd20 (2026-11-04) MANUAL live stage (TODO_WIN_SNIPPET_LIVE=1): real Win+Shift+S SendInput — never in pools (drives the real mouse/keyboard)
+  ['j-win-snippet-live.test.mjs', 'tests/e2e-journeys/j-win-snippet-live.test.mjs'],
   // 2026-09-28 un-excluded: the --test-force-exit + 2min-ceiling harness added after that wave
   // contains exactly the runaway-test scenario the flake feared, so the file re-joins the
   // default pool — an orphaned integration spec is a regression nobody sees.
-  ])
+])
 
 const KNOWN_SUITES = new Set(['unit', 'integration', 'visual'])
 
@@ -158,7 +173,7 @@ function discover(root, acc = [], exts = TEST_EXTS) {
       if (e.name.startsWith('.')) continue
       discover(p, acc, exts)
     }
-    else if (exts.some(x => e.name.endsWith(x)) && !EXCLUDE.has(e.name)) acc.push(p)
+    else if (exts.some(x => e.name.endsWith(x))) acc.push(p)
   }
   return acc
 }
@@ -195,19 +210,50 @@ const forwardArgs = process.argv.slice(2).filter(a => !(a.startsWith('--suite=')
 // tests/ would drag the real corpus into a meta-test sandbox run. The sibling dir is
 // tolerated missing — sandbox fixtures don't carry it.
 const siblingDir = path.join(appRoot, 'test')
-const all = discover(path.join(appRoot, 'tests'))
+// discovery is UNFILTERED here: EXCLUDE collision accounting (below) must see every bare-name
+// hit before the excluded files are dropped from the runnable pool.
+const discoveredAll = discover(path.join(appRoot, 'tests'))
   .concat(existsSync(siblingDir) ? discover(siblingDir, [], TEST_EXTS) : [])
 // Every DEEP_FILES entry must match a discovered file — a stale name would silently shrink the
 // deep pool (and silently GROW the core pool) with nobody the wiser. Sandbox runs
 // (GATE_META_APP_ROOT, gate-mechanics meta-tests only) carry no deep files by construction.
 if (!process.env.GATE_META_APP_ROOT) {
-  const discovered = new Set(all.map(f => path.basename(f)))
+  const discovered = new Set(discoveredAll.map(f => path.basename(f)))
   const missing = [...DEEP_FILES].filter(n => !discovered.has(n))
   if (missing.length) {
     console.error(`✗ [run-all] DEEP_FILES entries matching no discovered test file: ${missing.join(', ')}`)
     process.exit(1)
   }
 }
+// P2 collision guard (2026-11-24 W81-F4): EXCLUDE drops by bare FILENAME across the whole
+// pool, so a NEW test file reusing a reserved excluded name in any other suite directory used
+// to vanish from the run silently while every gate stayed green. Each EXCLUDE entry carries
+// its registered path — a bare-name hit at any OTHER path is a hard red naming the collision.
+// Runs in GATE_META_APP_ROOT sandboxes too: they carry no excluded names by construction, and
+// sandboxing is exactly how the regression suite drives this guard's red path.
+{
+  const hitsByBase = new Map()
+  for (const f of discoveredAll) {
+    const base = path.basename(f)
+    if (EXCLUDE.has(base)) {
+      if (!hitsByBase.has(base)) hitsByBase.set(base, [])
+      hitsByBase.get(base).push(f)
+    }
+  }
+  const collisions = []
+  for (const [name, knownRel] of EXCLUDE) {
+    for (const hit of hitsByBase.get(name) || []) {
+      const rel = path.relative(appRoot, hit).split(path.sep).join('/')
+      if (rel !== knownRel) collisions.push(`  ${name}: discovered at ${rel}, registered only at ${knownRel}`)
+    }
+  }
+  if (collisions.length) {
+    console.error(`✗ [run-all] EXCLUDE bare-name collision(s) — these file(s) reuse a reserved excluded filename and would be silently dropped from the run; rename them:`)
+    console.error(collisions.join('\n'))
+    process.exit(1)
+  }
+}
+const all = discoveredAll.filter(f => !EXCLUDE.has(path.basename(f)))
 // Fail-closed: refuse to run (instead of silently misclassifying) when a test file lives under an
 // unknown top-level directory — force an explicit suite classification. Sibling specs
 // (pickdone/test/) are pre-classified as 'unit' by suiteOf, so they skip this check.
@@ -487,9 +533,13 @@ const failedFileList = tap => {
   for (const block of (tap.match(/^not ok .*(?:\n(?!not ok ).*)*/gm) || [])) {
     const m = /location: '?([^'\r\n]+)'?/.exec(block)
     if (!m) continue
-    // location is 'file:line:col' for case-level failures — keep the file path only
+    // location is 'file:line:col' for case-level failures — keep the file path only.
+    // P3 (2026-11-24 W81-F4): the extension filter must track TEST_EXTS — the old hardcoded
+    // regex knew only .test.mjs/.test.js, so the W31 .test.cjs suites
+    // (tests/unit/main/multi-instance-lock.test.cjs etc.) failed pass1 without ever getting
+    // the targeted flake-retry pass: an instant unattributable red instead of the retry.
     const file = m[1].replace(/\\\\/g, '\\').replace(/:\d+:\d+$/, '')
-    if (/\.(?:test\.mjs|test\.js)$/.test(file)) files.add(file)
+    if (TEST_EXTS.some(e => file.endsWith(e))) files.add(file)
   }
   return [...files]
 }

@@ -268,6 +268,12 @@ const deferred = /^# DEFERRED (\d+) files \(max (\d+)\)/m.exec(tap)
 if (deferred) {
   console.log(`⏭ [check-test-summary] 本次提交未跑单测：受影响池 ${deferred[1]} 个文件超出提交预算 ${deferred[2]}`)
   console.log('   本地全量：npm run check:core   |   push 后 CI 跑全量（check:all 口径）')
+  // P3 (2026-11-24 W81-F4): this early exit used to skip the success-path unlink below, so
+  // every DEFERRED run leaked a full TAP file into %TEMP%. Same hygiene contract as the
+  // green path — the tmp TAP is only kept on the FAILURE path (via red()).
+  if (!arg) {
+    try { fs.unlinkSync(tapFile) } catch { /* already gone */ }
+  }
   process.exit(0)
 }
 const { pass, fail, skip, cancelled, plan } = parseSummary(tap)
