@@ -24,7 +24,11 @@ export function parseMilestoneDateCore (input, dayjs) {
     const mm = +md[1]
     const dd = +md[2]
     if (mm < 1 || mm > 12) return null
-    const dim = dayjs().year(y).month(mm - 1).daysInMonth()
+    // Anchor on the 1st of the target month: `.year(y).month(mm-1)` keeps today's day-of-month,
+    // so on the 29th-31st the month setter silently overflows into the NEXT month and '2-30' /
+    // '4-31' validate against the wrong month's length (W82 F2 P2). Native Date(y, m, 1) never
+    // overflows; the constructed return below already uses an explicit padded Y-M-D string.
+    const dim = dayjs(new Date(y, mm - 1, 1)).daysInMonth()
     if (dd < 1 || dd > dim) return null
     return +dayjs(`${y}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`).startOf('day')
   }

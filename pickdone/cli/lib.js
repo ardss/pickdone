@@ -308,6 +308,12 @@ function toggleComplete (input, target, { withSubtasks, completedAt } = {}) {
     return { completed: t, renewed: null, skipped: true }
   }
   if (!target) {
+    // W82 F2 (P3): only a COMPLETED task can be un-completed. Undoing an incomplete task used to
+    // write anyway (complete:false / completedAt:0 re-stamped updateTime — a fake-fresh LWW row
+    // plus an oplog delta for a no-op) and then ran the legacy renewal cleanup, which could soft-
+    // delete a repeat group's pre-generated future instance. Repeat groups keep the cleanup path
+    // (the renewal removal below is keyed off completedAt, which an incomplete row lacks).
+    if (!t.complete && !t.repeatId) return { completed: t, renewed: null, skipped: true }
     // Undo unchecks all subtasks too (symmetric with the complete cascade): without this, the UI's
     // subsCompleteTarget would instantly re-complete a parent whose subs are all checked (same as store/todo.js)
     const undoPatch = { complete: false, completedAt: 0 }

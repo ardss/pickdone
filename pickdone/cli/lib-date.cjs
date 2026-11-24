@@ -3,13 +3,17 @@
  * Date parsing (today/tomorrow/+Nd/YYYY-MM-DD[ HH:mm]/timestamps/Chinese NL fallback) + lunar annotation. */
 module.exports = ({ CliError, dayjs, nlDate }) => {
   /* ================= Date parsing ================= */
-  /** Supports today/tomorrow/yesterday/+N/-N days, YYYY-MM-DD, YYYY-MM-DD HH:mm, timestamps */
-  function parseDate (s) {
+  /** Supports today/tomorrow/yesterday/+N/-N days, YYYY-MM-DD, YYYY-MM-DD HH:mm, timestamps.
+   *  `nowArg` (optional, injectable current date for tests) anchors every "current month/day"
+   *  computation: when today is the 29th-31st, a bare `dayjs().month(mo-1)` keeps today's day
+   *  and dayjs silently overflows into the NEXT month — '2-30' validated against March (31 days)
+   *  passed, and `dayjs().month(1).date(15)` on Jan 31 landed on Mar 15. */
+  function parseDate (s, nowArg) {
     if (s == null || s === '') return 0
     const str = String(s).trim().toLowerCase()
     // Explicitly accept only 13-digit ms timestamps (avoids a 12-digit seconds value being parsed as ms → 1970)
     if (/^[+-]?\d{13}$/.test(str)) return parseInt(str, 10) // timestamp
-    const now = dayjs()
+    const now = nowArg != null ? dayjs(nowArg) : dayjs()
     // [C1 #1] out-of-range HH:mm must be REJECTED, not carried over by dayjs (.hour(25) silently
     // rolls into the next day — App-side nlDate rejects h>23, so the CLI accepting it split the
     // two surfaces' date semantics for the same input string).
@@ -47,9 +51,12 @@ module.exports = ({ CliError, dayjs, nlDate }) => {
     if (bareMd) {
       const mo = +bareMd[1]; const d2 = +bareMd[2]
       if (mo < 1 || mo > 12) throw new CliError(`invalid date: "${s}" (month ${mo} does not exist)`)
-      const days = dayjs().month(mo - 1).daysInMonth()
+      // Anchor on the 1st of the target month FIRST (pin .date(1) before .month()): keeps today's
+      // 29-31 from overflowing the month setter (W82 F2 P1)
+      const monthAnchor = now.date(1).month(mo - 1)
+      const days = monthAnchor.daysInMonth()
       if (d2 < 1 || d2 > days) throw new CliError(`invalid date: "${s}" (${mo}-${d2} is not a valid month/day — month ${mo} has ${days} days)`)
-      let base = dayjs().month(mo - 1).date(d2)
+      let base = monthAnchor.date(d2)
       if (bareMd[3] != null) { hmCheck(+bareMd[3], +bareMd[4], s); base = base.hour(+bareMd[3]).minute(+bareMd[4]).second(0).millisecond(0) }
       else base = base.startOf('day')
       return +base
@@ -65,7 +72,9 @@ module.exports = ({ CliError, dayjs, nlDate }) => {
     const dateMatch = str.match(/^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})/)
     if (dateMatch) {
       const y = +dateMatch[1]; const mo = +dateMatch[2]; const d2 = +dateMatch[3]
-      const days = dayjs().year(y).month(mo - 1).daysInMonth()
+      // Same 1st-of-month anchor as the bare M/D path: `.year(y).month(mo-1)` from today's 29-31
+      // overflows into the next month and validates the wrong month's length (W82 F2 P1)
+      const days = dayjs(new Date(y, mo - 1, 1)).daysInMonth()
       if (mo < 1 || mo > 12 || d2 < 1 || d2 > days) throw new CliError(`invalid date: "${s}" (${y}-${mo} has only ${days} days)`)
     }
     return +d
