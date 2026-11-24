@@ -438,14 +438,22 @@ console.log('[5.8] modal render gate (open + walk tabs + zero Vue errors)')
   const opened = await evalJson(`!!document.querySelector('.modal--settings')`)
   ok('settings modal opens with no Vue errors', opened === true && modalErr === null, `opened=${opened} err=${modalErr}`)
   if (opened) {
-    const tabs = await evalJson(`document.querySelectorAll('.setting_tabs .el-tabs__item').length`)
-    for (let i = 0; i < (tabs || []).length; i++) {
+    // evalJson returns the raw NUMBER of tab items (querySelectorAll(...).length) — the old
+    // `(tabs || []).length` treated that number as an array and always read undefined, so the
+    // walk loop never executed and the trailing "all tabs render" assertion was unreachable
+    // (fake green). Fix: treat `tabs` as the count itself; the success assertion now lives
+    // OUTSIDE the loop and only fires when the walk actually covered every tab.
+    const tabCount = Number(await evalJson(`document.querySelectorAll('.setting_tabs .el-tabs__item').length`)) || 0
+    let tabErr = null
+    for (let i = 0; i < tabCount; i++) {
       await send('Runtime.evaluate', { expression: `document.querySelectorAll('.setting_tabs .el-tabs__item')[${i}].click()` })
       await sleep(450)
       const e = await evalJson(getErr)
-      if (e !== null) { ok(`settings tab ${i} renders without errors`, false, e); break }
-      if (i === (tabs || []).length - 1) ok(`all ${tabs.length} settings tabs render without errors`, true)
+      if (e !== null) { tabErr = e; break }
     }
+    if (tabErr !== null) ok('settings tab walk hit a Vue error', false, tabErr)
+    else if (tabCount > 0) ok(`all ${tabCount} settings tabs render without errors`, true)
+    else ok('settings tabs present (walk actually ran)', false, `0 tab items matched .setting_tabs .el-tabs__item — the walk loop never ran`)
     // Data tab version row (end-to-end assertion of the appVersion single source)
     // const dataIdx = await evalJson // unused: the data-tab switch is already covered by the tabs loop; keeping this comment to avoid accidental deletion(`(()=>{const its=[...document.querySelectorAll('.setting_tabs .el-tabs__item')];const i=its.findIndex(x=>/数据|Data/.test(x.textContent));its[i]&&its[i].click();return i})()`)
     await sleep(450)

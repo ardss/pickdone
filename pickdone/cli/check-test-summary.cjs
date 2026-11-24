@@ -97,6 +97,27 @@ function parseSummary (tap) {
   return { pass, fail, skip, cancelled, plan: planM ? Number(planM[1]) : undefined }
 }
 
+// W82-F4 (2026-11-25): the DEFERRED marker (`# DEFERRED N files (max M)`) is only
+// authoritative in a stream that has NO TAP plan line at all — which is exactly how run-all
+// produces it (the deferred branch prints the marker to stdout and exits BEFORE running any
+// test, so no `1..N` ever follows). The old `/^# DEFERRED/m` scan over the WHOLE stream let
+// any test's console.log print a marker-shaped line into a normal test-bearing stream and
+// bypass every fail/skip check with exit 0. Now: a plan line anywhere ⇒ not a deferred
+// stream ⇒ the marker is ordinary output and the gate falls through to parseSummary's
+// plan-anchored verification; no plan ⇒ the marker must still appear in the terminal region
+// (tail window), not buried mid-stream.
+const DEFERRED_TAIL_LINES = 5
+function parseDeferred (tap) {
+  const lines = tap.split(/\r?\n/)
+  const hasPlan = lines.some(l => /^1\.\.\d+\s*$/.test(l))
+  if (hasPlan) return null
+  for (let i = Math.max(0, lines.length - DEFERRED_TAIL_LINES); i < lines.length; i++) {
+    const m = /^# DEFERRED (\d+) files \(max (\d+)\)\s*$/.exec(lines[i])
+    if (m) return { files: Number(m[1]), max: Number(m[2]) }
+  }
+  return null
+}
+
 function red (msg, tapFile) {
   console.error(`✗ [check-test-summary] ${msg}`)
   if (tapFile) {
@@ -166,7 +187,7 @@ function resolveCoverageScope ({ withCoverage, core, affectedDirs }) {
   }
 }
 
-module.exports = { parseSummary, resolveCoverageScope, UNIT_POOL_DIRS }
+module.exports = { parseSummary, parseDeferred, resolveCoverageScope, UNIT_POOL_DIRS }
 
 function main () {
 // Only a non-flag argument is a TAP-file path; flags (--with-coverage) are options
@@ -264,9 +285,9 @@ const tap = fs.readFileSync(tapFile, 'utf8')
 // 2026-11-20 commit-speed: --max-files 让 run-all 在池超预算时打出 DEFERRED 标记并 exit 0。
 // 这里必须显式识别它——否则 TAP 里 0 条用例会被读成"plan 缺失/空摘要"的一次假绿或假红。
 // 它是**明示的推迟**，不是跳过：run-all 已打印等价命令，check:all / CI 仍跑全池。
-const deferred = /^# DEFERRED (\d+) files \(max (\d+)\)/m.exec(tap)
+const deferred = parseDeferred(tap)
 if (deferred) {
-  console.log(`⏭ [check-test-summary] 本次提交未跑单测：受影响池 ${deferred[1]} 个文件超出提交预算 ${deferred[2]}`)
+  console.log(`⏭ [check-test-summary] 本次提交未跑单测：受影响池 ${deferred.files} 个文件超出提交预算 ${deferred.max}`)
   console.log('   本地全量：npm run check:core   |   push 后 CI 跑全量（check:all 口径）')
   // P3 (2026-11-24 W81-F4): this early exit used to skip the success-path unlink below, so
   // every DEFERRED run leaked a full TAP file into %TEMP%. Same hygiene contract as the

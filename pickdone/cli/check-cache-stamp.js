@@ -53,6 +53,28 @@ if (stagedDirty.length) {
     console.error('✗ 缓存戳纪律:assets/css 或 assets/vendor-lib 有已暂存改动但 renderer/index.html 未同步 bump(本笔提交不含 ?v= 戳)——改直引资源必须同笔提交 ?v= 戳:\n  ' + stagedDirty.join('\n  '))
     process.exit(1)
   }
+  // W82-F4 (2026-11-25): html staged alone was NEVER sufficient — the exemption must prove the
+  // staged index.html actually CHANGES the ?v= stamps versus HEAD (an html edit that only touches
+  // prose/comments still ships unchanged stamps = the exact 2026-09-05 incident). Compare the
+  // ?v= parameter sets of the index blob (:0:) against the HEAD blob; identical sets = red.
+  // (The post-hoc mtime fallback below can never catch this: same-commit timestamps compare
+  // equal, so `>` is always false there.)
+  const readBlob = spec => { try { return git(['show', spec]) } catch { return null } }
+  // `:0:` / `HEAD:` blob specs are REPO-ROOT-relative, while every pathspec above is cwd-relative
+  // (the gate may run from pickdone/ inside a larger worktree root). Resolve the cwd prefix once.
+  const rootPrefix = git(['rev-parse', '--show-prefix'])
+  const blobPath = `${rootPrefix}renderer/index.html`
+  const idxHtml = readBlob(`:0:${blobPath}`)
+  const headHtml = readBlob(`HEAD:${blobPath}`)
+  if (idxHtml !== null && headHtml !== null) {
+    const stampsOf = s => (s.match(/\?v=[^"'\s&>]+/g) || []).join('\n')
+    if (stampsOf(idxHtml) === stampsOf(headHtml)) {
+      console.error('✗ 缓存戳纪律:assets/css 或 assets/vendor-lib 有已暂存改动,renderer/index.html 虽已暂存但其 ?v= 戳相对 HEAD 未变(bump 缺失,发版后已装用户拿旧缓存)——请在本笔提交中真实更新 index.html 的 ?v= 戳:\n  ' + stagedDirty.join('\n  '))
+      process.exit(1)
+    }
+  }
+  // index.html newly added (no HEAD blob) or unreadable: a first stamp introduction IS a bump
+  // by definition — fall through to the rest of the gate.
 }
 
 // W62 F3 port (from archive/w76 fc685755): per-file `git log -1 --format=%ct -- <file>` spawns

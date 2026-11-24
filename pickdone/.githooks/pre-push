@@ -21,6 +21,10 @@ node cli/check-tokens.js || exit 1
 node cli/check-css-freeze.mjs || exit 1
 node cli/check-boot-order.cjs || exit 1
 node cli/check-esm-graph.cjs || exit 1
+# W82-F4 (2026-11-25): identity had no push-boundary defense — check-commit-identity.js only
+# sweeps EXISTING history (log -10) and ran only at pre-commit, so a `--no-verify` commit
+# carrying personal metadata reached the public remote unchallenged. The tip is re-checked here.
+node cli/check-commit-identity.js --head || exit 1
 
 echo "[pre-push] 2/2 unit stage (core tier, affected scope, pool budget 60 files)"
 # --affected maps the staged set to test dirs via cli/check-test-scope.cjs; unmapped surfaces
