@@ -231,7 +231,6 @@ test('a genuine NO-DATE -> today drop still moves (regression guard for the no-o
   const target = mkRow('t', { dayStart: today })
   const { moves } = await runOnDrop({ todoList: [dragged, target], draggedId: 'd', target })
   assert.equal(moves.length, 1, 'real reschedule announced and applied')
-  const patch = moves[0].apply && null
   assert.ok(moves[0].label !== undefined, 'move carries a label')
 })
 

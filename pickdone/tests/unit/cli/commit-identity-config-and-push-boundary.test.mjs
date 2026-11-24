@@ -19,7 +19,6 @@ import assert from 'node:assert/strict'
 import { spawnSync, execSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 const CLI = path.join(import.meta.dirname, '../../../cli')
 const PICKDONE = path.resolve(CLI, '..')

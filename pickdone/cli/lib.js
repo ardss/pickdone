@@ -326,29 +326,12 @@ function toggleComplete (input, target, { withSubtasks, completedAt } = {}) {
       } catch { /* skip the cascade when subtask JSON is malformed */ }
     }
     const undone = patchTodo(t.taskId, undoPatch, { action: 'undo' })
-    // F3 P2 (2026-09-21): undoing an auto-renewed completion used to leave the renewed next instance behind — an accidental `done` on the group's last instance permanently seeded a phantom future instance. The renewal below only fires when the completed row is the group's LAST live instance, so on undo remove the instance renewal created (same rid, nearest later dayStart, still last, not itself completed); any earlier sibling is left alone.
-    // D18-DOM2 (#12): row shape aligned with the renderer's deleteTodo/deleteTodosMany — `delete: true` (not 1), version 0; `deleting` is a UI-dialect flag the App strips, so the CLI never sets it. Known CLI-side differences (not ported): no critical/writeEvent backup and no view recompute on this channel (backups land via the purge event snapshot, cli/lib-eventbackup.cjs).
-    try {
-      if (t.repeatId && t.dayStart) {
-        const group = db.call('queryTodos', { deleted: 0, repeatId: t.repeatId })
-          .filter(x => x.taskId !== t.taskId && x.dayStart > 0)
-          .sort((a, b) => a.dayStart - b.dayStart)
-        // W7 P1 (2026-10-23): shared discriminator (renderer repeatUndo parity) — day heuristic plus
-        // the createTime >= completedAt check so a `repeat on` PRE-GENERATED future instance is NOT
-        // deleted; legacy rows without createTime/completedAt keep the old day-only behavior.
-        const renewedNext = findRenewedNextInstance(t, group)
-        if (renewedNext) {
-          const now = Date.now()
-          // version: 0 (deleteTodo parity) so the soft delete re-enters the sync snapshot
-          commit('todo', 'put', Object.assign({}, renewedNext, { delete: true, deletedAt: now, updateTime: now, version: 0, status: 'delete' }))
-          chipsSnapshotForDelete(renewedNext.taskId) // same snapshot→clear cascade as deleteTodo
-          audit.record({ action: 'undo', targets: [renewedNext], changes: [{ before: renewedNext, after: null }], note: 'auto-renewed instance removed with the undo' })
-        }
-      }
-    } catch (e) {
-      // Best-effort: the undo itself must succeed even if the cleanup hits a snag — but not silently
-      // (the old bare catch left an orphan phantom instance with zero signal)
-      console.error(`warning: undo could not remove the auto-renewed instance for task ${t.taskId} (${e && e.message ? e.message : e})`)
+    // F3 P2 (2026-09-21): undoing an auto-renewed completion removes the instance renewal created
+    // (helper: lib-complete-undo.cjs, W82 size split). D18-DOM2 (#12): row shape aligned with the
+    // renderer's deleteTodo; no critical/writeEvent backup on this channel (purge snapshot covers it).
+    const removedRenewal = removeRenewedAfterUndo(db, t)
+    if (removedRenewal) {
+      audit.record({ action: 'undo', targets: [removedRenewal], changes: [{ before: removedRenewal, after: null }], note: 'auto-renewed instance removed with the undo' })
     }
     return undone
   }
@@ -668,6 +651,9 @@ const { eventFocusMinutes, eventEnd } = evu
 const {
   parseSubs, addSubtask, checkSubtask, removeSubtask, moveSubtask,
 } = require('./lib-subs.cjs')({ resolveTask, liveTasks, patchTodo, CliError, open, renewRepeatAfterComplete, commit, chipsSnapshotForDelete })
+
+// W82 size split: undo-side auto-renewal cleanup (see toggleComplete's undo branch)
+const removeRenewedAfterUndo = require('./lib-complete-undo.cjs')({ commit, chipsSnapshotForDelete, findRenewedNextInstance })
 
 /* ---------------- Events import: rebuild a whole day's schedule from a structured event list (backfill/reconstruction scenarios) ----------------
    Event shape: { date, start, end|24:00, title, category, important, urgent, tags, estimate }
