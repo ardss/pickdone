@@ -4,7 +4,7 @@
  * internal surfaces) so db.call behavior, row shaping and the sync-apply contract are unchanged.
  */
 const LIMITS = require('../../../shared/limits.mjs') // focus-duration clamp constants (single source, audit item 4); require(esm) — Node >= 22.12
-const { tombstoneStamps, tombstoneId } = require('../tombstone') // shared delete-stamp rule
+const { tombstoneStamps, tombstoneId, positiveMs } = require('../tombstone') // shared delete-stamp rule
 const dayjs = require('dayjs')
 // electron-log only exists inside the packaged App; the standalone CLI (extraResources bundle) has no
 // node_modules/electron-log, so fall back to a no-op logger instead of crashing at require time
@@ -196,7 +196,11 @@ exports.tomatoRemoveByIds = (db, ids, opts = {}) => {
   // oplog pointer per repeat call. A dead row is final; only live rows can be tombstoned.
   const del = db.prepare('UPDATE tomato_records SET deleted=1, deletedAt=?, updatedAt=? WHERE tomatoId = ? AND deleted = 0')
   const now = Date.now()
-  const fallback = { deletedAt: (opts && opts.deletedAt) || now, updatedAt: (opts && opts.updatedAt) || null }
+  // P3 tombstamp parity with filters.js: a truthy-but-invalid stamp (the sync string "0",
+  // negative, garbage) must not pass `|| now` verbatim — positiveMs normalizes it to absent,
+  // then `?? now` stamps local time. Otherwise deletedAt/updatedAt land NULL together in the
+  // v5 migration's `deletedAt INTEGER NOT NULL` column and the whole delete batch rolls back.
+  const fallback = { deletedAt: positiveMs(opts && opts.deletedAt) ?? now, updatedAt: positiveMs(opts && opts.updatedAt) ?? null }
   // Sync-6: return the ids ACTUALLY tombstoned (row-granular result contract, same as
   // planRemoveIds) — the oplog consumer keys its pointers off this, so an absent or
   // already-dead id emits no phantom delta. Stamp resolution: see tombstone.js (this file used

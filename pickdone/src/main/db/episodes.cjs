@@ -18,7 +18,7 @@ const mintId = prefix => prefix + '_' + Date.now().toString(36) + Math.random().
 // pd20 P0 (2026-11-07): freshness semantics single source (also consumed by handoff export).
 // shared/*.mjs is the repo convention — CJS consumes it via require(esm) (Node >= 22.12).
 const { isKnownLevel, sourceFreshness } = require('../../../shared/source-freshness.mjs')
-const { tombstoneStamps, tombstoneId } = require('../tombstone') // shared delete-stamp rule
+const { tombstoneStamps, tombstoneId, positiveMs } = require('../tombstone') // shared delete-stamp rule
 
 // pd20 (2026-11-08): episode attribution family — WHO produced this work round. Closed set
 // (human / agent / qa) so the handoff's A→B→QA loop is honest: an out-of-family value is a
@@ -295,7 +295,10 @@ exports.taskSourceFindPair = (db, row) => db.prepare('SELECT id, updatedAt, dele
 function removeByIds (db, table, ids, opts = {}) {
   const list = Array.isArray(ids) ? ids : [ids]
   const now = Date.now()
-  const fallback = { deletedAt: (opts && opts.deletedAt) || now, updatedAt: (opts && opts.updatedAt) || null }
+  // P3 tombstone-stamp parity with filters.js: junk truthy stamps (string "0", negative) must
+  // fall back via positiveMs + ??, never `||` — a raw "0" tombstones NULL into the NOT NULL
+  // deletedAt column and rolls back the whole delete transaction.
+  const fallback = { deletedAt: positiveMs(opts && opts.deletedAt) ?? now, updatedAt: positiveMs(opts && opts.updatedAt) ?? null }
   const del = db.prepare(`UPDATE ${table} SET deleted=1, deletedAt=?, updatedAt=? WHERE id = ? AND deleted=0`)
   const changed = []
   const tr = db.transaction(() => list.forEach(i => {

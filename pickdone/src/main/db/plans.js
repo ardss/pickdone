@@ -9,7 +9,7 @@ let log
 try { log = require('electron-log') } catch { log = { info () {}, warn () {}, error () {} } }
 require('../log-isolation') // test isolation: redirect electron-log file transport into TODO_DB_DIR/TODO_USER_DATA_DIR
 // Tombstone stamp/id resolution: ONE rule shared with the tomato ledger and the episode family
-const { tombstoneStamps, tombstoneId } = require('../tombstone')
+const { tombstoneStamps, tombstoneId, positiveMs } = require('../tombstone')
 // ===== Plan chips (timeline planning layer) formal row storage (2026-09-03 root fix) =====
 // Previously meta.dayPlanState JSON whole-package + LS dual-write with three-way concurrency — the architectural root of four data-loss incidents;
 // with row storage there is a single write channel (SQLite serialized) + write-op broadcast + cascading cleanup on task deletion, so the race is structurally eliminated.
@@ -127,7 +127,10 @@ exports.planUpdateChip = (db, { id, day, mm }) => {
 exports.planRemoveIds = (db, ids, opts = {}) => {
   const list = Array.isArray(ids) ? ids : [ids]
   const now = Date.now()
-  const fallback = { deletedAt: (opts && opts.deletedAt) || now, updatedAt: (opts && opts.updatedAt) || null }
+  // P3 tombstone-stamp parity with filters.js: junk truthy stamps (string "0", negative) must
+  // fall back via positiveMs + ??, never `||` — a raw "0" tombstones NULL into the NOT NULL
+  // deletedAt column and rolls back the whole delete transaction.
+  const fallback = { deletedAt: positiveMs(opts && opts.deletedAt) ?? now, updatedAt: positiveMs(opts && opts.updatedAt) ?? null }
   // Items may be plain ids (renderer/CLI) or {id, deletedAt, updatedAt} tombstone stamps (sync apply)
   const del = db.prepare('UPDATE plan_chips SET deleted=1, deletedAt=?, updatedAt=? WHERE id = ? AND deleted=0')
   // D11 finding 11 (same row-granular delta shape as planAddMany/planDeleteTask): return the ids
