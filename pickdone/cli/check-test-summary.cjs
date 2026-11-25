@@ -252,7 +252,10 @@ if (arg) {
     // diagnostics instead of a 0-byte mystery.
     const r = spawnSync(process.execPath, ['tests/run-all.mjs', ...extra], {
       cwd: toLocalPath(path.join(__dirname, '..')),
-      stdio: ['ignore', fd, fd], // TAP 输出全量落盘,失败时回放尾部
+      // W84 F4(2026-11-25): stderr 必须走诊断输出(父进程 stderr),不能与 TAP 同 fd——
+      // 否则 run-all 迟到的 stderr 行若形如 `# fail 0` 会落进 tap 文件、顶掉真实摘要
+      // (伪造通道:摘要消费方解析的 TAP 通道被注入)。
+      stdio: ['ignore', fd, 2], // TAP 输出全量落盘,失败时回放尾部
     })
     fs.closeSync(fd)
     return r

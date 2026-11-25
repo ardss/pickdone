@@ -38,7 +38,11 @@ const RULES = [
   // 2026-10-28 W18: 旧 `#fff(?:fff)?\b` 只认 3/6 位,漏 4 位(#fff8 半透明白)与 8 位(#ffffffee
   // 带α白)——深色模式同样破损。扩成 #f{3} + 0..5 个 hex + 词边界:覆盖 3/4/6/8 位(以及保守
   // 的 5/7 位非法长度,误报成本可忽略);\b + 回溯使 `#ffffffx` 这类更长非 hex 词不被吃进。
-  [/background(?:-color)?:\s*#f{3}[0-9a-f]{0,5}\b/i, 'R1 面板白底硬编码 → var(--panel, #fff)'],
+  // W84 F4(2026-11-25): 旧 R1 只认 #f.. hex 字面量——dark-mode 白块可用 CSS 关键字 `white`
+  // 与无 α 的 rgb(255,255,255) / hsl(..,..,100%) 全白形态绕过。扩成同一 R1 的四分支替代:
+  // hex(原样) | \bwhite\b 关键字(whitesmoke 因词边界不误伤) | 无 α rgb 三 255 | 无 α hsl
+  // 亮度 100%(白 ⟺ L=100%,逗号与空格两种 CSS 语法均容忍)。
+  [/background(?:-color)?:\s*(?:#f{3}[0-9a-f]{0,5}\b|\bwhite\b|rgba?\(\s*255\s*,\s*255\s*,\s*255\s*\)|hsla?\(\s*[\d.]+(?:%|deg)?\s*[, ]\s*[\d.]+%\s*[, ]\s*100%\s*\))/i, 'R1 面板白底硬编码 → var(--panel, #fff)'],
   [/background(?:-color)?:\s*rgba?\(\s*255\s*,\s*255\s*,\s*255\s*,\s*(?:\.[5-9]\d*|1)\s*\)/i, 'R1b 高不透明白面板底(α≥.5)硬编码 → var(--panel)'],
   // R2 同理(W18):6 位近白 + 可选 2 位 hex α → 同时覆盖 8 位(#f5f7f7ee);4 位/3 位展开(#fafa
   // /#f5f)不是这批近白色,不纳入以免误伤。
@@ -113,6 +117,10 @@ if (process.argv.includes('--selftest') || process.env.TOKEN_SELFTEST === '1') {
     // W18: 4 位与 8 位白 hex 形态(护栏腐烂恒绿的防回归样本)
     ['R1 面板白底硬编码 → var(--panel, #fff)', 'background: #fff8;'],
     ['R1 面板白底硬编码 → var(--panel, #fff)', 'background: #ffffffee;'],
+    // W84 F4: 关键字 white 与无 α rgb/hsl 全白形态(dark-mode 白块的字面量旁路封堵)
+    ['R1 面板白底硬编码 → var(--panel, #fff)', 'background: white;'],
+    ['R1 面板白底硬编码 → var(--panel, #fff)', 'background: rgb(255,255,255);'],
+    ['R1 面板白底硬编码 → var(--panel, #fff)', 'background: hsl(0, 0%, 100%);'],
     ['R1b 高不透明白面板底(α≥.5)硬编码 → var(--panel)', 'background: rgba(255,255,255,.9);'],
     ['R2 近白浅底 → var(--gray-bg) 或 var(--panel)', 'background: #f5f7f7;'],
     // W18: 8 位近白(带 α)

@@ -66,6 +66,13 @@ if (stagedDirty.length) {
   const blobPath = `${rootPrefix}renderer/index.html`
   const idxHtml = readBlob(`:0:${blobPath}`)
   const headHtml = readBlob(`HEAD:${blobPath}`)
+  // W84 F4(2026-11-25): HEAD blob 存在而 index blob(:0:)读不出 = 瞬时 git 错误,不是"新文件
+  // 首次上戳"(那是 HEAD 也读不出)。旧 fail-open 在这里静默放行 staged 豁免,bump 证明丢失——
+  // 与 css-freeze/file-size 家族对齐改为 fail-closed:读不出=红,宁误报不放行。
+  if (idxHtml === null && headHtml !== null) {
+    console.error('✗ 缓存戳纪律:无法读取已暂存的 renderer/index.html blob(:0:),bump 证明不可得——按 fail-closed 判红(git 瞬时错误请重试;若确为首次上戳请连同资源重新暂存后重跑):\n  ' + stagedDirty.join('\n  '))
+    process.exit(1)
+  }
   if (idxHtml !== null && headHtml !== null) {
     const stampsOf = s => (s.match(/\?v=[^"'\s&>]+/g) || []).join('\n')
     if (stampsOf(idxHtml) === stampsOf(headHtml)) {
@@ -73,8 +80,9 @@ if (stagedDirty.length) {
       process.exit(1)
     }
   }
-  // index.html newly added (no HEAD blob) or unreadable: a first stamp introduction IS a bump
-  // by definition — fall through to the rest of the gate.
+  // index.html newly added (no HEAD blob): a first stamp introduction IS a bump by
+  // definition — fall through to the rest of the gate. (The index-blob-unreadable-with-
+  // HEAD-present case above is fail-closed red, NOT this exemption.)
 }
 
 // W62 F3 port (from archive/w76 fc685755): per-file `git log -1 --format=%ct -- <file>` spawns
