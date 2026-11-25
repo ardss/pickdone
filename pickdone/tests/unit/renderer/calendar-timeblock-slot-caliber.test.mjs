@@ -13,11 +13,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createRequire } from 'module'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
-const require_ = createRequire(import.meta.url)
-const dayjs = require_('dayjs')
 const dayStart = ts => { const d = new Date(ts); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() }
 
 import { buildTbBuckets, tbBucketGet, tbSlotTs, indexById } from '../../../renderer/js/utils/calendarBuckets.js'
@@ -36,7 +33,7 @@ const WEEK0 = dayStart(Date.now())
 const HOUR = 3600000
 
 test('tbPool admits a drift row: dayStart in week, todoTime anchored on a day outside the week', () => {
-  const drift = { complete: false, delete: false, dayStart: WEEK0 + 1 * HOUR, todoTime: WEEK0 + 8 * 24 * HOUR + 5 * HOUR }
+  const drift = { complete: false, delete: false, dayStart: WEEK0 + 1 * 3600000, todoTime: WEEK0 + 8 * 24 * 3600000 + 5 * 3600000 }
   const inWeek = predicate(dayStart, WEEK0, WEEK0 + 7 * 24 * HOUR, drift)
   assert.equal(inWeek, true, 'drift row must surface in the unscheduled pool (previously invisible all week)')
   // and the row still buckets onto todoTime's OWN day (both sides visible now)

@@ -646,7 +646,7 @@ const {
 
 const evu = require('./event-utils.cjs')
 const { eventFocusMinutes, eventEnd } = evu
-const { normalizeTagName, isValidTagName } = require('../shared/tag-name.mjs') // require(esm) — W84-F2 fix 3: import tags use the SAME legality gate as the rename UIs (ghost-tag prevention)
+const { normalizeTagName, isValidTagName } = require('../shared/tag-name.mjs')
 
 /* Subtasks (lib-subs.cjs) — required here (AFTER lib-repeat) because checkSubtask consumes the
    shared renewRepeatAfterComplete helper (D18-DOM2 #1); see the note at lib-env above. */
@@ -692,8 +692,7 @@ async function importEvents (events, { onProgress = () => {} } = {}) {
       let mins = (h2 * 60 + m2) - (h1 * 60 + m1)
       if (mins <= 0) mins += 1440
       const endClamp = (e.end === '24:00') ? '23:59' : e.end
-      // W84-F2 fix 3: validate BEFORE the row exists — a name containing a tag terminator
-      // (space # ， . 。 ! ？ …) used to be concatenated verbatim and became a ghost tag (sidebar-counted, never extractable); rejection is row-level `failed`, same tolerance as the other BAD_EVENT checks.
+      // W84-F2 fix 3: validate before the row exists — a separator name became a ghost tag; row-level `failed` like other BAD_EVENT checks.
       const tagNames = (e.tags || []).map(t => normalizeTagName(t))
       const badTag = tagNames.find(name => !isValidTagName(name))
       if (badTag !== undefined) throw new CliError('invalid tag "' + badTag + '" (tag names must not contain separators: space # , ， . 。 ! ！ ? ？)', 'BAD_EVENT')
