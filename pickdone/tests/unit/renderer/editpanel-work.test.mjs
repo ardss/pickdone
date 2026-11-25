@@ -260,6 +260,7 @@ function mountPanel ({ settings = {}, episodes = EPISODES, sources = [], commitI
       EpSaveHint: { name: 'EpSaveHint', props: ['show'], emits: ['retry'], template: '<div class="stub-savehint"/>' },
       EpWork: workOption,
       buildHandoff, // pd20 fix: EditPanel provides the injected formatter to EpWork
+      isRepeatTask: (await import('../../../renderer/js/utils/confirm.js')).isRepeatTask, // W83-F1: isRepeat reads the shared predicate
       ...stubs
     })
     panelOption.template = templateOf(PANEL_SFC)

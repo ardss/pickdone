@@ -65,20 +65,28 @@ test('W19 dualwrite: a MULTI-LINE write point with a string-literal key on a con
   assert.equal(rg.code, 0, 'registered multi-line write point must pass: ' + rg.out)
 })
 
-test('W19 dualwrite: a template-literal (statically unparseable) key bail-outs as <expr:...> — inventory-visible and warned, NOT red', () => {
+test('W19 dualwrite: a template-literal (statically unparseable) key bail-outs as <expr:...> — ratcheted RED at baseline, warned only when the baseline admits it', () => {
   // The hole this closes: `localStorage.setItem(`${ns}:k`, ...)` matched NOTHING before —
-  // the write point left the ledger surface entirely. Bail-out semantics: loud warning, no red
-  // (red stays reserved for "unregistered STATIC write point you must answer for").
+  // the write point left the ledger surface entirely. W19 semantics were warn-only; W83 F4
+  // ratcheted the dynamic bail-out count at a zero baseline (same doctrine as file-size):
+  // a NEW dynamic write point is red and must be answered (static key or a manually lowered
+  // baseline); the warn-only path survives via the baseline escape hatch.
   const { root, write } = mkTree('dw-dynamic')
   write('renderer/js/dyn.js', "const ns = 'repeatRule'\nexport function put (id, v) {\n  localStorage.setItem(\n    `${ns}:${id}`,\n    v\n  )\n}\n")
   write('tests/dualwrite-ledger.json', JSON.stringify({}, null, 2))
   const r = runGate(root)
-  assert.equal(r.code, 0, 'a dynamic-key write point must NOT red the gate (warning only): ' + r.out)
+  assert.equal(r.code, 1, 'a dynamic-key write point over the zero baseline must red the gate: ' + r.out)
   assert.match(r.out, /<expr:/, 'the bail-out <expr:...> key must appear in the output')
-  assert.match(r.out, /无法静态解析/, 'the dynamic-key warning must fire')
+
+  // baseline escape hatch (admitting 1 dynamic site): warn-only path preserved
+  const baseFile = path.join(root, 'dw-dynamic-baseline.json')
+  fs.writeFileSync(baseFile, JSON.stringify({ dynamicCount: 1 }, null, 2))
+  const rw = runGate(root, { GATE_DUALWRITE_BASELINE: baseFile })
+  assert.equal(rw.code, 0, 'a baseline-admitted dynamic write point stays warn-only: ' + rw.out)
+  assert.match(rw.out, /无法静态解析/, 'the dynamic-key warning must fire')
 
   // and the inventory mode lists it, so the naming pass has something to work from
-  const ri = runGate(root, { DUALWRITE_INVENTORY: '1' })
+  const ri = runGate(root, { DUALWRITE_INVENTORY: '1', GATE_DUALWRITE_BASELINE: baseFile })
   assert.match(ri.out, /renderer\/js\/dyn\.js::<expr:/, 'inventory must carry the expr bail-out entry: ' + ri.out)
 })
 
