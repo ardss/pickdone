@@ -142,9 +142,12 @@ let cacheEpoch = 0
 const epochOf = new Map()
 // [W43-F1 fix4] user-write epoch: setEstimate is the local authority — a user write that happens
 // AFTER a cold fetch was launched must not be overwritten by the fetch's (stale) DB read.
-// fetchStartSeq records the write sequence at fetch-registration time; flushCold drops any
-// fetched value for an id whose write sequence has moved past that snapshot.
-let writeSeq = 0
+// [W85 F1] the guard is PER-ID now: the old single global writeSeq counter meant editing task B
+// while task A's cold fetch was in flight made A's fetchStartSeq snapshot look "stale", so A's
+// freshly returned DB value was dropped AND A was memoized into fetched/epochOf — getEstimate(A)
+// then read a permanent 0 until the next bulk cache invalidation. writeSeqOf counts writes per id;
+// flushCold drops a fetched value only when THAT id was written after its fetch started.
+const writeSeqOf = new Map()
 const fetchStartSeq = new Map()
 export function invalidateEstimateCache () { fetched.clear(); fetchInflight = new Map(); epochOf.clear(); fetchStartSeq.clear(); cacheEpoch++ }
 
@@ -169,18 +172,20 @@ async function flushCold () {
   let touched = false
   for (let i = 0; i < ids.length; i++) {
     const id = ids[i]
+    // [W43-F1 fix4 / W85 F1] the user wrote THIS id while the IPC roundtrip was in flight — the
+    // local write is authoritative (setEstimate already persisted it); the just-returned fetch
+    // value is stale relative to that write, so drop it. The skip path must NOT memoize the id
+    // into fetched/epochOf: a dropped fetch leaves the id cold so a later read re-fetches the
+    // current DB value instead of latching a permanent 0.
+    if ((writeSeqOf.get(id) || 0) > (fetchStartSeq.get(id) || 0)) {
+      const resolveEarly = batch.get(id)
+      if (resolveEarly) resolveEarly()
+      continue
+    }
     fetched.add(id) // memoized even on failure: a flaky read must not turn into an infinite retry loop
     epochOf.set(id, cacheEpoch)
     try {
       const raw = values ? values[i] : null
-      // [W43-F1 fix4] the user wrote this id while the IPC roundtrip was in flight — the local
-      // write is authoritative (setEstimate already persisted it); the just-returned fetch value
-      // is stale relative to that write, so drop it instead of clobbering the user's edit.
-      if ((fetchStartSeq.get(id) ?? 0) < writeSeq) {
-        const resolveEarly = batch.get(id)
-        if (resolveEarly) resolveEarly()
-        continue
-      }
       if (raw !== null && raw !== undefined && raw !== '') {
         const n = Number(raw)
         if (Number.isFinite(n)) {
@@ -217,7 +222,7 @@ export function ensureEstimate (taskId) {
   if (state[taskId] !== undefined && epochOf.get(taskId) === cacheEpoch) { fetched.add(taskId); return }
   if (fetchInflight.has(taskId)) return fetchInflight.get(taskId)
   const p = queueColdFetch(taskId)
-  fetchStartSeq.set(taskId, writeSeq) // [W43-F1 fix4] snapshot the user-write epoch at fetch launch
+  fetchStartSeq.set(taskId, writeSeqOf.get(taskId) || 0) // [W43-F1 fix4] per-id write epoch at fetch launch
   fetchInflight.set(taskId, p)
   p.finally(() => fetchInflight.delete(taskId))
   return p
@@ -294,7 +299,7 @@ function trimToCapacity () {
 
 export function setEstimate (taskId, n) {
   if (!taskId) return
-  writeSeq++ // [W43-F1 fix4] a user write invalidates any in-flight fetch's stale value for this id
+  writeSeqOf.set(taskId, (writeSeqOf.get(taskId) || 0) + 1) // [W43-F1 fix4 / W85 F1] per-id write epoch bump
   n = Math.max(MIN, Math.min(MAX, Math.round(n || 0)))
   if (n > 0) state[taskId] = n
   else delete state[taskId]

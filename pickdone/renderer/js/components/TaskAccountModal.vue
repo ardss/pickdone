@@ -120,8 +120,11 @@ export default {
     taskId () { return this.$store.state.ui.accountTaskId },
     task () { return this.$store.state.todo.todoList.find(t => t.taskId === this.taskId) || null },
     records () {
+      // [W85 F1] rows without a usable endTime are skipped outright (same !endTs caliber as
+      // metrics.js/chartModels.js): they used to poison the DESC sort with NaN comparisons and
+      // rendered as "Invalid Date" ledger rows.
       return (this.$store.state.tomato.tomatoRecordList || [])
-        .filter(r => r && r.focusTaskId === this.taskId)
+        .filter(r => r && r.focusTaskId === this.taskId && Number(r.endTime))
         .map(r => {
           const dur = Number(r.focusDuration || 0)
           const rest = r.succeed === false ? 0 : Number(r.restDuration || 0)

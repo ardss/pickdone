@@ -69,6 +69,9 @@ export function buildCalendarOptions (self, initialDateTs) {
       if (!origTs || ts === origTs) return
       const raw = self.taskById.get(info.event.id)
       if (!raw) return
+      // [W85 F1] completed chips are read-only on the calendar (same guard as tbDrop / DayDeck /
+      // MatrixGrid / taskMenu): a day-grid drag must not reschedule an already-done task.
+      if (raw.complete) return
       const patch = crossDayMovePatch(raw, ts, dayStart)
       // Day-grid drop targets the day, not an hour: a pure midnight marker stays a marker via
       // crossDayMovePatch; anything without an old-day-anchored todoTime still lands on the day.
@@ -117,7 +120,8 @@ export function buildCalendarOptions (self, initialDateTs) {
       // the user can then keep dragging it to the desired date in the new month view
       if (auto && self._dragInfo && Date.now() - (self._droppedAt || 0) > 200) {
         const t = self.taskById.get(self._dragInfo.taskId)
-        if (t && t.dayStart) {
+        // [W85 F1] completed chips are read-only: the edge page-flip must not shift a done task's month
+        if (t && !t.complete && t.dayStart) {
           const ts = +dayjs(t.dayStart).add(auto > 0 ? 1 : -1, 'month').startOf('day')
           // [P2 2026-10-08] This used to dispatch a bare `patch: { todoTime: ts }` — ts is local
           // midnight, so a 14:30 schedule silently became all-day AND its reminderTime/extra

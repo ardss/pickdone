@@ -169,7 +169,10 @@ export default {
         }
         const todos = allTasks.filter(t => !t.delete && links[t.taskId] === entity.projectId)
         const meta = (this.$store.getters['category/projectMeta'])[sourceId] || {}
-        const load = dayPlannedLoad(todos.filter(t => t.dayStart === today0), t => getEstimate(t.taskId))
+        // [W85 F1] strict `t.dayStart === today0` excluded drifted rows whose dayStart was a
+        // non-midnight ts of today, forking from the DayRail day caliber. Normalize both sides
+        // through dayStart (todayBounds single source) so "planned today" matches the rail.
+        const load = dayPlannedLoad(todos.filter(t => dayStart(t.dayStart) === dayStart(today0)), t => getEstimate(t.taskId))
         return {
           cat: c,
           stats: projectStats(todos, this.$store.state.todo.todayTimestamp),
