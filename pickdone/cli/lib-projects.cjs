@@ -95,6 +95,10 @@ function msMint (existing) {
   const taken = new Set((Array.isArray(existing) ? existing : []).map(m => m && m.id))
   let id = 'ms_' + Date.now() + Math.random().toString(36).slice(2, 10)
   for (let i = 0; taken.has(id) && i < 16; i++) id = 'ms_' + Date.now() + Math.random().toString(36).slice(2, 12)
+  // W83 F2 (mirrors src/main/db/plans.js W40-F2 fail-closed): the loop used to exhaust silently
+  // and still return the TAKEN id — the second milestone collapsed onto the first row and
+  // `list.find(m => m.id === added.id)` echoed the WRONG entry. Fail loud instead.
+  if (taken.has(id)) throw new CliError('cannot mint a unique milestone id after 16 attempts (persistent id collision) — retry the command', 'MS_ID_COLLISION')
   return id
 }
 
@@ -314,6 +318,7 @@ function setProjectStatus (input, status) {
     // key builders re-exported: lib.js deleteCategory still scrubs/backups these meta keys (U-4 parity)
     PROJECT_IDS_KEY, projectFlagKey, projectStatusKey, MS_KEY,
     getMilestones, parseMilestoneDate, addMilestone, removeMilestone, linkMilestone, msProgress, resolveMilestoneScope, milestoneTasks,
+    msMint, // exported for the collision fail-closed regression test only
     setProjectDeadline, getProjectDeadline,
     PROJECT_STATUS_VALUES, explicitStatus, setProjectStatus,
   }

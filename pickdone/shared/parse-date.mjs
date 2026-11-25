@@ -36,6 +36,20 @@ export function parseMilestoneDateCore (input, dayjs) {
   if (s === 'today') d = dayjs()
   if (s === '明天') d = dayjs().add(1, 'day')
   if (d == null) { const m = s.match(/^([+-])(\d+)d?$/); if (m) d = dayjs().add(m[1] === '+' ? +m[2] : -m[2], 'day') }
-  if (d == null) d = dayjs(s)
+  if (d == null) {
+    // W83 F2: full Y-M-D (any separator) must be validated EXPLICITLY, not trusted to dayjs —
+    // '2026-02-30' parsed AND reported valid while silently carrying over to Mar 2, breaking the
+    // module contract ("invalid month/day returns null"; only the bare M-D branch validated so far).
+    // Same Y-M-D roundtrip as cli/lib-date.cjs (W82): anchor the daysInMonth probe on the 1st.
+    const full = s.match(/^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})$/)
+    if (full) {
+      const yy = +full[1]; const mm = +full[2]; const dd = +full[3]
+      if (mm < 1 || mm > 12) return null
+      const dim = dayjs(new Date(yy, mm - 1, 1)).daysInMonth()
+      if (dd < 1 || dd > dim) return null
+      return +dayjs(`${yy}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`).startOf('day')
+    }
+    d = dayjs(s)
+  }
   return d.isValid() ? +d.startOf('day') : null
 }

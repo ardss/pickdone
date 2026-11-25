@@ -11,6 +11,7 @@ dayjs.locale('zh-cn')
 // to rely on todo-core's require side effect extending the shared instance. Extend our own instance so the CLI // keeps correct 本周 semantics even if that import chain ever changes (same degrade as cli/nl-date.cjs).
 try { dayjs.extend(require('./dayjs-plugin-isoWeek.js')) } catch (e) { /* degrade to default week start when the plugin is missing */ }
 const { FOCUS_MAX_MINUTES, REST_MAX_MINUTES } = require('../shared/limits.mjs') // focus-duration clamp constants (single source with db.js / renderer, audit item 4); require(esm) — Node >= 22.12
+const { ESTIMATE_MIN } = require('../shared/estimate-core.mjs') // W83 F2: estimate lower bound for the importEvents clamp report (same single source as lib-focus)
 
 // The CLI runs in pure Node; silence electron-log to keep logs out of the stdout JSON output
 try {
@@ -706,10 +707,12 @@ async function importEvents (events, { onProgress = () => {} } = {}) {
       // over-cap throw fixes). The row-level clamp (setEstimate → clampEstimate) still applies;
       // the event is imported, but the clamp is surfaced via onProgress and a `clamped` count
       // in the return value (event-level `failed` would overstate — the task itself succeeded).
+      // W83 F2: UNDER-minimum estimates count too — a negative value was silently zeroed by
+      // clampEstimate and the report claimed an unclamped import.
       if (e.estimate) {
         const want = Number(e.estimate) || 0
         try { setEstimate(t.taskId, want) } catch (er) { /* non-fatal */ }
-        if (want > ESTIMATE_MAX) { clamped++; onProgress({ label, status: 'estimate-clamped', wanted: want, stored: ESTIMATE_MAX }) }
+        if (want > ESTIMATE_MAX || want < ESTIMATE_MIN) { clamped++; onProgress({ label, status: 'estimate-clamped', wanted: want, stored: clampEstimate(want) }) }
       }
       // Behavior fix (2026-09-16): a FUTURE event used to be imported as completed + with a backfilled focus
       // record — importing next week's schedule fabricated "done + accounted" history for work not yet done.

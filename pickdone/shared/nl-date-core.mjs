@@ -68,10 +68,15 @@ function parseDateCore (text, base, cnFullFormat = 'YYYY年M月D日') {
   let m = trimmed.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/)
   if (!m) m = trimmed.match(/^(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})[日号]$/)
   if (m) {
-    // Calendar validity: reject carry-over dates like Feb 30 (dayjs setters silently carry)
+    // Calendar validity: reject carry-over dates like Feb 30 (dayjs setters silently carry).
+    // W83 F2: anchor on the 1st BEFORE touching year/month — chained setters keep the CURRENT
+    // day-of-month, so from today the 29th-31st `.year(yy).month(mm-1)` overflowed into the next
+    // month and validated/built the WRONG month (same family cli/lib-date.cjs W82 already fixed;
+    // this shared core was missed — CLI NL fallback + renderer nlDate.js both consume it).
+    const anchored = base.date(1)
     const yy = +m[1]; const mm = +m[2]; const dd = +m[3]
-    if (mm < 1 || mm > 12 || dd < 1 || dd > base.year(yy).month(mm - 1).daysInMonth()) return { date: null, label: '', restText: trimmed }
-    const d = base.year(yy).month(mm - 1).date(dd)
+    if (mm < 1 || mm > 12 || dd < 1 || dd > anchored.year(yy).month(mm - 1).daysInMonth()) return { date: null, label: '', restText: trimmed }
+    const d = anchored.year(yy).month(mm - 1).date(dd)
     return { date: d.startOf('day'), label: d.format(cnFullFormat), restText: '' }
   }
 
@@ -164,10 +169,13 @@ function parseDateCore (text, base, cnFullFormat = 'YYYY年M月D日') {
       // "今年2月30日" into Mar 2 and "今年13月5日" into next Jan; reject the branch (falls back to
       // no-date) instead of silently carrying the invalid date
       const yy = base.year() + yOff
+      // W83 F2: same 1st-of-month anchor as the full-date branch above — from the 29th-31st the
+      // chained month setter overflowed into the next month and validated the wrong daysInMonth
+      const anchored = base.date(1)
       if (mo < 1 || mo > 12) return { date: null, label: '', restText: trimmed }
-      const dim = base.year(yy).month(Math.max(0, mo - 1)).daysInMonth()
+      const dim = anchored.year(yy).month(mo - 1).daysInMonth()
       if (da < 1 || da > dim) return { date: null, label: '', restText: trimmed }
-      const target = base.year(yy).month(mo - 1).date(da)
+      const target = anchored.year(yy).month(mo - 1).date(da)
       return {
         date: target.startOf('day'),
         label: (yearWord || '') + `${mo}月${da}日`,
@@ -190,9 +198,12 @@ function parseDateCore (text, base, cnFullFormat = 'YYYY年M月D日') {
       // Calendar validity: dayjs setters carry out-of-range values (Feb 30 → Mar 2), validate and reject first
       // The month must be validated too: "13月5日" would be silently carried by month(12) into January of the next year (same defect family as Feb 30)
       if (mo < 1 || mo > 12) return { date: null, label: '', restText: trimmed }
-      const days = base.month(Math.max(0, mo - 1)).daysInMonth()
+      // W83 F2: anchor on the 1st before month()/date() — from today the 29th-31st the chained
+      // setters overflowed '2月30日' into March (validation saw 31 days AND the build landed Mar 30)
+      const anchored = base.date(1)
+      const days = anchored.month(mo - 1).daysInMonth()
       if (da < 1 || da > days) return { date: null, label: '', restText: trimmed } // signature consistent with other branches
-      let target = base.month(mo - 1).date(da)
+      let target = anchored.month(mo - 1).date(da)
       // A past month/day rolls to next year (e.g. entering "3月5日" in August)
       if (target.isBefore(base, 'day')) target = target.add(1, 'year')
       return {
