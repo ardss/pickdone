@@ -107,7 +107,7 @@ import { weekGridStart } from '../utils/weekGrid.js'
 import { today0, dayStart, dayShift } from '../utils/todayBounds.js'
 // Perf (domain-5, 2026-09-23): O(1) time-block bucket lookups + task index + cursor-window
 // event trimming. Pure helpers, equivalence-guarded by tests/unit/renderer/dw5-calendar-perf.test.mjs
-import { buildTbBuckets, tbBucketGet, indexById, inCursorWindow, TB_HOURS } from '../utils/calendarBuckets.js'
+import { buildTbBuckets, tbBucketGet, tbSlotTs, indexById, inCursorWindow, TB_HOURS } from '../utils/calendarBuckets.js'
 // solarlunar → FullCalendar adapter lives in utils/lunarAdapter.js (structure-size ratchet)
 import LUNAR from '../utils/lunarAdapter.js'
 import { roleButtonActivate } from '../utils/roleButtonKey.js' // [D18-DOM3] Space+Enter button activation
@@ -145,9 +145,17 @@ export default {
     tbPool () {
       const start = this.tbWeekAnchor
       const end = dayShift(start, 7)
+      // [W84-F1 P2] drift-row admission: a timed row is pool-eligible when it has no todoTime,
+      // or its todoTime's OWN day (toDayTs caliber, same as buildTbBuckets) falls outside the
+      // visible week. The old `todoTime === dayStart` equality diverged from the bucketing
+      // caliber: a row with dayStart inside the week but todoTime drifted onto another day was
+      // rejected by the pool AND bucketed onto a day outside the rendered grid — invisible on
+      // both sides for the whole week.
       return this.$store.state.todo.todoList.filter(t => {
         if (t.complete || t.delete || !t.dayStart || t.dayStart < start || t.dayStart >= end) return false
-        return !t.todoTime || t.todoTime === t.dayStart
+        if (!t.todoTime || t.todoTime === t.dayStart) return true
+        const todoDay = dayStart(t.todoTime)
+        return todoDay < start || todoDay >= end
       })
     },
     settings () { return this.$store.state.settings },
@@ -352,7 +360,8 @@ export default {
       // and the list-row drag guard: the row can flip complete mid-drag, and a done row must not
       // be reschedulable by dropping it into a time-block cell.
       if (t.complete) return
-      const ts = dayTs + hour * 3600000
+      // [W84-F1 P2] calendar-primitive slot ts (DST-safe — see calendarBuckets.tbSlotTs)
+      const ts = tbSlotTs(dayTs, hour)
       // [R4] reminder re-anchoring rides the shared crossDayMovePatch invariant (same root fix as
       // TodoItem drag / DayDeck drop / TodoBoxView batch-today): a reminder anchored to the old day
       // must move to the new day keeping its time-of-day — the old hand-rolled {dayStart, todoTime}
@@ -373,7 +382,8 @@ export default {
       // [maint/d23 FIX-3b] same shared double-submit guard as createAt (see its comment)
       if (this._createBusy) return
       this._createBusy = true
-      const ts = dayTs + hour * 3600000
+      // [W84-F1 P2] calendar-primitive slot ts (DST-safe — see calendarBuckets.tbSlotTs)
+      const ts = tbSlotTs(dayTs, hour)
       // D6-F1: same inline-create marking as createAt
       this.$store.dispatch('todo/addTodo', { todoContent: '', todoDate: dayTs, todoTime: ts })
         .then(t => { this.$store.commit('ui/openEdit', t); this.$store.commit('ui/markInlineCreate', t && t.taskId) })

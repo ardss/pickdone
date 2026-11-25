@@ -181,12 +181,20 @@ export default {
         return { key, dom: d.date(), inMonth: d.month() === this.calMonth.month(), isToday: key === this.todayKey }
       })
     },
-    /** Which days of the current month have check-ins */
+    /** Which days in the rendered 42-cell grid have check-ins.
+     *  [W84-F1 P3] keyed by the GRID's full range (first..last cell), not the current-month
+     *  prefix: the 6x7 grid leads/trails with adjacent-month filler cells, and the old
+     *  startsWith('YYYY-MM') filter left those filler days permanently dot-less even when
+     *  they had check-ins. YYYY-MM-DD keys compare correctly as strings. */
     monthChecks () {
+      const days = this.calDays
+      if (!days.length) return {}
+      const first = days[0].key
+      const last = days[days.length - 1].key
       const map = {}
       for (const h of this.habits) {
         for (const k of Object.keys(h.records || {})) {
-          if (k.startsWith(this.calMonth.format('YYYY-MM'))) map[k] = (map[k] || 0) + 1
+          if (k >= first && k <= last) map[k] = (map[k] || 0) + 1
         }
       }
       return map

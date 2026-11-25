@@ -114,9 +114,15 @@ export default {
       // New rows default to the task's date (empty if undated); the time is staggered 30 minutes after the previous row to avoid collisions
       const last = this.remindRows[this.remindRows.length - 1]
       const [h, m] = String((last && last.time) || this.defaultRemindTime((last && last.date) || this.task.dateTs)).split(':').map(Number)
-      const nm = (h * 60 + m + 30) % 1440
+      const pm = h * 60 + m
+      const nm = (pm + 30) % 1440
+      // [W84-F1 P2] a wrap past midnight must move the DATE forward one day: the old code kept
+      // the previous row's date after the %1440 wrap, so a 23:30 row's "+ add" produced
+      // 00:00 on the SAME day — a reminder 24h in the past that expired before it could fire.
+      let date = (last && last.date) || (this.task.dateTs || null)
+      if (date != null && nm < pm) date = +dayjs(date).add(1, 'day')
       // nm is already in 0..1439, so mmToHHmm's clamping is a no-op here (behavior-equivalent)
-      this.remindRows.push({ _id: ++this.remindRowSeq, date: (last && last.date) || (this.task.dateTs || null), time: mmToHHmm(nm) })
+      this.remindRows.push({ _id: ++this.remindRowSeq, date, time: mmToHHmm(nm) })
     },
     removeRemindRow (i) {
       const row = this.remindRows[i]

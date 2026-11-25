@@ -538,7 +538,9 @@ export default {
     }
   },
   actions: {
-    async add ({ commit }, payload) { commit('addCategory', payload); return true }, // reserved: api.addCategoryList
+    // [W84-F1 P3] the dead `add` action was removed: it always returned true (swallowing the
+    // persist result — W50/W57 family) and had zero callers (all call sites use `addCategory`).
+    // Removed outright instead of forwarding: duplicate-function removal per the hygiene rules.
     /** [W50 F1] awaited add channel (w29 P2 shape): the mutation body is hoisted above, so the
      *  action can return persist()'s boolean — true = SQLite write confirmed, false = failed. */
     async addCategory ({ state }, payload) { return doAddCategory(state, payload) },

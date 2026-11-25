@@ -290,9 +290,12 @@ export default {
           console.warn('[tomato] updateRecord: invalid endTime ignored (field skipped, rest applied) tomatoId=' + tomatoId + ' endTime=' + String(patch.endTime))
         }
       }
-      // clamp 1..FOCUS_MAX_MINUTES = the DB-layer single source (db.js _recToRow via shared/limits.mjs):
-      // a UI-side cap above it would show values the DB silently drops on next reload (memory says 720, ledger says 600)
-      if (patch.focusDuration != null) rec.focusDuration = Math.max(1, Math.min(FOCUS_MAX_MINUTES, Math.round(patch.focusDuration)))
+      // clamp 0..FOCUS_MAX_MINUTES = the DB-layer single source (db.js _recToRow via shared/limits.mjs):
+      // a UI-side cap above it would show values the DB silently drops on next reload (memory says 720, ledger says 600).
+      // [W84-F1 P2] the floor is 0, not 1: giveUp deliberately records a 0-minute focus (the DB
+      // layer's lower bound is 0 by design), and the old Math.max(1,…) silently inflated every
+      // corrected 0-minute ledger entry into 1 minute.
+      if (patch.focusDuration != null) rec.focusDuration = Math.max(0, Math.min(FOCUS_MAX_MINUTES, Math.round(patch.focusDuration)))
       // H1 (2026-09-16): rest cap unified to REST_MAX_MINUTES (shared/limits.mjs), same source as
       // the DB layer's clamp (_recToRow restDuration). The old inline 120 silently truncated a
       // 300-minute rest on any entry-card patch — memory said 120, ledger said 600, reload diverged.

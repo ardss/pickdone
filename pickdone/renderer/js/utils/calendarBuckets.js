@@ -55,10 +55,13 @@ export function buildTbBuckets (list, toDayTs) {
   for (const t of list) {
     if (t.complete || t.delete || !t.todoTime || t.todoTime === t.dayStart) continue
     const dayTs = toDayTs(t.todoTime)
-    const hour = Math.floor((t.todoTime - dayTs) / HOUR)
+    // [W84-F1 P2] local wall-clock hour via the calendar primitive (Date#getHours), NOT the
+    // former ms division `(t.todoTime - dayTs) / HOUR`: on a 25h DST fall-back day every slot
+    // past the transition computed one hour off and the whole grid mis-bucketed by 1.
+    const hour = new Date(t.todoTime).getHours()
     // key = slot start ts: slot (d, 24) and (d+1day, 0) are arithmetically the same hour
     // and must collide into one bucket (matches the naive [slotStart, slotEnd) predicate)
-    const key = dayTs + hour * HOUR
+    const key = tbSlotTs(dayTs, hour)
     let arr = m.get(key)
     if (!arr) { arr = []; m.set(key, arr) }
     arr.push(t)
@@ -66,9 +69,23 @@ export function buildTbBuckets (list, toDayTs) {
   return m
 }
 
+/**
+ * [W84-F1 P2] Slot-start ts for (dayTs, hour) via the calendar primitive (Date#setHours),
+ * the single source shared by the bucket keys, tbBucketGet, and the view's drop/create
+ * entry points. The former `dayTs + hour * 3600000` ms addition landed in the WRONG wall
+ * hour on DST days (a 25h day shifts every post-transition ms slot one wall hour early),
+ * so a drop at "14:00" stored a ts whose local hour was 13 — the chip then re-bucketed
+ * into the 13:00 row on the next pass.
+ */
+export function tbSlotTs (dayTs, hour) {
+  const d = new Date(dayTs)
+  d.setHours(hour, 0, 0, 0)
+  return d.getTime()
+}
+
 /** Same task order as the former per-cell .filter (todoList order preserved). */
 export function tbBucketGet (buckets, dayTs, hour) {
-  return buckets.get(dayTs + hour * HOUR) || []
+  return buckets.get(tbSlotTs(dayTs, hour)) || []
 }
 
 /**
