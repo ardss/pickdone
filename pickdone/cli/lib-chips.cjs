@@ -70,15 +70,27 @@ function migrateChipsOnDayChange (taskId, oldDay, newDay) {
 /** Restore a task: backfill the schedule chips snapshotted before deletion.
  *  LWW re-stamp on restore (renderer twin: renderer/js/utils/dayPlans.js restoreSnapshot): the snapshot rows carry their PRE-DELETE updatedAt (planAddMany preserves explicit stamps) while the delete stamped a FRESH tombstone — over LAN the restored chips lost every LWW round against newer peer chip-tombstones and were silently re-deleted; re-stamp fresh instead. */
 function chipsRestoreSnapshot (taskId) {
-  try {
-    const raw = open().call('getMeta', 'planChipsSnapshot:' + taskId)
-    if (!raw) return 0
-    const rows = JSON.parse(raw)
-    if (Array.isArray(rows) && rows.length) commit('plan', 'putMany', rows.map(r => ({ ...r, updatedAt: Date.now() })))
+  // W85-F3: a corrupt snapshot (unparseable JSON, or valid JSON that is not an array) used to fall
+  // through to the unconditional deleteMeta below — the ONLY copy of the chips destroyed, silently.
+  // Loud-not-silent instead: keep the blob, warn on stderr, restore nothing. The meta is consumed
+  // only on a successful restore or a confirmed-empty (`[]`) snapshot.
+  const metaKey = 'planChipsSnapshot:' + taskId
+  let raw = null
+  try { raw = open().call('getMeta', metaKey) } catch { return 0 }
+  if (!raw) return 0
+  let rows
+  try { rows = JSON.parse(raw) } catch (e) {
+    console.error(`warning: chip snapshot for task ${taskId} is corrupt JSON (${e && e.message ? e.message : e}) — snapshot kept, chips NOT restored`)
+    return 0
+  }
+  if (!Array.isArray(rows)) {
+    console.error(`warning: chip snapshot for task ${taskId} is not a chip array (${typeof rows}) — snapshot kept, chips NOT restored`)
+    return 0
+  }
+  if (rows.length) commit('plan', 'putMany', rows.map(r => ({ ...r, updatedAt: Date.now() })))
   // Round-3 P1: '' → deleteMeta (file-wide convention, renderer clearSnapshot parity) — a '' value is NOT a tombstone here, it is a stale meta row a later task-id collision could misread as an (empty) snapshot; deleteMeta propagates the removal to peers too.
-    commit('meta', 'delete', 'planChipsSnapshot:' + taskId)
-    return rows.length
-  } catch { return 0 }
+  commit('meta', 'delete', metaKey)
+  return rows.length
 }
   return {
     focusBoundTo,

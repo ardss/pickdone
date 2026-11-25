@@ -13,6 +13,10 @@ module.exports = ({ open, commit, audit, CliError, dayjs, resolveTask, liveTasks
   /** Place/schedule a task chip at HH:mm (one task can hold multiple chips = multiple expected pomodoros). --replace swaps all chips. */
   function planSet (input, mm, { date, replace } = {}) {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(mm))) throw new CliError('time must be HH:mm (00:00-23:59)', 'USAGE')
+    // W85-F3: a bare `--date` flag (parseArgs stores `true`) used to fall through the default-day
+    // rule below and silently land the chip on the task's own day — same silent-guess family as
+    // the bare `--at` flag (W60-F2 #4). Report USAGE instead of guessing.
+    if (date === true) throw new CliError('--date needs a value (YYYY-MM-DD)', 'USAGE')
     const t = resolveTask(input, liveTasks())
     // Defaults to the task's own scheduled day (a future task's chips land on its task day, not today); explicit --date overrides
     const day = planDayKey(date != null && date !== true ? date : (t.dayStart ? dayjs(t.dayStart).format('YYYY-MM-DD') : null))
@@ -48,6 +52,8 @@ module.exports = ({ open, commit, audit, CliError, dayjs, resolveTask, liveTasks
     }) }
   }
   function planRemove (input, { date, at } = {}) {
+    // W85-F3: same bare-`--date` guard as planSet above (USAGE instead of a silent day guess).
+    if (date === true) throw new CliError('--date needs a value (YYYY-MM-DD)', 'USAGE')
     const t = resolveTask(input, liveTasks())
     // Same default-day rule as planSet: the task's own scheduled day (plan rm after plan set must not
     // silently target today and fail PLAN_NOT_FOUND for a future-scheduled task); explicit --date overrides

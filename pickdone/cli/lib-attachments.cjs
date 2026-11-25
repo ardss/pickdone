@@ -123,8 +123,17 @@ module.exports = ({ resolveTask, liveTasks, patchTodo, userDataDir, CliError }) 
     // entry of the same key elsewhere in the row also blocks. Surviving refs → ATTACH_SHARED_REF
     // refusal with the referencing task ids; `--force` (opts.force) overrides — the row edit and
     // the unlink both proceed.
+    // W85-F3: the scan pool used to be live rows only — a recycle-bin row still referencing the
+    // same local:// key was invisible to the guard, so `attachment rm` unlinked the physical file
+    // out from under a restored task (broken attachment after restore). Same caliber as
+    // lib-tags.cjs rewriteTag, which already iterates live ∪ recycled rows. When the host wires
+    // the factory without recycleTasks, fall back to a lazy require of the assembled lib (safe at
+    // call time — lib.js has finished loading by then; no circular-require hazard at import).
     let rows = []
-    try { rows = liveTasks() || [] } catch { rows = [] }
+    try {
+      const recycle = typeof recycleTasks === 'function' ? recycleTasks : require('./lib.js').recycleTasks
+      rows = (liveTasks() || []).concat(recycle ? (recycle() || []) : [])
+    } catch { rows = [] }
     const ownUpdated = {
       taskId: t.taskId,
       image: field === 'image' ? JSON.stringify(list) : t.image,
