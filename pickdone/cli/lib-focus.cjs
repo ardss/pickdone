@@ -24,8 +24,10 @@ module.exports = ({ open, commit, audit, CliError, dayjs, resolveTask, liveTasks
     const min = raw
     const base = dayjs(date)
     if (!base || !base.isValid()) throw new CliError('bad backfill date: ' + date, 'USAGE')
-    const m = /^(\d{1,2}):(\d{2})$/.exec(String(at))
-    if (!m) throw new CliError('--at accepts HH:mm', 'USAGE')
+    // W85-F2: strict 00:00-23:59 range (lib-tomato.cjs precedent) — the old \d{1,2} pattern let
+    // '24:30'/'99:70' through and the dayjs setter overflowed the record onto a wrong ±days dateKey.
+    const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(at))
+    if (!m) throw new CliError('--at accepts HH:mm (00:00-23:59)', 'USAGE')
     const endAt = base.hour(+m[1]).minute(+m[2]).second(0).millisecond(0)
     const endTime = endAt.valueOf()
     const startTs = endTime - min * 60000
@@ -163,8 +165,10 @@ module.exports = ({ open, commit, audit, CliError, dayjs, resolveTask, liveTasks
         throw new CliError('record ' + rec.tomatoId + ' has no valid endTime to anchor from — pass explicit --date (YYYY-MM-DD) and --at (HH:mm)', 'USAGE')
       }
       const endBase = parseDate(date || dayjs(recEnd).format('YYYY-MM-DD'))
-      const m = /^(\d{1,2}):(\d{2})$/.exec(String(at || dayjs(recEnd).format('HH:mm')))
-      if (!m) throw new CliError('--at accepts HH:mm', 'USAGE')
+      // W85-F2: strict 00:00-23:59 range (same fix as backfillRecord) — '24:30' used to overflow
+      // via dayjs hour(24) and reposition the record onto the next day (+n days for larger hours).
+      const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(at || dayjs(recEnd).format('HH:mm')))
+      if (!m) throw new CliError('--at accepts HH:mm (00:00-23:59)', 'USAGE')
       patch.endTime = dayjs(endBase).hour(+m[1]).minute(+m[2]).second(0).millisecond(0).valueOf()
       patch.dateKey = dayjs(patch.endTime).format('YYYY-MM-DD')
     }

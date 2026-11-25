@@ -202,6 +202,22 @@ function normalizePreds (db, taskId, preds) {
   if (wouldCycle(db, taskId, next)) throw new CliError('dependency-cycle: this predecessor set closes a loop', 'DEP_CYCLE')
   return next.length ? JSON.stringify(next) : null
 }
+/** W85-F2: add-path category resolution with stale-default tolerance. A settings.newTodoCategoryId
+ *  pointing at a deleted/renamed category used to throw CATEGORY_NOT_FOUND / AMBIGUOUS_MATCH and
+ *  fail the whole `add`; the renderer tolerates the same situation by falling back to "unset". The
+ *  DEFAULT path now degrades to null (→ 0) with a stderr warning; an EXPLICIT --category argument
+ *  still throws — the user asked for that category, silently creating it elsewhere would misplace it. */
+function resolveAddCategory (category, settings) {
+  if (category != null && String(category).trim() !== '') return resolveCategory(category)
+  const def = (Number(settings.newTodoCategoryId) || 0) || null
+  if (def == null) return null
+  try {
+    return resolveCategory(def)
+  } catch (er) {
+    process.stderr.write('[pickdone] default category ' + def + ' no longer resolves (' + (er.code || er.message) + '); task created without a category\n')
+    return null
+  }
+}
 /** F3 (2026-09-21): sort convention — baseline 1024 for the first row, ±512 step (addToTop → max+512, else min-512); P3-7: the CLI's verbatim nextSortCli copy is gone, shared/sort-core.mjs is imported as nextSort above. */
 function addTodo ({ content, desc, date, reminder, category, difficulty, priority, important, urgent, repeatId = null, createTime = null, after = null }) {
   if (!content || !String(content).trim()) throw new CliError('task content required', 'EMPTY_CONTENT')
@@ -240,10 +256,8 @@ function addTodo ({ content, desc, date, reminder, category, difficulty, priorit
     urgent: urgent != null ? Number(urgent) : 0,
     repeatId, subtasks: null, image: null, files: null,
     predecessors: (after && after.length) ? JSON.stringify(after) : null,
-    // D18-DOM2 (#5, App parity store/todo.js addTodo `categoryId = settings.newTodoCategoryId || 0`): with no explicit --category the App defaults to the user's settings.newTodoCategoryId; the CLI used to hard-default to 0. A 0/absent setting stays "unset" (0) — resolveCategory(0) would otherwise throw NO_CATEGORIES on a category-less DB.
-    categoryId: resolveCategory(category != null && String(category).trim() !== ''
-      ? category
-      : ((Number(settingsDoc().newTodoCategoryId) || 0) || null)) || 0,
+    // D18-DOM2 (#5, App parity store/todo.js addTodo `categoryId = settings.newTodoCategoryId || 0`): with no explicit --category the App defaults to the user's settings.newTodoCategoryId; the CLI used to hard-default to 0. A 0/absent setting stays "unset" (0) — resolveCategory(0) would otherwise throw NO_CATEGORIES on a category-less DB. W85-F2: default resolution degrades to 0 when the setting points at a deleted category (see resolveAddCategory); explicit --category still throws.
+    categoryId: resolveAddCategory(category, settingsDoc()) || 0,
     updateTime: now, syncTime: 0,
     taskContent: String(content).trim(),
     taskDescribe: desc ? String(desc) : '',
