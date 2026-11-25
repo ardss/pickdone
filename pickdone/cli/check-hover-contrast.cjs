@@ -135,14 +135,18 @@ for (const combo of targets) {
   }
 }
 
-if (fail) { console.error(`hover 对比度检查：${fail} 处失败`); process.exit(1); }
-console.log(`✓ hover 对比度检查通过（${targets.length} 个按钮组合 × 浅/深两主题）`);
-
 /* —— Negative self-verification: if the gate's own cascade logic breaks it stays permanently green, so inject a bad rule to prove "removing the guard must error" ——
  * The scenario replicates the real regression (batch mode "exit batch" blue-on-blue):
  *   .primary{background:brand color;color:#fff} + .mini:hover{color:same brand color} → hover text invisible
- * The injection must yield ≥1 failure, otherwise the checker is broken; exit non-zero directly. */
-if (process.env.HOVER_CONTRAST_SELFTEST === '1') {
+ * The injection must yield ≥1 failure, otherwise the checker is broken; exit non-zero directly.
+ * W85 F4 (2026-11-26): trigger moved from the HOVER_CONTRAST_SELFTEST env switch to the
+ * --selftest CLI flag (W21/W33 fail-closed doctrine: an ambient env var can leak into
+ * unrelated gate invocations and silently change a gate's verdict) — the env var stays as a
+ * legacy alias only because tests/unit/cli/w26-gates-fixes.test.mjs invokes the gate via
+ * env. Order also fixed (same defect shape W33 removed in check-tokens): the self-test now
+ * runs BEFORE the verdict lines — the old order printed "✓ 通过" first, so a red self-test
+ * was preceded by a green ✓ in the output. */
+if (process.argv.includes('--selftest') || process.env.HOVER_CONTRAST_SELFTEST === '1') {
   const saved = rules.slice()
   rules.length = 0
   rules.push(
@@ -171,3 +175,6 @@ if (process.env.HOVER_CONTRAST_SELFTEST === '1') {
   }
   console.log('✓ hover 对比度自测：坏规则被正确检出（负向验证通过）')
 }
+
+if (fail) { console.error(`hover 对比度检查：${fail} 处失败`); process.exit(1); }
+console.log(`✓ hover 对比度检查通过（${targets.length} 个按钮组合 × 浅/深两主题）`);

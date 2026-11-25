@@ -513,6 +513,6 @@ try {
   console.log('  - axe-core not installed or injection failed (npm i -D axe-core); skipping')
 }
 
-console.log(`\\nresults: ${passed} passed, ${failed} failed`)
+console.log(`\nresults: ${passed} passed, ${failed} failed`)
 ws.close()
 process.exit(failed ? 1 : 0)

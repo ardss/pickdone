@@ -74,9 +74,26 @@ if (stagedDirty.length) {
     process.exit(1)
   }
   if (idxHtml !== null && headHtml !== null) {
-    const stampsOf = s => (s.match(/\?v=[^"'\s&>]+/g) || []).join('\n')
-    if (stampsOf(idxHtml) === stampsOf(headHtml)) {
-      console.error('✗ 缓存戳纪律:assets/css 或 assets/vendor-lib 有已暂存改动,renderer/index.html 虽已暂存但其 ?v= 戳相对 HEAD 未变(bump 缺失,发版后已装用户拿旧缓存)——请在本笔提交中真实更新 index.html 的 ?v= 戳:\n  ' + stagedDirty.join('\n  '))
+    // W85 F4(2026-11-26): 集合级比对有旁路——6 枚戳共享同一 ?v= 值时,把 stampsOf 输出当作
+    // 一个字符串,只要【任意一枚】戳变了整串就不同 → 改 base.css 却只 bump 别的资产即放行
+    // (事后 mtime 层同笔提交恒 false,双拦皆空)。改行级关联:按 stagedDirty 里【具体资产
+    // 路径】逐条抽取 index.html 对应行的 ?v= 与 HEAD 比对——被改资产自己的戳没动才是真违规。
+    const stampFor = (html, asset) => {
+      const esc = asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const m = html.match(new RegExp(`["'\\s=]${esc}\\?v=([^"'\\s&>]+)`))
+      return m ? m[1] : null
+    }
+    const unbumped = stagedDirty.filter(f => {
+      const idxV = stampFor(idxHtml, f)
+      const headV = stampFor(headHtml, f)
+      // 两态皆无 ?v=(豁免清单里的无戳资产):行级无从证明 bump,留 mtime 层既有判定
+      if (idxV === null && headV === null) return false
+      // 戳被删除(idx 无 head 有)= 失效手段被移走,与"没 bump"同一事故形态
+      if (idxV === null) return true
+      return idxV === headV
+    })
+    if (unbumped.length) {
+      console.error('✗ 缓存戳纪律:assets/css 或 assets/vendor-lib 有已暂存改动,但 renderer/index.html 中【这些资产自己那一行】的 ?v= 戳相对 HEAD 未变(bump 缺失,发版后已装用户拿旧缓存;改 A 资产只 bump B 资产的戳不算)——请在本笔提交中真实更新对应行的 ?v= 戳:\n  ' + unbumped.join('\n  '))
       process.exit(1)
     }
   }
