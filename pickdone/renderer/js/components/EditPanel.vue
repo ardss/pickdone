@@ -176,7 +176,7 @@ import { getLocale } from '../i18n/index.js'
 import { extractTags } from '../utils/search.js'
 import { copyTaskFull } from './editpanel/taskCopy.js'
 import { isRenderableAttachmentUrl } from '../utils/core.js' // [W21] subsCompleteTarget rides with editpanel/subtaskOps.toggleSub now
-import { deleteWithUndo, removeWithUndo } from '../utils/confirm.js'
+import { deleteWithUndo, removeWithUndo, isRepeatTask } from '../utils/confirm.js'
 import { toggleCompleteWithUndo } from '../utils/completeAction.js'
 import { getEstimate, setEstimate, ensureEstimate } from '../utils/tomatoEstimate.js'
 import { createSaveQueue, createPersistProbe } from '../utils/editSave.js'
@@ -280,7 +280,8 @@ export default {
 
     taskTags () { return this.e ? extractTags(this.e.title) : [] },
     autoSave () { return this.$store.state.settings.isTodoEditModalCloseAutoSave },
-    isRepeat () { return !!(this.e && this.e.repeatId) },
+    // W83-F1: legacy 'null' sentinel is not a live repeat (single judgment source: isRepeatTask)
+    isRepeat () { return isRepeatTask(this.e) },
     today0 () { return this.$store.state.todo.todayTimestamp }
   },
   watch: {

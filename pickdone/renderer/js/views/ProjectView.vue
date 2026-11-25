@@ -403,7 +403,9 @@ export default {
     /** Countdown in plain words: due today / due tomorrow / N days left / overdue by N days; returns empty when done (the card shows the done state) */
     countdownOf (m, state) {
       if (state === 'done') return { text: this.$t('statsB.ProjectView.done'), tone: 'done', days: 0 }
-      const days = Math.ceil((m.date - this.todayTs) / DAY_MS)
+      // W83-F1: calendar day diff (same caliber as daysLeft above) — raw-ms ceil counted a DST
+      // 25h day as 2 days for tomorrow's milestone.
+      const days = dayjs(dayStart(m.date)).diff(dayjs(dayStart(this.todayTs)), 'day')
       if (days === 0) return { text: this.$t('statsB.ProjectView.dueToday'), tone: 'warn', days: 0 }
       if (days === 1) return { text: this.$t('statsB.ProjectView.dueTomorrow'), tone: 'warn', days: 1 }
       if (days > 1) return { text: this.$t('statsB.ProjectView.daysLeftN', { n: days }), tone: 'ok', days }
@@ -526,7 +528,7 @@ export default {
       try {
         ({ value } = await this.$prompt(this.$t('statsB.ProjectView.deadlinePrompt') + ' ' + this.$t('statsB.ProjectView.dateFmtHint'), this.$t('statsB.ProjectView.deadlineTitle'), {
           inputValue: this.deadlineTs ? dayjs(this.deadlineTs).format(FMT.date) : '',
-          inputPattern: /\\S/, inputErrorMessage: this.$t('statsB.ProjectView.dateRequired'),
+          inputPattern: /\S/, inputErrorMessage: this.$t('statsB.ProjectView.dateRequired'),
           inputValidator: v => (parseMilestoneDate(v) ? true : this.$t('statsB.ProjectView.badDate'))
         }))
       } catch { return }

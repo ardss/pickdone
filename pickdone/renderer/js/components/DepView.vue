@@ -130,7 +130,7 @@
 import { dayjs, FMT, parsePredecessors } from '../utils/core.js'
 import { toggleTomatoAttach } from '../utils/taskRow.js'
 import { toggleCompleteWithUndo } from '../utils/completeAction.js'
-import { deleteWithUndo, moveWithUndo } from '../utils/confirm.js'
+import { deleteWithUndo, moveWithUndo, isRepeatTask } from '../utils/confirm.js'
 import { taskContextMenu } from '../utils/taskMenu.js'
 import { loadMilestones } from '../utils/milestones.js'
 import { commit as commitCommand } from "../utils/commandBus.js"
@@ -503,7 +503,8 @@ export default {
     // repeatId deletes: route through the globally-mounted RepeatDeleteModal (TodoItem scope contract)
     quickDelete (t) {
       const todo = this.rawOf(t)
-      if (todo && todo.repeatId) { this.$store.commit('ui/askRepeatDelete', todo.taskId); return }
+      // W83-F1: legacy 'null' sentinel is not a repeat — plain tasks go to plain delete
+      if (isRepeatTask(todo)) { this.$store.commit('ui/askRepeatDelete', todo.taskId); return }
       deleteWithUndo(this, this.$store, todo)
     },
     toggleTomato (t) { toggleTomatoAttach(this.$store, t) },

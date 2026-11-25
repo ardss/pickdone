@@ -100,6 +100,7 @@
  */
 import { dayjs, FMT } from '../utils/core.js'
 import { dueStateOf, loadMilestones } from '../utils/milestones.js'
+import { dayStart } from '../utils/todayBounds.js'
 import { projectOverviewFacts } from '../utils/projectOverviewFacts.mjs'
 import { dayPlannedLoad, loadLevel } from '../utils/loadWarn.js'
 import { getEstimate } from '../utils/tomatoEstimate.js'
@@ -252,7 +253,9 @@ export default {
       // of the visit — the card flipped between "overdue" and "0 days left" across midnight
       // while the project page (todayTs-based) correctly said "due today".
       const base = this.$store.state.todo.todayTimestamp || dayjs().startOf('day').valueOf()
-      const d = Math.ceil((ts - base) / 864e5)
+      // W83-F1: calendar day diff from the same dueStateOf/dayStart caliber as the styling channel —
+      // raw-ms ceil disagreed with the class channel on DST 25h days (text=2 days, class=soon).
+      const d = dayjs(dayStart(ts)).diff(dayjs(dayStart(base)), 'day')
       if (d < 0) return this.$t('statsB.ProjectsView.overdue')
       if (d === 0) return this.$t('statsB.ProjectView.dueToday')
       return d <= 3 ? this.$t('statsB.ProjectsView.dueInDays3', { n: d }) : this.$t('statsB.ProjectsView.dueInDays', { n: d })

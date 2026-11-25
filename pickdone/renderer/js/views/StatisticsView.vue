@@ -378,6 +378,7 @@ export default {
       return buildTimelineRows({
         records: this.tomatoRecordList,
         todos: this.todoList,
+        now: this.nowTick, // W83-F1: the chartModels wall-clock default had no reactive dep — 7-day window froze across midnight
         t: (k, p) => this.$t(k, p)
       })
     },
