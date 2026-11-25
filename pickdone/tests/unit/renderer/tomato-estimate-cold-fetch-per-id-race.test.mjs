@@ -24,16 +24,9 @@ globalThis.localStorage = {
 }
 globalThis.window = { localStorage: globalThis.localStorage }
 
-/* Controlled IPC: getMetaMany resolution is held until the test releases it. */
-let releaseMetaMany = null
+/* Each test installs its own controlled getMetaMany; dbCall stays inert. */
 globalThis.window.todoAPI = {
-  dbCall: async (kind, key) => {
-    if (kind === 'getMeta') return null
-    return null
-  },
-  getMetaMany: (keys) => new Promise(resolve => {
-    releaseMetaMany = values => resolve(keys.map((k, i) => ({ key: k, value: values[i] ?? null })))
-  })
+  dbCall: async () => null
 }
 
 const { ensureEstimate, getEstimate, setEstimate, invalidateEstimateCache } =
@@ -44,7 +37,6 @@ const flushMicrotasks = () => new Promise(r => setTimeout(r, 0))
 test('a write to a DIFFERENT id during task A cold fetch does not drop A returned value', async () => {
   invalidateEstimateCache()
   let release
-  releaseMetaMany = null
   globalThis.window.todoAPI.getMetaMany = keys => new Promise(resolve => {
     release = values => resolve(keys.map((k, i) => ({ key: k, value: values[i] ?? null })))
   })

@@ -161,7 +161,7 @@ const genTaskId = core.genTaskId
 /* ---------------- Split sub-modules: read commands and the projects/milestones/status block moved verbatim to lib-tasks.cjs / lib-projects.cjs; deps injected so db/bus/audit seams stay single-sourced here. ---------------- */
 /* ---------------- Split sub-modules (2): lib-tasks/lib-focus/lib-projects (deps injected, seams single-sourced here) ---------------- */
 const {
-  listTodos, getCategories, resolveCategory, stats, overview,
+  listTodos, getCategories, resolveCategory, resolveAddCategory, stats, overview,
 } = require('./lib-tasks.cjs')({ open, CliError, parseDate, dayjs, normKey }) // F-B5: normKey injected (resolveCategory's copy removed)
 const {
   tomatoRecords, backfillRecord, resolveRecord, recordFix, recordRemove,
@@ -201,22 +201,6 @@ function normalizePreds (db, taskId, preds) {
   const next = (Array.isArray(preds) ? preds : parsePredecessors(preds)).filter(pid => pid && pid !== taskId)
   if (wouldCycle(db, taskId, next)) throw new CliError('dependency-cycle: this predecessor set closes a loop', 'DEP_CYCLE')
   return next.length ? JSON.stringify(next) : null
-}
-/** W85-F2: add-path category resolution with stale-default tolerance. A settings.newTodoCategoryId
- *  pointing at a deleted/renamed category used to throw CATEGORY_NOT_FOUND / AMBIGUOUS_MATCH and
- *  fail the whole `add`; the renderer tolerates the same situation by falling back to "unset". The
- *  DEFAULT path now degrades to null (→ 0) with a stderr warning; an EXPLICIT --category argument
- *  still throws — the user asked for that category, silently creating it elsewhere would misplace it. */
-function resolveAddCategory (category, settings) {
-  if (category != null && String(category).trim() !== '') return resolveCategory(category)
-  const def = (Number(settings.newTodoCategoryId) || 0) || null
-  if (def == null) return null
-  try {
-    return resolveCategory(def)
-  } catch (er) {
-    process.stderr.write('[pickdone] default category ' + def + ' no longer resolves (' + (er.code || er.message) + '); task created without a category\n')
-    return null
-  }
 }
 /** F3 (2026-09-21): sort convention — baseline 1024 for the first row, ±512 step (addToTop → max+512, else min-512); P3-7: the CLI's verbatim nextSortCli copy is gone, shared/sort-core.mjs is imported as nextSort above. */
 function addTodo ({ content, desc, date, reminder, category, difficulty, priority, important, urgent, repeatId = null, createTime = null, after = null }) {

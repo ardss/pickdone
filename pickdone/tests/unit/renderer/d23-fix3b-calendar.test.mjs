@@ -34,7 +34,8 @@ test('[C1] createAt is guarded by the shared _createBusy flag, set before dispat
 test('[C1] tbCreate shares the same guard flag; the keydown proxy delegates to createAt', () => {
   const i = src.indexOf('tbCreate (dayTs, hour) {')
   assert.ok(i > -1, 'tbCreate found')
-  const body = src.slice(i, i + 900)
+  // 1200 not 900: with CRLF line endings the catch-comment block pushes .finally past a 900-char window
+  const body = src.slice(i, i + 1200)
   assert.ok(/if \(this\._createBusy\) return/.test(body), 'tbCreate honors the shared flag')
   assert.ok(body.includes('.finally(() => { this._createBusy = false })'), 'tbCreate clears in finally too')
   // the container keydown proxy must reuse createAt (and thus the guard) instead of dispatching itself

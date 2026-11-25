@@ -12,7 +12,6 @@
  * (guarded by tests/unit/renderer/dw5-calendar-perf.test.mjs equivalence tests).
  */
 
-const HOUR = 3600000
 const DAY = 86400000
 
 /**
