@@ -46,7 +46,13 @@ module.exports = async function runTomato ({ opts, lib, emit, emitNext }) {
           const t = lib.resolveTask(taskRef, lib.liveTasks())
           recs = recs.filter(r => r.focusTaskId === t.taskId || (r.focus || '').includes(t.taskContent))
         }
-        const limit = Math.max(1, Math.min(200, parseInt(opts.n || opts.limit, 10) || 30))
+        // W84-F2 fix 4: distinguish flag ABSENT from explicit 0 — the old `parseInt(...) || 30`
+        // turned `tomato list --limit 0` (and --n 0) into 30 rows, splitting from the B12 contract
+        // (explicit 0 = zero rows). Absent → default 30; unparsable/negative → default 30 (unchanged
+        // tolerance); explicit 0..200 → honored (capped at 200 as before).
+        const limitArg = (opts.n != null && opts.n !== true) ? opts.n : ((opts.limit != null && opts.limit !== true) ? opts.limit : null)
+        const limitParsed = limitArg == null ? NaN : parseInt(limitArg, 10)
+        const limit = (Number.isFinite(limitParsed) && limitParsed >= 0) ? Math.min(200, limitParsed) : 30
         recs = recs.slice(0, limit)
         // The focus text may be a stale task name after re-attachment (same semantics as the UI: consumers resolve by focusTaskId) — resolve the task name live at display time
         const live = lib.liveTasks()

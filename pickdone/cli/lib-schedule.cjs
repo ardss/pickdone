@@ -117,8 +117,13 @@ function runSettings ({ opts, lib, emit, okMsg }) {
   }
   if (op === 'set') {
     const value = srest.join(' ')
-    if (!key || !value) throw new lib.CliError('usage: settings set <key> <value>   e.g. settings set backupDir "D:\\backups" / settings set colorMode dark', 'USAGE')
-    const s = lib.settingsSet(key, value, { force: !!opts.force })
+    // W84-F2 fix 2: a bare value used to be REQUIRED truthy, so the string family (backupDir,
+    // weatherCity, searchDateRange, … — manifest type 'string', where '' is the legal clear
+    // value) could never be emptied from the CLI. The reserved token `clear`/`none` (single
+    // word) now maps to the empty string; multi-word values containing the token pass through.
+    if (!key || srest.length === 0) throw new lib.CliError('usage: settings set <key> <value|clear>   e.g. settings set backupDir "D:\\backups" / settings set colorMode dark / settings set backupDir clear (empty string)', 'USAGE')
+    const resolved = (srest.length === 1 && (value === 'clear' || value === 'none')) ? '' : value
+    const s = lib.settingsSet(key, resolved, { force: !!opts.force })
     return okMsg(s, ['settings list --json to verify', 'a running App applies it within ~2s'],
       `setting ${s.key} = ${JSON.stringify(s.value)} (was ${JSON.stringify(s.previous)})`)
   }

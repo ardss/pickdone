@@ -13,6 +13,33 @@ const { VALUE_KEYS } = require('./cli-help.cjs')
 // (--no-date -> opts.noDate etc.) so assertKnownFlags does not reject the stored raw key with a
 // misleading unknown-flag error.
 const FLAG_RENAME_MAP = { done: 'done', undone: 'done', 'no-date': 'noDate', 'yes-i-know': 'yesIKnow' }
+
+// W84-F2 fix 1: the eq form used to store the literal string, so `--replace=false` yielded
+// opts.replace === 'false' (truthy) and every downstream `!!opts.replace` judged TRUE —
+// `plan set --replace=false` really cleared the old chips, `category add --folder=false`
+// really created a folder, `clean --all=false` widened its scope. Same coercion class the
+// W69-F2 space-form special cases use, now applied to the eq form.
+// Interpretation boundary (deliberate, keep narrow):
+//  - VALUE_KEYS (cli-help.cjs) are value-carrying flags (estimate, weekdays, status, rest, …)
+//    and are NEVER interpreted — `--estimate=0` / `--rest=0` must stay the string '0';
+//  - any other key: ONLY an exact lowercase 'true'/'false' value is read as a boolean
+//    ('0'/'no' are NOT interpreted for unknown keys — numeric value flags that are not
+//    manifest-declared VALUE_KEYS, e.g. --limit=0 / --n=0, must keep their literal '0');
+//  - the known boolean flags (below) additionally accept 1/yes/0/no, matching the truthiness
+//    vocabulary settingsSet already uses for booleans.
+const BOOLEAN_FLAGS = new Set(['done', 'undone', 'no-date', 'yes-i-know', 'all', 'yes', 'force', 'replace', 'folder'])
+function coerceEqValue (rawKey, value) {
+  if (VALUE_KEYS.includes(rawKey)) return value
+  if (BOOLEAN_FLAGS.has(rawKey)) {
+    if (/^(true|1|yes)$/.test(value)) return true
+    if (/^(false|0|no)$/.test(value)) return false
+    return value
+  }
+  if (value === 'true') return true
+  if (value === 'false') return false
+  return value
+}
+
 function parseArgs (argv) {
   const opts = { _: [] }
   for (let i = 0; i < argv.length; i++) {
@@ -36,7 +63,7 @@ function parseArgs (argv) {
         // (--yes-i-know=true used to store the raw key 'yes-i-know' and later die as
         // "unknown flag --yes-i-know" even though the bare form works)
         const rawKey = a.slice(2, eq)
-        opts[FLAG_RENAME_MAP[rawKey] || rawKey] = a.slice(eq + 1); continue
+        opts[FLAG_RENAME_MAP[rawKey] || rawKey] = coerceEqValue(rawKey, a.slice(eq + 1)); continue
       }
       const key = a.slice(2)
       const next = argv[i + 1]

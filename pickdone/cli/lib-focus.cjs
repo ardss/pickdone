@@ -139,7 +139,10 @@ module.exports = ({ open, commit, audit, CliError, dayjs, resolveTask, liveTasks
     // zeroed restDuration — same strict-parse contract as --minutes above: bad input is a USAGE error.
     if (rest != null) {
       const r = /^\d+$/.test(String(rest).trim()) ? parseInt(rest, 10) : NaN
-      if (!Number.isFinite(r) || r < 1) throw new CliError('rest duration must be a positive integer; got ' + JSON.stringify(rest), 'USAGE')
+      // W84-F2 fix 5: explicit 0 is a legal stored value at the db layer (a record with zero rest
+      // minutes) — rejecting it here split the CLI from the db contract. Still rejects non-numeric
+      // garbage and (unreachable with \d+, but kept as a guard) negative values.
+      if (!Number.isFinite(r) || r < 0) throw new CliError('rest duration must be a non-negative integer (0 allowed); got ' + JSON.stringify(rest), 'USAGE')
       if (r > REST_MAX_MINUTES) throw new CliError('rest duration max is ' + REST_MAX_MINUTES + ' minutes (DB-layer clamp); got ' + r, 'USAGE')
       patch.restDuration = r
     }
