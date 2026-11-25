@@ -15,7 +15,12 @@ const CN_RE = /[\u4e00-\u9fff]/
 // 2026-09-23: TomatoAbandonModal.vue removed — the file is fully $t-ized (0 raw CN hits), the exemption
 // had started rotting (new hardcoded copy there would have been permanently waved through).
 const KNOWN_DEBT = []
-const VISIBLE_RE = /\$?(message|msgbox|confirm|alert|success|error|warning|info)\s*\(|placeholder=|aria-label=|\btitle=|\blabel=/i
+// W84 fix (2026-11-25): add the element-plus OPTIONS-OBJECT key form — `ElNotification({ title:
+// '中文', message: … })` carries the copy in `title:` / `message:` (colon, not `=`), and
+// "Notification(" is none of the call-word alternatives, so hardcoded CN notifications passed
+// green forever. The (title|label|placeholder|message): alternatives are START-line detection
+// only; the continuation-block logic below is untouched.
+const VISIBLE_RE = /\$?(message|msgbox|confirm|alert|success|error|warning|info)\s*\(|placeholder=|aria-label=|\btitle=|\blabel=|\b(?:title|label|placeholder|message)\s*:/i
 // 2026-09-23 (domain-5): shared/*.mjs date/repeat PARSING rules legitimately contain Chinese
 // string literals (nl-date-core's 今天/明天 rule set, repeat-core's '天'/'周'/'月'/'年' legacy
 // enum map) — they are parser inputs, not user-visible copy. Whitelisted here with a trace;

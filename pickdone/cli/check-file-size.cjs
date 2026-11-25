@@ -209,7 +209,14 @@ function main () {
       const old = baseline.files[rel]
       if (old != null) {
         if (m.lines < old.lines) files[rel] = m
-        else { files[rel] = old; console.log(`  (ratchet) ${rel}: baseline 保持 ${old.lines}（当前 ${m.lines} 涨行——先拆分再降档）`) }
+        else {
+          // W84 fix (2026-11-25): a legacy net:null entry used to be written back verbatim, so
+          // the minefield was operationally unremovable (--update-baseline never migrated it,
+          // contradicting the L144 comment "migrated on next --update-baseline"). Measure net
+          // now; the lines value keeps its ratchet (never rises).
+          files[rel] = old.net == null ? { lines: old.lines, net: m.net } : old
+          console.log(`  (ratchet) ${rel}: baseline 保持 ${old.lines}（当前 ${m.lines} 涨行——先拆分再降档）`)
+        }
       } else {
         files[rel] = m
         console.log(`  (ratchet) ${rel}: 登记棘轮起点 ${m.lines}（net ${m.net}）`)
@@ -319,7 +326,13 @@ function main () {
     if (rhetoricsOn && tracked) {
       const relTop = topRel(rel)
       const old = relTop ? headMetrics(relTop, file.endsWith('.vue'), g.git) : null
-      if (old) {
+      if (old && old.net != null) {
+        // W84 fix (2026-11-25): legacy baseline entries carry net:null (loadBaseline mints them
+        // for old flat-schema numbers — structure-baseline.json's first cli/lib.js entry is one).
+        // The header (line ~18) promises "old entries do line-count judgment only", but the old
+        // code still ran the rhetoric math: old.net(null) coerced to 0 → `old.net - m.net` went
+        // NEGATIVE < required(0) → every line drop near the cap was an automatic false red.
+        // Honor the promise: no net metric → no rhetoric verdict (line-count judgment only).
         const lineDrop = old.lines - m.lines
         const crossing = lineDrop > 0 && m.lines <= (isNew ? capLine : error) && old.lines > (isNew ? capLine : error)
         const nearCapShave = lineDrop >= 3 && m.lines > (isNew ? capLine : error) * 0.95
