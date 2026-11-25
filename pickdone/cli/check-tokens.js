@@ -43,7 +43,11 @@ const RULES = [
   // R2 同理(W18):6 位近白 + 可选 2 位 hex α → 同时覆盖 8 位(#f5f7f7ee);4 位/3 位展开(#fafa
   // /#f5f)不是这批近白色,不纳入以免误伤。
   [/background(?:-color)?:\s*#(fafbfc|f5f7f7|f8f9fa|f5f5f5|f0f2f5)(?:[0-9a-f]{2})?\b/i, 'R2 近白浅底 → var(--gray-bg) 或 var(--panel)'],
-  [/color:\s*#(333\b|333333|000\b|000000|6d6d6d|606266)\b/i, 'R3 文字灰散值 → var(--text-1)/var(--text-2)/var(--text-3)'],
+  // R3 同理(W83 F4, 2026-11-25): 旧 `(333\b|333333|...)\b` 因 \b 在 "3|a" 之间失配,4 位(#3338)
+  // 与 8 位(#33333388 带 α)灰字逃逸(W18 已为 R1/R2 补过同类洞)。仿 R1 扩法:固定灰前缀 +
+  // 0..4 个 hex + \b,覆盖 3/4/6/8 位(以及保守的 5/7 位非法长度,误报成本可忽略;\b+回溯使
+  // `#333333x` 这类更长非 hex 词不被吃进)。
+  [/color:\s*#(?:333333|333|000000|000|6d6d6d|606266)(?:[0-9a-f]{2}|[0-9a-f])?\b/i, 'R3 文字灰散值 → var(--text-1)/var(--text-2)/var(--text-3)'],
   // R4/R5 档位纪律（2026-09-04 归一）：原 scope 的 style-2/3.css 已在组件吸收重构中退役，
   // 存量散值随规则迁入各组件 <style>，全局层不再拦截（component-level 规则由组件作者维护）
 ]
@@ -115,6 +119,10 @@ if (process.argv.includes('--selftest') || process.env.TOKEN_SELFTEST === '1') {
     ['R2 近白浅底 → var(--gray-bg) 或 var(--panel)', 'background: #f5f7f7ee;'],
     ['R3 文字灰散值 → var(--text-1)/var(--text-2)/var(--text-3)', 'color: #333;'],
     ['R3 文字灰散值 → var(--text-1)/var(--text-2)/var(--text-3)', 'color: #000000;'],
+    // W83 F4: 4 位与 8 位带 α 灰字形态(护栏腐烂恒绿的防回归样本)
+    ['R3 文字灰散值 → var(--text-1)/var(--text-2)/var(--text-3)', 'color: #3338;'],
+    ['R3 文字灰散值 → var(--text-1)/var(--text-2)/var(--text-3)', 'color: #33333388;'],
+    ['R3 文字灰散值 → var(--text-1)/var(--text-2)/var(--text-3)', 'color: #6d6d6dee;'],
   ]
   const broken = []
   for (const [msg, sample] of samples) {

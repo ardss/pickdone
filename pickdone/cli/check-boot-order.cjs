@@ -220,7 +220,12 @@ function main () {
     if (!stagedMain.length) {
       // 假绿防线: toplevel 里确实 staged 了 src/main 的 js,但映射到 ROOT 后一个都没匹配上
       // (路径归一化/前缀剥离失效) — 扫描面塌缩,拒绝静默放行 (与 check-file-size.cjs 同款)。
-      const anyMainStaged = names.some(f => /\.(?:js|cjs|mjs)$/.test(f) && /[\\/]src[\\/]main[\\/]/.test(f))
+      // W83 F4 (2026-11-25): this breaker regex was `/[\\/]src[\\/]main[\\/]/` while the primary
+      // filter above anchors `^src[\\/]main[\\/]` (ROOT-relative paths). Under a repo-TOP root
+      // (`--show-prefix` empty, paths already pickdone/-stripped... actually plain `src/main/...`)
+      // a staged main file never carried a LEADING separator, so the breaker could never fire —
+      // the fake-green tripwire was dead wire exactly where it is needed. Anchor like the filter.
+      const anyMainStaged = names.some(f => /\.(?:js|cjs|mjs)$/.test(f) && /(?:^|[\\/])src[\\/]main[\\/]/.test(f))
       if (anyMainStaged) {
         console.error('✗ boot-order --staged: 存在 staged 的 src/main js 文件但扫描清单为空（路径归一化失效），拒绝假绿')
         process.exit(1)

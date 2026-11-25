@@ -30,7 +30,11 @@ const staged = execFileSync('git', [
   '-c', 'core.quotePath=false',
   'diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z'
 ], { cwd: root, env: gitEnv() }).toString('utf8').split('\0').filter(Boolean)
-const LINT_SCOPE = /^(?:renderer\/js|cli|src|tests|shared|scripts|server|browser-dev)\//
+// W83 F4 (2026-11-25): `test/` added — tests/run-all.mjs already pulls the flat sibling dir
+// pickdone/test/ into the unit pool (SIBLING_DIR), but the staged lint scope never covered it,
+// so 13 spec files under test/ were permanently invisible to pre-commit ESLint. check-all.js
+// keeps its own eslint argument list (see NOTE above) — out of this lane's territory.
+const LINT_SCOPE = /^(?:renderer\/js|cli|src|tests|test|shared|scripts|server|browser-dev)\//
 const selected = staged
   .filter(name => name.startsWith('pickdone/'))
   .map(name => name.slice('pickdone/'.length))
@@ -43,7 +47,8 @@ if (selected.length === 0) {
   // none of it — historically this path exited 0 green for the gate's whole life
   // (same shape as the check-file-size --staged zero-file no-op). Refuse loudly.
   const inScopeUnselected = staged.filter(name =>
-    /^(?:pickdone\/)?(?:renderer\/js|cli|src|tests|shared|scripts|server|browser-dev)\//.test(name) &&
+    // tripwire scope mirrors LINT_SCOPE exactly (keep the two alternations in sync)
+    /^(?:pickdone\/)?(?:renderer\/js|cli|src|tests|test|shared|scripts|server|browser-dev)\//.test(name) &&
     /\.(?:js|cjs|mjs|vue)$/.test(name))
   if (inScopeUnselected.length > 0) {
     console.error(`✗ [pre-commit] ESLint breaker: ${inScopeUnselected.length} staged in-scope source file(s) exist but 0 survived prefix/scope normalization (path normalization failure) — refusing fake green`)

@@ -121,7 +121,10 @@ function scanFile (p, text, ignoreDebt) {
     // grow the block while the start line's brackets are still open (bounded window)
     let end = i
     let depth = bracketDelta(start)
-    while (depth > 0 && end - i + 1 < BLOCK_MAX_LINES) {
+    // w83 fix(2026-11-25): the window used to grow without an end-of-file guard — an unbalanced
+    // bracket on the LAST line pushed `end` past `lines.length`, `bracketDelta(undefined)` threw
+    // a bare TypeError and crashed the whole gate instead of failing with a verdict.
+    while (depth > 0 && end + 1 < lines.length && end - i + 1 < BLOCK_MAX_LINES) {
       end++
       depth += bracketDelta(lines[end])
     }
