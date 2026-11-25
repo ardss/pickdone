@@ -91,6 +91,11 @@ test('F1 gate: every *Many bulk op preserves an explicit updatedAt (M2-class gat
     // plan
     dbm.call('planAddMany', [{ taskId: 'gT', day: '2026-09-22', mm: '09:00', updatedAt: T }])
     // settings rows
+    // W83 F3 (2026-11-25): settings rowPut/rowPutMany now carry the W37 monotonic-stamp guard
+    // (same caliber as filters.filterUpsert) — an OLD explicit stamp lands at the guard (local
+    // now) instead of verbatim, so the settings assertion below checks the guard floor rather
+    // than T. tomato/plan keep the verbatim M2 contract and their assertions are unchanged.
+    const putAt = Date.now()
     dbm.call('settingsRowPutMany', [{ key: 'gKey', value: 1, updatedAt: T }])
     dbm.close()
     const tomato = rawRows(dir, 'SELECT updatedAt FROM tomato_records WHERE tomatoId = ?', ['g1'])[0]
@@ -98,7 +103,8 @@ test('F1 gate: every *Many bulk op preserves an explicit updatedAt (M2-class gat
     const setting = rawRows(dir, 'SELECT updatedAt FROM settings_rows WHERE key = ?', ['gKey'])[0]
     assert.equal(tomato.updatedAt, T, 'tomatoAppendMany must preserve explicit stamps')
     assert.equal(plan.updatedAt, T, 'planAddMany must preserve explicit stamps')
-    assert.equal(setting.updatedAt, T, 'settingsRowPutMany must preserve explicit stamps')
+    assert.ok(setting.updatedAt >= putAt && setting.updatedAt < putAt + 5000,
+      'settingsRowPutMany must refuse to rewind an old explicit stamp below the W37 guard (lands at guard ≈now)')
   } finally {
     try { dbm.close() } catch { /* already closed */ }
     try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* EBUSY on windows */ }

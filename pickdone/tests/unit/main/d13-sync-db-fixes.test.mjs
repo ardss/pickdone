@@ -168,8 +168,13 @@ test('fix 3: planAddMany surfaces skipped chips non-enumerably (array contract i
 
 test('fix 4: a blob-mirror deletion is stamped with the snapshot _savedAt, not local now', () => {
   freshDevice('tomb-stamp')
-  const T = Date.now() - 60000
-  db.call('settingsRowPutMany', [{ key: 'd13field', value: 'x', updatedAt: T - 1000 }])
+  // W83 F3 (2026-11-25): under the settings W37 monotonic-stamp guard the seed row can no longer
+  // be authored "a minute before" the snapshot via an old explicit stamp (it would land at the
+  // guard ≈now and the tombstone gate would skip it as written-at/after-snapshot). Express the
+  // same causal order — row written BEFORE the snapshot — with a snapshot watermark a moment
+  // after the row write; the exact-watermark assertions below are unchanged.
+  const T = Date.now() + 5000
+  db.call('settingsRowPutMany', [{ key: 'd13field', value: 'x', updatedAt: Date.now() + 2000 }])
   // Whole-blob mirror WITHOUT the field (the user removed it), snapshot taken at T
   db.call('setMeta', ['db.settingsState', JSON.stringify({ _savedAt: T, untouched: 'v' })])
   const row = (db.call('settingsRowsAll', {}) || []).find(r => r.key === 'd13field')

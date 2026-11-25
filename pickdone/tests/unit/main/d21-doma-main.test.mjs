@@ -137,8 +137,14 @@ test('D21: rowPut honors an explicit updatedAt like rowPutMany (finding 11)', ()
     transaction: (fn) => fn,
   }
   const schema = createSchema({ getDb: () => db, log: console })
-  schema.rowPut({ key: 'k', value: { a: 1 }, updatedAt: 12345 })
-  assert.equal(captured[2], 12345, 'sync-applied explicit stamp must win over Date.now()')
+  // W83 F3 (2026-11-25): the settings W37 monotonic guard (same caliber as filters.filterUpsert)
+  // narrows D21 finding 11 — an explicit stamp is honored only when it is >= the guard (now);
+  // an OLD stamp (12345 epoch) falls back to the guard instead of rewinding the row's LWW age.
+  schema.rowPut({ key: 'k', value: { a: 1 }, updatedAt: Date.now() + 30000 })
+  assert.equal(captured[2], Date.now() + 30000, 'sync-applied explicit stamp >= the guard must win')
+  schema.rowPut({ key: 'k', value: { a: 3 }, updatedAt: 12345 })
+  const guarded = Date.now()
+  assert.ok(captured[2] >= guarded && captured[2] < guarded + 5000, 'an old explicit stamp lands at the W37 guard, never verbatim')
   const before = Date.now()
   schema.rowPut({ key: 'k', value: { a: 2 } })
   assert.ok(Math.abs(captured[2] - before) < 5000, 'local writes without a stamp keep the now-stamp')

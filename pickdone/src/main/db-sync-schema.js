@@ -349,7 +349,15 @@ module.exports = ({ getDb, log }) => {
       // D21 (P3 2026-10-02): honor an explicit updatedAt — rowPutMany already does (sync apply
       // path preserves the winner's LWW age), but single rowPut dropped it and stamped every
       // remote-applied row with now, silently re-aging it against LWW merges.
-      return putRow(key, p.value, (p && p.updatedAt) || Date.now())
+      // W83 F3 (2026-11-25): W37 monotonic-stamp guard, same caliber as filters.filterUpsert
+      // (2026-11-06) — the explicit stamp above landed VERBATIM, so a replay/restore of an OLD
+      // stamp rewound the row's LWW age and an older peer edit could overtake it. The stamp is
+      // adopted only when it is >= the local-clock guard (now; the sync-apply skew clamp keeps
+      // legal peer stamps at up to +10min future, which passes); junk/old stamps get the guard.
+      const guard = Date.now()
+      const explicit = Number(p && p.updatedAt) > 0 ? Number(p.updatedAt) : null
+      const stamp = explicit != null && explicit >= guard ? explicit : guard
+      return putRow(key, p.value, stamp)
     },
     rowPutMany: list => {
       const arr = Array.isArray(list) ? list : [list]
@@ -374,8 +382,13 @@ module.exports = ({ getDb, log }) => {
           // commit the valid siblings, surface the poisoned one in `rejected`.
           try {
             // R7 P1-1: an explicit updatedAt (sync apply path) preserves the winner's LWW age;
-            // local writers without a stamp keep the now-stamp behavior
-            if (putRow(key, p.value, (p && p.updatedAt) || now)) changed.push(key)
+            // local writers without a stamp keep the now-stamp behavior.
+            // W83 F3 (2026-11-25): W37 monotonic guard, same as rowPut above — an explicit stamp
+            // is adopted only when >= the batch's now-guard; a replayed OLD stamp (or junk) lands
+            // at the guard instead of rewinding the row's LWW age verbatim.
+            const explicit = Number(p && p.updatedAt) > 0 ? Number(p.updatedAt) : null
+            const stamp = explicit != null && explicit >= now ? explicit : now
+            if (putRow(key, p.value, stamp)) changed.push(key)
           } catch (e) {
             rejected.push({ index: i, key, reason: (e && e.message) || String(e) })
           }
