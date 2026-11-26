@@ -98,14 +98,22 @@ const updateTask = (args = {}) => {
   const ref = args.taskId != null ? String(args.taskId) : args.ref
   if (!ref) throw new lib.CliError('taskId (id or keyword) required', 'USAGE')
   const t = lib.resolveTask(ref, lib.liveTasks())
-  const patch = {}
+  let patch = {}
   if (args.content != null) patch.taskContent = String(args.content)
   if (args.desc != null) patch.taskDescribe = String(args.desc)
-  if (args.date !== undefined) patch.todoTime = (args.date === null || args.date === 'none') ? 0 : lib.parseDate(String(args.date))
+  let dateChanged = false
+  if (args.date !== undefined) { patch.todoTime = (args.date === null || args.date === 'none') ? 0 : lib.parseDate(String(args.date)); dateChanged = true }
   if (args.category != null) patch.categoryId = lib.resolveCategory(String(args.category)) || 0
   if (args.priority != null) { const n = Number(args.priority); if (!(n >= 0 && n <= 3)) throw new lib.CliError('priority must be within 0-3', 'USAGE'); patch.priority = n }
   if (!Object.keys(patch).length) throw new lib.CliError('nothing to update (give content/desc/date/category/priority)', 'USAGE')
-  const updated = lib.patchTodo(t.taskId, patch)
+  // W86 F2: a bare todoTime patch split semantics from `edit --date` / `batch date` — the main
+  // reminder stayed anchored on the old day and schedule chips stayed on the old day grid.
+  // Mirror lib-tags.cjs exec.date: merge dateChangeReminderPatch into the patch (reminder
+  // re-anchors to the new day at its original time-of-day, extras shift by the day diff) and
+  // migrate the task's chips to the new day after the patch lands.
+  if (dateChanged) patch = { ...patch, ...lib.dateChangeReminderPatch(t, patch.todoTime) }
+  const updated = lib.patchTodo(t.taskId, patch, { action: 'edit' })
+  if (dateChanged) lib.migrateChipsOnDayChange(t.taskId, t.dayStart, updated.dayStart)
   return { taskId: updated.taskId, content: updated.taskContent, changed: true }
 }
 

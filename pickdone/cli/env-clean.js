@@ -37,6 +37,9 @@ const TESTS_TMP_ROOT = path.join(os.tmpdir(), 'pickdone-tests')
 // suite running RIGHT NOW (deleting it mid-run cascades MODULE_NOT_FOUND into unrelated tests),
 // and a live `pid<N>` marker means an owning process still exists — never touch either.
 const STALE_MS = 12 * 60 * 60 * 1000
+// W86 F2: entries inside tests/.artifacts that must survive a clean — visual baselines and the
+// flake ledger are inputs to test verdicts, not regenerable residue.
+const ARTIFACTS_PROTECTED = new Set(['visual-web', 'flake-files.json'])
 
 function collectTargets ({ all = false, appRoot }) {
   const targets = []
@@ -77,7 +80,20 @@ function collectTargets ({ all = false, appRoot }) {
       targets.push({ p: full, label: '仓库树 .tmp-* fixture 残留' })
     }
   } catch { /* a missing appRoot has nothing to sweep */ }
-  targets.push({ p: path.join(appRoot, 'tests', '.artifacts'), label: '测试日志产物' })
+  // W86 F2: tests/.artifacts is not pure residue — it holds git-ignored long-lived test state:
+  // visual-web/*.png screenshot baselines and flake-files.json (the flake ledger). The old
+  // unconditional whole-dir push rmSync'd those on every clean. Sweep the dir's ENTRIES instead:
+  // the protected names are never touched, and everything else keeps the same STALE_MS guard the
+  // other targets apply (a fresh artifact may belong to a suite running right now).
+  try {
+    const artifactsDir = path.join(appRoot, 'tests', '.artifacts')
+    for (const entry of fs.readdirSync(artifactsDir, { withFileTypes: true })) {
+      if (ARTIFACTS_PROTECTED.has(entry.name)) continue
+      const full = path.join(artifactsDir, entry.name)
+      try { if (Date.now() - fs.statSync(full).mtimeMs < STALE_MS) continue } catch { continue }
+      targets.push({ p: full, label: '测试日志产物' })
+    }
+  } catch { /* no artifacts dir — nothing to sweep */ }
   targets.push({ p: path.join(appRoot, '.dev-data'), label: '开发数据目录(.dev-data)' })
   // cli-3: `--all` was a dead flag (collected but never consulted). It now means exactly one
   // thing: include the pickdone-backups repo-tree leak in the cleanup pass.

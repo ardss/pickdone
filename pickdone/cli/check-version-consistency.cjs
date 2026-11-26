@@ -37,8 +37,13 @@ const manifestDir = dirArg ? path.resolve(dirArg) : APP_ROOT
 function readManifest (name) {
   if (staged && !dirArg) {
     try {
+      // W86 F4: scrub the hook-injected GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE (same pattern as
+      // check-commit-identity.js) — under a pre-commit hook the injected env would point the
+      // `git show :0:...` subprocess at the wrong index/repo and silently misread the manifest.
+      const env = { ...process.env }
+      delete env.GIT_DIR; delete env.GIT_WORK_TREE; delete env.GIT_INDEX_FILE
       return execFileSync('git', ['show', `:0:pickdone/${name}`], {
-        cwd: REPO_ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']
+        cwd: REPO_ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env
       })
     } catch {
       return null // 未暂存 → 回落到工作区，让门禁看提交后的真实状态
