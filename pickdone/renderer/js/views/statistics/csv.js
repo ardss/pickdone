@@ -42,6 +42,9 @@ export function buildExportRows (m, t, reviewHeadline, insightLines) {
   // doneByDay array and pulled focusByDay[i] — a focus-only day lost its whole row and any
   // misaligned index shifted minutes onto the wrong date. Iterate the UNION of both key sets
   // in date order and look each series up by its own key (missing -> 0).
+  // [W86 F1] keyed by label, and the label comes from the metrics layer: within-year ranges use
+  // MM/DD, year-spanning ranges use YYYY/MM/DD (metrics.js byDaySeries) so two different days
+  // can never share one key and merge their done/focus counts in the export table.
   const doneByLabel = new Map(m.doneByDay.map(d => [d.label, d.value]))
   const focusByLabel = new Map(m.focusByDay.map(d => [d.label, d.value]))
   const labels = Array.from(new Set([...doneByLabel.keys(), ...focusByLabel.keys()])).sort()

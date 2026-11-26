@@ -195,9 +195,16 @@ export function buildReviewMetrics ({ todos, records, catNameOf }, period, nowTi
 
   const byDaySeries = map => {
     const out = []
+    // [W86 F1] MM/DD labels collide when a custom range crosses a year boundary
+    // (CUSTOM_MAX_DAYS=366 can span two calendar years): two different days share one label,
+    // and the CSV export (buildExportRows) keys the per-day series by label — same-label days
+    // merged silently. Use year-aware labels only when the range actually spans >1 calendar
+    // year, so within-year charts/export keep the short MM/DD form.
+    const lastDay = dayjs(start).startOf('day').add(days - 1, 'day')
+    const fmt = lastDay.year() !== dayjs(start).year() ? 'YYYY/MM/DD' : 'MM/DD'
     for (let i = 0; i < days; i++) {
       const d = dayjs(start).startOf('day').add(i, 'day')
-      out.push({ label: d.format('MM/DD'), value: map.get(dayKey(+d)) || 0 })
+      out.push({ label: d.format(fmt), value: map.get(dayKey(+d)) || 0 })
     }
     return out
   }

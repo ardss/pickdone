@@ -88,6 +88,10 @@ export function buildCalendarOptions (self, initialDateTs) {
       })
     },
     eventDragStart (info) {
+      // [W86 F1] a previous drag whose eventDragStop never fired (a background re-render can
+      // abort the native drag) leaves its mousemove listener on document; installing a new one
+      // without removing the stale handler stacks listeners (edge-flip timers multiply).
+      if (self._onDragMove) document.removeEventListener('mousemove', self._onDragMove)
       self._dragInfo = { taskId: info.event.id, origTs: dayStart(info.event.start) }
       self._autoNav = 0
       self._edgeDir = 0

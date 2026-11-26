@@ -107,6 +107,7 @@
 /** Recurring task settings modal -- generates a batch of pre-expanded groups (rule fields aligned with repeatSettingsV2) */
 import { expandRepeatDates } from '../utils/repeat.js'
 import {dayjs, FMT } from '../utils/core.js'
+import { dayShift } from '../utils/todayBounds.js'
 import dialogA11y from '../utils/dialogA11y.js'
 import { commit as commitCommand } from "../utils/commandBus.js"
 
@@ -281,13 +282,16 @@ export default {
           // the template's day) with past-dated extras forcing scheduler needsCatchUp full
           // reloads. Re-anchor each by the pure day diff between the generated day and the
           // template day — the same dayDiff semantics renewalCarryFields applies on renewal.
-          const tplDayStart = +new Date(tpl.todoTime).setHours(0, 0, 0, 0)
-          const genDayStart = +new Date(d.valueOf()).setHours(0, 0, 0, 0)
-          const carryDayDiff = genDayStart - tplDayStart
-          const carryDeadlineTs = (tpl.deadlineTs > 0) ? tpl.deadlineTs + carryDayDiff : 0
+          // [W86 F1] the carry steps by CALENDAR days (dayShift, the sanctioned sibling-day
+          // primitive), not by raw ms day-diff: across a DST transition two local midnights are
+          // 23h/25h apart, so the ms delta drifted every carried deadline/extra ±1h off the
+          // instance's day. dayjs's day-unit diff is calendar-based; dayShift preserves the
+          // carried wall-clock time on the new day.
+          const carryDayDiff = dayjs(d).startOf('day').diff(dayjs(tpl.todoTime).startOf('day'), 'day')
+          const carryDeadlineTs = (tpl.deadlineTs > 0) ? dayShift(tpl.deadlineTs, carryDayDiff) : 0
           const carryExtra = (Array.isArray(tpl.reminderExtra) ? tpl.reminderExtra : [])
             .filter(v => Number.isFinite(v) && v > 0)
-            .map(v => v + carryDayDiff)
+            .map(v => dayShift(v, carryDayDiff))
           try {
             await this.$store.dispatch('todo/addTodo', {
               categoryId: tpl.categoryId,

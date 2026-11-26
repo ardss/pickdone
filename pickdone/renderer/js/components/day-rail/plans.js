@@ -90,9 +90,10 @@ export function applyDropToPlans (plans, dayKey, taskId, mm, move, usedIds) {
   return ops
 }
 
-/* Prune keep-window key set: [-366d, +7d] via the shared localDayKey with calendar day stepping
+/* Prune keep-window key set: [-7d, +366d] (call-site contract: keep the past week plus the
+ * ~1-year reachable future horizon) via the shared localDayKey with calendar day stepping
  * routed through dayShift (todayBounds) — NOT a second Date#setDate stepper and NOT
- * n*86400000 ms arithmetic. */
+ * n*86400000 ms arithmetic. The loop's `-i` fold turns the [-7,+366] counter into that window. */
 export function collectPruneKeepKeys (now, localDayKey, dayShift) {
   const keep = new Set()
   for (let i = -366; i <= 7; i++) keep.add(localDayKey(dayShift(now, -i)))
