@@ -327,6 +327,9 @@ async function main () {
       if (dry) {
         if (verb !== 'add' && verb !== 'rm') throw new lib.CliError('unknown deps verb: ' + verb + ' (use list|add|rm)', 'USAGE')
         if (verb === 'add' && curIds.includes(pt.taskId)) return okMsg(cur, ['already a predecessor: ' + pt.taskContent])
+        // W88 F2: mirror the real-run membership guard — without it the dry run previewed success
+        // while the actual run throws NOT_A_PREDECESSOR (dry/real divergence).
+        if (verb === 'rm' && !curIds.includes(pt.taskId)) throw new lib.CliError(pt.taskContent + ' (' + pt.taskId + ') is not a predecessor of ' + cur.taskContent + ' — nothing to remove (deps list to see the current edges)', 'NOT_A_PREDECESSOR')
         return emitNext({ dryRun: true, taskId: cur.taskId, would: (verb === 'add' ? 'add predecessor ' : 'remove predecessor ') + pt.taskId, predecessor: { taskId: pt.taskId, content: pt.taskContent } }, ['remove --dry-run to actually run'])
       }
       let next

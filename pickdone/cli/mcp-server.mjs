@@ -102,10 +102,23 @@ const updateTask = (args = {}) => {
   if (args.content != null) patch.taskContent = String(args.content)
   if (args.desc != null) patch.taskDescribe = String(args.desc)
   let dateChanged = false
-  if (args.date !== undefined) { patch.todoTime = (args.date === null || args.date === 'none') ? 0 : lib.parseDate(String(args.date)); dateChanged = true }
+  let clearDate = false
+  // W88 F2: '' used to hit parseDate('') = 0 and clear ONLY todoTime — a partial clear the App
+  // can never produce (reminder/chips stranded). Route it through the same full clear path
+  // (lib.clearTodoDate) the CLI twin uses: reminder/offsets/extras zeroed + chip snapshot migration.
+  if (args.date !== undefined) {
+    if (args.date === null || args.date === 'none' || args.date === '') clearDate = true
+    else { patch.todoTime = lib.parseDate(String(args.date)); dateChanged = true }
+  }
   if (args.category != null) patch.categoryId = lib.resolveCategory(String(args.category)) || 0
   if (args.priority != null) { const n = Number(args.priority); if (!(n >= 0 && n <= 3)) throw new lib.CliError('priority must be within 0-3', 'USAGE'); patch.priority = n }
-  if (!Object.keys(patch).length) throw new lib.CliError('nothing to update (give content/desc/date/category/priority)', 'USAGE')
+  if (!clearDate && !Object.keys(patch).length) throw new lib.CliError('nothing to update (give content/desc/date/category/priority)', 'USAGE')
+  if (clearDate) {
+    const cleared = lib.clearTodoDate(t.taskId)
+    let updated = cleared.task
+    if (Object.keys(patch).length) updated = lib.patchTodo(t.taskId, patch, { action: 'edit' })
+    return { taskId: updated.taskId, content: updated.taskContent, changed: true }
+  }
   // W86 F2: a bare todoTime patch split semantics from `edit --date` / `batch date` — the main
   // reminder stayed anchored on the old day and schedule chips stayed on the old day grid.
   // Mirror lib-tags.cjs exec.date: merge dateChangeReminderPatch into the patch (reminder

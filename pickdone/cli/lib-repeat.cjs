@@ -168,8 +168,11 @@ module.exports = ({ open, commit, audit, CliError, dayjs, core, resolveTask, liv
       rule.repeatType = 'year'; rule.repeatInterval = interval
       if (count) rule.repeatYearCount = count
     } else throw new CliError('--type accepts daily|weekly|monthly|yearly', 'USAGE')
-    if (opts['skip-weekends'] != null) rule.skipWeekends = true
-    if (opts['skip-holidays'] != null) rule.skipStatutoryHolidays = true
+    // Truthiness family (W84-F2 / W87-F2): boolean-semantic flags, so `!= null` was wrong —
+    // `--skip-weekends=false` (eq form parses to false) and the space form 'false' ENABLED the flag.
+    // Truthy check: bare/true/1/yes enable; explicit false/0/no disable.
+    if (opts['skip-weekends']) rule.skipWeekends = true
+    if (opts['skip-holidays']) rule.skipStatutoryHolidays = true
     return rule
   }
   function repeatOn (input, rule, count) {

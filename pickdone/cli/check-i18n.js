@@ -163,7 +163,11 @@ if (process.argv.includes('--all')) {
       // 2026-10-28 anchor fix (W17): the old unanchored /node_modules|vendor|i18n/ substring
       // pruned ANY directory whose NAME contained those substrings (e.g. i18n-helpers/, my-vendor-bridge/)
       // — whole legit subtrees silently left the scan surface. Anchor to whole path segments.
-      if (require('fs').statSync(p).isDirectory()) { if (!/^(node_modules|vendor|i18n)$/.test(f)) walk(p); continue }
+      // W88 F2 (TOCTOU, W21 precedent in check-op-feedback): a bare statSync can throw ENOENT
+      // when the entry vanishes between readdir and stat (concurrent build/clean) — skip instead of crashing.
+      let isDir = false
+      try { isDir = require('fs').statSync(p).isDirectory() } catch { continue }
+      if (isDir) { if (!/^(node_modules|vendor|i18n)$/.test(f)) walk(p); continue }
       if (SCAN_EXT(f) && !IGNORE_FILES.test(p)) files.push(p)
     }
   }

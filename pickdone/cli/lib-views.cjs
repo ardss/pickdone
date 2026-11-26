@@ -38,6 +38,10 @@ module.exports = ({ open, commit, audit, CliError, dayjs, resolveCategory }) => 
     if (!clean) throw new CliError('view add needs a name', 'USAGE')
     if (viewsList().some(v => v.name === clean)) throw new CliError(`view "${clean}" already exists (view list to browse)`, 'VIEW_EXISTS')
     const conds = { catId: -1, priority: -1, dateMode: 'all' }
+    // W88 F2: a bare `--priority` / `--category` (parsed to true) used to be silently skipped —
+    // the view was created without the condition the operator asked for. Fail loudly instead.
+    if (category === true) throw new CliError('--category needs a value (bare flag would be silently dropped)', 'USAGE')
+    if (priority === true) throw new CliError('--priority needs a value (bare flag would be silently dropped)', 'USAGE')
     if (category != null && category !== true) conds.catId = resolveCategory(category)
     if (priority != null && priority !== true) {
       const p = parseInt(priority, 10)
