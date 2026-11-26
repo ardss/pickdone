@@ -15,7 +15,12 @@
  * newlines (same strip/collapse/clamp otherwise).
  */
 /* eslint-disable no-control-regex, no-irregular-whitespace -- control characters/irregular whitespace are exactly this module's sanitization target */
-export const CONTROL_RE = /[\u0000-\u001f\u202a-\u202e\u2066-\u2069\u200e\u200f\uFEFF]/g
+/* W88 F3 (P3): coverage extended to DEL (U+007F) and the C1 control block (U+0080-U+009F) —
+ * the C0 range alone left those strip-able. Sanitizers are only ever TIGHTENED, never
+ * loosened: widening this character class can only strip more hostile characters, never
+ * change semantics of already-clean text, so consumer-visible behavior is additively safer
+ * (same doctrine as the lan-sync line-reader strip rule, which already strips U+007F). */
+export const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\u200e\u200f\uFEFF]/g
 const WS_RE = /\s\s+/g
 
 /** Shared storage ceiling for free-text fields (title/describe): matches the DB column clamp

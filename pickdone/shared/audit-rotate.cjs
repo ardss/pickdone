@@ -143,7 +143,12 @@ const CONTENT_CAP = 50
 
 function capContent (v) {
   const s = String(v)
-  return s.length > CONTENT_CAP ? s.slice(0, CONTENT_CAP) + '…(' + s.length + ' chars)' : s
+  // W88 F3 (P3): truncate by CODE POINT, not UTF-16 code unit — a bare slice() could split a
+  // surrogate pair and leave lone-surrogate mojibake in the audit JSONL. Same semantics as
+  // shared/sanitize-text.mjs clipCodePoints and src/main/scheduler.js clipText (both ESM/
+  // main-side, so the walk is re-expressed here rather than imported — keep the three aligned).
+  const pts = Array.from(s)
+  return pts.length > CONTENT_CAP ? pts.slice(0, CONTENT_CAP).join('') + '…(' + s.length + ' chars)' : s
 }
 
 function snapshot (t) {

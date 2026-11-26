@@ -156,7 +156,9 @@ export class CrossPlatformBridge {
    * Start listening. Binds 127.0.0.1 ONLY. Resolves {port, address}.
    */
   start ({ port = 0 } = {}) {
-    if (this.server) return Promise.resolve({ port: this.port, address: '127.0.0.1' })
+    // W88 F3 (P3): report the ACTUAL bound address — bindAddress is injectable for LAN mode, but
+    // both branches hardcoded '127.0.0.1', so a LAN-bound start() still advertised loopback.
+    if (this.server) return Promise.resolve({ port: this.port, address: this.bindAddress })
     return new Promise((resolve, reject) => {
       const server = createServer((req, res) => { this._dispatch(req, res) })
       server.on('error', reject)
@@ -164,7 +166,7 @@ export class CrossPlatformBridge {
         this.server = server
         this.port = server.address().port
         this.log('bridge', `listening on ${this.bindAddress}:${this.port}${this.bindAddress === '127.0.0.1' ? ' (loopback only)' : ' (LAN reachable)'}`)
-        resolve({ port: this.port, address: '127.0.0.1' })
+        resolve({ port: this.port, address: this.bindAddress })
       })
     })
   }

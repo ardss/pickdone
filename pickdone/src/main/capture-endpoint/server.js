@@ -129,7 +129,9 @@ function startCaptureServer (opts = {}) {
       // read door keeps that: an unknown path reveals nothing, a known path still gates below)
       const isRead = req.method === 'GET' && (READ_ROUTES[pathOnly] || pathOnly === '/handoff')
       const isLink = req.method === 'POST' && pathOnly === '/link-source'
-      const isCapture = req.method === 'POST' && req.url === CAPTURE_PATH
+      // W88 F3: match the query-stripped pathOnly like every sibling route — raw req.url made
+      // `POST /capture?v=2` 404 while `GET /tasks?taskId=x` matched fine.
+      const isCapture = req.method === 'POST' && pathOnly === CAPTURE_PATH
       if (!((isRead || isLink || isCapture))) return respond(res, 404, { error: 'not found' })
       // kill switch first: a disabled endpoint answers 503 to everything, exposing nothing
       if (!isEnabled()) return respond(res, 503, { error: 'capture endpoint is disabled' })
@@ -195,7 +197,7 @@ function startCaptureServer (opts = {}) {
           return respond(res, 500, { error: 'link-source failed' })
         }
       }
-      if (req.method !== 'POST' || req.url !== CAPTURE_PATH) return respond(res, 404, { error: 'not found' })
+      if (req.method !== 'POST' || pathOnly !== CAPTURE_PATH) return respond(res, 404, { error: 'not found' })
       let payload
       try {
         const raw = await readBody(req)
