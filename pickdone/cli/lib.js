@@ -780,7 +780,7 @@ function listReady (categoryId = null) {
   })
 }
 const attachApi = require('./lib-attachments.cjs')
-const { addAttachment, listAttachments, removeAttachment } = attachApi({ resolveTask, liveTasks, patchTodo, userDataDir, CliError })
+const { addAttachment, listAttachments, removeAttachment } = attachApi({ resolveTask, liveTasks, recycleTasks, patchTodo, userDataDir, CliError })
 module.exports = {
   CliError, commit, open, parseDate, dayStartOf, launchApp, userDataDir, hasIsolationEnv, assertIsolationForWrite, guessUserId, compareVersions,
   liveTasks, recycleTasks, resolveTask, resolveCategory,

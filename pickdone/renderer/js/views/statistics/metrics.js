@@ -9,6 +9,7 @@
  * Period: { start, end, label }, where start/end are millisecond timestamps and end is an exclusive upper bound.
  */
 import { dayjs, FMT } from '../../utils/core.js'
+import { dayStart } from '../../utils/todayBounds.js'
 
 /** Unified completion timestamp semantics: completedAt takes priority (updateTime gets polluted by later edits) */
 export function doneTsOf (t) {
@@ -200,7 +201,7 @@ export function buildReviewMetrics ({ todos, records, catNameOf }, period, nowTi
     // and the CSV export (buildExportRows) keys the per-day series by label — same-label days
     // merged silently. Use year-aware labels only when the range actually spans >1 calendar
     // year, so within-year charts/export keep the short MM/DD form.
-    const lastDay = dayjs(start).startOf('day').add(days - 1, 'day')
+    const lastDay = dayjs(dayStart(start)).add(days - 1, 'day')
     const fmt = lastDay.year() !== dayjs(start).year() ? 'YYYY/MM/DD' : 'MM/DD'
     for (let i = 0; i < days; i++) {
       const d = dayjs(start).startOf('day').add(i, 'day')

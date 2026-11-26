@@ -28,7 +28,7 @@ globalThis.window.dayjs = (await import('dayjs')).default // core.js resolves da
 const core = await import('../../../renderer/js/utils/core.js')
 const bounds = await import('../../../renderer/js/utils/todayBounds.js')
 const dayjs = (await import('dayjs')).default
-const { dayShift } = bounds
+const { dayStart, dayShift } = bounds
 
 /** Evaluate RepeatModal's <script> with imports/stubs injected (lang="ts" annotations stripped,
  *  same harness family as maint-0926-domainD). */
@@ -38,8 +38,8 @@ function loadRepeatModal () {
     .replace(/^\s*import\s.*$\n?/gm, '')
     .replace(/\s+as any\b/g, '')
     .replace(/export\s+default\s*\{/, 'return {')
-  return new Function('dayjs', 'FMT', 'expandRepeatDates', 'dialogA11y', 'commitCommand', 'dayShift', script)(
-    core.dayjs, core.FMT, null, {}, async () => {}, dayShift
+  return new Function('dayjs', 'FMT', 'expandRepeatDates', 'dialogA11y', 'commitCommand', 'dayStart', 'dayShift', script)(
+    core.dayjs, core.FMT, null, {}, async () => {}, dayStart, dayShift
   )
 }
 

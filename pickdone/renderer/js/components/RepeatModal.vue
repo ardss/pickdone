@@ -107,7 +107,7 @@
 /** Recurring task settings modal -- generates a batch of pre-expanded groups (rule fields aligned with repeatSettingsV2) */
 import { expandRepeatDates } from '../utils/repeat.js'
 import {dayjs, FMT } from '../utils/core.js'
-import { dayShift } from '../utils/todayBounds.js'
+import { dayStart, dayShift } from '../utils/todayBounds.js'
 import dialogA11y from '../utils/dialogA11y.js'
 import { commit as commitCommand } from "../utils/commandBus.js"
 
@@ -287,7 +287,7 @@ export default {
           // 23h/25h apart, so the ms delta drifted every carried deadline/extra ±1h off the
           // instance's day. dayjs's day-unit diff is calendar-based; dayShift preserves the
           // carried wall-clock time on the new day.
-          const carryDayDiff = dayjs(d).startOf('day').diff(dayjs(tpl.todoTime).startOf('day'), 'day')
+          const carryDayDiff = Math.round((dayStart(+d) - dayStart(tpl.todoTime)) / 86400000)
           const carryDeadlineTs = (tpl.deadlineTs > 0) ? dayShift(tpl.deadlineTs, carryDayDiff) : 0
           const carryExtra = (Array.isArray(tpl.reminderExtra) ? tpl.reminderExtra : [])
             .filter(v => Number.isFinite(v) && v > 0)

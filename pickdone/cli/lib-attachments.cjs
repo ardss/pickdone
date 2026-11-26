@@ -24,7 +24,7 @@ try {
 } catch { /* electron not resolvable: attachments.js still loads (only attachDir would need it) */ }
 const attachments = require('../src/main/attachments.js')
 
-module.exports = ({ resolveTask, liveTasks, patchTodo, userDataDir, CliError }) => {
+module.exports = ({ resolveTask, liveTasks, recycleTasks, patchTodo, userDataDir, CliError }) => {
   /* ---------------- Attachments (userData/files + image/4 JSON — replicates main/attachments.js saveAttachment) ---------------- */
   const ATTACH_MAX_BYTES = 50 * 1024 * 1024
   // Raster-image subset (drives the image-vs-files field classification only). svg was dropped from
