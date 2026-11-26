@@ -107,6 +107,12 @@ function selectPrunes (names, o = {}) {
   for (const n of names) {
     if (typeof n === 'string' && n.startsWith('evt-') && !RE_EVT.test(n)) prunes.push(n)
   }
+  // W86-F3 (P3): mirror the evt- fallback for the auto- prefix — auto- prefixed names RE_AUTO
+  // cannot parse (junk/historical shapes) belong to no tier and were never pruned either.
+  // (Parseable auto names, dup-suffixed ones included, keep their normal tier treatment.)
+  for (const n of names) {
+    if (typeof n === 'string' && n.startsWith('auto-') && !RE_AUTO.test(n)) prunes.push(n)
+  }
   return prunes
 }
 

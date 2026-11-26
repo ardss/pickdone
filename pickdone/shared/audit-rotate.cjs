@@ -21,11 +21,24 @@ const ARCHIVES_TO_KEEP = 4
  *  `<ms><pid><seq>` rotation stamps are 17-20+ digits, and the old Number() subtraction lost
  *  precision there, mis-ordering archives so prune could delete a NEWER archive while keeping
  *  an older one. Digit-only strings compare correctly by (length, lexicographic): longer is
- *  bigger, equal length compares as numeric (no leading zeros are ever written). */
+ *  bigger, equal length compares as numeric (no leading zeros are ever written).
+ *  W86-F3 (P3): whole-suffix (length, lex) is still wrong ACROSS writers with variable-width
+ *  pids — '1000...<9-digit-pid>' (22 digits) lex-compares bigger than '1000...<10-digit-pid>'
+ *  (23 digits) only when lengths differ, but a same-ms pair with different pid widths orders by
+ *  total length, i.e. by pid width, not by time. Field-wise instead: the first 13 digits are the
+ *  millisecond stamp (compare numerically — fits MAX_SAFE_INTEGER), the remainder is pid+seq
+ *  (digit-only, no leading zeros — compare by length then lex). Same ordering the mint side
+ *  (rotateArchive) writes, no rename needed. */
+const STAMP_MS_WIDTH = 13
 function compareNumericSuffix (a, b) {
   const sa = a.slice(a.lastIndexOf('.') + 1)
   const sb = b.slice(b.lastIndexOf('.') + 1)
-  return sa.length !== sb.length ? sa.length - sb.length : (sa < sb ? -1 : sa > sb ? 1 : 0)
+  const msA = Number(sa.slice(0, STAMP_MS_WIDTH))
+  const msB = Number(sb.slice(0, STAMP_MS_WIDTH))
+  if (msA !== msB) return msA - msB
+  const rA = sa.slice(STAMP_MS_WIDTH)
+  const rB = sb.slice(STAMP_MS_WIDTH)
+  return rA.length !== rB.length ? rA.length - rB.length : (rA < rB ? -1 : rA > rB ? 1 : 0)
 }
 
 /** Keep at most the `keep` newest timestamped archives of `file`; delete the rest (best-effort). */

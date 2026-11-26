@@ -242,6 +242,9 @@ function parseChineseNaturalDate (text, base, cnFullFormat = 'YYYY年M月D日') 
   // 晚上12点 = midnight 00:00 (Chinese convention), NOT 12:00 noon — "晚上12点" anchored to a date
   // must land on that day's midnight; 晚上11点 etc. keep the +12 mapping above
   if ((period === '晚上' || period === '晚' || period === '今晚') && h === 12) h = 0
+  // W86-F3: 凌晨12点(半) = midnight 00:00 (Chinese convention), NOT 12:00 noon; 凌晨1..11点
+  // stay as-is (they are already early-morning hours)
+  if (period === '凌晨' && h === 12) h = 0
   // 中午1点 = 13:00 (not forced to 12:00); 中午11/12点 keep the original hour
   if (period === '中午' && h >= 1 && h <= 3) h += 12
   const date = core.date ? core.date.hour(h).minute(min).second(0) : (function () {

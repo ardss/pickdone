@@ -159,13 +159,15 @@ function startCaptureServer (opts = {}) {
             const f = parseNoteFields(ep && ep.summary) // the SAME round-trip EditPanelWork uses
             return {
               startedAt: ep && ep.startedAt ? new Date(ep.startedAt).toISOString() : '',
-              role: 'human',
+              role: (ep && ep.role) || 'human', // W86-F3: real episode role, not hardcoded 'human'
               goal: f.goal,
               outcome: f.outcome,
               nextAction: f.nextAction
             }
           })
-          const sources = (query('querySourcesByTask', taskId) || []).map(s => ({ level: s.level || 'L0', canonicalUri: s.canonicalUri }))
+          // W86-F3: pass lastVerifiedAt through — normalizeSource needs it to compute freshness;
+          // without it every source exported as unknown/unverified.
+          const sources = (query('querySourcesByTask', taskId) || []).map(s => ({ level: s.level || 'L0', canonicalUri: s.canonicalUri, lastVerifiedAt: s.lastVerifiedAt }))
           const todos = query('queryTodos', { deleted: 0 }) || []
           const task = todos.find(t => t.taskId === taskId)
           const { buildHandoff } = await import(handoffModuleUrl)
