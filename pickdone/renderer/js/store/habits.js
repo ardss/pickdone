@@ -300,6 +300,11 @@ export default {
       const clean = Object.assign({}, blob); delete clean.force
       clean.deleted = s.deleted // tombstones survive the LS rewrite (see persist()'s blob shape)
       clean.deletedMoments = s.deletedMoments
+      // [W87 F1] persist the TOMBSTONE-FILTERED arrays, not the raw restore blob's: load() seeds
+      // from LS without re-filtering, so writing `blob.habits` back resurrected habits deleted
+      // between the backup and this restore on the next boot
+      clean.habits = s.habits
+      clean.moments = s.moments
       try { localStorage.setItem(LS_KEY, JSON.stringify(clean)) } catch {}
       if (force) persist(s) // dual-write: durable DB meta row (single writer discipline kept — persist() IS the store's writer)
     },

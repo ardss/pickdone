@@ -378,7 +378,7 @@ export default {
         // transitioned past (throttled float writing mid-focus state after the main window flipped).
         // Applying it would roll the phase back; and with the phase claim already recorded, every
         // retry tick would no-op — a permanent wedge. Preferences still sync; the phase stays local.
-        const PHASE_KEYS = ['status', 'startedAt', 'remainSec', 'phaseTs']
+        const PHASE_KEYS = ['status', 'startedAt', 'remainSec', 'phaseTs', '_plannedFocusMin', '_plannedRestMin', '_pendingRestRowId'] // [W87 F1] planned-duration stamps + pending rest row id belong to the running phase: a throttled peer overwrite used to clobber them and made W77-F1 void detection misjudge
         const prefs = Object.fromEntries(Object.entries(withoutLocal(fresh)).filter(([k]) => !PHASE_KEYS.includes(k)))
         Object.assign(s, prefs)
       } else {

@@ -482,10 +482,11 @@ export default {
       // wall-clock minute is pulled back to (now - 30min) so the backfill books into the past.
       if (this.selTs > today0()) return this.$message.warning(this.$t('statsD.TomatoFocusRecord.invalidStartTime'))
       // Start = click position (minute-level); [W58 F1] the "can't backfill into the future" clamp
-      // applies on EVERY pastable day: a rail click beyond the current wall-clock minute must not
-      // open a card whose save would book a not-yet-happened focus
+      // applies only on TODAY: a past day's 22:00 is already history (its clock ran out long ago),
+      // so clamping it against the CURRENT wall clock relocated the clicked minute to ~now-30min —
+      // [W87 F1] gate the clamp on isViewingToday (future days were already refused above)
       let startMin = this.railMinuteFromEvent(e)
-      if (startMin > this.nowMinutes() - 1) startMin = Math.max(0, this.nowMinutes() - 30)
+      if (this.isViewingToday && startMin > this.nowMinutes() - 1) startMin = Math.max(0, this.nowMinutes() - 30)
       this.entryDraft = buildCreateDraft(this.selTs, startMin)
       this.focusCard()
     },

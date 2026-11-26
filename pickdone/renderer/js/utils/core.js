@@ -265,11 +265,17 @@ export function appVersion () {
   return (typeof window !== 'undefined' && window.todoAPI && window.todoAPI.version) || '0.0.0'
 }
 
-/** Version number encoding: x.y.z -> 0xyz0 (numeric code) */
+/** Version number encoding: x.y.z -> fixed-width numeric code (each part zero-padded to 3 digits,
+ *  9 digits total) so part-wise numeric ORDER is preserved: the old 2-digit-part encoding inverted
+ *  ordering once a minor/patch component reached 100 (1.10.0 vs 1.9.100). Supported component range
+ *  is 0-999 — app versions never exceed that; a wider component would break the fixed width and is
+ *  out of contract. Note: codes produced before W87-F1 for versions with all parts <10 are NOT
+ *  stable across this change (the encoding is total, not incremental); the only consumer is the
+ *  LS user blob's versionCode stamp, which is informational — no stored numeric ordering exists. */
 export function versionCodeOf (v) {
   const main = String(v).split('-')[0]
-  const parts = main.split('.').map(p => { const n = parseInt(p, 10); return n < 10 ? '0' + n : '' + n })
-  return parseInt(parts.join('').padEnd(6, '0'), 10)
+  const parts = main.split('.').map(p => String(Math.min(999, parseInt(p, 10) || 0)).padStart(3, '0'))
+  return parseInt(parts.join(''), 10)
 }
 
 

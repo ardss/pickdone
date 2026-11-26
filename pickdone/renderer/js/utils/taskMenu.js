@@ -107,6 +107,12 @@ export function buildTaskMenu (vm, t, caps = {}, extra = []) {
       // the timeline slot both sat ahead of now. Clamp the end to now too — the record always
       // reads as already-elapsed time; the DB keeps the user's requested focusDuration either way.
       const endTime = Math.min(startTs + min2 * 60000, Date.now())
+      // [W87 F1] when the midnight clamp fired, the real [startTs, endTime] window is SHORTER than
+      // the requested min2 — booking min2 as focusDuration inflated stats/timeline with phantom
+      // minutes past the wall clock. Book the focus from the actual clamped window instead.
+      const focusMin = endTime < startTs + min2 * 60000
+        ? Math.max(1, Math.round((endTime - startTs) / 60000))
+        : min2
       // [w36 F1] same-task/same-day overlap guard (sibling of TaskAccountModal): a backfill must
       // not book minutes this task's ledger already covers on this day
       if (overlapsTaskDayRecord(vm.$store.state.tomato && vm.$store.state.tomato.tomatoRecordList, {
@@ -126,10 +132,10 @@ export function buildTaskMenu (vm, t, caps = {}, extra = []) {
         // dateKey derives from endTime: the DB layer unconditionally re-derives it from endTime (tomatoAppendMany /
         // tomatoUpdateById), so deriving from startTs here split the two across midnight backfills
         dateKey: dayjs(endTime).format(FMT.date),
-        focus: cur.taskContent || '', focusTaskId: cur.taskId, focusDuration: min2, rest: 0, restDuration: 0,
+        focus: cur.taskContent || '', focusTaskId: cur.taskId, focusDuration: focusMin, rest: 0, restDuration: 0,
         succeed: true, status: 'local', manual: true
       })
-      vm.$message.success(vm.$t('statsJ.TodoItem.backfilled', { n: min2, name: cur.taskContent || vm.$t('statsJ.TodoItem.untitled') }))
+      vm.$message.success(vm.$t('statsJ.TodoItem.backfilled', { n: focusMin, name: cur.taskContent || vm.$t('statsJ.TodoItem.untitled') }))
     }
     items.push({
       // D6 (P3 2026-10-22): was 'timer' — the pomodoro item above now owns that glyph, the
