@@ -64,7 +64,10 @@ test('P3: backfilling 120min at 00:30 clamps endTime to now (never lands in the 
   assert.ok(rec, 'backfill commits tomato/addRecord')
   assert.ok(rec.payload.endTime <= now,
     `endTime (${rec.payload.endTime}) must not exceed now (${now}) after the midnight clamp`)
-  assert.equal(rec.payload.focusDuration, 120, 'the requested duration is preserved on the record')
+  // W87-F1 re-contract: when the midnight clamp fires, the record books the REAL clamped
+  // window (30min), not the requested 120 — the old pin preserved the requested duration,
+  // which planted phantom focus minutes (stats/timeline read a 120min block over a 30min window).
+  assert.equal(rec.payload.focusDuration, 30, 'the clamped window duration is booked (no phantom minutes)')
   assert.ok(rec.payload.dateKey, 'dateKey still derives from endTime')
 })
 

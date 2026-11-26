@@ -16,7 +16,7 @@ const WRITE_OPS = new Set([
   // S1 vertical slice (migration v11): work_episodes / source_refs / task_source_links
   'episodePut', 'episodeRemoveIds', 'sourcePut', 'sourceRemoveByIds', 'taskSourcePut', 'taskSourceRemove',
   // pd20 S1 closure (migration v14): work_findings / work_decisions sync as their own entities
-  // (manifest rows finding.put/removeIds, decision.put/removeIds — all sync:'full'; oplog capture
+  // (manifest rows finding.put/removeIds, decision.put/removeIds — all sync=full; oplog capture
   // cases live in db/oplog.js). Without WRITE_OPS membership db.call never ran the appendOplog
   // bridge for these ops, so finding/decision edits never minted delta pointers and NEVER
   // propagated to paired devices via increments.
