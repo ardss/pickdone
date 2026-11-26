@@ -46,17 +46,21 @@ function parseArgs (argv) {
     const a = argv[i]
     if (a === '--json') opts.json = true
     else if (a === '--help' || a === '-h') opts.help = true
-    else if (a === '--done' || a === '--undone' || a === '--no-date' || a === '--yes-i-know') {
-      // W69-F2 fix 4: an explicit true/false value in the space form is consumed here
-      // (stored as the STRING, same as the eq form — callers already do `opts.done === 'false'`)
-      // instead of leaking it as a stray positional ("unknown range false")
-      const key = FLAG_RENAME_MAP[a.slice(2)]
+    else if (BOOLEAN_FLAGS.has(a.slice(2))) {
+      // W69-F2 fix 4, widened W87-F2: EVERY BOOLEAN_FLAGS key now goes through the same
+      // coercion in the space form that the eq form uses (coerceEqValue). The old branch
+      // special-cased only the original four flags, so the widened set (`--replace false`,
+      // `--folder false`, `--all false`) stored the literal string 'false' — truthy
+      // downstream, the exact W84-F2 bug class — and leaked a stray positional.
+      // A bare flag keeps its historical default (done=true, undone=false, rest=true);
+      // an explicit value is consumed only when it matches the boolean vocabulary, so a
+      // real positional after a bare flag is never eaten.
+      const raw = a.slice(2)
+      const key = FLAG_RENAME_MAP[raw] || raw
       const next = argv[i + 1]
-      if (next === 'true' || next === 'false') { opts[key] = next; i++ } else opts[key] = a !== '--undone'
-    } else if (a === '--all') opts.all = true
-    else if (a === '--yes') opts.yes = true
-    else if (a === '--force') opts.force = true
-    else if (a.startsWith('--')) {
+      if (next !== undefined && /^(true|1|yes|false|0|no)$/.test(next)) { opts[key] = coerceEqValue(raw, next); i++ }
+      else opts[key] = raw !== 'undone'
+    } else if (a.startsWith('--')) {
       const eq = a.indexOf('=')
       if (eq > 0) {
         // W69-F2 fix 10: the eq form applies the same rename map as the bare form

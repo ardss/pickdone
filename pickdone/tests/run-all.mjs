@@ -304,7 +304,11 @@ else if (dirsArg) console.error(`[run-all] scope: ${files.length} file(s)${tierN
 // "0 tests passed", and CI on push still runs the full pool.
 const maxFilesArg = (/^--max-files=(\d+)$/.exec(process.argv.find(a => a.startsWith('--max-files='))) || [])[1]
 if (maxFilesArg && +maxFilesArg > 0 && files.length > +maxFilesArg) {
-  const deferredCmd = `node tests/run-all.mjs --tier=${tierArg || 'core'}${dirsArg ? ` --dirs=${dirsArg}` : ''}`
+  // W87-F3: the "equivalent command" must reproduce the ACTUAL selection — without --suite it
+  // ran a different (usually larger) pool than the deferred one; --suite is reconstructed here
+  // exactly as it was parsed (--suite=<comma-joined>). (--tier narrowing to core when none was
+  // passed remains a known, loud property of deferral; --suite is now faithful.)
+  const deferredCmd = `node tests/run-all.mjs --tier=${tierArg || 'core'}${suites.length ? ` --suite=${suites.join(',')}` : ''}${dirsArg ? ` --dirs=${dirsArg}` : ''}`
   console.error(`[run-all] DEFERRED: 选中 ${files.length} 个测试文件 > --max-files=${maxFilesArg}（提交门禁预算）`)
   console.error(`[run-all]           本地全量：npm run check:core   |   push 后 CI 也会跑全量`)
   console.error(`[run-all]           等价命令：${deferredCmd}`)

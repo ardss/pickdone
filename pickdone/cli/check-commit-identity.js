@@ -58,7 +58,15 @@ if (configEmail && isPersonalEmail(configEmail)) {
 // commit already passed pre-commit's history window at its own commit time; here the push
 // boundary re-checks the tip so a --no-verify commit with personal metadata is caught too).
 const headOnly = process.argv.includes('--head')
-const out = git(['log', headOnly ? '-1' : '-10', '--format=%an' + SEP + '%ae' + SEP + '%cn' + SEP + '%ce'])
+// W87-F3: same named-error style as the config read — a failing git log (bare repo, broken
+// git install) used to surface as a raw execFileSync stack instead of a gate verdict; and an
+// EMPTY log output used to make the summary print `undefined` for author/email.
+let out = ''
+try { out = git(['log', headOnly ? '-1' : '-10', '--format=%an' + SEP + '%ae' + SEP + '%cn' + SEP + '%ce']) } catch { out = '' }
+if (!out.trim()) {
+  console.error('✗ 提交身份门禁:git log 无输出(空仓库或 git 异常)——无法校验提交身份,拒绝放行')
+  process.exit(1)
+}
 const bad = []
 for (const line of out.split('\n')) {
   if (!line) continue

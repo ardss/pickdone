@@ -15,8 +15,13 @@ module.exports = ({ open, commit, audit, CliError, dayjs, resolveTask, liveTasks
    *  old slice(-8) tail collided across tasks sharing a last-8, and db-tomato-ops has no LWW, so
    *  a same-slot second backfill silently ON CONFLICT-overwrote the first task's row. */
   function backfillRecord ({ taskId = null, content = '', date, at = '20:00', minutes = 25 }) {
-    // B10: strict parse (db-tomato-ops contract: lower bound is 0, a bad value must NOT be inflated
-    // into a phantom 1-minute ledger row). Non-numeric / 0 / negative → USAGE error, no row written.
+    // B10: strict parse. W87-F3 comment correction (verified against tomato-ops.js _recToRow:
+    // focusDuration clamps Math.max(0, ...)) — the DB layer TOLERATES 0 as its lower clamp
+    // bound, but that clamp exists to defuse garbage, not to invite explicit 0. The CLI
+    // contract stays deliberately STRICTER than the db clamp: an explicit `--minutes 0`
+    // backfill is a bad value (a zero-minute ledger row) and is rejected as USAGE, per the
+    // D17 contract pinned by tests/unit/cli/d17-dom2-cli-fixes.test.mjs F9/F10. This differs
+    // from --rest (W84-F2), where a zero-rest RECORD is a legitimate stored state.
     // FOCUS_MAX_MINUTES = the DB-layer clamp (shared/limits.mjs, db.js _recToRow): silently truncating 720 to 240/600 reported success while a different duration landed
     const raw = /^\d+$/.test(String(minutes).trim()) ? parseInt(minutes, 10) : NaN
     if (!Number.isFinite(raw) || raw < 1) throw new CliError('backfill --minutes must be a positive integer; got ' + JSON.stringify(minutes), 'USAGE')
@@ -130,7 +135,11 @@ module.exports = ({ open, commit, audit, CliError, dayjs, resolveTask, liveTasks
     // (same contract as backfillRecord): the old `parseInt||0` + Math.max(1,n) silently floored
     // garbage/0 into a 1-minute row — an explicit bad value must be a USAGE error instead.
     if (minutes != null) {
+      // W87-F3: db-layer lower bound for focusDuration is 0 (tomato-ops.js _recToRow
+      // Math.max(0,...)), so explicit 0 is legal here too — same alignment as backfillRecord.
       const raw = /^\d+$/.test(String(minutes).trim()) ? parseInt(minutes, 10) : NaN
+      // W87-F3: same comment correction as backfillRecord — explicit 0 stays a USAGE error
+      // (D17 contract, stricter than the db clamp; see the B10 note above).
       if (!Number.isFinite(raw) || raw < 1) throw new CliError('focus duration must be a positive integer; got ' + JSON.stringify(minutes), 'USAGE')
       if (raw > FOCUS_MAX_MINUTES) throw new CliError('focus duration max is ' + FOCUS_MAX_MINUTES + ' minutes (DB-layer clamp); got ' + raw, 'USAGE')
       patch.focusDuration = raw

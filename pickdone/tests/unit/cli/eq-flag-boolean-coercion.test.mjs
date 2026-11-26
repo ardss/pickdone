@@ -30,7 +30,10 @@ test('eq form: true-ish values parse as boolean true; non-boolean strings pass t
   assert.equal(parseArgs(['x', '--replace=true']).replace, true)
   assert.equal(parseArgs(['x', '--folder=yes']).folder, true)
   assert.equal(parseArgs(['x', '--all=0']).all, false)
-  assert.equal(parseArgs(['x', '--replace', 'false']).replace, 'false') // space form unchanged (W69 contract)
+  // W87-F2 fix 1: the space form now routes ALL BOOLEAN_FLAGS through the same coercion as the
+  // eq form — the old W69 string contract ('false' stored verbatim, truthy downstream) WAS the
+  // W84-F2 bug class for the widened flag set, so `--replace false` is boolean false now.
+  assert.equal(parseArgs(['x', '--replace', 'false']).replace, false)
   assert.equal(parseArgs(['x', '--reason=probably false']).reason, 'probably false')
 })
 

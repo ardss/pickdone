@@ -61,9 +61,16 @@ function collectTargets ({ all = false, appRoot }) {
       if (e.isDirectory()) consider(TESTS_TMP_ROOT, e.name, true, '测试临时 userData(pickdone-tests)')
     }
   } catch { /* base dir not created yet */ }
-  for (const entry of fs.readdirSync(tmp)) {
-    consider(tmp, entry, false, '测试临时 userData')
-  }
+  // W87-F2: withFileTypes + directory filter — the legacy root sweep was the only one of the
+  // four sweeps without one, so a stale FILES_* / stray file >12h old in %TEMP% matching the
+  // family prefix got rmSync'd (rmSync recursive on a file path deletes the file). Only
+  // directories are cleanup targets, same as the pickdone-tests/ loop above.
+  try {
+    for (const e of fs.readdirSync(tmp, { withFileTypes: true })) {
+      if (!e.isDirectory()) continue
+      consider(tmp, e.name, false, '测试临时 userData')
+    }
+  } catch { /* unreadable tmpdir — nothing to sweep */ }
   // W77 2026-11-22: repo-tree `.tmp-*` fixture orphans (SIGKILLed test children bypass the
   // suite's own afterEach debris sweep). Same stale guard as above; only DIRECTORIES under
   // appRoot match, and `.tmp-*` is git-ignored, so real sources can never be caught.

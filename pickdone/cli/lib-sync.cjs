@@ -164,9 +164,10 @@ module.exports = async function runSync ({ opts, lib, emit }) {
           const ack = await lib.waitForSyncAck(seq)
           if (!ack) throw new lib.CliError('sync relay sync failed: App is not running or did not consume the command', 'APP_NOT_RUNNING')
           if (!ack.ok || !ack.result || ack.result.ok !== true) throw new lib.CliError('relay round failed: ' + (ack.error || (ack.result && (ack.result.error || ack.result.skipped)) || 'unknown'), 'SYNC_ERROR')
+          // W87-F3: the throw guard above is the failure contract — a failed round can never
+          // reach the human path, so the dead `✗ relay round failed` branch after it is dropped.
           if (opts.json) return emit(ack.result)
           const r = ack.result || {}
-          if (!r.ok) return console.log(`✗ relay round failed: ${r.error || r.skipped || 'unknown'}`)
           return console.log(`✓ relay round ok — pushed ${r.pushed}  pulled ${r.pulled}  quarantined ${r.quarantined}  applied ${r.businessApplied}  cursor ${r.cursor}`)
         }
         if (sub === 'disable') {
