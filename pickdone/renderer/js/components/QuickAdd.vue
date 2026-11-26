@@ -335,8 +335,23 @@ export default {
         else this.$message.warning(this.$t('statsD.QuickAdd.dateOnlyRefused'))
         return
       }
+      // [W88 F4] title handoff mirrors quickAddDate.submitRestText (the pure, unit-tested
+      // contract): under the explicit "no date" chip (pickedDate === 0) a consumed NL time
+      // ("明天3pm 买牛奶" → parser strips the phrase into the chip label) used to vanish —
+      // the no-date chip suppresses the parsed date AND the reminder, so the title is the only
+      // honest surface. Re-inject the consumed time as its HH:mm form ("买牛奶 15:00"); the
+      // reminder stays 0 (a no-date task has no day to anchor it to). Every other pickedDate
+      // state keeps the plain restText || raw contract. Inlined on purpose: the SFC test
+      // harnesses strip imports, so a new bare identifier would break every injection bag.
       let content = raw
-      if (this.parsed) content = this.parsed.restText || raw
+      if (this.parsed) {
+        content = String(this.parsed.restText != null ? this.parsed.restText : '').trim()
+        if (this.pickedDate === 0) {
+          const timeTok = String(this.parsed.label || '').trim().match(/(\d{2}:\d{2})$/)
+          if (timeTok) content = content ? content + ' ' + timeTok[1] : timeTok[1]
+        }
+        content = content || raw
+      }
       // Tag page context: tags are embedded in the content (#tag); appending it is required to land under the current tag.
       // [maint-0925 A11] the includes() check is a substring match: '#java' suppressed '#java' AND
       // '#javascript'. Word-boundary regex so only the exact tag token counts as present.

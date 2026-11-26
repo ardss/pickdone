@@ -709,10 +709,9 @@ async function bootstrap () {
     const inEditor = !!ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)
     // F3: an open dialog owns these keys too — no quick-add focus / undo / redo behind an overlay
     const modal = modalOpen()
-    // W55-F1: !inEditor — typing an uppercase N (Ctrl+Shift+N) or any Ctrl+N combo inside an
-    // input/textarea used to steal focus to the quick-add bar mid-typing (Ctrl+Z/Ctrl+Y in the
-    // same chain already carry the guard)
-    if (e.ctrlKey && !inEditor && !modal && e.key.toLowerCase() === 'n') {
+    // W55-F1/W88 F1: !inEditor keeps typing (even Ctrl+N combos) undisturbed; !shiftKey && !altKey
+    // (z-branch discipline) — any Ctrl+<modifier>+N outside editors used to steal quick-add focus
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && !inEditor && !modal && e.key.toLowerCase() === 'n') {
       e.preventDefault()
       focusQuickAdd()
     } else if (!inEditor && !modal && e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'z') {

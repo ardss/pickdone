@@ -105,6 +105,11 @@ function parseEnglishDate (text, base) {
     } else {
       // Full numeric dates YYYY-MM-DD / YYYY/M/D / YYYY.M.D (matches datePart, not the raw text
       // that still holds the stripped time phrase, and unanchored)
+      // [W88 F2] a numeric match that then FAILS range validation ("2026-13-45 next friday") no
+      // longer short-circuits the month-name / weekday parsing below: the old if/else shape
+      // treated "regex matched" as "date produced", so a typo'd or impossible numeric date
+      // suppressed every later English date word. Fall through on a failed PRODUCTION, not
+      // merely on a missed regex.
       m = datePart.match(/(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?=\b|$)/)
       if (m) {
         const y = +m[1]; const mo = +m[2]; const d = +m[3]
@@ -113,7 +118,8 @@ function parseEnglishDate (text, base) {
           explicitYear = true
           label = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
         }
-      } else {
+      }
+      if (!date) {
         // Jan 15 / January 15 / Jan 15 2026 / Jan 15, 2026 — and month+year without a day
         // ("jan 2027" = Jan 1, 2027). [fix 2026-10-27] the old `(\d{1,2})(?:[,\s]+(\d{4}))?`
         // greedily ate the "20" of "2027" and left "27" stranded in the title. Now the digit
@@ -297,9 +303,24 @@ function peelEnglishTime (text) {
     if (!pm && h === 12) h = 0
     return { h, min, hasTime: true, text: text.replace(m12[0], '').trim() }
   }
-  const m24 = text.match(/([01]?\d|2[0-3]):([0-5]\d)/)
+  // [W88 F1] the bare H:MM branch now carries the same [W76 F5] conservative guard the
+  // pure-English branch has (line ~51): a bare H:MM in mixed CJK+English text is often a
+  // measurement, not a reminder time ("比赛回放 ended 2:45" booked a tomorrow-02:45 reminder
+  // and stripped the token from the title). Only treat it as a time-of-day when a time-context
+  // keyword sits near it, or a date word accompanies it — the CJK date words the Chinese core
+  // accepts are added to the English keyword set so legit "周五 15:00" phrasing keeps working.
+  // The digit boundaries (?<!\d)(?!\d) additionally stop the hour group from silently
+  // re-anchoring inside a longer illegal run ("明天 25:00 meet" used to match "5:00" → booked
+  // tomorrow 05:00 and left a mangled "明天 2 meet" title); an unmatchable token now falls to
+  // the Chinese core, whose own illegal-time give-up keeps it visible in restText.
+  const m24 = text.match(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/)
   if (m24) {
-    return { h: parseInt(m24[1], 10), min: parseInt(m24[2], 10), hasTime: true, text: text.replace(m24[0], '').trim() }
+    const near = text.slice(Math.max(0, m24.index - 32), m24.index + m24[0].length + 16)
+    const hasTimeCtx = /\b(?:at|today|tonight|tomorrow|yesterday)\b|[上下]?午|早上?|晚上?|中午|凌晨|深夜|今晚|明晚|点半|\d{1,2}[点时]/.test(near)
+    const hasDateWord = /\b(?:today|tonight|tomorrow|yesterday|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)\b|\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b|\d{4}\s*年|[今明后]天|大后天|周[一二三四五六日天末]|星期|礼拜|\d{1,2}\s*月|\d{1,2}\s*[日号]|\d+天[后前]/.test(text)
+    if (hasTimeCtx || hasDateWord) {
+      return { h: parseInt(m24[1], 10), min: parseInt(m24[2], 10), hasTime: true, text: text.replace(m24[0], '').trim() }
+    }
   }
   return { h: 0, min: 0, hasTime: false, text }
 }
