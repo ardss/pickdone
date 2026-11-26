@@ -40,7 +40,17 @@ const canonBlobKey = k => k === 'habitsState' ? 'db.habitsState' : k
 // is routed by shared/settings-families.mjs HABITS_BLOB_FIELDS in lan-sync/apply-broadcast.js —
 // that file NOW lists both keys in HABITS_BLOB_FIELDS/HABITS_EXCLUSIVE_FIELDS (W77 F2 #6 comment
 // refresh; the earlier "until it lists the two keys" note was stale — the follow-up landed).
-const HABITS_BLOB_OWNED = new Set(['habits', 'moments', 'deleted', 'deletedMoments'])
+// W87 F3: HABITS_BLOB_OWNED is no longer a hand-maintained copy — it IS
+// shared/settings-families.mjs HABITS_EXCLUSIVE_FIELDS (same require(esm) door as sync-core's
+// merge.mjs above). JOIN INVARIANT: this set and settings-families must classify each field
+// identically — a field habits-exclusive there MUST be habits-owned here. The old copied set had
+// drifted: it omitted `savedAt` (the habits persist stamp, `_savedAt`'s twin), so
+// blobOwnsRow('db.habitsState','savedAt') returned false while settings-families classified it
+// habits-exclusive → the SETTINGS blob's tombstoneAbsentRows owned the habits-stamped row,
+// tombstoned it; the habits mirror re-inserted it; the settings mirror tombstoned it again — a
+// recurring churn loop each emitting oplog deltas. Deriving kills the drift class outright.
+const { HABITS_EXCLUSIVE_FIELDS } = require('../../shared/settings-families.mjs')
+const HABITS_BLOB_OWNED = HABITS_EXCLUSIVE_FIELDS
 const blobOwnsRow = (blobKey, rowKey) =>
   blobKey === 'db.habitsState' ? HABITS_BLOB_OWNED.has(rowKey) : !HABITS_BLOB_OWNED.has(rowKey)
 
