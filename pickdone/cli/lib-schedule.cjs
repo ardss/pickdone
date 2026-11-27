@@ -16,6 +16,10 @@ function runSubtask ({ opts, lib, emit, emitNext, dry = false }) {
     if (!['add', 'check', 'uncheck', 'rm', 'move'].includes(op)) throw new lib.CliError(`unknown sub-operation "${op}" (valid: add/check/uncheck/rm/move)`, 'UNKNOWN_ARG')
     if (op !== 'add' && !rest[0]) throw new lib.CliError('subtask index or text required', 'USAGE')
     if (op === 'move' && (!rest[0] || !rest[1])) throw new lib.CliError('usage: subtask move <task> <n> up|down|top|bottom|to <m>', 'USAGE')
+    // W90 F2 (P2): mirror the real add path's content guard (lib-subs.cjs addSubtask throws
+    // EMPTY_CONTENT) — the dry branch exempted `add`, so `subtask <t> add --dry-run` previewed
+    // success while the real run threw EMPTY_CONTENT (dry/real divergence).
+    if (op === 'add' && !rest.join(' ').trim()) throw new lib.CliError('subtask content required', 'EMPTY_CONTENT')
     const t = lib.resolveTask(task)
     const would = op === 'add' ? 'add subtask "' + rest.join(' ') + '"'
       : op === 'move' ? 'move subtask ' + rest[0] + ' ' + rest[1] + (rest[2] ? ' to ' + rest[2] : '')

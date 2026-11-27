@@ -142,11 +142,26 @@ const GATED_WRITE_SUBOPS = {
   work: ['add-episode', 'add-source', 'add-finding', 'add-decision']
   // (sync not listed here: gated whole-command above — every sub-op writes a cliSyncCmd row)
 }
-// The `work` command follows the worktaskId convention (cli/lib-work.cjs runWork):
-// opts._[0] is the TASK reference and opts._[1] is the sub-command, so for `work` the
+// The `work` command follows the worktaskId convention (cli/lib-work.cjs runWork) and the
+// `milestone` command follows `<project> <op> …` (cli/lib-taxonomy.cjs runMilestone):
+// opts._[0] is the TASK/PROJECT reference and opts._[1] is the sub-command, so for both the
 // write sub-op lives one positional later than for every other command. Comparing
-// opts._[0] directly (the taskId) against the gated list never matched — W61-class
-// sibling bypass where `work <id> add-*` wrote the real user DB ungated (W80 F1).
-const resolveWriteSub = (cmd, opts) => (cmd === 'work' ? opts._[1] : opts._[0])
+// opts._[0] directly against the gated list never matched — W61-class sibling bypasses where
+// `work <id> add-*` (W80 F1) and `milestone <project> add|rm|link|unlink` (W90 F2) wrote the
+// real user DB ungated.
+const SHIFTED_SUBOP_CMDS = new Set(['work', 'milestone'])
+const resolveWriteSub = (cmd, opts) => (SHIFTED_SUBOP_CMDS.has(cmd) ? opts._[1] : opts._[0])
 
-module.exports = { parseArgs, fail, runCategoryCleanupEmpty, GATED_WRITE_SUBOPS, resolveWriteSub }
+/* ---- W90 F2 (P1): `edit <t> --date none --reminder <time>` — clearTodoDate zeroes the reminder
+   the SAME command just wrote; documented contract "explicit --reminder wins" → re-apply the
+   reminder subset of the edit patch after the clear (lib.js clearTodoDate contract untouched). ---- */
+function preserveReminderAcrossDateClear ({ cleared, opts, patch, lib, tid }) {
+  if (!cleared || opts.reminder === undefined) return null
+  const keys = ['reminderTime', 'reminderOffsets', 'reminderExtra'].filter(k => patch[k] !== undefined)
+  if (!keys.length) return null
+  const restored = Object.fromEntries(keys.map(k => [k, patch[k]]))
+  lib.patchTodo(tid, restored, { action: 'edit', note: 'reminder preserved across --date none (explicit --reminder wins)' })
+  return restored
+}
+
+module.exports = { parseArgs, fail, runCategoryCleanupEmpty, GATED_WRITE_SUBOPS, resolveWriteSub, preserveReminderAcrossDateClear }

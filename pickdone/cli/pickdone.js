@@ -29,7 +29,7 @@ lib.audit.setContext(process.argv.slice(2))
 // Extracted to cli-entry-helpers.cjs (file-size gate): parseArgs (W69-F2 flag parity), the
 // process-level fail() envelope writer, and the `category cleanup-empty` output wrapper.
 const { HELP, assertKnownFlags } = require('./cli-help.cjs')
-const { parseArgs, fail, runCategoryCleanupEmpty, GATED_WRITE_SUBOPS, resolveWriteSub } = require('./cli-entry-helpers.cjs')
+const { parseArgs, fail, runCategoryCleanupEmpty, GATED_WRITE_SUBOPS, resolveWriteSub, preserveReminderAcrossDateClear } = require('./cli-entry-helpers.cjs')
 const { isDateClear, isReminderClear, fmtTodoLine, summarizeChanges } = require('./cli-format.cjs')
 
 /* ================= command dispatch ================= */
@@ -84,6 +84,8 @@ async function main () {
     // two positionals whose first is not `list` can only be the shortcut (the read forms are
     // bare `plan`, `plan list [date]` or `plan <date>` with a single positional)
     if (cmd === 'plan') return opts._.length >= 2 && sub !== 'list'
+    // W90 F2 (P3): `category cleanup-empty` without --yes is a pure read — exempt; --yes stays gated below.
+    if (cmd === 'category' && sub === 'cleanup-empty' && !opts.yes) return false
     return !!(GATED_WRITE_SUBOPS[cmd] && GATED_WRITE_SUBOPS[cmd].includes(resolveWriteSub(cmd, opts)))
   }
   if (isGatedWrite(cmd, opts) && !opts.yesIKnow) lib.assertIsolationForWrite()
@@ -302,7 +304,8 @@ async function main () {
       return okMsg(t, hints)
     }
     case 'deps': {
-      // deps <task> list|add|rm [pred] — explicit dependency edges (FS: all preds done -> task ready)
+      // deps <task> list|add|rm [pred]; W90 F2 (P3): bare `deps` died TASK_NOT_FOUND 'undefined' — C1-fix-4 usage-first doctrine
+      if (!opts._[0]) throw new lib.CliError('usage: deps <taskId|keyword> [list|add|rm] [predecessor]', 'USAGE')
       const [target, verb, ...rest] = opts._
       const cur = lib.getTask(target)
       if (verb === 'list' || !verb) {
@@ -449,10 +452,7 @@ async function main () {
       if (dry) {
         const patch = {}
         if (opts.content !== undefined) patch.taskContent = opts.content // C1 fix 5: presence check, not truthiness — an explicit value must show in the preview
-        // W89 F2: mirror the real --date-none clear (clearTodoDate) — reminders die with the date
-        // (B3/B13: reminderTime + offsets + extras zeroed) and the anchored chips are removed; the
-        // old preview showed todoTime=0 only, hiding the reminder/chip blast radius. An explicit
-        // --reminder in the same command still wins (it is applied below, same as the real path).
+        // W89 F2: mirror the real --date-none clear — reminders die with the date (B3/B13) and chips are removed; an explicit --reminder wins (since W90 F2 the real path preserves it too)
         if (opts.date !== undefined) {
           if (isDateClear(opts.date)) { patch.todoTime = 0; patch.reminderTime = 0; patch.reminderOffsets = []; patch.reminderExtra = []; patch.wouldClearChips = true }
           else patch.todoTime = lib.parseDate(opts.date)
@@ -478,9 +478,9 @@ async function main () {
         if (opts.desc !== undefined) patch.taskDescribe = opts.desc
         if (opts.category !== undefined) patch.categoryId = lib.resolveCategory(opts.category) || 0
         if (opts.difficulty != null && opts.difficulty !== true) patch.difficulty = range3(opts.difficulty, 'difficulty')
-        // D19-DOM2 (#3) mirror: dateless-task reminder backfill; W42 F3: resolve exactly ONCE (real-path contract)
+        // D19-DOM2 (#3) mirror: dateless backfill, resolve ONCE; W90 F2: skipped on a date CLEAR (the real backfill reads before.todoTime, not the preview's display-only todoTime=0)
         const target = lib.resolveTask(opts._[0])
-        lib.reminderDateBackfill(target, patch)
+        if (!isDateClear(opts.date)) lib.reminderDateBackfill(target, patch)
         // W42 F3 (#2) dry-run mirror: the reschedule re-anchor carries reminders along with the moved day (suppressed by an explicit --reminder)
         if (patch.todoTime && opts.reminder === undefined) Object.assign(patch, lib.dateChangeReminderPatch(target, patch.todoTime))
         return emitNext({ dryRun: true, taskId: target.taskId, patch }, ['remove --dry-run to actually run'])
@@ -538,6 +538,7 @@ async function main () {
       if (Object.keys(patch).length) lib.patchTodo(tid2, patch)
       // cleared/sub-ops reuse the same taskId — no re-resolution after a possible --content rename
       const cleared = dateClear ? lib.clearTodoDate(tid2) : null
+      preserveReminderAcrossDateClear({ cleared, opts, patch, lib, tid: tid2 }) // W90 F2 (P1): explicit --reminder wins the --date none clear
       const updated = lib.open().call('getById', tid2)
       // Timeline chips follow the task (UI moveTaskChips semantics, 2026-09-03 review): day change →
       // EXISTING chips migrate (times unchanged, no collapsing). D17: an edit never MINTS a chip —
@@ -552,8 +553,8 @@ async function main () {
         } catch (e) { console.error('[plan] chip follow-up failed (non-blocking):', e.message) }
       }
       // Documented no-op semantics: `--date none` on an already undated task = changed:0 (nothing written, no audit entry);
-      // only short-circuits when no trailing sub-op (remind-offset/extra/estimate) still needs processing
-      if (cleared && !cleared.changed && opts['remind-offset'] == null && opts['remind-extra'] == null && opts.estimate == null) {
+      // only short-circuits when no trailing sub-op still needs processing; W90 F2: an explicit --reminder HAS written — never report "nothing written"
+      if (cleared && !cleared.changed && opts.reminder === undefined && opts['remind-offset'] == null && opts['remind-extra'] == null && opts.estimate == null) {
         if (opts.json) return emitNext({ taskId: tid2, changed: 0, dateCleared: false, note: 'already undated — nothing written' }, ['get ' + tid2 + ' --json to read back'])
         console.log('= no change: task already has no date (still in the todo box)')
         return
