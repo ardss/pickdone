@@ -44,10 +44,23 @@ test('a tombstone WITH a fresh deletedAt still beats a stamp-less live entry (de
   assert.equal(m1.deleted, true, 'a real deletion outranks an ageless live entry')
 })
 
-test('properly stamped tombstones keep the existing retention semantics (fresh stays, old prunes)', () => {
+test('properly stamped tombstones keep the retention semantics (fresh stays, old prunes)', () => {
   const now = Date.now()
   const fresh = JSON.stringify([{ id: 'm1', title: 'x', deleted: true, deletedAt: now - 1000 }])
   assert.equal(JSON.parse(mergeBlobMetaValue(KEY, fresh, fresh)).length, 1, 'fresh tombstone kept')
+  // W89 F3 re-contract: the retention horizon is CONTENT-DERIVED (max stamp across the merged
+  // blob), not local Date.now() — wall-clock pruning let peers on different days compute
+  // different prune decisions from the same input pair (one pruned, the other kept, the
+  // pruned side's live copy resurrected the entry, echo loop via the retention filter). So a
+  // tombstone ages out only against a FRESHER STAMP IN THE BLOB, and a blob holding nothing
+  // but its own old tombstone keeps it (horizon = its own deletedAt). The prune case now
+  // needs a demonstrably fresher stamp riding the same blob — the semantics a peer on any
+  // day reproduces byte-identically.
   const stale = JSON.stringify([{ id: 'm1', title: 'x', deleted: true, deletedAt: now - 31 * 24 * 3600 * 1000 }])
-  assert.equal(JSON.parse(mergeBlobMetaValue(KEY, stale, stale)).length, 0, 'stale tombstone still pruned')
+  assert.equal(JSON.parse(mergeBlobMetaValue(KEY, stale, stale)).length, 1, 'lone stale tombstone kept (no fresher stamp in the blob to age it out)')
+  const stalePlusFresh = JSON.stringify([
+    { id: 'm1', title: 'x', deleted: true, deletedAt: now - 31 * 24 * 3600 * 1000 },
+    { id: 'm2', title: 'y', date: now, updatedAt: now }
+  ])
+  assert.equal(JSON.parse(mergeBlobMetaValue(KEY, stalePlusFresh, stalePlusFresh)).length, 1, 'stale tombstone pruned once a fresher stamp rides the same blob')
 })

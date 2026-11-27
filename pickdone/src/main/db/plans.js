@@ -23,6 +23,19 @@ const { tombstoneStamps, tombstoneId, positiveMs } = require('../tombstone')
 // (sync-apply ageUnknown gate); chips are re-timed on every write, so the column is the age.
 exports.planAll = db => db.prepare('SELECT id, taskId, day, mm, sort, updatedAt FROM plan_chips WHERE deleted = 0 ORDER BY day, mm, sort').all()
 
+/** W89 F3 (P3): W37/W83 monotonic-stamp guard for explicit updatedAt values (see planAddMany
+ *  below). An explicit stamp is adopted only when it is >= max(now, (cur.updatedAt||0)+1);
+ *  otherwise (junk, absent, or a replayed OLD stamp) the caller gets the guard itself, so the
+ *  row's LWW age can never be rewound below its stored age or the local clock. */
+function stampExplicitUpdatedAt (db, c, now) {
+  const explicit = Number(c && c.updatedAt) > 0 ? Number(c.updatedAt) : 0
+  const curUpdatedAt = explicit > 0
+    ? (db.prepare('SELECT updatedAt FROM plan_chips WHERE id = ?').get(String(c.id)) || {}).updatedAt
+    : 0
+  const guard = Math.max(now, ((curUpdatedAt && Number(curUpdatedAt)) || 0) + 1)
+  return explicit >= guard ? explicit : guard
+}
+
 exports.planAddMany = (db, chips) => {
   // Skip-and-collect (round-3 review): one malformed chip used to throw for the WHOLE batch —
   // a poison pill in the sync flush wedged plan ingestion forever. Invalid rows are skipped.
@@ -60,6 +73,7 @@ exports.planAddMany = (db, chips) => {
   //     re-write day/mm/sort on the same chip id — see the D20-B12 note below).
   // Accepted explicit ids join seenBatch so later mints in the same batch cannot collide either.
   let rowTaskStmt = null // lazily prepared: only the explicit-id collision path needs the stored taskId
+  const batchNow = Date.now() // W89 F3: one now-guard for the whole batch's explicit stamps
   for (let i = 0; i < rawList.length; i++) {
     const c = rawList[i]
     if (c && c.taskId && /^\d{4}-\d{2}-\d{2}$/.test(String(c.day)) && /^([01]\d|2[0-3]):[0-5]\d$/.test(String(c.mm))) {
@@ -92,7 +106,13 @@ exports.planAddMany = (db, chips) => {
         // M2 (2026-09-20): an explicit updatedAt (the sync apply path carries the peer row's age)
         // must survive — re-stamping now() here made the applied chip differ from the peer's row
         // (fresh LWW age + a new oplog delta per applied chip = apply/push ping-pong).
-        updatedAt: Number(c && c.updatedAt) > 0 ? Number(c.updatedAt) : 0
+        // W89 F3 (P3): W37/W83 monotonic-stamp guard (same caliber as db-sync-schema rowPut,
+        // 2026-11-25) — the explicit stamp above landed VERBATIM, so a replay/restore of an OLD
+        // stamp rewound the chip's LWW age and an older peer edit could overtake it. The stamp is
+        // adopted only when it is >= max(now, (cur.updatedAt||0)+1); junk/old stamps land at that
+        // guard instead (legal peer stamps pass: sync-apply's skew clamp keeps them at up to
+        // +10min future, and a stored chip's own age can never exceed a legitimately newer stamp).
+        updatedAt: stampExplicitUpdatedAt(db, c, batchNow)
       })
     } else {
       rejected.push({ index: i, taskId: c && c.taskId != null ? String(c.taskId) : null, reason: 'invalid chip (taskId/day/mm)' })

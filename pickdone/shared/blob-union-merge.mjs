@@ -87,6 +87,30 @@ function parseList (raw) {
  *  thing suppressing the peer's live copy on the next round. */
 const TOMBSTONE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
+/** W89 F3 (P3, sync-contract change): the retention horizon is CONTENT-DERIVED, not wall-clock.
+ *  The old pruner read the local `Date.now()` inside the merge, so two peers running on
+ *  different days computed DIFFERENT prune decisions from the same blob pair — one pruned a
+ *  tombstone the other kept, the pruned side's live copy resurrected the entry, and the echo
+ *  loop the whole module exists to kill came back through the retention filter itself. The
+ *  horizon must come from state the blob itself carries: maxSt = the largest positive stamp in
+ *  the merged map (per-entry `updatedAt` for live entries, `deletedAt` for tombstones; also
+ *  feeds through the family sort field, which is one of the two). A tombstone then ages out
+ *  only when its deletedAt is older than maxSt - TOMBSTONE_RETENTION_MS — a function of the
+ *  input pair alone, so both peers prune byte-identically on any day. Stamp-less tombstones
+ *  stay NEVER prunable (their stamp is unknown, not epoch — see resolveEntry). A blob holding
+ *  nothing but its own old tombstone keeps it (maxSt = its own deletedAt): it only ages out
+ *  once a fresher stamp rides in the same blob, i.e. the peer demonstrably advanced past it. */
+function contentHorizonOf (merged) {
+  let maxSt = 0
+  for (const m of merged.values()) {
+    for (const field of ['updatedAt', 'deletedAt', 'date']) {
+      const n = Number(m && m[field])
+      if (Number.isFinite(n) && n > maxSt) maxSt = n
+    }
+  }
+  return maxSt
+}
+
 function isTombstoneEntry (m) {
   return !!(m && typeof m === 'object' && m.deleted === true)
 }
@@ -157,8 +181,10 @@ export function mergeBlobMetaValue (key, localVal, incomingVal) {
     merged.set(k, merged.has(k) ? resolveEntry(merged.get(k), m) : m)
   }
   // W49 F2: prune tombstones past the retention window (see the resolveEntry docstring) —
-  // coarse-grained by design (day-level horizon), so both peers prune the same entries.
-  const now = Date.now()
+  // coarse-grained by design (day-level horizon). W89 F3: the horizon is content-derived
+  // (contentHorizonOf above), NOT local Date.now() — wall-clock pruning broke the
+  // byte-identical convergence contract for peers on different days.
+  const horizon = contentHorizonOf(merged)
   const out = [...merged.values()]
     // Stamp-less tombstones are NEVER prunable: their stamp is not "epoch" (0), it is
     // unknown — pruning on 0 would resurrect them via the peer's live copy forever
@@ -166,7 +192,7 @@ export function mergeBlobMetaValue (key, localVal, incomingVal) {
     .filter(m => {
       if (!isTombstoneEntry(m)) return true
       const st = tombstoneStampOf(m)
-      return st == null || now - st <= TOMBSTONE_RETENTION_MS
+      return st == null || horizon - st <= TOMBSTONE_RETENTION_MS
     })
     .sort((a, b) => {
     const d = sortKeyOf(key, a) - sortKeyOf(key, b)

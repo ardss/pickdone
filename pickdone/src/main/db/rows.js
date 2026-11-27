@@ -20,6 +20,28 @@ function sanitizeText (s, maxLen) { return require('../sanitize').sanitizeText(s
 let log
 try { log = require('electron-log') } catch { log = { warn () {} } }
 
+// W89 F3 (P3): the corrupt-reminders warn below used to fire on EVERY row materialization —
+// every queryTodos scan of a row with an unreadable reminders column logged the full warn
+// again, indefinitely. Module-level dedupe (the header's "no module state" note is amended by
+// this fix: log-noise bounding is presentation, not db state): keep the FIRST full warn per row
+// id, then stay silent and count repeats, logging a one-line count only every 100th repeat.
+const corruptReminderWarned = new Map() // taskId -> {repeats}
+const CORRUPT_WARN_REPEAT_STRIDE = 100
+function warnCorruptReminders (id, raw) {
+  const seen = corruptReminderWarned.get(id)
+  if (!seen) {
+    corruptReminderWarned.set(id, { repeats: 0 })
+    log.warn('[db] unreadable reminders column (kept verbatim until the user edits reminders):', id, String(raw).slice(0, 80))
+    return
+  }
+  seen.repeats++
+  if (seen.repeats % CORRUPT_WARN_REPEAT_STRIDE === 0) {
+    log.warn(`[db] unreadable reminders column repeats: id=${id} +${seen.repeats} since last summary`)
+  }
+}
+/** Test surface: reset the dedupe state between isolated unit-test cases. */
+function resetCorruptReminderWarnsForTest () { corruptReminderWarned.clear() }
+
 /** Extra reminder offsets (minutes, negative = earlier) JSON parsing; fault tolerance: invalid/out-of-range values are dropped outright.
  *  The reminders column has two shapes: old = [offset...] numeric array; new = {o:[offsets], x:[absolute ts...]} (multiple reminders) */
 function parseOffsets (s) {
@@ -84,7 +106,7 @@ function rowToTodo (r) {
   const reminderTime = r.remindAt || 0
   const reminderExtra = reminderTime ? rm.x.filter(ts => ts !== reminderTime) : rm.x
   // Corrupt column: keep the verbatim value so the write path can put it back instead of NULLing it.
-  if (rm.corrupt) log.warn('[db] unreadable reminders column (kept verbatim until the user edits reminders):', r.id, String(r.reminders).slice(0, 80))
+  if (rm.corrupt) warnCorruptReminders(r.id, r.reminders)
   return {
     taskId: r.id,
     userId: r.userId,
@@ -375,4 +397,4 @@ function keywordLimitWindow (keywordTerms, limit) {
 
 // Single superset export (W78: the earlier duplicate module.exports above the keyword section
 // was silently dead — merge both lists so every name is exported exactly once).
-module.exports = { normalizeContent, parseOffsets, parseReminders, packReminders, rowToTodo, rowToCategory, todoToRow, setSyncAuthor, selfSyncAuthor, coerceDeviceId, matchTodoKeywordTerms, matchTodoKeyword, keywordLimitWindow, KEYWORD_SCAN_CEILING }
+module.exports = { normalizeContent, parseOffsets, parseReminders, packReminders, rowToTodo, rowToCategory, todoToRow, setSyncAuthor, selfSyncAuthor, coerceDeviceId, matchTodoKeywordTerms, matchTodoKeyword, keywordLimitWindow, KEYWORD_SCAN_CEILING, resetCorruptReminderWarnsForTest }

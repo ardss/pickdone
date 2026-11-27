@@ -451,7 +451,18 @@ function reloadAll (db) {
   try {
     const raw = db.getMeta('reminderLastSeenAt')
     if (raw == null) firstRun = true
-    lastSeen = parseInt(raw || '0', 10) || 0
+    // W89 F3 (P2): a corrupt (non-numeric) VALUE is not "seen nothing" — the old parseInt||0
+    // fell to lastSeen=0 with firstRun=false, so every historical reminder looked catchable
+    // and bombarded at once (the exact J7 arm the first-run guard exists to prevent). Validate
+    // like parseFiredEntries caliber: non-finite or <=0 → treat as first run (no catch-up),
+    // lastSeen=0. A REAL stored watermark is always a positive epoch ms.
+    const parsed = parseInt(raw, 10)
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      firstRun = true
+      lastSeen = 0
+    } else {
+      lastSeen = parsed
+    }
   } catch {
     // C4 (P1 2026-09-24): the comment claimed "read failure treated as first run" but the catch left
     // firstRun=false — a throwing getMeta (transient DB trouble) then made every historical reminder
