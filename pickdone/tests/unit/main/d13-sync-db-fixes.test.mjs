@@ -244,13 +244,16 @@ test('fix 6 (re-anchored W8 d9aaa99e): a no-ts pointer backfills by entity — m
 
 /* ---------------- fix 8: honest category tombstone stamps ---------------- */
 
-test('fix 8: a legacy 0-stamp category tombstone hydrates with deletedAt 0, not ptr.ts', () => {
+test('fix 8: a legacy 0-stamp category tombstone hydrates with the ptr.ts age, not 0', () => {
   const T = Date.now() - 30000
   const ptrTs = Date.now() - 100 // the pointer is much younger than the true deletion
   const cache = { category: () => ({ id: 7, deleted: 1, deletedAt: 0, updatedAt: T }) }
   const row = hydrate.hydrateRow({}, { entity: 'category', entityId: '7', seq: 1, ts: ptrTs }, cache)
   assert.equal(row.deleted, true)
-  assert.equal(row.deletedAt, 0, 'red before the fix: the fabricated ptr.ts age')
+  // W91-F3 re-contract: the honest 0 shipped an effective LWW age of 0 (merge.mjs ?? does not
+  // skip 0), so a legacy pre-D5 tombstone lost to ANY inbound live row — resurrection loss.
+  // Mirror the tomato/plan/filter sibling branches: 0 falls back to the pointer age.
+  assert.equal(row.deletedAt, ptrTs, 'zero deletedAt falls back to ptr.ts (no epoch-oldest tombstone)')
   assert.equal(row.updatedAt, T, 'the row’s honest updatedAt wins over ptr.ts')
   // row-gone case keeps the ptr.ts fallback (no stamp exists anywhere)
   const gone = hydrate.hydrateRow({}, { entity: 'category', entityId: '8', seq: 2, ts: ptrTs }, { category: () => undefined })

@@ -6,6 +6,7 @@
  *  date changes (keeping their own time of day), otherwise they would all become past dates
  *  after a date change. */
 import { dayjs } from '../../utils/core.js'
+import { dayStart } from '../../utils/todayBounds.js'
 
 export function computeDateChange (e, ts) {
   const oldDay = e.dateTs ? dayjs(e.dateTs).startOf('day') : null
@@ -27,7 +28,7 @@ export function computeDateChange (e, ts) {
       // move path (crossDayMove.js crossDayMovePatch), which only shifts extras anchored to the
       // old day; extras may be anchored to other days and must not drift. Match that semantic:
       // shift only extras starting on oldDay, leave the rest untouched.
-      next = extras.map(x => dayjs(x).startOf('day').valueOf() === oldDay.valueOf()
+      next = extras.map(x => dayStart(x) === oldDay.valueOf()
         ? dayjs(x).add(shift, 'day').valueOf()
         : x)
     }

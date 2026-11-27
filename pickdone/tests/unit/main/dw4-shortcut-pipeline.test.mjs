@@ -108,8 +108,10 @@ test('F-D2: the deleteEvent dispatch guards against input focus before deleting'
   const src = code('renderer/js/main.js')
   const idx = src.indexOf("case 'deleteEvent'")
   const body = src.slice(idx, src.indexOf("case 'pinEvent'"))
-  assert.match(body, /isContentEditable/, 'deleteEvent must compute the inEditor exemption before deleteWithUndo')
-  assert.ok(body.indexOf('inEditor') < body.indexOf('deleteWithUndo'), 'the guard precedes the delete')
+  // W91-F1: the inEditor exemption moved into the shared inEditor() helper (also used by pin/unpin) —
+  // the case body must still invoke it before deleteWithUndo
+  assert.match(body, /inEditor\(\)/, 'deleteEvent must compute the inEditor exemption before deleteWithUndo')
+  assert.ok(body.indexOf('inEditor()') < body.indexOf('deleteWithUndo'), 'the guard precedes the delete')
 })
 
 test('F-D6: pin/unpin awaits the dispatch and only toasts success on it; failures get the P3-7 toast', () => {

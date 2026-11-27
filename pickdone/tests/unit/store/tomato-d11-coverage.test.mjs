@@ -266,17 +266,17 @@ test('actions.giveUp: a lost cross-window claim follows the shared state instead
   globalThis.localStorage.removeItem('tomatoLastPhaseDone')
 })
 
-test('actions.attach links an existing task and clears on unknown/empty ids', () => {
+test('actions.attach links an existing task and clears on unknown/empty ids', async () => {
   const t = { taskId: 't1', taskContent: 'task one' }
   const a = makeCtx({ status: 'default' }, { rootState: { todo: { todoList: [t], recycleList: [] }, settings: {} } })
   a.ctx.this = null
-  // attach uses this.state.todo — simulate via a real `this`
+  // attach uses this.state.todo — simulate via a real `this`; W91-F1 made attach async (TL-5 getById fallback), so await each call
   const ctxThis = { state: { todo: { todoList: [t] } } }
-  tomato.actions.attach.call(ctxThis, a.ctx, 't1')
+  await tomato.actions.attach.call(ctxThis, a.ctx, 't1')
   assert.deepEqual(a.state.attachTodo, { taskId: 't1', taskContent: 'task one' })
-  tomato.actions.attach.call(ctxThis, a.ctx, 'ghost')
+  await tomato.actions.attach.call(ctxThis, a.ctx, 'ghost')
   assert.equal(a.state.attachTodo, null)
-  tomato.actions.attach.call(ctxThis, a.ctx, null)
+  await tomato.actions.attach.call(ctxThis, a.ctx, null)
   assert.equal(a.state.attachTodo, null)
 })
 
