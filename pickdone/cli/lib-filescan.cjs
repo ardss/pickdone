@@ -35,10 +35,14 @@ function listFiles (dir, { skipDirs = DEFAULT_SKIP_DIRS, exts = DEFAULT_EXTS, ou
     if (errors) errors.push(`${dir} (${err.code || 'readdir failed'})`)
     return out
   }
+  // W89 F2: opts.skipDirs was accepted and never referenced — the knob is advertised in the
+  // signature docs, so honor it (merged WITH the default pruning, never replacing it: a caller
+  // passing one extra dir must not re-admit node_modules/dist).
+  const skip = new Set([...DEFAULT_SKIP_DIRS, ...(skipDirs instanceof Set ? skipDirs : Array.isArray(skipDirs) ? skipDirs : [])])
   for (const e of entries) {
     const full = path.join(dir, e.name)
     if (e.isDirectory()) {
-      if (isBuildArtifactDir(e.name) || e.name.startsWith('.')) continue
+      if (skip.has(e.name) || isBuildArtifactDir(e.name) || e.name.startsWith('.')) continue
       listFiles(full, { skipDirs, exts, out, errors })
     } else if (e.isFile() && exts.includes(path.extname(e.name)) && !e.name.endsWith('.d.ts')) {
       out.push(full)

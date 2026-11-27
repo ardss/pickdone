@@ -129,6 +129,10 @@ module.exports = ({ open, commit, audit, CliError, dayjs, resolveTask, liveTasks
    *  picked up by the main-process watcher / renderer store re-read (the same path that hot-applies
    *  `settings set`), or at worst on next launch. */
   function recordFix (ref, { minutes, date, at, rest, succeed, task, free }) {
+    // W89 F2: `record fix --task <kw> --free` used to silently apply --free and drop --task
+    // (the free branch won, last-writer-wins on contradictory targets). Loud-warn convention:
+    // contradictory flags are a USAGE error, not a silent pick.
+    if (free === true && task) throw new CliError('--task and --free are mutually exclusive (pick one rebinding target)', 'USAGE')
     const rec = resolveRecord(ref)
     const patch = {}
     // FOCUS_MAX_MINUTES is the DB-layer clamp (shared/limits.mjs, db.js _recToRow). D17 strict parse

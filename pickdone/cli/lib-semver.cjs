@@ -7,7 +7,9 @@
  *  Rules (semver §11): numeric core segments first; a version WITH a prerelease outranks nothing — release > prerelease of the same core; prerelease identifiers compare numerically when both are numeric, otherwise lexicographically, and numeric < alphanumeric; fewer identifiers loses. */
 module.exports = function compareVersions (a, b) {
   const parse = v => {
-    const s = String(v).replace(/^v/, '')
+    // W89 F2: strip only the lowercase v prefix — `V1.3.0` used to parse as 0.0.0 (split '.' on
+    // "V1" yields NaN cores), so an update check against V1.3.0 wrongly reported up-to-date.
+    const s = String(v).replace(/^[vV]/, '')
     const dash = s.indexOf('-')
     const core = (dash < 0 ? s : s.slice(0, dash)).split('.').map(Number)
     const pre = dash < 0 ? null : s.slice(dash + 1).split('.')

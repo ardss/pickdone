@@ -449,16 +449,26 @@ async function main () {
       if (dry) {
         const patch = {}
         if (opts.content !== undefined) patch.taskContent = opts.content // C1 fix 5: presence check, not truthiness — an explicit value must show in the preview
-        if (opts.date !== undefined) patch.todoTime = isDateClear(opts.date) ? 0 : lib.parseDate(opts.date)
+        // W89 F2: mirror the real --date-none clear (clearTodoDate) — reminders die with the date
+        // (B3/B13: reminderTime + offsets + extras zeroed) and the anchored chips are removed; the
+        // old preview showed todoTime=0 only, hiding the reminder/chip blast radius. An explicit
+        // --reminder in the same command still wins (it is applied below, same as the real path).
+        if (opts.date !== undefined) {
+          if (isDateClear(opts.date)) { patch.todoTime = 0; patch.reminderTime = 0; patch.reminderOffsets = []; patch.reminderExtra = []; patch.wouldClearChips = true }
+          else patch.todoTime = lib.parseDate(opts.date)
+        }
         // B3/B13 (dry-run mirror): a reminder clear also drops the anchored rows (EditPanel onRemindersClear contract) — otherwise the dry-run patch would not show what the real write does
         if (opts.reminder !== undefined) {
           if (isReminderClear(opts.reminder)) { patch.reminderTime = 0; patch.reminderOffsets = []; patch.reminderExtra = [] } else patch.reminderTime = lib.parseDate(opts.reminder)
         }
         if (opts.important != null) patch.important = parseInt(opts.important, 10) ? 1 : 0
         if (opts.urgent != null) patch.urgent = parseInt(opts.urgent, 10) ? 1 : 0
-        if (opts.priority != null) patch.priority = parseInt(opts.priority, 10)
+        // W89 F2: dry must validate --priority with the same range3 bound as the real write —
+        // the W42 F3 hoist covered --difficulty only; an out-of-range --priority in a dry-run
+        // previewed a patch the real run throws USAGE on.
+        if (opts.priority != null) patch.priority = range3(opts.priority, 'priority')
         // D17 dry-run mirror: the priority⇔important coupling below is part of the real write — the preview must equal it
-        if (opts.priority != null && opts.important == null) patch.important = parseInt(opts.priority, 10) === 3 ? 1 : 0
+        if (opts.priority != null && opts.important == null) patch.important = range3(opts.priority, 'priority') === 3 ? 1 : 0
         if (opts.important != null && opts.priority == null) patch.priority = parseInt(opts.important, 10) ? 3 : 1
         // --deadline accepts the same clear words as --date/--reminder (isReminderClear: none|clear):
         // `--deadline clear` used to fall through to parseDate and throw a raw parse error.

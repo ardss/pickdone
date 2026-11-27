@@ -41,6 +41,9 @@ module.exports = async function runTomato ({ opts, lib, emit, emitNext }) {
           recs = recs.filter(r => r.dateKey === dayjs(d).format('YYYY-MM-DD'))
         } else if (date === 'today') recs = recs.filter(r => r.dateKey === dayjs().format('YYYY-MM-DD'))
         else if (date === 'yesterday') recs = recs.filter(r => r.dateKey === dayjs().subtract(1, 'day').format('YYYY-MM-DD'))
+        // W89 F2: bare `--task` (parses to true) used to fall through and silently drop the
+        // filter — a filter the user asked for must be a loud USAGE error, not a no-op.
+        if (opts.task === true) throw new lib.CliError('--task requires a task id or keyword (tomato list --task <id|kw>)', 'USAGE')
         const taskRef = opts.task != null && opts.task !== true ? opts.task : rest[0]
         if (taskRef) {
           const t = lib.resolveTask(taskRef, lib.liveTasks())
@@ -75,6 +78,22 @@ module.exports = async function runTomato ({ opts, lib, emit, emitNext }) {
       if (op === 'record') {
         // ---- Fix/delete ledgered focus records (correcting wrong durations / mistaken backfills; direct ledger row writes, works without the App) ----
         const [rop, ref] = rest
+        /* W89 F2: `tomato record rm|fix` used to silently IGNORE --dry-run and irreversibly mutate
+         * (pickdone.js gates tomato record writes for isolation but dry stayed false here because
+         * tomato is not in WRITE_CMDS). Both sub-ops now honor the flag locally: resolve the target
+         * read-only via lib.resolveRecord and emit a preview — no ledger write happens. */
+        if (opts['dry-run'] && (rop === 'rm' || rop === 'remove' || rop === 'delete' || rop === 'fix')) {
+          if (!ref) throw new lib.CliError(rop === 'fix'
+            ? 'usage: tomato record fix <tomatoId|prefix> [--minutes N] [--date D --at HH:mm] [--rest N] [--succeed yes|no] [--task <kw|--free>]'
+            : 'usage: tomato record rm <tomatoId|prefix>  (tomato list to browse ids)', 'USAGE')
+          const target = lib.resolveRecord(ref)
+          return emitNext({
+            dryRun: true,
+            would: rop === 'fix' ? 'fix focus record' : 'remove focus record',
+            tomatoId: target.tomatoId,
+            current: { dateKey: target.dateKey, focusDuration: target.focusDuration, restDuration: target.restDuration, succeed: target.succeed, focus: target.focus || '(free focus)' }
+          }, ['remove --dry-run to actually run'])
+        }
         if (rop === 'rm' || rop === 'remove' || rop === 'delete') {
           if (!ref) throw new lib.CliError('usage: tomato record rm <tomatoId|prefix>  (tomato list to browse ids)', 'USAGE')
           const { rec } = lib.recordRemove(ref) // 账本行直删,无需 App 运行
