@@ -581,7 +581,7 @@ async function bootstrap () {
       return
     }
     router.push({ name: 'todo-list-today' }).then(() => {
-      setTimeout(() => window.dispatchEvent(new CustomEvent('todo:focus-quickadd')), 120)
+      const pollFocus = n => { if (document.querySelector('.qa-wrap')) return window.dispatchEvent(new CustomEvent('todo:focus-quickadd')); if (n > 0) setTimeout(() => pollFocus(n - 1), 50) }; pollFocus(20) // W91 F1: fixed 120ms sleep raced the QuickAdd mount — bounded poll (20 x 50ms) until .qa-wrap mounts
     }).catch(() => {})
   }
   // F3 (2026-10-18): modal guard — before-input-event cannot see renderer overlays, so every
@@ -609,13 +609,11 @@ async function bootstrap () {
       const v3 = el.__vueParentComponent && el.__vueParentComponent.ctx
       return (v3 && v3.todo && v3.todo.taskId) || null
     }
+    const inEditor = () => { const ae = document.activeElement; return !!ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable) } // F-D2: before-input-event is input-focus-blind — no shortcut writes while typing in an input
     switch (action) {
       case 'deleteEvent': {
-        // F-D2 (maint/dw 2026-09-23): before-input-event is input-focus-blind — the inEditor
-        // exemption keeps Ctrl+D in inputs local; F3: an open dialog owns Ctrl+D too
-        const ae = document.activeElement
-        const inEditor = !!ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)
-        if (inEditor) break
+        // F-D2 (maint/dw 2026-09-23): the inEditor exemption keeps Ctrl+D in inputs local; F3: an open dialog owns Ctrl+D too
+        if (inEditor()) break
         if (modalOpen()) break
         const id = store.state.ui.rightSidebarTodoEdit.taskId || selectedTaskId()
         const t = id && store.state.todo.todoList.find(x => x.taskId === id)
@@ -624,6 +622,7 @@ async function bootstrap () {
         break
       }
       case 'pinEvent': case 'unpinEvent': {
+        if (inEditor() || modalOpen()) break // W91 F1: same overlay ownership as deleteEvent (F3 doctrine)
         const id = store.state.ui.rightSidebarTodoEdit.taskId || selectedTaskId()
         const t = id && store.state.todo.todoList.find(x => x.taskId === id)
         if (!t) break
@@ -662,7 +661,8 @@ async function bootstrap () {
         break
       }
       case 'toggleAllSubtasks': {
-        // Expand/collapse all subtask blocks: toggles the global isShowSubTask
+        // W91 F1: overlay ownership (F3 doctrine) — expand/collapse all subtask blocks (global isShowSubTask)
+        if (modalOpen()) break
         store.commit('settings/updateSettings', { isShowSubTask: !store.state.settings.isShowSubTask })
         break
       }

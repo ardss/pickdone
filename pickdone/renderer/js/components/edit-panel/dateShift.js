@@ -22,7 +22,15 @@ export function computeDateChange (e, ts) {
   let next = extras
   if (extras.length && ts && oldDay) {
     const shift = dayjs(ts).startOf('day').diff(oldDay, 'day')
-    if (shift) next = extras.map(x => dayjs(x).add(shift, 'day').valueOf())
+    if (shift) {
+      // W91 F1: two-channels-one-field doctrine — reminderExtra is shared with the canonical
+      // move path (crossDayMove.js crossDayMovePatch), which only shifts extras anchored to the
+      // old day; extras may be anchored to other days and must not drift. Match that semantic:
+      // shift only extras starting on oldDay, leave the rest untouched.
+      next = extras.map(x => dayjs(x).startOf('day').valueOf() === oldDay.valueOf()
+        ? dayjs(x).add(shift, 'day').valueOf()
+        : x)
+    }
   }
   if (offsetsCleared) next = []
   return { remind, next, offsetsCleared }

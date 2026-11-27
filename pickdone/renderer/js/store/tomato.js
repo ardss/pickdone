@@ -694,12 +694,12 @@ export default {
       // [maint-0924 A9] phase flip feedback: rest over, back to ready
       announceUi('statsH.tomato.restOverAnnounce')
     },
-    attach ({ commit, state }, taskId) {
-      const t = taskId ? this.state.todo.todoList.find(x => x.taskId === taskId) : null
+    async attach ({ commit, state }, taskId) {
+      let t = taskId ? this.state.todo.todoList.find(x => x.taskId === taskId) : null
+      try { if (!t && taskId && window.todoAPI && typeof window.todoAPI.dbCall === 'function') { const row = await window.todoAPI.dbCall('getById', taskId); if (row && row.taskId != null && !row.delete) t = row } } catch (e) { console.warn('[tomato] attach getById fallback failed:', e) } // [W91 F1 / TL-5 mirror] one durable-store getById on memory miss (stale aux list / recycle row / peer debounce); delete-flagged rows stay unattached
       commit('patch', { attachTodo: t ? { taskId: t.taskId, taskContent: t.taskContent } : null })
       // Attach change during a running focus: re-announce so peers' chips show the new link
       announceCrossDevice(this, state.status === 'startTomatoTime' ? 'running' : 'idle')
     }
-
   }
 }

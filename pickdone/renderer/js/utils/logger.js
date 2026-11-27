@@ -28,19 +28,34 @@ function requeue (entries) {
   const next = requeueWithCap(BUFFER, entries, MAX_BUFFER)
   BUFFER.length = 0
   for (const e of next) BUFFER.push(e)
+  armRetryFlush()
+}
+
+// [W91 F1] After a failed flush the batch used to sit forever on an idle session: the flush
+// timer only fires when a NEW enqueue happens below the 20-entry threshold, so if the bridge
+// died and no further logs arrive, the requeued entries are never retried. Re-arm a retry
+// timer here, with a modest backoff (2s → 4s → 8s, capped) so a persistently dead bridge
+// does not spin; reset on the first successful flush.
+let retryDelay = 2000
+function armRetryFlush () {
+  if (flushTimer) return
+  flushTimer = setTimeout(() => { flushTimer = null; flush() }, retryDelay)
+  retryDelay = Math.min(retryDelay * 2, 30000)
 }
 
 function flush () {
   if (!BUFFER.length) return
   const entries = BUFFER.splice(0)
+  let accepted = false
   try {
     const r = sendToMain(entries)
     // Async bridge (ipcRenderer.invoke): a rejected promise used to swallow the batch — re-queue it
-    if (r && typeof r.catch === 'function') r.then(() => {}, () => { requeue(entries) })
+    if (r && typeof r.catch === 'function') r.then(() => { accepted = true; retryDelay = 2000 }, () => { requeue(entries) })
+    else accepted = true
   } catch (e) {
     // Sync bridge threw: re-queue (previously the entries were lost for good)
-    requeue(entries)
   }
+  if (accepted) retryDelay = 2000
 }
 
 function enqueue (level, msg, stack) {
