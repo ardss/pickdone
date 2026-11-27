@@ -7,6 +7,7 @@ import { dayStart } from '../utils/todayBounds.js'
 import { wouldCycle, isTaskReady } from '../utils/deps.js'
 import { nextRepeatInstance, isLastRepeatInstance, renewalCarryFields } from '../utils/repeat.js'
 import { removeRenewedInstance } from '../utils/repeatUndo.js'
+import { isRepeatTask } from '../utils/confirm.js'
 import { setEstimate } from '../utils/tomatoEstimate.js'
 // D15-B2 (2026-10-03): renewal estimate semantics come from the SHARED estimate core (same clamp the CLI twin enforces).
 import { clampEstimate } from '../../../shared/estimate-core.mjs'
@@ -409,7 +410,7 @@ export default {
         } catch { /* skip the cascade when subtask JSON is malformed */ }
       }
       const r = await dispatch('updateTodoFields', { taskId: todo.taskId, patch })
-      if (target && todo.repeatId && r && !r.notFound) /* M: renewal only after the completion write landed; the old pre-await order minted a ghost instance on notFound */ dispatch('ensureNextRepeatInstance', { ...todo, complete: true })
+      if (target && isRepeatTask(todo) && r && !r.notFound) /* W90 F1: isRepeatTask — the legacy 'null' string sentinel used to pass the truthy repeatId check and mint a ghost renewal; M: renewal only after the completion write landed (old pre-await order minted a ghost on notFound) */ dispatch('ensureNextRepeatInstance', { ...todo, complete: true })
       if (!target) {
         await removeRenewedInstance({ todo, state, commit, dispatch, safeUpsert, snapshotForDelete })
       }

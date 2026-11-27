@@ -84,7 +84,8 @@ export const tomatoFloatComputed = {
       let list = (root.views && root.views.todayTodoList) || []
       if (!list.length) {
       // F4: compare against t.dayStart (store/todo.js caliber); the old 8-digit `YYYYMMDD` never equaled it.
-        const today = window.dayjs ? +window.dayjs().startOf('day') : 0
+      // W90 F1: read the store's reactive todayTimestamp (maintained + dirt-checked by store/todo.js) with the wall-clock fallback — a non-reactive dayjs() call stayed on yesterday after midnight.
+        const today = root.todayTimestamp || (window.dayjs ? +window.dayjs().startOf('day') : 0)
         list = (root.todoList || []).filter(t => t && !t.delete && t.dayStart === today)
       }
       return list.filter(t => t && !t.complete)
