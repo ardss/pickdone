@@ -286,11 +286,11 @@ function applyRowInner (state, incoming) {
     }
   } else if (entity === 'category') {
     // M1/M3 (2026-09-20): categoriesAllRows is the raw ROW table (tombstones included), so a
-    // LOCALLY deleted category takes part in LWW — previously it read as absent (getAllCategories
-    // hides deleted rows) and ANY inbound live row, even older, resurrected it.
+    // LOCALLY deleted category takes part in LWW — previously it read as absent and ANY inbound
+    // live row resurrected it. W91 F3 (P3): pre-D5 deletedAt=0 falls back to updatedAt (LWW).
     const r = cache.category(incoming.id)
     if (r && !r.deleted) localRow = { updatedAt: r.updatedAt || 0, deleted: false, deletedAt: 0, data: r }
-    else if (r) localRow = { updatedAt: r.updatedAt || 0, deleted: true, deletedAt: r.deletedAt || 0, data: null }
+    else if (r) localRow = { updatedAt: r.updatedAt || 0, deleted: true, deletedAt: r.deletedAt || r.updatedAt || 0, data: null }
   }
   // Symmetric tie-breaks (merge.mjs compareRecency): the local side must carry THIS device's
   // id so a full LWW tie resolves to the same winner on both peers instead of flip-flopping

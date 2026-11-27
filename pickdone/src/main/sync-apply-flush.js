@@ -106,8 +106,13 @@ function quarantineFlushRows (state, op, list, err) {
     // W39 F2 (P2): a compact id list rides along with each parked entry — the relay pull path
     // reads these to hold its cursor below parked rows across rounds (row-blob samples are
     // truncated past QUARANTINE_ROW_SAMPLE, so ids are recorded separately and fully).
+    // W91 F3 (P1): id extraction is shape-aware — todos buffer rows are app-shape (taskId,
+    // see sync-apply.js todo buffer / relay-apply rowToTodo), tomatoes are rec-shape
+    // (tomatoId), settings/plan/filter/category are rec-shape (id). Reading only r.id left
+    // todo/tomato entries with ids: [], so quarantineTodoIds() returned nothing and the relay
+    // pull path advanced its cursor over parked envelopes (W39 F2 silent-loss path re-opened).
     const ids = []
-    for (const r of list) { const id = r && r.id; if (id != null) ids.push(String(id)) }
+    for (const r of list) { const id = r && (r.id ?? r.taskId ?? r.tomatoId); if (id != null) ids.push(String(id)) }
     parked.push({ at: Date.now(), count: list.length, ids, error: (err && err.message) || String(err), rows: [...list.slice(0, QUARANTINE_ROW_SAMPLE).map(quarantineEncodeRow), ...(list.length > QUARANTINE_ROW_SAMPLE ? [{ truncated: true, omitted: list.length - QUARANTINE_ROW_SAMPLE }] : [])] })
     while (parked.length > META_FLUSH_QUARANTINE_CAP) parked.shift()
     // Route through the bus facade like every other sync write (single-write-gate): the
@@ -230,15 +235,24 @@ function flushPendingWrites (state) {
  *  advance its cursor past the envelopes carrying these ids (relay GC would destroy the only
  *  recoverable copy). Read-only helper; [] when the blob is absent/unreadable. */
 function quarantineTodoIds (state) {
+  // W91 F3 (P1): the blob is parked under sync.flushQuarantine.<op> — the MANIFEST op name
+  // (todos → upsertMany per flushRoutes), not the buffer name. Reading the buffer name never
+  // matched any parked blob, so the relay hold-verdict always saw zero parked ids even when
+  // rows were parked. Read the route's op key, plus the legacy buffer-name key for blobs
+  // written before the manifest routing.
+  const todosOp = (flushRoutes.find(r => r.buf === 'todos') || {}).op
+  const keys = [todosOp, 'todos'].filter(Boolean)
+  const out = []
   try {
-    const cur = state.db.call('getMeta', META_FLUSH_QUARANTINE_PREFIX + 'todos')
-    if (cur == null) return []
-    const p = JSON.parse(cur)
-    if (!Array.isArray(p)) return []
-    const out = []
-    for (const entry of p) {
-      if (!entry || !Array.isArray(entry.ids)) continue
-      for (const id of entry.ids) out.push(String(id))
+    for (const key of keys) {
+      const cur = state.db.call('getMeta', META_FLUSH_QUARANTINE_PREFIX + key)
+      if (cur == null) continue
+      const p = JSON.parse(cur)
+      if (!Array.isArray(p)) continue
+      for (const entry of p) {
+        if (!entry || !Array.isArray(entry.ids)) continue
+        for (const id of entry.ids) out.push(String(id))
+      }
     }
     return out
   } catch { return [] }

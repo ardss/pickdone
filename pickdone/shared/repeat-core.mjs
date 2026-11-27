@@ -259,7 +259,10 @@ export function expandRepeatDates (baseTs, settings, holidayList = [], deps) {
           // (the old `if (dd > dim) skip` lost entire years for leap-day rules).
           const mm = String(s.repeatYearMonth).padStart(2, '0')
           const dim = dayjs(`${yy}-${mm}-01`).daysInMonth()
-          const effDay = Math.min(s.repeatYearMonthDay, dim)
+          // W91 F3 (P3): lower-bound guard mirrors the month branch above — a dirty synced
+          // blob with repeatYearMonthDay=0 used to build dayjs(yy,mm,0) (invalid/previous-month
+          // day), silently skipping the whole year's occurrence EVERY year.
+          const effDay = Math.min(Math.max(s.repeatYearMonthDay, 1), dim)
           const target = dayjs(`${yy}-${mm}-${String(effDay).padStart(2, '0')}`)
           if (target.isValid() && !target.isBefore(dayjs(baseTs).startOf('day')) && !skipDate(target)) {
               out.push(target.hour(dayjs(baseTs).hour()).minute(dayjs(baseTs).minute()))

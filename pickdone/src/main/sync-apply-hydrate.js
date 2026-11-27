@@ -190,7 +190,10 @@ function hydrateRow (state, ptr, cache) {
       // exactly what the todo branch's D12 fix stopped). The ptr.ts fallback stays ONLY for the
       // row-gone case, where no stamp exists anywhere.
       if (!cat) return { ...base, updatedAt: ptr.ts, deleted: true, deletedAt: ptr.ts, data: null }
-      if (cat.deleted) return { ...base, updatedAt: cat.updatedAt || ptr.ts, deleted: true, deletedAt: cat.deletedAt || 0, data: null }
+      // W91 F3 (P3): legacy pre-D5 tombstones carry deletedAt=0 — shipping 0 egresses an
+      // effective LWW age of 0 (merge.mjs `??` does not skip 0) and loses to any inbound live
+      // row. Mirror the tomato/plan/filter branches: fall back to the pointer ts.
+      if (cat.deleted) return { ...base, updatedAt: cat.updatedAt || ptr.ts, deleted: true, deletedAt: cat.deletedAt || ptr.ts, data: null }
       return { ...base, updatedAt: cat.updatedAt || ptr.ts, deleted: false, deletedAt: 0, data: cat }
     }
     if (ptr.entity === 'plan' || ptr.entity === 'filter') {
