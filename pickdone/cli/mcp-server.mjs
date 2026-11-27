@@ -46,13 +46,18 @@ const listTasks = (args = {}) => {
     if (!['1', '2', '3', '4'].includes(q)) throw new lib.CliError('quad must be one of q1|q2|q3|q4', 'USAGE')
     quad = { important: q === '1' || q === '2' ? 1 : 0, urgent: q === '1' || q === '3' ? 1 : 0 }
   }
+  // W91-F2: a negative limit passed the Number.isFinite gate and reached db.js, which threw a
+  // plain INTERNAL-class Error. Reject it here with a structured USAGE error the model can
+  // self-correct from (covers pickdone_search_tasks too — it delegates into listTasks).
+  const limitN = args.limit != null ? Number(args.limit) : NaN
+  if (Number.isFinite(limitN) && limitN < 0) throw new lib.CliError(`limit must be >= 0 (got ${limitN})`, 'USAGE')
   const rows = lib.listTodos({
     range: args.range != null ? String(args.range) : undefined,
     done: typeof args.done === 'boolean' ? args.done : undefined,
     noDate: typeof args.noDate === 'boolean' ? args.noDate : undefined,
     keyword: args.keyword != null ? String(args.keyword) : undefined,
     category: args.category != null ? lib.resolveCategory(String(args.category)) : null,
-    limit: Number.isFinite(Number(args.limit)) ? Number(args.limit) : undefined,
+    limit: Number.isFinite(limitN) ? limitN : undefined,
     quad
   })
   // W80 F3: lib.listTodos appends a truncation sentinel row ({taskId:null, truncated:true, hint

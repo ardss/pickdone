@@ -290,7 +290,10 @@ if (dirsArg) {
   tierNote += ` (dirs: ${prefixes.join(',')})`
 }
 
-if (!files.length) { console.error(`✗ no *.test.mjs found under tests/${suites.length ? ` (suite=${suites.join(',')})` : ''}${tierArg ? ` (tier=${tierArg})` : ''}`); process.exit(1) }
+// W91-F2: the diagnostic used to name only *.test.mjs under tests/ while discovery (TEST_EXTS,
+// SIBLING_DIR) actually takes .test.mjs/.test.js/.test.cjs under both tests/ and the sibling test/
+// dir — a wrong pool description sent agents hunting nonexistent files. Report the real set/roots.
+if (!files.length) { console.error(`✗ no test files (*.test.mjs / *.test.js / *.test.cjs) found under tests/ or test/${suites.length ? ` (suite=${suites.join(',')})` : ''}${tierArg ? ` (tier=${tierArg})` : ''}`); process.exit(1) }
 if (suites.length) console.error(`[run-all] suite filter: ${suites.join(',')} -> ${files.length} file(s)`)
 if (tierArg) console.error(`[run-all] tier=${tierArg}: ${files.length} file(s)${tierNote}`)
 else if (dirsArg) console.error(`[run-all] scope: ${files.length} file(s)${tierNote}`)

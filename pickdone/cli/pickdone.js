@@ -108,9 +108,7 @@ async function main () {
     console.log(rows.map(t => fmtTodoLine(t, lunarOf)).join('\n'))
     console.log(`-- ${rows.length} task(s)`)
   }
-  // `text` carries a preformatted line for non-todo results (settings/plan/attachment ops return
-  // their own shapes — { key, value, previous } / { taskId, content, day, chips } / { taskId, removed });
-  // routing those through the todo template printed "✓ [ ]  undefined" + "taskId: undefined".
+  // `text` carries a preformatted line for non-todo results (settings/plan/attachment ops return their own shapes — { key, value, previous } / { taskId, content, day, chips } / { taskId, removed }); the todo template printed "✓ [ ]  undefined".
   const okMsg = (t, next, text) => {
     if (opts.json) console.log(JSON.stringify({ ok: true, command: cmd, data: t, next: next || [] }, null, 2))
     else {
@@ -142,14 +140,12 @@ async function main () {
       // Unknown first token must throw even with --all/--view: a typo like `list tommorow` previously
       // fell through to today's list with exit 0 (silent wrong dataset for JSON/agent consumers).
       const hasOn = opts.on != null && opts.on !== true
-      if (first && !validRange && !hasOn) throw new lib.CliError(`unknown range "${first}" (valid: today/tomorrow/week/next7d/overdue/future or --all or --on <date>)`)
+      if (first && !validRange && !hasOn) throw new lib.CliError(`unknown range "${first}" (valid: today/tomorrow/week/next7d/overdue/future or --all or --on <date>)`, 'USAGE') // W91-F2: the last bare CliError — every other input rejection carries a structured code
       // --on <date>: what's scheduled on one specific day (with times) — the "what should I slot at 11am tomorrow" view
       if (opts.on != null && opts.on !== true) {
-        // W61-F2 #2: the --on path used to silently drop --quad/--keyword/--done/--undone/--no-date
-        // (all declared in cli-help) — the caller believed the dataset was filtered when it was the
-        // full day list. listOn has no such filters, so refuse the combination explicitly (USAGE)
-        // instead of returning a silently-wrong dataset.
-        // parseArgs maps --done/--undone → opts.done (true/false) and --no-date → opts.noDate
+        // W61-F2 #2: the --on path used to silently drop --quad/--keyword/--done/--undone/--no-date (all declared in
+        // cli-help) — the caller believed the dataset was filtered. listOn has no such filters, so refuse the
+        // combination explicitly (USAGE) instead of returning a silently-wrong dataset. parseArgs maps --done/--undone → opts.done and --no-date → opts.noDate
         const unsupported = ['quad', 'keyword', 'done', 'noDate'].filter(f => opts[f] !== undefined)
         if (unsupported.length) throw new lib.CliError(`--on <date> does not combine with --${unsupported.join(' --')} (day timeline has no quad/keyword/done filters) — drop the flags or use plain list`, 'USAGE')
         let rows = lib.listOn(opts.on)
@@ -168,24 +164,22 @@ async function main () {
         if (!['1', '2', '3', '4'].includes(q)) throw new lib.CliError('--quad accepts q1|q2|q3|q4', 'USAGE')
         quad = { important: q === '1' || q === '2' ? 1 : 0, urgent: q === '1' || q === '3' ? 1 : 0 }
       }
-      // --view pushes its conds into the fetch (dateMode/category/done/limit-500) so the row cap can't
-      // truncate matching tasks before filtering; applyViewConds remains the authoritative post-filter.
-      // Explicit inline flags win over the view's presets (a saved view is undone-only, but
-      // `list --view X --done` must show done tasks, not silently re-apply the view's done:false).
+      // --view pushes its conds into the fetch (dateMode/category/done/limit cap) so the row cap can't truncate
+      // matching tasks before filtering; applyViewConds stays the post-filter. Inline flags win over view presets (a saved view is undone-only, but `list --view X --done` must show done).
       const viewOpts = view ? lib.viewFetchOpts(view.conds) : null
       const doneOpt = opts.done !== undefined ? (opts.done === 'false' ? false : opts.done) : (view ? viewOpts.done : undefined)
       const noDateOpt = opts.noDate != null ? opts.noDate : (view ? viewOpts.noDate : undefined)
-      // --limit: pass the RAW value through to lib.listTodos (W69-F2 fix 1, B12 parity with the
-      // search path): an explicit 0 means zero rows (db.js fails closed), a bare/invalid flag
-      // falls back to the default cap (null → lib default / viewFetchOpts limit). The old
-      // `> 0` truthy check folded an explicit 0 into the default, contradicting lib-tasks.cjs.
+      // --limit: pass the RAW value through to lib.listTodos (W69-F2 fix 1, B12 parity with the search path): an
+      // explicit 0 means zero rows (db.js fails closed), a bare/invalid flag falls back to the default cap —
+      // the old `> 0` truthy check folded an explicit 0 into the default, contradicting lib-tasks.cjs.
       const limitN = (opts.limit !== undefined && opts.limit !== true) ? opts.limit : null
       let rows = lib.listTodos({
         range: view ? viewOpts.range : (quad ? null : range),
         done: doneOpt,
         noDate: noDateOpt,
         category: opts.category != null ? lib.resolveCategory(opts.category) : (view ? viewOpts.category : null),
-        keyword: opts.keyword, limit: limitN != null ? limitN : (view ? viewOpts.limit : undefined), quad
+        // W91-F2: with a view active the view's 5000 push-down cap ALWAYS governs the fetch — an explicit --limit rode the fetch and truncated BEFORE applyViewConds post-filtered (priority conds are not pushed down), silently dropping rows and the C2 sentinel; --limit slices after the post-filter (below). Without a view the raw --limit semantics are unchanged.
+        keyword: opts.keyword, limit: view ? viewOpts.limit : (limitN != null ? limitN : undefined), quad
       })
       if (view) {
         rows = lib.applyViewConds(view.conds, rows, { done: doneOpt === undefined ? false : doneOpt })
@@ -273,11 +267,18 @@ async function main () {
     /* ---- write ---- */
     case 'add': {
       // Preview must match real semantics: without --date, addTodo creates a no-date task (not today) — this previously misled AI decisions
-      if (dry) return emitNext({ dryRun: true, content: opts._.join(' '), date: opts.date || null, category: opts.category || null }, ['remove --dry-run to actually create'])
+      if (dry) {
+        // W91-F2: mirror the real addTodo guards (lib.js) so --dry-run fails with the same EMPTY_CONTENT/USAGE error the actual write would throw — the preview used to validate nothing, so input the real path rejects previewed clean and only died on the write. Date clear-words are a caller mistake here: a new task has no date to clear.
+        const dryContent = opts._.join(' ')
+        const rng = v => v == null || v === true || (Number(v) >= 0 && Number(v) <= 3)
+        if (!dryContent.trim()) throw new lib.CliError('task content required', 'EMPTY_CONTENT')
+        if (opts.date != null && opts.date !== true && isDateClear(opts.date)) throw new lib.CliError(`--date "${opts.date}" is a clear word; add has no date to clear — omit --date for a no-date (inbox) task`, 'USAGE')
+        if (!rng(opts.priority) || !rng(opts.difficulty)) throw new lib.CliError('priority/difficulty must be within 0-3 (App parity)', 'USAGE')
+        return emitNext({ dryRun: true, content: dryContent, date: opts.date || null, category: opts.category != null && opts.category !== true ? lib.resolveCategory(opts.category) : null }, ['remove --dry-run to actually create'])
+      }
       const content = opts._.join(' ')
-      // --after <taskId|keyword>: resolve to a real taskId up front (FS dependency edge). The raw string used
-      // to land in predecessors verbatim — a keyword or typo created a predecessor id that can never resolve,
-      // so the task read as "ready" forever. Unknown refs fail fast with a non-zero exit.
+      // --after <taskId|keyword>: resolve to a real taskId up front (FS dependency edge). The raw string used to
+      // land in predecessors verbatim — a keyword/typo read as "ready" forever; unknown refs fail fast non-zero.
       const afterRef = opts.after != null && opts.after !== true ? opts.after : null
       const afterIds = afterRef ? [lib.resolveTask(afterRef).taskId] : null
       let t = lib.addTodo({
@@ -290,8 +291,7 @@ async function main () {
         after: afterIds
       })
       if (opts.estimate != null && opts.estimate !== true) lib.setEstimate(t.taskId, opts.estimate)
-      // --deadline at creation (edit parity, same parser): reuses the patchTodo pipeline; --important/
-      // --urgent/--priority were already wired through lib.addTodo's quadrant derivation above.
+      // --deadline at creation (edit parity, same parser): reuses the patchTodo pipeline; --important/--urgent/--priority were already wired through lib.addTodo's quadrant derivation above.
       if (opts.deadline != null && opts.deadline !== true && !isDateClear(opts.deadline)) {
         t = lib.patchTodo(t.taskId, { deadlineTs: lib.parseDate(opts.deadline) }, { action: 'edit', note: 'deadline set at creation' })
       }

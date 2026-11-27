@@ -168,11 +168,16 @@ module.exports = ({ open, commit, audit, CliError, dayjs, core, resolveTask, liv
       rule.repeatType = 'year'; rule.repeatInterval = interval
       if (count) rule.repeatYearCount = count
     } else throw new CliError('--type accepts daily|weekly|monthly|yearly', 'USAGE')
-    // Truthiness family (W84-F2 / W87-F2): boolean-semantic flags, so `!= null` was wrong —
-    // `--skip-weekends=false` (eq form parses to false) and the space form 'false' ENABLED the flag.
-    // Truthy check: bare/true/1/yes enable; explicit false/0/no disable.
-    if (opts['skip-weekends']) rule.skipWeekends = true
-    if (opts['skip-holidays']) rule.skipStatutoryHolidays = true
+    // Truthiness family (W84-F2 / W87-F2, W91-F2 seed-override semantics): boolean-semantic flags.
+    // The bare truthy check only implemented the ENABLE half — the rule is seeded from the synced
+    // repeatDefaultSettings above (B9-P3), so with a seeded skipWeekends:true the explicit-false
+    // forms (`--skip-weekends=false`, both eq and space spelling) could never disable it, and the
+    // space form 'false' was truthy and ENABLED the flag. Now: absent flag keeps the seeded
+    // default; bare/true/1/yes writes true; explicit false/0/no/off writes false (overriding the
+    // seed). Same contract for --skip-holidays → skipStatutoryHolidays.
+    const boolWord = v => typeof v === 'boolean' ? v : !/^(false|0|no|off)$/.test(String(v).trim().toLowerCase())
+    if (opts['skip-weekends'] !== undefined) rule.skipWeekends = boolWord(opts['skip-weekends'])
+    if (opts['skip-holidays'] !== undefined) rule.skipStatutoryHolidays = boolWord(opts['skip-holidays'])
     return rule
   }
   function repeatOn (input, rule, count) {
