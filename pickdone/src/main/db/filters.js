@@ -26,6 +26,13 @@ exports.filterUpsert = (db, f) => {
   // oplog delta on every identical re-save).
   let name = require('../sanitize').clipCodePoints(String(f && f.name || ''), 50)
   const conds = JSON.stringify(normConds(f && f.conds))
+  // W90 F3 (P3): normalize sort ONCE at entry. The no-op suppression compare used raw
+  // `(f.sort || 0)` while the write path below writes the same raw value into the INTEGER
+  // sort column — a string-sort caller ("5") never compared equal to the stored numeric 5
+  // ("5" !== 5), so every identical re-save re-aged the LWW stamp and minted a phantom
+  // oplog delta: exactly the fake-delta class the P2 2026-09-17 suppression here kills.
+  // One normalized number is used in BOTH the compare and every write.
+  const sort = Number(f.sort) || 0
   // W51 F2 (P3): mirror the upsertCategory blank-name UPDATE guard. The UPDATE below wrote
   // name=? unguarded — a degraded writer `{id, name:''}` (whitespace/zero-width included)
   // blanked an existing smart list's name and fanned the blanking out via the oplog. When a
@@ -41,7 +48,7 @@ exports.filterUpsert = (db, f) => {
     // identical content is suppressed (not re-stamped) and the UPDATE below never writes ''.
     const writeName = (cur && blankName) ? cur.name : name
     name = writeName
-    if (cur && cur.deleted === 0 && cur.name === name && cur.conds === conds && cur.sort === (f.sort || 0)) return false
+    if (cur && cur.deleted === 0 && cur.name === name && cur.conds === conds && cur.sort === sort) return false
     // M2 (2026-09-20): preserve an explicit updatedAt (sync apply carries the peer row's LWW age)
     // instead of re-stamping now() — same rationale as planAddMany above. Renderer callers omit it and get now().
     // W37 (2026-11-06): the explicit stamp used to bypass the monotonic guard entirely — a sync
@@ -51,7 +58,7 @@ exports.filterUpsert = (db, f) => {
     const guard = Math.max(Date.now(), ((cur && cur.updatedAt) || 0) + 1) // D20: strictly monotonic vs the row's own stamp — two same-ms edits must still advance LWW (F3b red on fast CI disks)
     const explicit = Number(f.updatedAt) > 0 ? Number(f.updatedAt) : null
     const stamp = explicit != null && explicit >= guard ? explicit : guard
-    const info = db.prepare('UPDATE filters SET name=?, conds=?, sort=?, deleted=0, deletedAt=0, updatedAt=? WHERE id=?').run(name, conds, f.sort || 0, stamp, f.id)
+    const info = db.prepare('UPDATE filters SET name=?, conds=?, sort=?, deleted=0, deletedAt=0, updatedAt=? WHERE id=?').run(name, conds, sort, stamp, f.id)
     // Round-1 P0 (2026-09-21): sync apply passes an explicit id — when the row does not exist
     // locally the UPDATE matched 0 rows, yet the oplog still logged a phantom pointer and the
     // next egress fabricated a fresh tombstone for it (delete-wins LWW then deleted the
@@ -65,7 +72,7 @@ exports.filterUpsert = (db, f) => {
         return false
       }
       db.prepare('INSERT INTO filters (id, name, conds, sort, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(f.id, name, conds, f.sort || 0, stamp, stamp)
+        .run(f.id, name, conds, sort, stamp, stamp)
     }
     return f.id
   }
@@ -87,7 +94,7 @@ exports.filterUpsert = (db, f) => {
   const guard = Date.now()
   const explicit = Number(f && f.updatedAt) > 0 ? Number(f.updatedAt) : null
   const stamp = explicit != null && explicit >= guard ? explicit : guard
-  const r = db.prepare('INSERT INTO filters (name, conds, sort, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)').run(name, conds, f.sort || 0, stamp, stamp) // W40-F2: createdAt reuses `stamp` — a second now() could invert the pair (createdAt > updatedAt)
+  const r = db.prepare('INSERT INTO filters (name, conds, sort, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?)').run(name, conds, sort, stamp, stamp) // W40-F2: createdAt reuses `stamp` — a second now() could invert the pair (createdAt > updatedAt)
   return Number(r.lastInsertRowid)
 }
 

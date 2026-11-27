@@ -91,7 +91,15 @@ function reconcileDecision (row, now) {
   // the focus-active confirm. A row stamped in our future past the session window is unrecoverable
   // display skew, not a live phase: void it (rest is disposable by contract; a focus stranded
   // behind a rolled-back clock cannot be honestly accounted anyway).
-  if (now < row.startedAt) return { action: 'void', startedAt: row.startedAt }
+  // W90 F3 (P3): the void arm used to fire on ANY future stamp (`now < row.startedAt`), but the
+  // ingress door (sessionRowFromTransition) deliberately accepts stamps up to +STAMP_CLAMP_MS
+  // (same shared constant — stamp-clamp.js doctrine: both doors share one semantics). An
+  // in-window future stamp is a legitimate live phase from a clock-skewed peer, so narrowing the
+  // void arm to beyond the clamp lets it fall through to the age checks: it reads as 'pending'
+  // (negative elapsed < limitMs), i.e. the renderer's own hydration resumes it — never voided
+  // without a ledger row (module invariant: always recorded or explicitly given up), and never
+  // booked with a bogus duration. The far-past 'book' doctrine below is untouched.
+  if (now < row.startedAt - STAMP_CLAMP_MS) return { action: 'void', startedAt: row.startedAt }
   const limitMs = (Number(row.tomatoTime) > 0 ? Number(row.tomatoTime) : 25) * 60_000
   if (now - row.startedAt < limitMs) return { action: 'pending', startedAt: row.startedAt }
   // W33 fix (2026-11-03): the cap took focusedMin from the WALL-CLOCK gap (now - startedAt) —
