@@ -45,7 +45,7 @@ test('isRepeatTask: legacy "null" string sentinel is NOT a repeat task', () => {
 test('todo.js completion gate: "null"-sentinel task completes without dispatching a renewal', async () => {
   // Extract the exact gate line from the store action and execute it with the shared predicate injected.
   const src = read('renderer/js/store/todo.js')
-  const m = src.match(/if \(target && (.+)\) \/\* M: renewal only after the completion write landed/)
+  const m = src.match(/if \(target && (.+?)\) \/\* /)
   assert.ok(m, 'renewal gate line found in todo.js')
   const dispatched = []
   const dispatch = (action, payload) => dispatched.push({ action, payload })
