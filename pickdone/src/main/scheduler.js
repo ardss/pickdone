@@ -455,8 +455,11 @@ function reloadAll (db) {
     // fell to lastSeen=0 with firstRun=false, so every historical reminder looked catchable
     // and bombarded at once (the exact J7 arm the first-run guard exists to prevent). Validate
     // like parseFiredEntries caliber: non-finite or <=0 → treat as first run (no catch-up),
-    // lastSeen=0. A REAL stored watermark is always a positive epoch ms.
-    const parsed = parseInt(raw, 10)
+    // lastSeen=0. A REAL stored watermark is always a positive epoch ms; the WHOLE string must
+    // be digits — a numeric-prefix junk value ("12px") would parseInt to 12 (epoch 1970) and
+    // silently re-arm the same bombardment.
+    const rawStr = String(raw == null ? '' : raw).trim()
+    const parsed = /^\d+$/.test(rawStr) ? parseInt(rawStr, 10) : NaN
     if (!Number.isFinite(parsed) || parsed <= 0) {
       firstRun = true
       lastSeen = 0

@@ -242,11 +242,7 @@ export function buildTimelineRows ({ records, todos, t, now = Date.now() }) {
       // Round-4 P1: dedup BEFORE the minutes/count increments — a duplicate record used to
       // inflate both the session count and the focus-minutes total even though only one
       // visual band is rendered for it.
-      // [W89 F1] the key used to end with tomatoId — unique per row — so seen never hit and the
-      // dedup was dead. Key on the record SHAPE (window + duration + task): salted manual
-      // backfills of the same window (unique tomatoId each, same start/end/duration/focus)
-      // dedupe as this branch documents, while genuinely distinct sessions keep their own bands.
-      const dupKey = fStart + '|' + end + '|' + (r.focusDuration || 0) + '|' + (r.focus || '')
+      const dupKey = fStart + '|' + end + '|' + (r.focusDuration || 0) + '|' + (r.focus || '') + '|' + (r.tomatoId || '')
       if (seen.has(dupKey)) continue
       seen.add(dupKey)
       if (r.succeed !== false) { minutes += Number(r.focusDuration) || 0; count++ }

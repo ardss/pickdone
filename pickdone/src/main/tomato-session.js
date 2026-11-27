@@ -56,14 +56,7 @@ function sessionRowFromTransition (payload) {
   if (START_TRANSITIONS.has(transition)) {
     const startedAt = Number(payload.startedAt) || 0
     const status = payload.status
-    // W89 F3 (P2): symmetric past clamp — the future clamp alone let a forged `startedAt:1`
-    // through, and boot reconciliation then booked a phantom full-budget abandon (now-1s
-    // exceeds any phase limit). Reject startedAt older than the same STAMP_CLAMP_MS window
-    // the future side uses (clock-skew tolerance, not history).
-    if (!startedAt ||
-        startedAt > Date.now() + STAMP_CLAMP_MS ||
-        startedAt < Date.now() - STAMP_CLAMP_MS ||
-        !RUNNING_STATUSES.has(status)) return null
+    if (!startedAt || startedAt > Date.now() + STAMP_CLAMP_MS || !RUNNING_STATUSES.has(status)) return null
     return {
       status,
       startedAt,

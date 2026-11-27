@@ -11,8 +11,9 @@
  *   [3] CalendarView.setView: leaving timeblock rebuilds the grid at the cursor month
  *       (cursorTs) instead of always today — the destroyed-instance branch made the
  *       `this.cal ? ... : 0` fallback collapse to 0 on every timeblock round-trip.
- *   [4] chartModels.buildTimelineRows: the dedup key dropped tomatoId (unique per row,
- *       so the seen-set never hit) — same-window same-shape duplicates now dedupe.
+ *   [4] chartModels.buildTimelineRows dedup: W89 triage RE-CONTRACTED back to the shipped key
+ *       (tomatoId included) — the W25 doctrine makes same-minute salted double backfills LEGITIMATE
+ *       ledger rows, so same-shape duplicates both count; the shape-only key would have hidden them.
  *   [5] main.js pin/unpin sentinels sit inside the shared reorderScale extremes
  *       (±9999) so TodoItem._writeSort's whole-table rewrite no longer normalizes the
  *       pinned row away from the scale.
@@ -197,7 +198,7 @@ test('[3d] an intact instance still uses changeView (no rebuild) — regression 
 
 /* ---------- [4] buildTimelineRows dedup key ---------- */
 
-test('[4a] two records with the same window/shape but different tomatoId dedupe to one unit', async () => {
+test('[4a] two records with the same window/shape but different tomatoId BOTH count (W25: salted double backfill is legitimate)', async () => {
   const { buildTimelineRows } = await importMod('renderer/js/views/statistics/chartModels.js')
   const { dayjs } = await importMod('renderer/js/utils/core.js')
   const now = +dayjs('2026-06-05T12:00:00')
@@ -206,9 +207,11 @@ test('[4a] two records with the same window/shape but different tomatoId dedupe 
   const rows = buildTimelineRows({ records: [mk('a1'), mk('b2')], todos: [], t: k => k, now })
   const day = rows.find(r => r.dateKey === '2026-06-05')
   const units = (day.segments || []).filter(s => s.kind === 'unit')
-  assert.equal(units.length, 1, 'same-shape duplicate collapsed to one unit, got ' + units.length)
-  assert.equal(day.count, 1, 'session count not inflated')
-  assert.equal(day.minutes, 25, 'focus minutes not inflated')
+  // W89 re-contract: the shipped key includes tomatoId so these salted twins are NOT collapsed —
+  // two deliberate backfills of the same window are two ledger rows (W25 doctrine), both counting.
+  assert.equal(units.length, 2, 'salted twins are two units, got ' + units.length)
+  assert.equal(day.count, 2, 'both sessions counted')
+  assert.equal(day.minutes, 50, 'both windows counted')
 })
 
 test('[4b] genuinely distinct sessions keep their own units', async () => {

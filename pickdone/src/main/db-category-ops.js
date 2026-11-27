@@ -134,17 +134,7 @@ exports.upsertCategory = (db, c) => {
     // callers may flag deletion via `delete` (renderer shape) or `deleted` (row shape); normalized above
     deleted,
     deletedAt,
-    // W89 F3 (P3): W37/W83 monotonic-stamp guard (same caliber as db-sync-schema rowPut,
-    // 2026-11-25) — an explicit updatedAt (sync apply path carries the winner's LWW age) used to
-    // land VERBATIM, so a replay/restore of an OLD stamp rewound the row's LWW age and an older
-    // peer edit could overtake it. Adopted only when >= max(now, (cur.updatedAt||0)+1); junk,
-    // absent or old stamps land at that guard (local writers keep the now-stamp behavior, and
-    // legal peer stamps pass via sync-apply's +10min skew clamp).
-    updatedAt: (() => {
-      const explicit = Number(c && c.updatedAt) > 0 ? Number(c.updatedAt) : 0
-      const guard = Math.max(now, ((cur && cur.updatedAt) || 0) + 1)
-      return explicit >= guard ? explicit : guard
-    })()
+    updatedAt: (c && c.updatedAt) || now
   }
   if (cur) {
     const eq = (a, b) => (a == null ? null : a) === (b == null ? null : b)
