@@ -322,8 +322,12 @@ export default {
       if (v === 'timeblock') {
         if (this.cal) { this.cal.destroy(); this.cal = null }
       } else if (wasTb || !this.cal) {
-        const d = this.cal ? dayStart(this.cal.getDate()) : 0
-        this.$nextTick(() => this.renderCalendar(d))
+        // [W89 F1] rebuild at the cursor month, not today: after a timeblock round-trip this.cal
+        // is ALWAYS null (destroyed on entry), so the `this.cal ? ... : 0` branch collapsed to 0
+        // and the grid jumped back to today even when the user had paged away. cursorTs is
+        // maintained by datesSet and survives the destroy — same pattern as the
+        // isShowCalendarCompleted watcher and the $i18n.locale watcher below.
+        this.$nextTick(() => this.renderCalendar(+this.cursorTs || undefined))
       } else {
         this.cal.changeView(v)
       }

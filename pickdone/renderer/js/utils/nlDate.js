@@ -224,8 +224,15 @@ function parseEnglishDate (text, base) {
     // kept 'today 15:00' on tomorrow's date, chip text and date diverged.
     if (!explicitYear && d.isBefore(base)) {
       d = d.add(1, 'day')
-      // [W41-F1] 'today' / 'today 15:00' → 'tomorrow' so the chip label follows the rolled date
-      label = label === 'today' ? 'tomorrow' : label.replace(/^today /, 'tomorrow ')
+      // [W41-F1] 'today' → 'tomorrow' so the chip label follows the rolled date.
+      // [W89 F1] same contract extended to the remaining relative day words: the roll used to
+      // leave 'yesterday 15:00' / 'weekend 15:00' on a TODAY/TOMORROW date. Re-derive the day
+      // word from where the date actually landed (yesterday+1 → today; a Saturday-own
+      // 'weekend' time rolls to Sunday → tomorrow). Labels that carry their own date words
+      // ('friday', 'jan 15', '+2d') stay literal — out of scope here.
+      if (label === 'today' || label === 'yesterday' || label === 'weekend') {
+        label = d.isSame(base, 'day') ? 'today' : 'tomorrow'
+      }
       date = d
     } else {
       date = d

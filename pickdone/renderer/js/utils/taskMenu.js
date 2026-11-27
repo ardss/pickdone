@@ -145,7 +145,11 @@ export function buildTaskMenu (vm, t, caps = {}, extra = []) {
       fn: () => {
         vm.$prompt(vm.$t('statsG.DayRail.manualPrompt'), vm.$t('statsG.DayRail.manualAdd'), {
           inputValue: '25',
-          inputPattern: /^\d{1,3}$/,
+          // [W89 F1] /^[1-9]\d{0,2}$/ — the old \d{1,3} accepted "0", and backfill's
+          // Math.max(1, ·) clamp then booked a 1-minute phantom focus for a zero input.
+          // Zero is rejected at the prompt itself; the >FOCUS_MAX_MINUTES over-cap warning
+          // below stays the explicit guard for 601..999 input.
+          inputPattern: /^[1-9]\d{0,2}$/,
           inputErrorMessage: vm.$t('statsG.DayRail.manualInvalid')
         }).then(({ value }) => {
           const n = parseInt(value, 10)

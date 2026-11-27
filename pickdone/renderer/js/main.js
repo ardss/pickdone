@@ -637,7 +637,10 @@ async function bootstrap () {
         // F-D6 (maint/dw 2026-09-23): the dispatch used to be fire-and-forget while the success
         // toast fired unconditionally — a failed safeUpsert (retry-queue only) left a fake
         // "pinned" toast and an unhandled rejection. Await + honest failure toast (P3-7 shape).
-        store.dispatch('todo/updateTodoFields', { taskId: t.taskId, patch: { taskSort: pinning ? 99999.5 : -99999.5 } }).then(() => {
+        // [W89 F1] pin sentinels sit exactly on the shared reorderScale extremes
+        // (sort-core.mjs: +9999/-9999). The old ±99999.5 lived outside the scale, so
+        // TodoItem._writeSort's whole-table rewrite re-normalized the pin away on the next drag.
+        store.dispatch('todo/updateTodoFields', { taskId: t.taskId, patch: { taskSort: pinning ? 9999 : -9999 } }).then(() => {
           window.appUI && window.appUI.$message && window.appUI.$message.success(i18n.global.t(pinning ? 'statsH.main.pinned' : 'statsH.main.unpinned', { name: t.taskContent || i18n.global.t('statsJ.TodoItem.untitled') }))
         }).catch(e => {
           console.error('[todo] pin/unpin failed:', e)
