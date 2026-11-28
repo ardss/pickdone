@@ -546,7 +546,13 @@ const failedFileList = tap => {
     // (tests/unit/main/multi-instance-lock.test.cjs etc.) failed pass1 without ever getting
     // the targeted flake-retry pass: an instant unattributable red instead of the retry.
     const file = m[1].replace(/\\\\/g, '\\').replace(/:\d+:\d+$/, '')
-    if (TEST_EXTS.some(e => file.endsWith(e))) files.add(file)
+    if (TEST_EXTS.some(e => file.endsWith(e))) {
+      // W92 F3: location values are appRoot-RELATIVE (the runner child cwd = appRoot), but the
+      // consumers do path.relative(appRoot, f) — with f still relative, running run-all from
+      // any other cwd produced pickdone/pickdone/... paths and "could not be found" retries.
+      // Anchor every failed file at appRoot once, here (absolute inputs pass through unchanged).
+      files.add(path.resolve(appRoot, file))
+    }
   }
   return [...files]
 }
@@ -628,7 +634,12 @@ const splitTapBlocks = tap => {
 }
 const blockFile = block => {
   const m = /(?:^|\n)\s*location: '?([^'\r\n]+)'?/.exec(block.join('\n'))
-  return m ? m[1].replace(/\\\\/g, '\\').replace(/:\d+:\d+$/, '') : null
+  if (!m) return null
+  // W92 F3: same appRoot anchoring as failedFileList — the composed-corpus membership check
+  // (retriedSet.has(file)) compares against failedFileList's entries, so both must share the
+  // same absolute basis or retried files' pass1 blocks would survive composition on a
+  // non-appRoot cwd.
+  return path.resolve(appRoot, m[1].replace(/\\\\/g, '\\').replace(/:\d+:\d+$/, ''))
 }
 const renumber = blocks => blocks.map((b, i) => {
   const lines = [...b]

@@ -38,7 +38,17 @@ const SUPPORTED_PROTOCOL_VERSIONS = ['2024-11-05']
 
 /* ---------------- tool registry ---------------- */
 
+// Same values the schema advertises (and the CLI's `list <token>` accepts). The enum in the
+// inputSchema is documentation-only for dispatch — lib.listTodos silently returns the WHOLE
+// library for an unknown range (no dayStart filter), so a typo like "tomorow" used to read as
+// "everything" with exit 0. Mirror the CLI's W91 USAGE rejection; an ABSENT range keeps the
+// no-date/all-tasks query behavior (a real use case, not gated).
+const LIST_RANGES = ['today', 'tomorrow', 'week', 'next7d', 'overdue', 'future']
+
 const listTasks = (args = {}) => {
+  if (args.range != null && !LIST_RANGES.includes(String(args.range))) {
+    throw new lib.CliError(`range must be one of ${LIST_RANGES.join('|')} (got "${args.range}")`, 'USAGE')
+  }
   const quadArg = args.quad != null ? String(args.quad) : undefined
   let quad = null
   if (quadArg != null) {

@@ -10,9 +10,12 @@ const NO_DATE = 'no date'
  *  '' is accepted too (review P2 2026-09-10): `--date ""` used to slip past this into parseDate('')=0, a
  *  partial todoTime-only write the App can never produce (no reminder drop, no chip cascade). */
 const isDateClear = v => v != null && v !== true && /^(none|clear)?$/.test(String(v).trim().toLowerCase())
-/** `--reminder none|clear` clears the main reminder — same clear words as --date (review P2 2026-09-10:
- *  it used to go straight to parseDate and throw, unlike --remind-offset/--remind-extra which accept none) */
-const isReminderClear = v => v != null && v !== true && /^(none|clear)$/.test(String(v).trim().toLowerCase())
+/** `--reminder none|clear` clears the main reminder — same clear words as --date, '' included
+ *  (review P2 2026-09-10: it used to go straight to parseDate and throw, unlike
+ *  --remind-offset/--remind-extra which accept none). '' was accepted by isDateClear but NOT here:
+ *  `edit --reminder ""` wrote reminderTime=0 while reminderOffsets/reminderExtra survived anchored —
+ *  the exact stale-offset resurrection the B3/B13 full-clear path exists to prevent. */
+const isReminderClear = v => v != null && v !== true && /^(none|clear)?$/.test(String(v).trim().toLowerCase())
 function fmtDay (t) {
   if (!t.dayStart && !t.todoTime) return NO_DATE
   return dayjs(t.todoTime || t.dayStart).format('MM-DD HH:mm').replace(' 00:00', '')

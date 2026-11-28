@@ -31,6 +31,7 @@ lib.audit.setContext(process.argv.slice(2))
 const { HELP, assertKnownFlags } = require('./cli-help.cjs')
 const { parseArgs, fail, runCategoryCleanupEmpty, GATED_WRITE_SUBOPS, resolveWriteSub, preserveReminderAcrossDateClear } = require('./cli-entry-helpers.cjs')
 const { isDateClear, isReminderClear, fmtTodoLine, summarizeChanges } = require('./cli-format.cjs')
+const editDryMirror = require('./edit-dry-run.cjs') // W92 F3: edit dry-run mirror (size-gate split)
 
 /* ================= command dispatch ================= */
 async function main () {
@@ -137,10 +138,12 @@ async function main () {
       const validRange = ['today', 'tomorrow', 'week', 'next7d', 'overdue', 'future'].includes(first)
       const range = validRange ? first : (opts.all || view ? null : 'today')
       if (view && opts.on != null && opts.on !== true) throw new lib.CliError('--view and --on are mutually exclusive (--view owns the date window)', 'USAGE')
-      // Unknown first token must throw even with --all/--view: a typo like `list tommorow` previously
+      // Unknown first token must throw even with --all/--view/--on: a typo like `list tommorow` previously
       // fell through to today's list with exit 0 (silent wrong dataset for JSON/agent consumers).
-      const hasOn = opts.on != null && opts.on !== true
-      if (first && !validRange && !hasOn) throw new lib.CliError(`unknown range "${first}" (valid: today/tomorrow/week/next7d/overdue/future or --all or --on <date>)`, 'USAGE') // W91-F2: the last bare CliError — every other input rejection carries a structured code
+      // W92 F3: the --on escape hatch let `list <bad-token> --on <date>` silently IGNORE the typo —
+      // the --on window comes from opts.on, never from the first token, so a non-range first token
+      // is always a caller mistake.
+      if (first && !validRange) throw new lib.CliError(`unknown range "${first}" (valid: today/tomorrow/week/next7d/overdue/future or --all or --on <date>)`, 'USAGE') // W91-F2: the last bare CliError — every other input rejection carries a structured code
       // --on <date>: what's scheduled on one specific day (with times) — the "what should I slot at 11am tomorrow" view
       if (opts.on != null && opts.on !== true) {
         // W61-F2 #2: the --on path used to silently drop --quad/--keyword/--done/--undone/--no-date (all declared in
@@ -290,6 +293,9 @@ async function main () {
         createTime: opts['created-at'] || null,
         after: afterIds
       })
+      // W92 F3: a bare `--estimate` parsed to true and was silently skipped (exit 0, no output) —
+      // mirror the edit twin's USAGE throw instead of a silent no-op.
+      if (opts.estimate === true) throw new lib.CliError('--estimate requires a value (0-20)', 'USAGE')
       if (opts.estimate != null && opts.estimate !== true) lib.setEstimate(t.taskId, opts.estimate)
       // --deadline at creation (edit parity, same parser): reuses the patchTodo pipeline; --important/--urgent/--priority were already wired through lib.addTodo's quadrant derivation above.
       if (opts.deadline != null && opts.deadline !== true && !isDateClear(opts.deadline)) {
@@ -450,40 +456,12 @@ async function main () {
         return n
       }
       if (dry) {
-        const patch = {}
-        if (opts.content !== undefined) patch.taskContent = opts.content // C1 fix 5: presence check, not truthiness — an explicit value must show in the preview
-        // W89 F2: mirror the real --date-none clear — reminders die with the date (B3/B13) and chips are removed; an explicit --reminder wins (since W90 F2 the real path preserves it too)
-        if (opts.date !== undefined) {
-          if (isDateClear(opts.date)) { patch.todoTime = 0; patch.reminderTime = 0; patch.reminderOffsets = []; patch.reminderExtra = []; patch.wouldClearChips = true }
-          else patch.todoTime = lib.parseDate(opts.date)
-        }
-        // B3/B13 (dry-run mirror): a reminder clear also drops the anchored rows (EditPanel onRemindersClear contract) — otherwise the dry-run patch would not show what the real write does
-        if (opts.reminder !== undefined) {
-          if (isReminderClear(opts.reminder)) { patch.reminderTime = 0; patch.reminderOffsets = []; patch.reminderExtra = [] } else patch.reminderTime = lib.parseDate(opts.reminder)
-        }
-        if (opts.important != null) patch.important = parseInt(opts.important, 10) ? 1 : 0
-        if (opts.urgent != null) patch.urgent = parseInt(opts.urgent, 10) ? 1 : 0
-        // W89 F2: dry must validate --priority with the same range3 bound as the real write —
-        // the W42 F3 hoist covered --difficulty only; an out-of-range --priority in a dry-run
-        // previewed a patch the real run throws USAGE on.
-        if (opts.priority != null) patch.priority = range3(opts.priority, 'priority')
-        // D17 dry-run mirror: the priority⇔important coupling below is part of the real write — the preview must equal it
-        if (opts.priority != null && opts.important == null) patch.important = range3(opts.priority, 'priority') === 3 ? 1 : 0
-        if (opts.important != null && opts.priority == null) patch.priority = parseInt(opts.important, 10) ? 3 : 1
-        // --deadline accepts the same clear words as --date/--reminder (isReminderClear: none|clear):
-        // `--deadline clear` used to fall through to parseDate and throw a raw parse error.
-        if (opts.deadline) patch.deadlineTs = isReminderClear(opts.deadline) ? 0 : lib.parseDate(opts.deadline)
-        // W42 F3 (#1) dry-run mirror: the real path converts --desc/--category/--difficulty to
-        // taskDescribe/categoryId/difficulty — the preview must equal it (0-3 bound via range3).
-        if (opts.desc !== undefined) patch.taskDescribe = opts.desc
-        if (opts.category !== undefined) patch.categoryId = lib.resolveCategory(opts.category) || 0
-        if (opts.difficulty != null && opts.difficulty !== true) patch.difficulty = range3(opts.difficulty, 'difficulty')
-        // D19-DOM2 (#3) mirror: dateless backfill, resolve ONCE; W90 F2: skipped on a date CLEAR (the real backfill reads before.todoTime, not the preview's display-only todoTime=0)
-        const target = lib.resolveTask(opts._[0])
-        if (!isDateClear(opts.date)) lib.reminderDateBackfill(target, patch)
-        // W42 F3 (#2) dry-run mirror: the reschedule re-anchor carries reminders along with the moved day (suppressed by an explicit --reminder)
-        if (patch.todoTime && opts.reminder === undefined) Object.assign(patch, lib.dateChangeReminderPatch(target, patch.todoTime))
-        return emitNext({ dryRun: true, taskId: target.taskId, patch }, ['remove --dry-run to actually run'])
+        // W92 F3: the dry mirror lives in edit-dry-run.cjs (size-gate split) so the preview
+        // computes the same patch AND trailing sub-ops as the real write — including the
+        // empty-content USAGE guard and the --remind-offset/--remind-extra/--estimate sub-ops
+        // (under wouldApply), which the mirror used to drop entirely.
+        const { patch, target, wouldApply } = editDryMirror({ opts, lib, isDateClear, isReminderClear, range3 })
+        return emitNext({ dryRun: true, taskId: target.taskId, patch, ...(wouldApply ? { wouldApply } : {}) }, ['remove --dry-run to actually run'])
       }
       const dateClear = isDateClear(opts.date)
       const patch = {}
