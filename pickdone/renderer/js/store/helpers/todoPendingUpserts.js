@@ -132,7 +132,9 @@ export function supersedePendingRow (taskId) {
     const entry = _pendingUpserts[i]
     if (!entry) continue
     if (entry.op === 'upsert') {
-      if (entry.params && entry.params.taskId === taskId) _pendingUpserts.splice(i, 1)
+      // [W92 F3] set changed=true like the batch branches below — the splice used to leave the
+      // superseded entry in the localStorage mirror until a later queue mutation re-persisted.
+      if (entry.params && entry.params.taskId === taskId) _pendingUpserts.splice(i, 1), changed = true
     } else if (entry.op === 'upsertMany' || entry.op === 'commitSyncBatch') {
       const rows = entry.params && entry.params.rows !== undefined ? entry.params.rows : entry.params
       if (!Array.isArray(rows)) continue

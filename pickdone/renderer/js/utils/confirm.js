@@ -41,7 +41,13 @@ export function deleteWithUndo (vm, store, task) {
     store.commit('ui/askRepeatDelete', task.taskId)
     return Promise.resolve(false)
   }
-  return store.dispatch('todo/deleteTodo', task).then(() => {
+  return store.dispatch('todo/deleteTodo', task).then((r) => {
+    // [W92 F2] deleteTodo RESOLVES with the structured { notFound: true, taskId } object when the
+    // task is already gone (peer/CLI removed it first) — truthy, so the unconditional success path
+    // below used to show a fake "deleted" toast plus an undo link whose click could only warn
+    // "restore failed". Same discipline as toggleComplete's `r && !r.notFound`: an already-gone
+    // task gets no success toast (and returns false, like the not-deleted paths above).
+    if (r && r.notFound) return false
     const undo = () => restoreAndToast(vm, store, task)
     // Must use the component instance $message (EP 2.x): the old window.ELEMENT.Message is the element-ui (Vue2) global,
     // which doesn't exist in this stack — it once caused the undo toast to silently never appear on all delete paths
