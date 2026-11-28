@@ -130,7 +130,10 @@ exports.planRemoveIds = (db, ids, opts = {}) => {
   // P3 tombstone-stamp parity with filters.js: junk truthy stamps (string "0", negative) must
   // fall back via positiveMs + ??, never `||` — a raw "0" tombstones NULL into the NOT NULL
   // deletedAt column and rolls back the whole delete transaction.
-  const fallback = { deletedAt: positiveMs(opts && opts.deletedAt) ?? now, updatedAt: positiveMs(opts && opts.updatedAt) ?? null }
+  const dAt = positiveMs(opts && opts.deletedAt) ?? now
+  // W92-F2 (P3): updatedAt defaults to the RESOLVED deletedAt (parity with filters.js) — a NULL
+  // updatedAt tombstone age hydrated as 0 (epoch) and read oldest-wins under LWW replay.
+  const fallback = { deletedAt: dAt, updatedAt: positiveMs(opts && opts.updatedAt) ?? dAt }
   // Items may be plain ids (renderer/CLI) or {id, deletedAt, updatedAt} tombstone stamps (sync apply)
   const del = db.prepare('UPDATE plan_chips SET deleted=1, deletedAt=?, updatedAt=? WHERE id = ? AND deleted=0')
   // D11 finding 11 (same row-granular delta shape as planAddMany/planDeleteTask): return the ids

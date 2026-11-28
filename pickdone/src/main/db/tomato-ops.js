@@ -200,7 +200,10 @@ exports.tomatoRemoveByIds = (db, ids, opts = {}) => {
   // negative, garbage) must not pass `|| now` verbatim — positiveMs normalizes it to absent,
   // then `?? now` stamps local time. Otherwise deletedAt/updatedAt land NULL together in the
   // v5 migration's `deletedAt INTEGER NOT NULL` column and the whole delete batch rolls back.
-  const fallback = { deletedAt: positiveMs(opts && opts.deletedAt) ?? now, updatedAt: positiveMs(opts && opts.updatedAt) ?? null }
+  const dAt = positiveMs(opts && opts.deletedAt) ?? now
+  // W92-F2 (P3): updatedAt defaults to the RESOLVED deletedAt (parity with filters.js) — a NULL
+  // updatedAt tombstone age hydrated as 0 (epoch) and read oldest-wins under LWW replay.
+  const fallback = { deletedAt: dAt, updatedAt: positiveMs(opts && opts.updatedAt) ?? dAt }
   // Sync-6: return the ids ACTUALLY tombstoned (row-granular result contract, same as
   // planRemoveIds) — the oplog consumer keys its pointers off this, so an absent or
   // already-dead id emits no phantom delta. Stamp resolution: see tombstone.js (this file used

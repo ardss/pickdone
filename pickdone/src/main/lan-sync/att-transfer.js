@@ -632,8 +632,14 @@ function createAttachmentPuller (opts = {}) {
         markFailed(String(current.id))
         return true
       }
+      // W92-F2 (P3): a re-sent idx must not double-count — `received` is the byte meter that
+      // feeds the declared-size ceiling above, and an unconditional `+=` let a duplicate chunk
+      // (peer retransmit) push received past size and trip a spurious "protocol error" even
+      // though the assembled bytes would hash fine (duplicate att-meta is already deduped one
+      // branch up; mirror that tolerance here).
+      const hadIdx = current.chunks.has(idx)
       current.chunks.set(idx, buf)
-      current.received += buf.length
+      if (!hadIdx) current.received += buf.length
       if (msg.final) {
         const assembled = []
         for (let i = 0; current.chunks.has(i); i++) assembled.push(current.chunks.get(i))

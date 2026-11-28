@@ -210,16 +210,11 @@ function createDiscovery() {
       } else {
         peer._challenger = (ch && ch.host === peer.host) ? ch : { host: peer.host, since: Date.now() }
         peer.host = incumbent
+        // W92-F2 (P3): host and port pin TOGETHER — pinning only the host left the stored pair
+        // (incumbent host, challenger port), an address that never existed, and every dial
+        // attempt against it burned the peer's dial-failure budget toward the 10-min hibernate.
+        peer.port = existing.port
       }
-    }
-    if (!existing && peers.size >= MAX_PEERS) {
-      // LRU eviction: expel the least-recently-seen peer (never the incoming one).
-      let oldestId = null
-      let oldestAt = Infinity
-      for (const [id, p] of peers) {
-        if (p.lastSeen < oldestAt) { oldestAt = p.lastSeen; oldestId = id }
-      }
-      if (oldestId) peers.delete(oldestId)
     }
     if (!existing && peers.size >= MAX_PEERS) {
       // LRU eviction: expel the least-recently-seen peer (never the incoming one).
