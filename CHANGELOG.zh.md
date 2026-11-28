@@ -1,4 +1,5 @@
 ## [Unreleased]
+- 撤销跨同步重载历史屏障时，用户重载前自建任务现在会落软删墓碑（按行屏障 id 门控）；删除已被对端移除的任务不再弹假成功撤销 toast；被取代的 pending-upsert 条目立即回写 LS 镜像。LAN 发现 stale-pin 的 host+port 原子保持（不再制造不存在的地址对）；重复 att-chunk 重传不再双计已收字节；plan/tomato 删除回退戳的 updatedAt 对齐已解析 deletedAt（消除 NULL 纪元最老墓碑年龄）。MCP list_tasks 对未知 range 抛 USAGE（缺省 range 的全库查询不变）；edit --reminder "" 走完整 B3/B13 清除路径（锚定 offsets/extras 随主提醒消亡）；裸 add --estimate 抛 USAGE；edit --dry-run 预览 remind-offset/extra/estimate 并执行空内容守卫；list <错token> --on 抛未知首词 USAGE；run-all 失败重试路径不再依赖 cwd。
 ### 新增
 - 原生 MCP Server：`pickdone mcp` 启动零依赖的 JSON-RPC 2.0 stdio 服务，暴露 7 个 AI 工具（`pickdone_overview` / `pickdone_list_tasks` / `pickdone_search_tasks` / `pickdone_add_task` / `pickdone_complete_task` / `pickdone_update_task` / `pickdone_weekly_review_context`）。默认只读；写入需 `--allow-writes` 加隔离 `TODO_DB_DIR`。`cli/SKILL.md` 内置 Claude Desktop / Cursor / Windsurf 一键接入配置，`docs/PRODUCT-V1-ROADMAP.md` 给出 V1 商业化路线（MIT 底座 + 买断 Pro）。
 - `docs/ARCHITECTURE-BOUNDARIES.md`：Core Tier（Electron 桌面端 + SQLite + AI CLI/MCP）与 Quarantine Tier（`server/billing`、`mobile`、`web`、`extension`、`vscode-extension` 冻结维护区）边界定稿，根目录与 `pickdone/AGENTS.md` 双指针同步四大工程铁律。
