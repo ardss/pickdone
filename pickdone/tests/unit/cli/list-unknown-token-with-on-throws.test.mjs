@@ -21,8 +21,6 @@ const isoEnv = () => {
   const iso = fs.mkdtempSync(path.join(os.tmpdir(), 'pd-list-on-'))
   return { env: { ...process.env, TODO_DB_DIR: iso }, iso }
 }
-const lastJson = stdout => JSON.parse(stdout.slice(stdout.lastIndexOf('{\n  "ok"')))
-
 test('list <typo> --on <date> fails with the unknown-range USAGE instead of silently ignoring the typo', async () => {
   const { env, iso } = isoEnv()
   const r = await runCli(['list', 'tomorow', '--on', '2026-12-05', '--json'], env)
