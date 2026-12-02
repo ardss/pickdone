@@ -106,10 +106,26 @@ function startCaptureServer (opts = {}) {
   const READ_ROUTES = {
     '/tasks': () => {
       const rows = query('queryTodos', { deleted: 0 }) || []
-      return rows.slice(0, 200).map(r => ({
-        taskId: r.taskId, content: r.taskContent, categoryId: r.categoryId,
-        complete: !!r.complete, updateTime: r.updateTime
-      }))
+      const taskToProject = new Map()
+      try {
+        const tpKeys = (query('projectV2Keys') || []).filter(k => typeof k === 'string' && k.startsWith('pd.taskProject.v2:'))
+        if (tpKeys.length) {
+          const map = query('getMetaMany', tpKeys) || {}
+          for (const k of tpKeys) {
+            const tid = k.slice('pd.taskProject.v2:'.length)
+            const pid = map[k]
+            if (tid && pid) taskToProject.set(tid, String(pid))
+          }
+        }
+      } catch { /* minimal stubs without projectV2Keys */ }
+      return rows.slice(0, 200).map(r => {
+        const projectId = r.projectId || taskToProject.get(String(r.taskId)) || null
+        return {
+          taskId: r.taskId, content: r.taskContent, categoryId: r.categoryId,
+          complete: !!r.complete, updateTime: r.updateTime,
+          ...(projectId ? { projectId } : {})
+        }
+      })
     },
     '/projects': () => {
       const out = []

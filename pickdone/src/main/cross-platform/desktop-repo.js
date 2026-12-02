@@ -14,22 +14,35 @@
  */
 
 const { createBus } = require('../command-bus')
+const { packReminders } = require('../db/rows')
 
 const ENTITIES = ['todos', 'categories', 'work_episodes', 'source_refs', 'task_source_links']
+const ESTIMATE_PREFIX = 'tomatoEstimateState:'
 
-// todos shape boundary (G2 contract fix, 2026-11-10): the DTO layer (shared/cross-platform/
-// dto.mjs) speaks the CANONICAL STORAGE shape (id/content/updatedAt/deleted/...), but the real
-// desktop db.js getAll/getById/upsert ops speak the renderer VIEW-MODEL shape (taskId/
-// taskContent/updateTime/delete/...). The bridge tests inject raw-row stubs, which is why the
-// mismatch never surfaced there — on a live desktop a pull served todos DTOs with no title and
-// updatedAt=0, and a mobile push would have been refused by upsert's taskId assert. Normalize
-// at this adapter boundary, once: view model -> canonical on reads, canonical -> view model on
-// writes. Unknown keys are dropped by these mappers by design — dto.mjs's carryUnknown handles
-// client-private extensions at the DTO layer, not here.
+function parseEstimateMeta (raw) {
+  if (raw == null || raw === '') return null
+  if (typeof raw === 'number' && Number.isFinite(raw)) return Math.max(0, Math.round(raw))
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+    if (typeof parsed === 'number' && Number.isFinite(parsed)) return Math.max(0, Math.round(parsed))
+    if (parsed && typeof parsed === 'object') {
+      const n = Number(parsed.estimate ?? parsed.value ?? parsed.count)
+      if (Number.isFinite(n)) return Math.max(0, Math.round(n))
+    }
+  } catch {
+    const n = Number(raw)
+    if (Number.isFinite(n)) return Math.max(0, Math.round(n))
+  }
+  return null
+}
+
 function todoVmToCanonical (row) {
   const t = row
   if (!t || typeof t !== 'object') return t
   if (t.id != null && t.taskId == null) return t // already canonical (raw-row inject/test stubs)
+  const reminders = t.remindersRaw != null
+    ? String(t.remindersRaw)
+    : packReminders(t.reminderOffsets, t.reminderExtra)
   return {
     id: t.taskId,
     content: t.taskContent,
@@ -39,9 +52,11 @@ function todoVmToCanonical (row) {
     scheduledAt: t.todoTime || 0,
     scheduledDay: t.dayStart || 0,
     remindAt: t.reminderTime || 0,
+    ...(reminders != null ? { reminders } : {}),
     deadlineTs: t.deadlineTs || 0,
     createdAt: t.createTime || 0,
     updatedAt: t.updateTime || 0,
+    syncTime: t.syncTime || 0,
     deleted: t.delete ? 1 : 0,
     deletedAt: t.deletedAt || 0,
     categoryId: t.categoryId != null ? t.categoryId : 0,
@@ -51,10 +66,37 @@ function todoVmToCanonical (row) {
     handoffFrom: t.handoffFrom || null,
     handoffNote: t.handoffNote || null,
     handoffAckedAt: t.handoffAckedAt || 0,
-    ...(t.estimate != null ? { estimate: Number(t.estimate) || 0 } : {}),
+    // View-model `t.estimate` maps the DB column `focusMinutes` (actual logged minutes).
+    // Planned pomodoro units live in meta `tomatoEstimateState:<taskId>` and are attached below.
+    focusMinutes: t.estimate != null ? Number(t.estimate) || 0 : 0,
     ...(t.priority != null ? { priority: Number(t.priority) || 0 } : {}),
+    ...(t.taskSort != null ? { sort: Number(t.taskSort) || 0 } : {}),
+    ...(t.difficulty != null ? { difficulty: t.difficulty } : {}),
+    ...(t.important != null ? { important: Number(t.important) || 0 } : {}),
+    ...(t.urgent != null ? { urgent: Number(t.urgent) || 0 } : {}),
+    ...(t.repeatId != null ? { recurGroupId: t.repeatId } : {}),
+    ...(t.subtasks != null ? { subtasks: t.subtasks } : {}),
+    ...(t.predecessors != null ? { predecessors: t.predecessors } : {}),
+    ...(t.image != null ? { imageUrls: t.image } : {}),
+    ...(t.files != null ? { fileAttach: t.files } : {}),
+    ...(t.status != null ? { status: t.status } : {}),
+    ...(t.tz != null ? { tz: t.tz } : {}),
     ...(t.projectId ? { projectId: String(t.projectId) } : {})
   }
+}
+
+function readEstimatesMap (dbCall, taskIds) {
+  const out = new Map()
+  if (!Array.isArray(taskIds) || !taskIds.length) return out
+  try {
+    const keys = taskIds.map(id => `${ESTIMATE_PREFIX}${id}`)
+    const map = dbCall('getMetaMany', keys) || {}
+    for (const id of taskIds) {
+      const est = parseEstimateMeta(map[`${ESTIMATE_PREFIX}${id}`])
+      if (est != null) out.set(String(id), est)
+    }
+  } catch { /* minimal unit-test stubs without getMetaMany */ }
+  return out
 }
 
 function readProjectsV2Map (dbCall) {
@@ -91,8 +133,16 @@ function createDesktopRepo (dbCall) {
 
     get (entity, id) {
       switch (entity) {
-        case 'todos':
-          return todoVmToCanonical(dbCall('getById', id)) || null
+        case 'todos': {
+          const c = todoVmToCanonical(dbCall('getById', id)) || null
+          if (c && c.id) {
+            const estMap = readEstimatesMap(dbCall, [c.id])
+            if (estMap.has(String(c.id))) c.estimate = estMap.get(String(c.id))
+            const { taskToProject } = readProjectsV2Map(dbCall)
+            if (!c.projectId && taskToProject.has(String(c.id))) c.projectId = taskToProject.get(String(c.id))
+          }
+          return c
+        }
         case 'categories': {
           const all = dbCall('getAllCategories', {}) || []
           return all.find(c => String(c.id) === String(id)) || null
@@ -124,6 +174,14 @@ function createDesktopRepo (dbCall) {
               if (row.projectId) metaBus.commit('meta', 'put', [key, String(row.projectId)], { preserveStamp: true })
               else metaBus.commit('meta', 'delete', key, { preserveStamp: true })
             } catch { /* best-effort projectV2 binding */ }
+          }
+          if (row && row.id && Object.prototype.hasOwnProperty.call(row, 'estimate')) {
+            try {
+              const estKey = `${ESTIMATE_PREFIX}${row.id}`
+              const n = Math.max(0, Math.round(Number(row.estimate) || 0))
+              if (n > 0) metaBus.commit('meta', 'put', [estKey, String(n)], { preserveStamp: true })
+              else metaBus.commit('meta', 'delete', estKey, { preserveStamp: true })
+            } catch { /* best-effort tomato estimate sync */ }
           }
           return res
         }
@@ -158,10 +216,14 @@ function createDesktopRepo (dbCall) {
       switch (entity) {
         case 'todos': {
           const { taskToProject } = readProjectsV2Map(dbCall)
-          return (dbCall('getAll', { deleted: null }) || []).map(r => {
-            const c = todoVmToCanonical(r)
+          const rows = (dbCall('getAll', { deleted: null }) || []).map(r => todoVmToCanonical(r))
+          const estMap = readEstimatesMap(dbCall, rows.filter(c => c && c.id).map(c => c.id))
+          return rows.map(c => {
             if (c && c.id && !c.projectId && taskToProject.has(String(c.id))) {
               c.projectId = taskToProject.get(String(c.id))
+            }
+            if (c && c.id && estMap.has(String(c.id))) {
+              c.estimate = estMap.get(String(c.id))
             }
             return c
           })

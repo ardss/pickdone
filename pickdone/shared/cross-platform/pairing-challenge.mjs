@@ -51,6 +51,15 @@ export class PairingChallengeService {
     const challengeId = randomBytes(12).toString('hex')
     const code = derivePairingCode(pairingSecret, deviceId)
     const expiresAt = this.now() + this.ttlMs
+    // Reclaim expired challenges on every issue so idle sessions never retain dead entries
+    const now = this.now()
+    for (const [id, e] of this.challenges) {
+      if (now > e.expiresAt) this.challenges.delete(id)
+    }
+    while (this.challenges.size >= 64) {
+      const oldest = this.challenges.keys().next().value
+      this.challenges.delete(oldest)
+    }
     this.challenges.set(challengeId, { secret: pairingSecret, deviceId: String(deviceId), scope, expiresAt, attempts: 0, consumed: false })
     return { challengeId, code, expiresAt, scope }
   }

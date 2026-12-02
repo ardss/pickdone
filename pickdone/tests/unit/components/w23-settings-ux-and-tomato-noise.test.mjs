@@ -48,7 +48,7 @@ test('[A1] settings search bar, left nav column, and tab panels have clean unifi
   const search = modalSrc.match(/\.settings-search \{[\s\S]*?\}/)
   assert.ok(search, '.settings-search rule found')
   assert.match(search[0], /position:\s*sticky/)
-  const header = barSrc.match(/\.modal--settings-center \.modal__header \{[^}]*\}/)
+  const header = modalSrc.match(/\.modal--settings-center \.modal__header \{[^}]*\}/)
   assert.ok(header, '.modal--settings-center .modal__header rule found')
   assert.ok(!/padding: 20px 0 0/.test(header[0]), 'left column top padding no longer 20px')
   const panel = modalSrc.match(/\.tab-panel \{[^}]*\}/)

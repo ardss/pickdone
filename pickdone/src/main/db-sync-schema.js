@@ -71,13 +71,26 @@ const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const { stableStringify } = require('../../shared/sync-core/merge.mjs')
 
 module.exports = ({ getDb, log }) => {
-  const rowsAll = () => getDb().prepare('SELECT key, value, updatedAt, deleted, deletedAt FROM settings_rows').all()
+  // Cache prepared SQLite statements per DB handle so high-frequency watchers
+  // (e.g., maxUpdated polled by external-db-watch) do not allocate hundreds of thousands
+  // of native sqlite3_stmt wrappers per day.
+  const stmtCache = new WeakMap()
+  const stmt = sql => {
+    const db = getDb()
+    let map = stmtCache.get(db)
+    if (!map) { map = new Map(); stmtCache.set(db, map) }
+    let s = map.get(sql)
+    if (!s) { s = db.prepare(sql); map.set(sql, s) }
+    return s
+  }
+
+  const rowsAll = () => stmt('SELECT key, value, updatedAt, deleted, deletedAt FROM settings_rows').all()
     .map(r => ({ key: r.key, value: parseValue(r.value), updatedAt: r.updatedAt, deleted: !!r.deleted, deletedAt: r.deletedAt }))
   // W62 F2 (2026-11-17): point query (WHERE key = ?, same shape putRow already uses) instead of
   // a full-table scan + per-row JSON.parse + JS find. Identical result: hit → the same mapped
   // row rowsAll() would have produced, miss → null.
   const rowGet = k => {
-    const r = getDb().prepare('SELECT key, value, updatedAt, deleted, deletedAt FROM settings_rows WHERE key = ?').get(String(k))
+    const r = stmt('SELECT key, value, updatedAt, deleted, deletedAt FROM settings_rows WHERE key = ?').get(String(k))
     return r ? { key: r.key, value: parseValue(r.value), updatedAt: r.updatedAt, deleted: !!r.deleted, deletedAt: r.deletedAt } : null
   }
   // Round-3 perf (2026-09-26): the external-write watcher's per-tick settings watermark only
@@ -85,7 +98,7 @@ module.exports = ({ getDb, log }) => {
   // lifetime. A single aggregate returns the IDENTICAL number (MAX over the column covers
   // tombstones too) with zero per-row JSON.parse.
   const maxUpdated = () => {
-    const r = getDb().prepare('SELECT MAX(updatedAt) AS m FROM settings_rows').get()
+    const r = stmt('SELECT MAX(updatedAt) AS m FROM settings_rows').get()
     return (r && r.m) || 0
   }
 
@@ -98,7 +111,7 @@ module.exports = ({ getDb, log }) => {
   // revert loop: stale peer mirror → fresh-ts delta → newer row wins LWW → local user edit lost.
   const putRow = (key, rawValue, now, gateTs) => {
     const value = JSON.stringify(rawValue === undefined ? null : rawValue)
-    const cur = getDb().prepare('SELECT value, deleted, updatedAt FROM settings_rows WHERE key = ?').get(key)
+    const cur = stmt('SELECT value, deleted, updatedAt FROM settings_rows WHERE key = ?').get(key)
     if (cur && !cur.deleted && cur.value === value) return false
     // Sync-11: canonical compare — the same document written with different key insertion
     // order (or a re-serialized nested object) stringifies differently but IS the same value;

@@ -5,11 +5,9 @@
  *  decode results are cached per key, zero wait on switching/start-stop. Custom audio uses 'local:<key>' (the local:// protocol supports Range). */
 import { noiseUrl } from './mediaRegistry.js'
 
-// U-20 (2026-09-20): LRU-capped — custom audio ('local:<key>') used to grow this Map unboundedly
-// (each decoded buffer is tens of seconds of PCM ≈ several MB), so a user cycling through many custom
-// sounds could climb to hundreds of MB resident. Cap = 12 entries (presets ≤ that count anyway);
-// the Map's insertion order IS the recency order (a cache hit re-inserts the key at the tail).
-const MAX_DECODED = 12
+// Keep at most 4 decoded PCM buffers resident (~30-80 MB ceiling instead of 100-400 MB);
+// LRU insertion order evicts older tracks automatically when switching presets/custom files.
+const MAX_DECODED = 4
 const decoded = new Map() // key → AudioBuffer (after seamless processing)
 let current = null // { key, src, gain }
 let ctx = null

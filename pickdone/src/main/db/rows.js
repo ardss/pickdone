@@ -218,14 +218,18 @@ function todoToRow (t) {
   // taskContent, updateTime, delete, ...}. The cross-platform bridge put path (desktop-repo →
   // upsert) now feeds canonical rows straight through; callers keep their existing shapes.
   if (t && t.taskId == null && t.id != null) {
+    const canonicalDay = Number.isFinite(+t.scheduledDay) && +t.scheduledDay > 0 ? +t.scheduledDay : 0
     t = {
       taskId: t.id,
       taskContent: t.content,
       taskDescribe: t.description,
       complete: t.complete,
       completedAt: t.completedAt,
-      todoTime: t.scheduledAt,
-      dayStart: t.scheduledDay,
+      // Mobile/Web day-level tasks carry scheduledDay (>0) with scheduledAt = 0.
+      // Anchor todoTime to scheduledDay when scheduledAt is unset so todoToRow preserves
+      // scheduledDay instead of dropping day-scheduled tasks into Desktop's undated TodoBox.
+      todoTime: t.scheduledAt || canonicalDay || 0,
+      dayStart: canonicalDay,
       reminderTime: t.remindAt,
       deadlineTs: t.deadlineTs,
       createTime: t.createdAt,

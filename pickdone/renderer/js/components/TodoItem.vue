@@ -112,7 +112,7 @@
         <span class="td-tom__start">
           <i class="ico" style="--ico:url('app://app/assets/img/icon-tomato-timer2.svg');width:13px;height:13px"></i>
         </span>
-        <span v-if="tomatoEstimateN>0" class="td-tom__count"><span class="td-tom-pips" aria-hidden="true"><i v-for="n in Math.min(tomatoEstimateN,6)" :key="n" :class="{done: n<=tomatoActualN}"></i></span><span class="td-tom-n">{{ Math.min(tomatoActualN,tomatoEstimateN) }}/{{ tomatoEstimateN }}</span></span>
+        <span v-if="tomatoEstimateN>0" class="td-tom__count" :class="{overrun: tomatoActualN > tomatoEstimateN}"><span class="td-tom-pips" aria-hidden="true"><i v-for="n in Math.min(tomatoEstimateN,6)" :key="n" :class="{done: n<=tomatoActualN}"></i></span><span class="td-tom-n">{{ tomatoActualN }}/{{ tomatoEstimateN }}</span></span>
       </span>
       <button class="td-quick-del" :title="$t('statsE.TodoItem.moveToRecycleBin')" :aria-label="$t('statsE.TodoItem.moveToRecycleBin')"
               @click.stop.prevent="quickDelete">
@@ -651,6 +651,10 @@ export default {
   align-self: stretch; padding: 0 7px 0 5px;
   font-size: var(--fs-xs); color: var(--text-3); border-left: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
+}
+.td-right .td-tom__count.overrun {
+  color: var(--danger, #e05252);
+  background: color-mix(in srgb, var(--danger, #e05252) 10%, transparent);
 }
 /* 番茄预估胶囊（自重构分支移植的功能点） */
 .td-right .td-tom-est { display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-sm); color: var(--brand); background: var(--brand-light); border-radius: var(--radius-pill); padding: 1px 7px; margin-right: 6px; }

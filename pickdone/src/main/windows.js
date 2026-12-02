@@ -365,6 +365,16 @@ function createWindowManager (ctx) {  const {
       const s = readConfig().hideMainWindowOnStartup
       if (!s || process.argv.includes('--dev')) showMainOrLock()
     })
+    // Reclaim GPU compositor resources while hidden to tray or minimized: keeping
+    // backgroundThrottling=false while hidden prevents Chromium from releasing D3D11
+    // surfaces and causes multi-GB gpu-process growth on long-running Windows sessions.
+    const setThrottle = (on) => {
+      try { if (win && !win.isDestroyed()) win.webContents.setBackgroundThrottling(on) } catch {}
+    }
+    win.on('hide', () => setThrottle(true))
+    win.on('minimize', () => setThrottle(true))
+    win.on('show', () => setThrottle(false))
+    win.on('restore', () => setThrottle(false))
     win.on('close', e => {
       // W73-F2 #1: while the quit-confirm dialog is in flight (quitFromTrayGuard.busy) a second X
       // click resolved to the 'close' intent (quitByUser=true) and DESTROYED the window — a Cancel

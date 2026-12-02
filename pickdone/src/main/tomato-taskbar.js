@@ -23,6 +23,17 @@ let tray = null
 let trayIconPath = '' // original icon restored when idle
 let traySig = '' // tray redraw debounce: setImage only when phase+minutes change
 let badgeSig = '' // badge debounce: setOverlayIcon only when today's count changes
+let trayFailCount = 0
+let badgeFailCount = 0
+const MAX_ICON_FAILS = 3
+
+/** Wrap raw BGRA pixel arrays from pixel-icons.js into Electron NativeImage; pass through mocks/null */
+function toNativeIcon (px, size) {
+  if (px instanceof Uint8Array) {
+    return nativeImage.createFromBuffer(Buffer.from(px.buffer, px.byteOffset, px.byteLength), { width: size, height: size })
+  }
+  return px
+}
 
 /** 16×16 BGRA bitmap composition (premultiplied BGRA, white glyph on transparent base) */
 function icon (kind) {
@@ -66,22 +77,28 @@ function trayAndBadge (p, status, paused, remain, total) {
   // bar above). Writing it before the try latched it even when setImage threw, so one tray
   // rebuild glitch froze the focus ring on a stale frame and one overlay throw lost the
   // day's badge — the debounce must debounce successes, not failures.
-  if (tray && !tray.isDestroyed() && tSig !== traySig) {
+  if (tray && !tray.isDestroyed() && tSig !== traySig && trayFailCount < MAX_ICON_FAILS) {
     try {
       if (idleTerminal && trayIconPath) tray.setImage(trayIconPath)
-      else tray.setImage(drawTrayPixels(1 - remain / total, minutes, status === 'startRestTime' ? BRAND_REST : BRAND_WORK))
+      else tray.setImage(toNativeIcon(drawTrayPixels(1 - remain / total, minutes, status === 'startRestTime' ? BRAND_REST : BRAND_WORK), 32))
       traySig = tSig
-    } catch (e) { /* signature stays untouched → the next push retries the draw */ }
+      trayFailCount = 0
+    } catch (e) {
+      if (++trayFailCount === MAX_ICON_FAILS) log.warn('[tomato-taskbar] tray icon update paused after repeated errors:', e && e.message)
+    }
   }
 
   // 5) Today's pomodoro badge: redraw only when the count changes; no badge at 0
   const count = Math.max(0, Number(p.todayDone) || 0)
   const bSig = String(count)
-  if (bSig !== badgeSig) {
+  if (bSig !== badgeSig && badgeFailCount < MAX_ICON_FAILS) {
     try {
-      mainWin.setOverlayIcon(count > 0 ? drawBadgePixels(count) : null, p.overlayDesc || mt('appName'))
+      mainWin.setOverlayIcon(count > 0 ? toNativeIcon(drawBadgePixels(count), 16) : null, p.overlayDesc || mt('appName'))
       badgeSig = bSig
-    } catch (e) { /* signature stays untouched → the next push retries the draw */ }
+      badgeFailCount = 0
+    } catch (e) {
+      if (++badgeFailCount === MAX_ICON_FAILS) log.warn('[tomato-taskbar] overlay badge update paused after repeated errors:', e && e.message)
+    }
   }
 }
 

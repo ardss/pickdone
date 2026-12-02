@@ -247,7 +247,7 @@
               <div class="form-label">{{ $t('statsE.SettingsModal.pomodoroSection') }}</div>
               <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.completionNotifyLabel') }}</span><div class="form-item__control"><el-switch :model-value="sEnableNoti" @change="setTomatoNoti"/></div></div>
               <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.completionSoundLabel') }}</span>
-                <div class="form-item__control">
+                <div class="form-item__control form-item__control--inline">
                   <el-select size="small" :model-value="st.completeSound || 'confirm1'" @change="v=>set({completeSound:v})" class="ctl-md">
                     <el-option v-for="snd in confirmSoundOptions" :key="snd.id" :label="$t(snd.labelKey)" :value="snd.id"/>
                   </el-select>
@@ -287,28 +287,39 @@
                 </div></div>
               <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.floatingWindowLabel') }}</span><div class="form-item__control"><el-switch :model-value="floatShown === null ? st.enableTomatoFloating !== false : floatShown" @change="setTomatoFloat"/></div></div>
               <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.customSoundLabel') }}</span>
-                <div class="form-item__control">
+                <div class="form-item__control form-item__control--inline">
+                  <span v-if="customAudioLabel" class="tip ctl-audio-name" :title="customAudioLabel">{{customAudioLabel}}</span>
                   <button class="mini" @click="pickCustomAudio">{{isCustomNoise?$t('statsE.SettingsModal.selectedCount'):$t('statsH.SettingsModal.chooseAudio')}}</button>
-                  <span v-if="customAudioLabel" class="tip">{{customAudioLabel}}</span>
+                  <button v-if="isCustomNoise" class="mini" @click="clearCustomAudio">{{ $t('statsE.SettingsModal.resetDefaultBtn') || 'Reset' }}</button>
                 </div></div>
               <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.noiseVolumeLabel') }}</span>
-                <div class="form-item__control">
-                  <el-slider size="small" class="ctl-sm" :min="0" :max="100" :model-value="noiseVolumePct" :aria-label="$t('statsE.SettingsModal.noiseVolumeLabel')"
+                <div class="form-item__control form-item__control--slider">
+                  <el-slider size="small" class="ctl-slider" :min="0" :max="100" :model-value="noiseVolumePct" :aria-label="$t('statsE.SettingsModal.noiseVolumeLabel')"
                              @change="v=>set({whiteNoiseVolume:+v/100})"/>
-                  <span class="tip">{{ noiseVolumePct }}%</span>
+                  <span class="tip ctl-slider__val">{{ noiseVolumePct }}%</span>
                 </div></div>
-              <div class="form-item form-item--bare">
-                <div class="form-item__control"><button class="mini" @click="$store.commit('ui/toggleTomatoPanel', true)">{{ $t('statsE.SettingsModal.openPomodoroPanelBtn') }}</button></div></div>
+              <div class="form-item">
+                <span class="form-item__label">{{ $t('statsE.SettingsModal.openPomodoroPanelBtn') }}</span>
+                <div class="form-item__control"><button class="mini" @click="openPomodoroPanel">{{ $t('statsE.SettingsModal.openPomodoroPanelBtn') }}</button></div></div>
             </div>
           </div>
 
           <!-- AI & CLI integration tab -->
           <settings-ai-tab v-if="tab==='ai' || searching" v-show="searching || tab==='ai'"/>
 
-          <!-- LAN sync tab (P3a 2026-09-16): v-if keeps its DOM out of the default view (visual
-               baseline gate); it also participates in cross-tab search while a query is active -->
-          <settings-sync-tab v-if="tab==='sync' || searching" v-show="searching || tab==='sync'" @open-updates="tab='about'"/>
-          <settings-capture-tab v-show="searching || tab==='capture'"/> <settings-cross-tab v-if="tab==='cross' || searching" v-show="searching || tab==='cross'"/> <!-- Lane A bridge tab: v-if keeps DOM out of the default view -->
+          <!-- Unified Sync & Devices hub: Phone/Web Companion + Desktop-to-Desktop LAN in one clear tab -->
+          <div v-if="tab==='sync' || tab==='cross' || searching" v-show="searching || tab==='sync' || tab==='cross'" class="sync-hub-wrap">
+            <div v-if="!searching" class="sync-hub-bar">
+              <div class="sync-hub-seg" role="tablist" :aria-label="$t('sync.tab')">
+                <button type="button" role="tab" :aria-selected="syncMode==='mobile' ? 'true' : 'false'" :class="{ on: syncMode==='mobile' }" @click="syncMode='mobile'">{{ $t('sync.modeMobileWeb') }}</button>
+                <button type="button" role="tab" :aria-selected="syncMode==='lan' ? 'true' : 'false'" :class="{ on: syncMode==='lan' }" @click="syncMode='lan'">{{ $t('sync.modeDesktopLan') }}</button>
+              </div>
+              <p class="tip sync-hub-hint">{{ $t('sync.hubHint') }}</p>
+            </div>
+            <settings-cross-tab v-if="searching || syncMode==='mobile'" v-show="searching || syncMode==='mobile'"/>
+            <settings-sync-tab v-if="tab==='sync' || searching" v-show="searching || syncMode==='lan'" @open-updates="tab='about'"/>
+          </div>
+          <settings-capture-tab v-show="searching || tab==='capture'"/>
           <!-- Data management tab (child component); the DOM order matches the tab order: tomato → sync → data → about -->
           <settings-data-tab v-show="searching || tab==='data'"/>
           <!-- About / feedback (kept last in the DOM to match the visual tab order: ...tomato → data → about) -->
@@ -382,8 +393,10 @@ export default {
   mixins: [dialogA11y, floatToggle],
   components: { SettingsShortcutsTab, SettingsDataTab, SettingsSyncTab, SettingsCaptureTab, SettingsCrossTab, SettingsAiTab },
   data () {
+    const initialTab = restoreSettingsTab()
     return {
-      tab: restoreSettingsTab(), // tab persistence in settings/settingsMisc.js (structure-size ratchet)
+      tab: initialTab === 'cross' ? 'sync' : initialTab, // unified Sync & Devices hub (legacy 'cross' maps straight in)
+      syncMode: initialTab === 'cross' ? 'mobile' : 'mobile',
       searchQ: '',
       searching: false,
       searchEmpty: false,
@@ -417,7 +430,7 @@ export default {
       const u = this.$store.state.auth.user || {}
       return u.userNameDefault ? this.$t('statsA.core.offlineUser') : (u.userName || '')
     },
-    tabs () { return [['general', this.$t('statsE.SettingsModal.generalTab')], ['appearance', this.$t('statsH.SettingsModal.tabAppearance')], ['calendar', this.$t('statsH.SettingsModal.tabCalendar')], ['shortcuts', this.$t('statsH.SettingsModal.tabShortcuts')], ['tomato', this.$t('statsH.SettingsModal.tabTomato')], ['ai', this.$t('aiSettings.tab')], ['sync', this.$t('sync.tab')], ['cross', this.$t('crossPlatform.tab')], ['capture', this.$t('statsH.SettingsModal.tabCapture')], ['data', this.$t('statsH.SettingsModal.tabData')], ['about', this.$t('statsE.SettingsModal.aboutTab')]] },
+    tabs () { return [['general', this.$t('statsE.SettingsModal.generalTab')], ['appearance', this.$t('statsH.SettingsModal.tabAppearance')], ['calendar', this.$t('statsH.SettingsModal.tabCalendar')], ['shortcuts', this.$t('statsH.SettingsModal.tabShortcuts')], ['tomato', this.$t('statsH.SettingsModal.tabTomato')], ['ai', this.$t('aiSettings.tab')], ['sync', this.$t('sync.tab')], ['capture', this.$t('statsH.SettingsModal.tabCapture')], ['data', this.$t('statsH.SettingsModal.tabData')], ['about', this.$t('statsE.SettingsModal.aboutTab')]] },
     localDescLines: {
       get () { return this.st.todoDescriptionDisplayLineNumber },
       set (v) { this.set({ todoDescriptionDisplayLineNumber: v }) }
@@ -611,6 +624,14 @@ export default {
         console.error('[Settings] custom white-noise pick rejected', e)
         this.$message.error(this.$t('statsH.main.actionFailedMsg') + ((e && e.message) || ''))
       })
+    },
+    clearCustomAudio () {
+      this._customNoiseName = ''
+      this.set({ whiteNoiseAudio: '' })
+    },
+    openPomodoroPanel () {
+      this.$store.commit('ui/toggleSettings', false)
+      this.$store.commit('ui/toggleTomatoPanel', true)
     },
     previewCompleteSound () {
       const st = this.$store.state.settings

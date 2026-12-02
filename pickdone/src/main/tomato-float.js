@@ -8,6 +8,7 @@ const log = require('electron-log')
 require('./log-isolation') // test isolation: redirect electron-log file transport into TODO_DB_DIR/TODO_USER_DATA_DIR
 const { attachLoadGuard } = require('./aux-load-guard')
 const { createFloatReopenGuard, REOPEN_DELAY_MS } = require('./float-reopen-guard')
+const { isInsideHit, clampDrag: clampDragGeom, workAreaUnion } = require('./tomato-float-geometry')
 const db = require('./db')
 // W52 F2a: meta writes for the closed-marker go through the command bus (hooks visible to
 // undo-barrier / ls-mirror / watch resync) instead of raw db.call setMeta/deleteMeta.
@@ -274,7 +275,10 @@ function dock () {
   stopDrag()
   stopHitPoll()
   applyIgnore(true)
-  if (win && !win.isDestroyed()) win.hide()
+  if (win && !win.isDestroyed()) {
+    try { win.webContents.setBackgroundThrottling(true) } catch {}
+    win.hide()
+  }
 }
 
 function undock () {
@@ -282,6 +286,7 @@ function undock () {
   setUserClosed(false) // re-opening via the tray is an explicit user open: the close marker must not survive it
   // Window never created (float disabled at startup) or destroyed: lazy-create via show(), otherwise the tray's "show float window" click would never respond (false affordance)
   if (!win || win.isDestroyed()) { module.exports.show(); return }
+  try { win.webContents.setBackgroundThrottling(false) } catch {}
   win.showInactive()
   // Fault-11 (D12 2026-10-01): the bare setBounds() → defaultBounds() → screen.getPrimaryDisplay()
   // chain threw out of the tray-menu click handler when the display unplug landed mid-undock —
@@ -312,10 +317,7 @@ function create () {
   win = new BrowserWindow({
     ...defaultBounds(),
 
-    // 2026-08-31 root cause confirmed: without backgroundColor, BrowserWindow defaults to white —
-    // the culprit behind pre-first-frame and corner/box white flashes. Transparent window + explicit
-    // fully transparent background (officially recommended) makes the rounded corners stable
-    transparent: true,
+    transparent: true, // explicit transparent bg avoids white corner flashes
     backgroundColor: '#00000000',
     skipTaskbar: true,
     useContentSize: true,
@@ -324,25 +326,11 @@ function create () {
     minimizable: false,
     maximizable: false,
     closable: false,
-    // 2026-09-02 root cause decision: focusable:false (non-activatable). Known regression in Electron
-    // 35/36/37 (electron#46882: a transparent frameless window gets its non-client area repainted by
-    // DWM on blur = a system title bar appears out of nowhere; the official fix #47386 only lands in v39)
-    // — a window that never activates never blurs, eliminating the trigger condition rather than patching it.
-    // Community testing on 35.x confirmed focusable:false yields no title bar. Side benefit: clicking the
-    // float no longer steals focus from the user's working window (a float shouldn't steal focus anyway).
-    // Cost: the float receives no keyboard input (only Escape closes menus; menus already have ✕/re-click
-    // to close, acceptable). Re-evaluate after upgrading to v39.
-    focusable: false,
+    focusable: false, // non-activatable: prevents DWM blur title-bar ghosting (electron#46882) and avoids stealing focus
     resizable: false,
     type: process.platform === 'win32' ? 'toolbar' : undefined,
-    // thickFrame:false removes WS_THICKFRAME: transparent frameless windows on Windows occasionally show DWM ghosting
-    // (a system title bar/minimize rectangle appears behind the window and only disappears after one drag); the root cause is the system border layer not repainting with the transparent pixels
-    thickFrame: false,
-    // roundedCorners:false (2026-09-02 third decision): Win11 native rounded corners = DWM compositing of a
-    // right-angle rectangle plus a corner mask; when a content transition (e.g. the abandon popover tf-pop)
-    // triggers full-window recompositing, the mask briefly fails → right-angle corners flash on the card
-    // (another manifestation of the electron#46882 family, confirmed by user screenshots). Rounded corners
-    // are handled by CSS instead: the card already draws its own --radius-lg corners + border, and with the
+    thickFrame: false, // removes WS_THICKFRAME to avoid transparent frameless DWM ghosting
+    // roundedCorners:false — Win11 native corner mask briefly fails during CSS transitions; CSS draws --radius-lg corners instead
     // native layer off the right-angle rectangle has no carrier. Cost: a very low probability of CSS corner
     // compositing failure falling back to right angles (historically covered by the native layer); less
     // frequent than this ghost, so worth the trade.
@@ -498,13 +486,7 @@ let lastIgnore = null
 /** Test-only getter (F10): pins that 'closed' resets the module-level panel state */
 function isPanelOpen () { return panelOpen }
 
-/** Hit-test pure function (exported for unit tests): whether the cursor is over an interactive area = the bottom card strip, or the whole window when an expanded layer is open */
-function isInsideHit (cursor, bounds, open, cardH) {
-  const inX = cursor.x >= bounds.x && cursor.x <= bounds.x + bounds.width
-  if (!inX) return false
-  if (open) return cursor.y >= bounds.y && cursor.y <= bounds.y + bounds.height
-  return cursor.y >= bounds.y + bounds.height - cardH && cursor.y <= bounds.y + bounds.height
-}
+const clampDrag = (x, y, h, open, area) => clampDragGeom(x, y, h, open, area, W, CARD_H)
 
 function applyIgnore (ignore) {
   if (ignore === lastIgnore) return
@@ -529,7 +511,6 @@ function stopHitPoll () {
 
 function startHitPoll () {
   if (hitTimer) { hitHiddenTicks = 0; return }
-  let ticks = 0
   hitHiddenTicks = 0
   hitTimer = setInterval(() => {
     if (!win || win.isDestroyed() || !win.isVisible()) {
@@ -538,10 +519,8 @@ function startHitPoll () {
     }
     hitHiddenTicks = 0
     try {
-      // Every ~4s flush the bounds in place: even with the trigger chain blocked, DWM ghost repaint
-      // (black frame/right-angle rectangle/title text) can still be brought in by occasional compositor
-      // repaints; periodically force-repaint the transparent layer to wipe the residue
-      if (++ticks % 100 === 0) flushPaint(win)
+      // Do NOT call flushPaint(win)/setBounds periodically here: 4s setBounds on a transparent D3D11
+      // window leaks DirectComposition swapchains (multi-GB gpu-process growth). Explicit transitions cover repaint.
       const cursor = screen.getCursorScreenPoint()
       const b = win.getBounds()
       const inside = isInsideHit(cursor, b, panelOpen, CARD_H)
@@ -549,35 +528,6 @@ function startHitPoll () {
       applyIgnore(!inside)
     } catch (e) { /* transient screen API errors must not break the poll */ }
   }, 40)
-}
-
-/** 拖拽夹紧纯函数(导出供单测):折叠态夹"可见卡片"贴 workArea(顶可达贴顶、底不没入任务栏),
-    展开态(整窗可见)维持夹窗口矩形+50px 保底。折叠/展开下边语义不对称会放卡片整个没入任务栏下方
-    (2026-09-05 回归审查 P1:顶修了底没修) */
-function clampDrag (x, y, h, open, area) {
-  const topPad = open ? 0 : (h - CARD_H)
-  const yMax = open ? area.y + area.height - Math.min(h, 50) : area.y + area.height - h
-  return {
-    x: Math.max(area.x, Math.min(x, area.x + area.width - Math.min(W, 100))),
-    y: Math.max(area.y - topPad, Math.min(y, yMax))
-  }
-}
-
-/** Union rectangle of all displays' work areas (common-practice a()); used to constrain drag positions */
-function workAreaUnion () {
-  try {
-    const displays = screen.getAllDisplays()
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-    for (const d of displays) {
-      const wa = d.workArea
-      x0 = Math.min(x0, wa.x); y0 = Math.min(y0, wa.y)
-      x1 = Math.max(x1, wa.x + wa.width); y1 = Math.max(y1, wa.y + wa.height)
-    }
-    return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
-  } catch (e) {
-    const wa = screen.getPrimaryDisplay().workArea
-    return { x: wa.x, y: wa.y, width: wa.width, height: wa.height }
-  }
 }
 
 /** After show, flush the bounds in place to force DWM to repaint the transparent layer (backstop for Windows transparent frameless ghosting) */
@@ -676,14 +626,20 @@ module.exports = {
     let w = win
     if (!w || w.isDestroyed()) w = create()
     safeReclamp() // recover float stranded outside the connected displays
-    if (!w.webContents.isLoadingMainFrame()) { w.showInactive(); flushPaint(w) }
+    if (!w.webContents.isLoadingMainFrame()) {
+      try { w.webContents.setBackgroundThrottling(false) } catch {}
+      w.showInactive(); flushPaint(w)
+    }
     else {
       // M2 P3 (2026-10-09): bound single handler — remove the previous did-finish-load closure
       // before appending the new one, so N reopens during one load fire the show exactly once.
       try { if (pendingLoadShow) w.webContents.removeListener('did-finish-load', pendingLoadShow) } catch { /* stale handler already gone */ }
       pendingLoadShow = () => {
         pendingLoadShow = null
-        if (w && !w.isDestroyed()) { w.showInactive(); flushPaint(w) }
+        if (w && !w.isDestroyed()) {
+          try { w.webContents.setBackgroundThrottling(false) } catch {}
+          w.showInactive(); flushPaint(w)
+        }
       }
       w.webContents.once('did-finish-load', pendingLoadShow)
     }
@@ -695,7 +651,10 @@ module.exports = {
     stopDrag()
     stopHitPoll()
     applyIgnore(true) // hidden = restore full click-through, avoiding residual clickable state before the next show
-    if (win && !win.isDestroyed()) win.hide()
+    if (win && !win.isDestroyed()) {
+      try { win.webContents.setBackgroundThrottling(true) } catch {}
+      win.hide()
+    }
     return true
   },
   /** Whether the float is currently visible (initializes the TomatoBar hover button's on state; nonexistent/destroyed counts as hidden) */

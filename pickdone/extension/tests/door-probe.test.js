@@ -54,12 +54,19 @@ test('classifyDoorProbe detects port-moved, foreign process, and unreachable sta
   assert.equal(offline.bad, true)
 })
 
-test('probeDoor sends X-PickDone-Key to /tasks and handles locked 423 end-to-end', async () => {
-  let seenUrl = ''
-  let seenInit = null
+test('probeDoor verifies OPTIONS /capture identity before sending X-PickDone-Key and handles locked 423', async () => {
+  const calls = []
   const mockFetch = async (url, init) => {
-    seenUrl = url
-    seenInit = init
+    calls.push({ url, init })
+    if (init && init.method === 'OPTIONS') {
+      return {
+        status: 204,
+        headers: new Map([
+          ['X-PickDone-Door', '1'],
+          ['X-PickDone-Port', '7789']
+        ])
+      }
+    }
     return {
       status: 423,
       headers: new Map([
@@ -70,9 +77,27 @@ test('probeDoor sends X-PickDone-Key to /tasks and handles locked 423 end-to-end
   }
 
   const res = await probeDoor(ENDPOINT, { apiKey: 'my-key', fetchImpl: mockFetch })
-  assert.equal(seenUrl, 'http://127.0.0.1:7789/tasks')
-  assert.equal(seenInit.headers['X-PickDone-Key'], 'my-key')
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0].url, ENDPOINT)
+  assert.equal(calls[0].init.method, 'OPTIONS')
+  assert.equal(calls[0].init.headers, undefined)
+  assert.equal(calls[1].url, 'http://127.0.0.1:7789/tasks')
+  assert.equal(calls[1].init.headers['X-PickDone-Key'], 'my-key')
   assert.equal(res.state, 'locked')
   assert.equal(res.status, 423)
   assert.equal(res.port, 7789)
+})
+
+test('probeDoor refuses to send X-PickDone-Key to a foreign server lacking X-PickDone-Door header', async () => {
+  const calls = []
+  const mockFetch = async (url, init) => {
+    calls.push({ url, init })
+    return { status: 200, headers: new Map() }
+  }
+
+  const res = await probeDoor(ENDPOINT, { apiKey: 'secret-key', fetchImpl: mockFetch })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].init.method, 'OPTIONS')
+  assert.equal(res.state, 'foreign')
+  assert.equal(res.bad, true)
 })

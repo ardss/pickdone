@@ -17,8 +17,7 @@ export const fmtDate = d => EN() ? d.format('MMM D') : d.format(FMT.cnDate)
 export const fmtFull = d => EN() ? d.format('dddd, MMM D, YYYY') : d.format(FMT.cnFull)
 
 // Weekday labels: shared at module level (wd0 = Sunday-first, aligned with dayjs.day())
-export function wdLabel (t, d) { return t('statsJ.CalendarView.wd' + ((d + 6) % 7)) }
-// Weekday labels (statsJ.CalendarView.wd0~wd6, Monday-first; dayjs.day() Sunday=0 -> shifted so Monday=0)
+export function wdLabel (t, d) { return t('statsJ.CalendarView.wd' + (((d % 7) + 7) % 7)) }
 // Called via this in data/computed context — module top level has no this, so this._i18n is passed into the function;
 // actual calls all go through the this.wd(d) method (in CalendarView), keeping Vue template compilation friendly.
 

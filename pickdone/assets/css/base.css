@@ -1143,7 +1143,7 @@ blockquote { border-left: 3px solid var(--brand); padding-left: 12px; color: var
 
 
 /* ============ 小组件窗口 ============ */
-.w-card { width: 100vw; height: 100vh; background: rgba(17,47,51,.9); color: #eef6f6; border-radius: var(--radius-xl); backdrop-filter: blur(10px); overflow: hidden; display: flex; flex-direction: column; border: 1px solid rgba(255,255,255,.08); }
+.w-card { width: 100vw; height: 100vh; background: rgba(17,47,51,.96); color: #eef6f6; border-radius: var(--radius-xl); overflow: hidden; display: flex; flex-direction: column; border: 1px solid rgba(255,255,255,.08); }
 
 
 
@@ -1910,6 +1910,57 @@ img { -webkit-user-drag: none; }
 
 
 .side-nav--collapsed { width: 48px !important; min-width: 48px; }
+
+/* Shared sidebar badge & base modal primitives (relocated from TomatoBar.vue) */
+.sn-badge {
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+  margin-right: var(--space-1);
+  font-style: normal;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  line-height: 1;
+  color: var(--text-2);
+  background: var(--gray-bg);
+  border-radius: var(--radius-md);
+  padding: 3px 7px;
+}
+.modal {
+  flex-shrink: 0;
+  max-height: 100%;
+  max-width: 100%;
+  background-color: var(--panel, #fff);
+  display: flex;
+  flex-direction: column;
+  border: none;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  animation: modal-pop .18s cubic-bezier(.2, .8, .2, 1) both;
+}
+.modal__header {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-1);
+  align-items: center;
+  padding: 15px;
+  color: var(--brand-dark);
+  font-size: var(--fs-base);
+  line-height: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.modal__header--header-no-padding { padding: 0; border-bottom: 0 solid var(--line); }
+.modal__body { flex: 1; padding: 15px; overflow: auto; }
+.modal__body--body-no-padding { padding: 0; }
+.modal__footer {
+  flex-shrink: 0;
+  display: flex;
+  gap: 15px;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 15px;
+  border-top: 1px solid var(--line);
+}
 
 
 

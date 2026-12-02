@@ -417,7 +417,7 @@ export default {
 
 
 
-.habit-interval-n { width: 44px; height: 28px; text-align: center; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.habit-interval-n { width: 44px; height: 28px; text-align: center; border: 1px solid var(--line-strong, var(--line)); border-radius: var(--radius-sm); background: var(--panel); color: var(--text-1); }
 
 
 

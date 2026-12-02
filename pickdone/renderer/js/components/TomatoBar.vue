@@ -165,15 +165,12 @@ export default {
     // every later completion was blocked by `todayDone < 1` — only undo-then-redo ever taught.
     this._prevTodayDone = this.todayDone
     this._iv = setInterval(() => {
-      this.ts = Date.now() // completion check / bookkeeping live in store/tomato's shared tick (dispatched per window by main.js); this only refreshes the display
-      // While idle (non-running) the status does not change; push once after each flip instead of pushing IPC every second
-      // w16 fix (2026-10-28): while RUNNING the signature now carries the exact remaining second —
-      // the old minute-granularity gate (floor(remainSec/60)) only refreshed the Windows taskbar
-      // progress bar once per minute, so the bar sat a frozen stub near the origin for the first
-      // minutes of a focus. main-process tomato-taskbar.update debounces at 0.004 (~6s of a 25:00
-      // focus), so per-second IPC stays cheap and the bar now tracks the real countdown.
       const st = this.$store.state.tomato
       const isRunning = !!st.status && st.status !== 'default'
+      // When the window is hidden to tray and idle, skip reactive DOM mutations and redundant IPC
+      // so Chromium can idle its GPU compositor instead of pumping frames while hidden.
+      if (typeof document !== 'undefined' && document.hidden && !isRunning) return
+      this.ts = Date.now() // completion check / bookkeeping live in store/tomato's shared tick (dispatched per window by main.js); this only refreshes the display
       const sig = (st.status || '') + ':' + (isRunning ? this.remainSecNow() : '')
       if (sig !== this._lastTbSig) { this._lastTbSig = sig; this.pushTaskbar() }
       // Re-align the float window's real visibility every 15s (tray/shortcut closing the float bypasses this component, so the local toggle state drifts)
@@ -589,70 +586,4 @@ html[data-theme="dark"] .tomato-timer__time--rest { color: #ffb066; }
 @media print {
   .tomato-timer { display: none; }
 }
-/* 计数徽标=灰底圆角 pill（2026-08-28 用户定稿，同.todo-fc 旧版样式），右缘留 4px 不贴高亮边；warn（过期待办）升级为红色 pill */
-.sn-badge { font-variant-numeric: tabular-nums;
-  margin-left: auto; margin-right: var(--space-1); font-style: normal; font-size: var(--fs-sm); font-weight: 500;
-  line-height: 1; color: var(--text-2); background: var(--gray-bg);
-  border-radius: var(--radius-md); padding: 3px 7px;
-}
-.modal {
-  flex-shrink: 0;
-  max-height: 100%;
-  max-width: 100%;
-  background-color: var(--panel, #fff);
-  display: flex;
-  flex-direction: column;
-  border: none;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-}
-.modal__header {
-  position: relative;
-  display: flex;
-  flex-shrink: 0;
-  gap: var(--space-1);
-  align-items: center;
-  padding: 15px;
-  color: var(--brand-dark);
-  font-size: var(--fs-base);
-  line-height: 18px;
-  border-bottom: 1px solid #f3f3f3;
-}
-.modal__header--header-no-padding { padding: 0; border-bottom: 0 solid #f3f3f3; }
-.modal__body { flex: 1; padding: 15px; overflow: auto; }
-.modal__body--body-no-padding { padding: 0; }
-.modal__footer {
-  flex-shrink: 0;
-  display: flex;
-  gap: 15px;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 15px;
-  border-top: 1px solid #f3f3f3;
-}
-.modal--settings {
-  width: 680px;
-  height: min(78vh, 620px);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-pop);
-}
-/* —— 弹窗卡片统一进场：fade + 上移 + 轻缩放（180ms 快进慢出）。
-      .modal 均为 v-if 挂载，动画每次打开自动播放；离场不做（v-if 直接卸载） —— */
-.modal { animation: modal-pop .18s cubic-bezier(.2, .8, .2, 1) both; }
-/* ==================== 4.5 Settings center: left category navigation ==================== */
-.modal--settings-center { position: relative; flex-direction: row; width: min(1024px, 94vw); height: min(80vh, 680px); align-items: stretch; }
-.modal--settings-center .modal__header {
-  position: static;
-  flex-direction: column;
-  align-items: stretch;
-  width: 176px;
-  flex-shrink: 0;
-  padding: var(--space-3) var(--space-2);
-  height: auto;
-  border-right: 1px solid var(--line);
-  border-bottom: 0;
-}
-/* Vertically centered with the top search bar (bar top margin 16px, height 34px -> center ~33px) */
-.modal--settings-center .modal__close { position: absolute; top: 14px; right: 14px; margin: 0; z-index: 5; }
-@keyframes scBlink { 50% { opacity: .4 } }
 </style>

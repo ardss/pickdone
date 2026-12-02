@@ -32,6 +32,7 @@ const WHITELIST = [
   '玻璃白', // tomato-float glass sub-cards: intentionally NOT var(--panel) (comment says why, inline)
   'sc-list li::before', // white bullet dots on the brand-color narrative panel (surface is var(--brand))
   '.tf-noise {', // float widget noise panel: same glass-white as the card (by design, widget surface)
+  'cross-qr-box', // QR code quiet zone must stay pure white for camera scannability in dark mode
 ]
 
 const RULES = [

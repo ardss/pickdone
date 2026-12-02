@@ -267,6 +267,9 @@ function createDiscovery() {
   }
 
   function startUdpFallback({ deviceId, name, port }) {
+    // Always clear any prior advertise interval before toggling udpBound=false,
+    // otherwise the previous socket's close handler skips clearInterval and leaks a 2s timer.
+    if (udpTimer) { clearInterval(udpTimer); udpTimer = null }
     candidateIdx = 0
     udpBound = false
     // D20-C4: set by the post-bind 'error' handler; one failed sweep per next sweep.

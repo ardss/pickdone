@@ -42,6 +42,8 @@ export const OP_SCOPES = {
 }
 
 const DEFAULT_RATE = { windowMs: 60 * 1000, max: 120 }
+const MAX_SETTLED_ENTRIES = 128
+const MAX_RATE_WINDOWS = 256
 
 export class AuthGate {
   constructor ({ secret, sessionNonce, now = Date.now, allowedOrigins = ['null'], rate = DEFAULT_RATE, dedupeWindowMs = 10 * 60 * 1000, revocations = null } = {}) {
@@ -54,9 +56,9 @@ export class AuthGate {
     this.rate = rate
     this.dedupeWindowMs = dedupeWindowMs
     this.revocations = revocations
-    /** messageId -> {settledAt, result} for idempotent replay of the SAME message */
+    /** messageId -> {settledAt, result} for idempotent replay of the SAME message (LRU-bounded) */
     this.settled = new Map()
-    /** deviceId -> {windowStart, count} */
+    /** deviceId -> {windowStart, count} (LRU-bounded) */
     this.windows = new Map()
   }
 
@@ -65,7 +67,14 @@ export class AuthGate {
     let w = this.windows.get(deviceId)
     if (!w || now - w.windowStart >= this.rate.windowMs) {
       w = { windowStart: now, count: 0 }
+      this.windows.delete(deviceId)
       this.windows.set(deviceId, w)
+      if (this.windows.size > MAX_RATE_WINDOWS) {
+        for (const [k, v] of this.windows) {
+          if (now - v.windowStart >= this.rate.windowMs || this.windows.size > MAX_RATE_WINDOWS) this.windows.delete(k)
+          if (this.windows.size <= MAX_RATE_WINDOWS) break
+        }
+      }
     }
     w.count += 1
     if (w.count > this.rate.max) {
@@ -132,6 +141,10 @@ export class AuthGate {
     const now = this.now()
     for (const [k, v] of this.settled) {
       if (now - v.settledAt > this.dedupeWindowMs) this.settled.delete(k)
+    }
+    while (this.settled.size > MAX_SETTLED_ENTRIES) {
+      const oldest = this.settled.keys().next().value
+      this.settled.delete(oldest)
     }
   }
 }

@@ -270,6 +270,10 @@ html[data-theme="dark"] .ep-chip:active, html[data-theme="dark"] .ep-date-chip:a
   display: flex; flex-direction: column;
   box-shadow: -6px 0 20px rgba(0,0,0,.08);
 }
+/* Keep the slide-over edit panel above the bottom Pomodoro bar so it never occludes the Pomodoro button */
+.app-shell--tomato .edit-panel {
+  bottom: 68px;
+}
 /* 「添加提醒」行：设计稿 .picker__text{color:#9b9b9b;font-size: var(--fs-md)}
    --active{color:var(--brand-dark)}
 

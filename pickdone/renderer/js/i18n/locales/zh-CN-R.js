@@ -4,6 +4,11 @@ export default {
     thresholdLabel: '单日负载预警阈值',
     thresholdHint: '单日排程预计番茄超过该值时，今日页与项目面板提示过载；0=关闭',
     warnBadge: '过载 {x}/{y}',
-    warnTooltip: '今日排程 {x} 番茄，超过阈值 {y}'
+    warnTooltip: '今日排程 {x} 番茄，超过阈值 {y}',
+    bandLabel: '今日工作量',
+    bandPlanned: '{planned} / {cap} 番茄',
+    bandRemaining: '余 {n}',
+    bandOverload: '超载 +{n}',
+    bandUnestimated: '{n} 项未估时'
   }
 }

@@ -549,7 +549,7 @@ export default {
 .tg-head, .grp-toggle-btn,
 .day-strip, .ds-day, .ds-arrow, .ds-label, .ds-today-ico, .ds-cal-pop,
 .ep-row, .ep-cat-row, .ep-tags-row, .ep-date-chip, .ep-tag-chip, .ep-collapse-btn, .ep-done-row,
-.td-subs, .td-meta, .td-sub, .td-sub-check,
+.td-subs, .td-meta, .td-sub, .td-sub-check { user-select: none; }
 
 /* 滚动到边界不再带动父级/整页（滚动链穿透） */
 .sn-scrollable, .main-scroll, .ep-inner, .ds-cal-pop, .cal-more-pop__body { overscroll-behavior: contain; }
@@ -755,14 +755,14 @@ html[data-theme="dark"] .main-nav-search__input:focus { border-color: var(--bran
   background: var(--danger-strong); box-shadow: 0 0 0 2px var(--panel, #fff); pointer-events: none; }
 /* 放大镜字形画在视框左上角，折叠态无输入框衬托时视觉偏左，向中心补偿 */
 .sn-collapsed-foot { margin-top: auto; display: none; padding: 8px 0 10px; }
-.sn-expand-hint { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 18px; height: 44px;
+.sn-expand-hint { position: absolute; right: 0; top: 22px; width: 18px; height: 34px;
   border: 0; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;
-  color: var(--text-2); background: var(--gray-bg, #f5f5f5); border-radius: var(--radius-pill) 0 0 var(--radius-pill); /* 圆弧朝栏体内(用户定稿：与展开态把手互为翻转) */
+  color: var(--text-2); background: var(--gray-bg, #f5f5f5); border-radius: var(--radius-pill) 0 0 var(--radius-pill);
   opacity: 0; transition: opacity var(--dur-fast), background var(--dur-fast), color var(--dur-fast); z-index: 5; }
 .sn-expand-hint:hover { background: var(--brand-light, #e2f4f1); color: var(--brand); }
-.sn-collapse-hint { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 18px; height: 44px;
+.sn-collapse-hint { position: absolute; right: 0; top: 22px; width: 18px; height: 34px;
   border: 0; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;
-  color: var(--text-2); background: var(--gray-bg, #f5f5f5); border-radius: var(--radius-pill) 0 0 var(--radius-pill); /* 高亮区左右翻转(用户定稿)：与折叠态把手同向 */
+  color: var(--text-2); background: var(--gray-bg, #f5f5f5); border-radius: var(--radius-pill) 0 0 var(--radius-pill);
   opacity: 0; transition: opacity var(--dur-fast), background var(--dur-fast), color var(--dur-fast); z-index: 5; }
 .sn-collapse-hint:hover { background: var(--brand-light, #e2f4f1); color: var(--brand); }
 /* 缺 align-items 时 svg 顶格，高亮格与图标错位 12px */

@@ -60,7 +60,7 @@
   align-items: center;
   justify-content: flex-end;
 }
-.form-item__control input, .form-item__control select {
+.form-item__control input:not(.el-input__inner), .form-item__control select {
   display: block;
   height: 24px;
   padding: 0 10px;
@@ -71,7 +71,7 @@
   background: transparent;
   color: inherit;
 }
-.form-item__control input:focus, .form-item__control select:focus {
+.form-item__control input:not(.el-input__inner):focus, .form-item__control select:focus {
   border-color: var(--brand);
   outline: 0;
   box-shadow: 0 0 0 3px var(--brand-focus-ring, rgba(15, 157, 143, .15));
@@ -146,9 +146,12 @@ html[data-theme="dark"] .el-switch.is-checked .el-switch__core {
   border-color: var(--brand);
 }
 html[data-theme="dark"] .form-item__label { color: var(--text-1); }
-html[data-theme="dark"] .form-item__control input,
+html[data-theme="dark"] .form-item__control input:not(.el-input__inner),
 html[data-theme="dark"] .form-item__control select {
   background: var(--gray-bg); border-color: var(--line-strong); color: var(--text-1);
+}
+html[data-theme="dark"] .el-slider {
+  --el-slider-runway-bg-color: var(--track-bg);
 }
 /* 页签底部分隔线：亮色硬编码 #f3f3f3 在暗色下是刺眼亮白线 */
 html[data-theme="dark"] .modal--settings .setting_tabs .el-tabs__header { border-bottom-color: var(--line); }
@@ -198,6 +201,56 @@ html[data-theme="dark"] .tab-panel .form-label { color: var(--brand-bright, #35c
    挤在控件右侧而不是整行换行。补齐 .tip 在控件容器内的换行规则（与 .form-item__tip 同观感）。 */
 .form-item__control .tip { flex-basis: 100%; margin-top: 4px; margin-left: 0 !important; text-align: right; line-height: 1.45; }
 .form-item--bare .form-item__control .tip { text-align: left; margin-top: 0; }
+/* Inline slider + percentage readout (Pomodoro white-noise volume) */
+.form-item__control--slider { flex-wrap: nowrap; align-items: center; gap: 14px; }
+.form-item__control--slider .ctl-slider {
+  width: 156px; flex-shrink: 0; margin: 0 7px;
+  --el-slider-height: 4px;
+  --el-slider-button-size: 14px;
+  --el-slider-button-wrapper-size: 28px;
+  --el-slider-button-wrapper-offset: -12px;
+}
+.form-item__control--slider .ctl-slider__val { flex-basis: auto; margin-top: 0; min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+/* Inline controls that must stay on one aligned row (shortcuts, sound picker + preview, custom audio) */
+.form-item__control--inline { flex-wrap: nowrap; align-items: center; gap: 8px; }
+.form-item__control--inline .tip { flex-basis: auto; margin-top: 0; white-space: nowrap; }
+.ctl-audio-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Relocated from TomatoBar.vue & layout.vue: settings-modal shell and blink animation */
+.modal--settings {
+  width: 680px;
+  height: min(78vh, 620px);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+}
+.modal--settings-center { position: relative; flex-direction: row; width: min(1024px, 94vw); height: min(80vh, 680px); align-items: stretch; }
+.modal--settings-center .modal__header {
+  position: static;
+  flex-direction: column;
+  align-items: stretch;
+  width: 184px;
+  flex-shrink: 0;
+  padding: var(--space-3) var(--space-2);
+  height: auto;
+  border-right: 1px solid var(--line);
+  border-bottom: 0;
+}
+.modal--settings-center .modal__close { position: absolute; top: 14px; right: 14px; margin: 0; z-index: 5; }
+.modal--settings .el-input-number--small { width: 120px; }
+/* Unified Sync & Devices hub top switcher */
+.sync-hub-bar { padding: 14px 16px 0; display: flex; flex-direction: column; gap: 8px; }
+.sync-hub-seg {
+  display: inline-flex; align-self: flex-start; gap: 4px; padding: 3px;
+  background: var(--gray-bg, #f5f7f7); border: 1px solid var(--line); border-radius: var(--radius-md, 8px);
+}
+.sync-hub-seg button {
+  border: 0; background: transparent; color: var(--text-2); cursor: pointer;
+  padding: 6px 14px; border-radius: var(--radius-sm, 6px); font-size: var(--fs-sm); font-weight: 500;
+  transition: background-color var(--dur-fast), color var(--dur-fast);
+}
+.sync-hub-seg button:hover { color: var(--text-1); }
+.sync-hub-seg button.on { background: var(--brand); color: #fff; font-weight: 600; }
+.sync-hub-hint { margin: 0; line-height: 1.45; }
+@keyframes scBlink { 50% { opacity: .4 } }
 /* —— 控件高度档位统一（全局）：.mini/.mini-lg/.danger-btn 收敛到 24px 档。
       base.css 不便改动，此处后加载覆盖生效；全局生效属预期（统一档位正是目的） —— */
 .mini { padding: var(--space-1) var(--space-3); }
@@ -238,7 +291,7 @@ html[data-theme="dark"] .tab-panel .form-label { color: var(--brand-bright, #35c
 .settings-search__clear:hover { color: var(--text-1); background: var(--hover-bg, rgba(0,0,0,.05)); }
 .settings-search-empty { text-align: center; color: var(--text-3); font-size: var(--fs-md); padding: 40px 0; }
 /* Uniform stepper width and centered digits for all numeric inputs in settings */
-.modal .el-input-number--small { width: 112px; }
+.modal .el-input-number--small { width: 120px; }
 .modal .el-input-number--small .el-input__inner { text-align: center; }
 
 

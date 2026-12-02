@@ -329,7 +329,16 @@ export default {
       if (this.noiseOpen) this.closeNoisePanel()
     }
     window.addEventListener('keydown', this._onKey)
-    this._iv = setInterval(() => this.refresh(), 500)
+    this._onVis = () => {
+      if (!document.hidden) this.refresh()
+    }
+    document.addEventListener('visibilitychange', this._onVis)
+    // Refresh at 1000ms only when visible (or actively counting down) to avoid hammering
+    // transparent-window D3D11 compositor repaints every 500ms while idle/hidden.
+    this._iv = setInterval(() => {
+      if (document.hidden && this.status === 'default') return
+      this.refresh()
+    }, 1000)
     // Route enforcement: the float window may only stay on __tomato-float (abnormal navigation would render the whole app in the tiny window)
     this._routeGuard = () => {
       if (this.$route.name !== '__tomato-float') {
@@ -343,6 +352,7 @@ export default {
     clearInterval(this._iv); if (this._ghostTimer) { clearTimeout(this._ghostTimer); this._ghostTimer = null } // [w33 P3] abandoning watcher's deferred flushGhost
     if (this._onStorage) window.removeEventListener('storage', this._onStorage)
     if (this._onKey) window.removeEventListener('keydown', this._onKey)
+    if (this._onVis) document.removeEventListener('visibilitychange', this._onVis)
     if (this._unAfterEach) this._unAfterEach()
     this.stopDrag()
     document.documentElement.classList.remove('widget-transparent')
@@ -384,9 +394,8 @@ export default {
   flex-direction: column;
   min-height: 0;
   padding: 8px 10px 10px;
-  /* 与卡片同款玻璃白（勿用 var(--panel)：暗色主题下会变成深灰，和玻璃卡不协调） */
-  background: rgba(255,255,255,.88); /* 玻璃白 */
-  backdrop-filter: blur(10px);
+  /* Solid frosted surface instead of backdrop-filter blur: avoids Windows D3D11 GPU readback texture leaks on transparent windows */
+  background: rgba(255,255,255,.96); /* 玻璃白 */
   border-radius: var(--radius-lg);
   box-shadow: 0 1px 3px 0 rgba(0,0,0,.1), 0 1px 2px 0 rgba(0,0,0,.06);
   animation: tt-fade-in .15s ease both;
@@ -584,8 +593,7 @@ html.widget-preview .tomato--expand-noise { width: 240px; height: 320px; }
   flex-direction: column;
   min-height: 0;
   padding: 8px 10px 10px;
-  background: rgba(255,255,255,.88); /* 玻璃白 */
-  backdrop-filter: blur(10px);
+  background: rgba(255,255,255,.96); /* 玻璃白 */
   border-radius: var(--radius-lg);
   box-shadow: 0 1px 3px 0 rgba(0,0,0,.1), 0 1px 2px 0 rgba(0,0,0,.06);
 }

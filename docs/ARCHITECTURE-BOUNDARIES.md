@@ -1,40 +1,47 @@
-# Architecture Boundaries — Core Tier vs Quarantine Tier
+# Architecture Boundaries — Core Tier, Companion Ecosystem & Quarantine Tier
 
-> Status: normative (2026-11-22, AI convergence Lane 2). Root `AGENTS.md` and
+> Status: normative (updated 2026-12-03). Root `AGENTS.md` and
 > `pickdone/AGENTS.md` point here.
 
 ## Core Tier (active development)
 
-The only surface where day-to-day feature work happens:
+Primary desktop & AI automation surface:
 
 | Component | Paths |
 | --- | --- |
 | Desktop app (Electron main + preload) | `pickdone/src/main/`, `pickdone/src/preload/` |
 | Renderer (Vue SFC + Vite) | `pickdone/renderer/`, `pickdone/assets/css/`, `pickdone/renderer-dist/` (build output) |
-| Persistence (SQLite via better-sqlite3-multiple-ciphers) | `pickdone/src/main/` db layers, vendor prebuilds under `pickdone/resources/vendor/` |
-| AI CLI | `pickdone/cli/` |
-| MCP Server | `pickdone/cli/` (native MCP entry) |
-| Shared contracts | `pickdone/shared/` |
+| Persistence (SQLite via better-sqlite3-multiple-ciphers) | `pickdone/src/main/` db layers, vendor prebuilds under `pickdone/vendor/` |
+| AI CLI & Native MCP Server (11 tools + 6-platform Agent Skills) | `pickdone/cli/` |
+| Shared contracts, design tokens & cross-platform SDK | `pickdone/shared/` (`design-tokens.css`, `cross-platform/`, `ui/`) |
 | Gates, tests, release automation | `pickdone/cli/check-*`, `pickdone/tests/`, `pickdone/scripts/`, `pickdone/.githooks/` |
 
 Core changes must pass the repo gates (`npm run check:all` is the merge bar)
 and the anti-pattern iron laws in the AGENTS files.
 
+## Companion Ecosystem Tier (unified v1 clients)
+
+Active multi-client surfaces sharing `pickdone/shared/design-tokens.css` and
+`pickdone/shared/cross-platform/` (`dto.mjs`, `pomodoro-engine.mjs`, `client-sdk.mjs`, `capability-token.mjs`):
+
+| Client | Paths | Verification gate |
+| --- | --- | --- |
+| Android / Mobile (Capacitor + SQLite) | `pickdone/mobile/` | `npm test` + `npm run build` + Playwright E2E + `cap sync android` |
+| Web PWA (Offline IndexedDB + Bridge sync) | `pickdone/web/` | `npm test` + `npm run build` |
+| Browser Extension (Chrome/Edge MV3) | `pickdone/extension/` | `npm test` + `node scripts/pack.mjs` |
+| VS Code Extension | `pickdone/vscode-extension/` | `npm test` + `npm run pack:check` |
+| Optional Self-Host Encrypted Relay | `pickdone/server/` (`sync-relay.mjs`, `Dockerfile`) | `node --test tests/unit/sync-relay*.mjs` |
+
+Boundary rule: Companion clients depend on `pickdone/shared/` and Desktop HTTP doors
+(`http-bridge.mjs` / `capture-endpoint/`); Core must not import client internals.
+
 ## Quarantine Tier (frozen maintenance areas)
 
-These directories are **frozen**: bug-fix-only, no new features, no
-architecture work, no dependency churn. They exist so the monetization
-experiments
-are not deleted but also do not tax daily development (monetization
-side-tracks stay parked without blocking the core product):
+Frozen areas parked pending future product decisions (bug-fix/security-only, no new features):
 
 | Area | Paths | Reason frozen |
 | --- | --- | --- |
 | Billing sandbox | `pickdone/server/billing/` | sandbox billing vertical, paused pending monetization decision |
-| Mobile | `pickdone/mobile/` | Capacitor/Android exploration, not on the release train |
-| Web | `pickdone/web/` | web bridge demo, not on the release train |
-| Browser extension | `pickdone/extension/` | MV3 exploration, dormant |
-| VS Code extension | `pickdone/vscode-extension/` | dormant |
 
 Rules inside the Quarantine Tier:
 

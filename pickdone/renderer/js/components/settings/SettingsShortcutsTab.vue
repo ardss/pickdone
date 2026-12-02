@@ -9,7 +9,7 @@
       <template v-for="sc in shortcutDefs" :key="sc.key">
         <div class="form-item">
           <span class="form-item__label">{{ sc.label }}</span>
-          <div class="form-item__control">
+          <div class="form-item__control form-item__control--inline">
             <button type="button" class="sc-capture" :class="{listening: capturing===sc.key, conflict: hasConflict(sc.key)}"
                     tabindex="0"
                     @click="startCapture(sc.key, $event)" @blur="onCaptureBlur">

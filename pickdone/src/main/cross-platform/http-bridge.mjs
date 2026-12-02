@@ -143,8 +143,11 @@ export class CrossPlatformBridge {
   /** Settings UI: sanitized snapshot - NO secrets, NO user data. */
   status () {
     const running = !!(this.server && this.port != null)
+    let locked = false
+    try { locked = !!(typeof this.isLocked === 'function' && this.isLocked()) } catch { locked = false }
     return {
       running,
+      locked,
       port: running ? this.port : null,
       bindAddress: this.bindAddress,
       lanReachable: this.bindAddress !== '127.0.0.1',

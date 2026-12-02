@@ -55,12 +55,13 @@ Why this model works:
 ## 4. V1.0 Scope (what must be true to ship)
 
 ### Free core (MIT)
-- [x] Desktop app: tasks/quadrants/repeat/plan/tomato (existing feature set)
+- [x] Desktop app: tasks/quadrants/repeat/plan/Project V2/Pomodoro pause & workload capacity tracking
 - [x] CLI with isolation gate + audit trail (`pickdone/cli/pickdone.js`)
-- [x] MCP server, 7 tools, read-only by default (`pickdone/cli/mcp-server.mjs`)
-- [x] SKILL.md + host configs (Claude Desktop / Cursor / Windsurf)
+- [x] Native MCP server, 11 tools (6 read + 5 write), read-only by default + in-app AI write switch (`pickdone/cli/mcp-server.mjs`)
+- [x] 6-platform Agent Skills (`pickdone skill install`: Claude Code, ZCode, Cursor, Codex, OpenCode, Gemini CLI)
+- [x] Unified v1 Companion Ecosystem sharing `--pd-*` tokens & `shared/cross-platform/` SDK (Android/Capacitor, Web PWA, Chrome/Edge MV3 Extension, VS Code Extension, optional self-host encrypted relay)
 - [ ] License-key unlock shim (offline verification only)
-- [ ] Packaged builds: installer + portable (Win first, macOS next)
+- [ ] Packaged builds: installer + portable (Win + Linux active; macOS planned / MIT source build)
 
 ### Pro pack (buy-once)
 - [ ] Premium themes + advanced saved views
@@ -68,14 +69,13 @@ Why this model works:
 - [ ] Priority issue queue
 
 ### AI Deep Review pack (buy-once)
-- [ ] Weekly/monthly review prompt library on top of `pickdone_weekly_review_context`
+- [ ] Weekly/monthly deep review prompt library on top of `pickdone_weekly_review_context`
 - [ ] Review report export (Markdown/PDF)
-- [ ] Goal-vs-actual drift analytics from the tomato ledger + stats
+- [ ] Cross-period AI coaching & multi-week estimation drift diagnostics (core single-day workload & planned-vs-actual tracking stays free in MIT core)
 
 ### Explicitly out of scope for V1.0
 - Hosted cloud, accounts, subscriptions (frozen with `server/billing`)
-- Mobile / web / extension clients (Quarantine Tier)
-- Any feature requiring us to run infrastructure
+- Any feature requiring us to operate proprietary cloud infrastructure
 
 ## 5. Milestones
 

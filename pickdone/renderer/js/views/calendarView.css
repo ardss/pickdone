@@ -35,7 +35,7 @@
 /* 未完成淡化改容器级:settings 开关不再重建 events(防 FC 重排抖动,同 blur) */
 .cal-fc.fc.dim .fc-event:not(.todo-done-strike) { filter: grayscale(1); opacity: .45; }
 /* 模糊日程:容器级滤镜(开关不再触发 FC 重排,见 CalendarView events classNames 注释) */
-.cal-fc.blur .fc-event, .cal-tb.blur .fc-event, .cal-tb.blur .tl-seg { filter: blur(3px); }
+.cal-fc.blur .fc-event, .cal-tb.blur .fc-event, .cal-tb.blur .tl-seg, .cal-tb.blur .cal-tb__chip, .cal-tb.blur .cal-tb__task { filter: blur(3px); }
 /* 事件标题超长时省略号截断，不溢出格子；单格放不下由 dayMaxEvents 折叠进 +N more */
 .cal-fc.fc .fc-event-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-fc.fc .fc-daygrid-event { max-width: 100%; }
@@ -139,12 +139,12 @@ html[data-theme="dark"] .cal-fc.fc .fc-day-today { background: rgba(147, 160, 24
 .day-create-btn:hover, .day-expand-btn:hover { background: var(--gray-bg, #f5f7f7); color: var(--brand-text, #0a6f62); }
 .day-create-btn svg, .day-expand-btn svg { display: block; }
 .cal-title-btn {
-  display: inline-flex; align-items: center; gap: var(--space-1); padding: 4px 10px;
-  border: 0; background: none; cursor: pointer; border-radius: var(--radius-md); transition: all var(--dur-fast);
+  display: inline-flex; align-items: center; gap: var(--space-1); padding: 4px 8px;
+  border: 0; background: none; color: var(--text-1); cursor: pointer; border-radius: var(--radius-md); transition: all var(--dur-fast);
 }
+.cal-title-btn .cal-title { color: var(--text-1); }
 .cal-title-btn:hover, .cal-title-btn[aria-expanded="true"] { background: var(--gray-bg); }
 .cal-title-btn:hover .cal-title, .cal-title-btn[aria-expanded="true"] .cal-title { color: var(--brand); }
-.cal-title-btn { padding: 4px 8px; }
 /* 日历格子展开钮(深色) */
 html[data-theme="dark"] .day-expand-btn { color: var(--text-3, #8a919c); }
 html[data-theme="dark"] .day-expand-btn:hover { background: var(--gray-bg, #22262e); color: var(--brand-text, var(--brand-bright, #35c2ae)); }

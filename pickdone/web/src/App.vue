@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { PdActionButton, PdEmptyState, PdTaskCard, PdProjectCard, PdWorkEpisodeCard } from '../../shared/ui/index.js'
 import {
   createPomodoroState,
@@ -12,7 +12,24 @@ import {
   computeWorkloadSummary,
   DEFAULT_DAILY_CAPACITY
 } from '../../shared/cross-platform/pomodoro-engine.mjs'
-import t from './i18n/zh-CN.js'
+import zhCN from './i18n/zh-CN.js'
+import enUS from './i18n/en-US.js'
+
+const LOCALES = { 'zh-CN': zhCN, 'en-US': enUS }
+function initialLocale() {
+  const saved = localStorage.getItem('pickdone-web-locale')
+  if (saved === 'zh-CN' || saved === 'en-US') return saved
+  return typeof navigator !== 'undefined' && /^zh/i.test(navigator.language || '') ? 'zh-CN' : 'en-US'
+}
+const locale = ref(initialLocale())
+const t = reactive({ ...LOCALES[locale.value] })
+function toggleLocale() {
+  locale.value = locale.value === 'zh-CN' ? 'en-US' : 'zh-CN'
+  Object.assign(t, LOCALES[locale.value])
+  localStorage.setItem('pickdone-web-locale', locale.value)
+  document.documentElement.lang = locale.value
+}
+document.documentElement.lang = locale.value
 import {
   readAll,
   putRow,
@@ -141,7 +158,7 @@ function projectV2StatusLabel(status) {
   return t.projectV2StatusActive
 }
 
-const dayLabel = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())
+const dayLabel = computed(() => new Intl.DateTimeFormat(locale.value, { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date()))
 function localDateTime(ms) {
   const date = new Date(ms - new Date(ms).getTimezoneOffset() * 60000)
   return date.toISOString().slice(0, 16)
@@ -154,7 +171,7 @@ function taskProjectName(task) {
   return activeProjects.value.find(project => project.id === Number(task.categoryId))?.name || t.noProject
 }
 function taskName(id) { return activeTasks.value.find(task => task.id === id)?.content || id }
-function formatTime(ms) { return new Intl.DateTimeFormat('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(ms) }
+function formatTime(ms) { return new Intl.DateTimeFormat(locale.value, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(ms) }
 function minutes(row) { return Math.max(0, Math.round((row.endedAt - row.startedAt) / 60000)) }
 async function refresh() { rows.value = await readAll() }
 
@@ -634,9 +651,9 @@ async function resolveConflict(conflict, choice) {
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-mark">✓</div>
-        <div><strong>{{ t.brand }}</strong><small>WEB EDITION</small></div>
+        <div><strong>{{ t.brand }}</strong><small>{{ t.webEdition }}</small></div>
       </div>
-      <p class="side-caption">WORKSPACE</p>
+      <p class="side-caption">{{ t.workspaceLabel }}</p>
       <nav aria-label="Primary Navigation">
         <button :class="{ selected: tab === 'today' }" @click="goTab('today')"><span class="nav-icon">◫</span>{{ t.today }}<span class="nav-count">{{ todayTasks.length }}</span></button>
         <button :class="{ selected: tab === 'projects' }" @click="goTab('projects')"><span class="nav-icon">▦</span>{{ t.projects }}<span class="nav-count">{{ activeProjects.length + projectsV2.length }}</span></button>
@@ -653,7 +670,8 @@ async function resolveConflict(conflict, choice) {
       <header class="topbar">
         <div class="topbar-breadcrumb">PICKDONE <span>/</span> {{ tab === 'today' ? t.today : tab === 'projects' ? t.projects : tab === 'history' ? t.history : tab === 'sync' ? t.sync : t.backup }}</div>
         <div class="topbar-actions">
-          <button class="theme-toggle" type="button" @click="toggleTheme">{{ theme === 'dark' ? t.lightTheme : t.darkTheme }}</button>
+          <button class="theme-toggle lang-toggle" type="button" @click="toggleLocale">{{ t.langSwitchLabel }}</button>
+          <button class="theme-toggle" type="button" @click="toggleTheme">{{ theme === 'dark' ? t.switchToLight : t.switchToDark }}</button>
           <div class="storage-pill" :class="{ offline: !online }">
             <span class="status-dot"></span>{{ online ? t.local : t.offlineState }}
             <span v-if="pending" class="pending-badge">{{ pending }}</span>
@@ -666,7 +684,7 @@ async function resolveConflict(conflict, choice) {
       <main>
         <div v-if="error" class="message error" role="alert">{{ error }}</div>
         <div v-if="notice" class="message success" role="status">{{ notice }}</div>
-        <div v-if="!ready" class="loading">Loading…</div>
+        <div v-if="!ready" class="loading">{{ t.loadingText }}</div>
 
         <template v-else-if="tab === 'today'">
           <section class="hero">
@@ -707,7 +725,7 @@ async function resolveConflict(conflict, choice) {
 
           <div class="section-head">
             <div>
-              <span class="eyebrow">TODAY'S FOCUS</span>
+              <span class="eyebrow">{{ t.todaysFocusLabel }}</span>
               <h2>{{ t.today }} <span class="muted-count">{{ todayTasks.length }}</span></h2>
             </div>
             <span class="section-meta">{{ doneCount }} / {{ todayTasks.length }} {{ t.done }}</span>

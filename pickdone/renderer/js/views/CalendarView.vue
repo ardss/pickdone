@@ -207,7 +207,7 @@ export default {
   },
   methods: {
     taskContextMenu (t, e) { taskContextMenu(this, t, e) },
-    wd (d) { return this.$t('statsJ.CalendarView.wd' + ((d + 6) % 7)) },
+    wd (d) { return this.$t('statsJ.CalendarView.wd' + (((d % 7) + 7) % 7)) },
     /** 直接在该日创建「未命名」事件并打开编辑(格子角标 + / 键盘 Enter 共用) */
     /* [maint/d23 FIX-3b] shared double-submit guard across all three inline-create paths
        (createAt / tbCreate / the container keydown proxy, which now delegates to createAt):

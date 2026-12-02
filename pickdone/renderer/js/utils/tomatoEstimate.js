@@ -228,7 +228,12 @@ export function ensureEstimate (taskId) {
   return p
 }
 
-export function getEstimate (taskId) { return state[taskId] || 0 }
+export function getEstimate (taskId) {
+  if (taskId && !fetched.has(taskId) && typeof window !== 'undefined' && window.todoAPI && window.todoAPI.dbCall) {
+    ensureEstimate(taskId)
+  }
+  return state[taskId] || 0
+}
 
 /** [D18-DOM3] Pure workload tiering for the list views' colored bar (TodoBoxView / FilterView).
  *  0 = unset (no bar rendered — a full level-1 bar used to make "no estimate" look like 1-2

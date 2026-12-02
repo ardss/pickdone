@@ -2,7 +2,7 @@
 
   <main style="display:contents">
     <h1 class="sr-only">{{ $t('app.name') }}</h1>
-  <div class="app-shell">
+  <div class="app-shell" :class="{'app-shell--tomato': tomatoVisible}">
     <div class="sr-only" aria-live="polite" role="status">{{ announce }}</div>
     <win-controls/>
     <side-nav/>
@@ -206,8 +206,4 @@ export default {
    only worked because DayDeck happened to be loaded in the same cascade.
    position:relative：窄窗下绝对定位的 .edit-panel / .ep-rail 以此锚定（位于 25px 标题栏之下） */
 .app-shell { position: relative; display: flex; height: calc(100vh - 25px); margin-top: 25px; background: var(--bg, #fff); overflow-x: auto; overflow-y: hidden; }
-/* [W69-F1] moved here verbatim from DayDeck.vue's unscoped <style> block. NOTE: its natural home
-   is SettingsModal.vue's own <style> block, but that file is outside the W69-F1 agent's exclusive
-   domain — relocate there when its owner next touches the file. (压过 base.css 的 .modal 100px 孤值) */
-.modal--settings .el-input-number--small { width: 110px; }
 </style>

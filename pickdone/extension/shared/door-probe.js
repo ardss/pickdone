@@ -29,7 +29,7 @@ function normalizeHeaders (raw = {}) {
  *   exactly one of error/status: a fetch rejection (door absent) or a completed HTTP answer.
  * @returns {{state: 'ok'|'locked'|'disabled'|'auth-error'|'unreachable'|'foreign'|'port-moved', port: number, status: number|null, message: string, bad: boolean}}
  */
-export function classifyDoorProbe ({ endpoint, error, status, headers = {}, hasKey = false } = {}) {
+export function classifyDoorProbe ({ endpoint, error, status, headers = {}, hasKey } = {}) {
   const endpointPort = portOf(endpoint)
   if (error) {
     return {
@@ -37,7 +37,7 @@ export function classifyDoorProbe ({ endpoint, error, status, headers = {}, hasK
       port: endpointPort,
       status: null,
       bad: true,
-      message: 'PickDone desktop is offline or unreachable at ' + endpoint +
+      message: 'PickDone desktop is not reachable at ' + endpoint +
         '. Start PickDone to sync automatically — new captures will stay safely queued locally.'
     }
   }
@@ -85,7 +85,7 @@ export function classifyDoorProbe ({ endpoint, error, status, headers = {}, hasK
       message: 'PickDone desktop is locked (port ' + port + '). Unlock PickDone to receive captures.'
     }
   }
-  if (status === 401) {
+  if (status === 401 && typeof hasKey === 'boolean') {
     return {
       state: 'auth-error',
       port,
@@ -125,8 +125,18 @@ export async function probeDoor (endpoint, fetchOrOpts = undefined, maybeOpts = 
     if (typeof opts.fetchImpl === 'function') fetchImpl = opts.fetchImpl
   }
   const apiKey = typeof opts.apiKey === 'string' ? opts.apiKey.trim() : ''
-  const probeUrl = String(endpoint || '').replace(/\/capture$/, '/tasks')
+  const captureUrl = String(endpoint || '')
+  const probeUrl = captureUrl.replace(/\/capture$/, '/tasks')
   try {
+    // Security: verify X-PickDone-Door: 1 via unauthenticated OPTIONS /capture BEFORE sending
+    // X-PickDone-Key so a foreign process sitting on port 7789 never receives the user's key.
+    if (apiKey) {
+      const pre = await fetchImpl(captureUrl, { method: 'OPTIONS' })
+      const preHeaders = normalizeHeaders(pre.headers)
+      if (preHeaders['x-pickdone-door'] !== '1') {
+        return classifyDoorProbe({ endpoint, status: pre.status, headers: preHeaders, hasKey: true })
+      }
+    }
     const res = apiKey
       ? await fetchImpl(probeUrl, { method: 'GET', headers: { [KEY_HEADER]: apiKey } })
       : await fetchImpl(probeUrl)

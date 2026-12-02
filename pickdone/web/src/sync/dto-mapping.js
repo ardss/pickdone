@@ -39,9 +39,12 @@ function carryUnknown(source, out, known) {
 }
 
 const TASK_DTO_FIELDS = [
-  'description', 'categoryId', 'complete', 'scheduledAt', 'scheduledDay',
-  'remindAt', 'deadlineTs', 'createdAt', 'updatedAt', 'deleted', 'deletedAt',
-  'syncAuthor', 'version', 'priority', 'sort', 'focusMinutes', 'estimate', 'projectId'
+  'description', 'categoryId', 'complete', 'completedAt', 'scheduledAt', 'scheduledDay',
+  'remindAt', 'reminders', 'deadlineTs', 'createdAt', 'updatedAt', 'syncTime',
+  'deleted', 'deletedAt', 'syncAuthor', 'version', 'priority', 'sort',
+  'focusMinutes', 'estimate', 'difficulty', 'important', 'urgent', 'recurGroupId',
+  'subtasks', 'predecessors', 'imageUrls', 'fileAttach', 'status', 'tz',
+  'handoffTo', 'handoffFrom', 'handoffNote', 'handoffAckedAt', 'projectId'
 ]
 const CATEGORY_DTO_FIELDS = ['id', 'name', 'color', 'isFolder', 'parentId', 'deleted', 'deletedAt', 'updatedAt']
 const EPISODE_DTO_FIELDS = ['taskId', 'startedAt', 'endedAt', 'deleted', 'deletedAt', 'updatedAt']

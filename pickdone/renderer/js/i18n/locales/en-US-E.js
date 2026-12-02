@@ -184,7 +184,7 @@ export default {
       "finalConfirmMsg": "This action cannot be undone. Continue?",
       "finalConfirmBtn": "Confirm",
       "breakLengthLabel": "Break length (min)",
-      "customSoundLabel": "Custom notification sound",
+      "customSoundLabel": "Custom white-noise audio",
       "noiseVolumeLabel": "White noise volume",
       "openPomodoroPanelBtn": "Open pomodoro panel",
       "autoBackupSection": "Auto backup",

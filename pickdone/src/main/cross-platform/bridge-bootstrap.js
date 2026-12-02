@@ -16,6 +16,7 @@
  * transport, no direct SQL surface, no commands on the wire.
  */
 
+const os = require('os')
 const { createDesktopRepo } = require('./desktop-repo')
 const {
   resolveSafeStorage,
@@ -30,6 +31,65 @@ const SECRET_KEY = `${META_PREFIX}pairingSecret`
 const NONCE_KEY = `${META_PREFIX}sessionNonce`
 const REVOCATIONS_KEY = `${META_PREFIX}revocations`
 const DEVICES_KEY = `${META_PREFIX}devices`
+const ALLOWED_ORIGINS_KEY = `${META_PREFIX}allowedOrigins`
+
+const DEFAULT_ALLOWED_ORIGINS = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
+  'https://pickdone.app',
+  'https://app.pickdone.app'
+]
+
+function detectLanAddresses () {
+  const out = []
+  try {
+    const nets = os.networkInterfaces() || {}
+    for (const addrs of Object.values(nets)) {
+      if (!Array.isArray(addrs)) continue
+      for (const info of addrs) {
+        if (!info || info.internal) continue
+        if (info.family === 'IPv4' || info.family === 4) {
+          if (info.address && !out.includes(info.address)) out.push(info.address)
+        }
+      }
+    }
+  } catch { /* non-fatal */ }
+  return out
+}
+
+function parseRevocations (raw) {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw)
+    if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean)
+  } catch {
+    // Legacy comma-separated string saved prior to JSON codec fix
+    return String(raw).split(',').map(s => s.trim()).filter(Boolean)
+  }
+  return []
+}
+
+function resolveAllowedOrigins (dbCall, explicitOrigins) {
+  if (explicitOrigins !== undefined) return explicitOrigins
+  const merged = new Set(DEFAULT_ALLOWED_ORIGINS)
+  try {
+    const raw = dbCall('getMeta', ALLOWED_ORIGINS_KEY)
+    if (raw) {
+      const list = raw.trim().startsWith('[')
+        ? JSON.parse(raw)
+        : String(raw).split(/[\s,]+/)
+      if (Array.isArray(list)) {
+        for (const origin of list) {
+          const s = String(origin || '').trim().replace(/\/+$/, '')
+          if (/^https?:\/\/[^/\s]+$/i.test(s)) merged.add(s)
+        }
+      }
+    }
+  } catch { /* keep defaults */ }
+  return [...merged]
+}
 
 let singleton = null
 const runtimeHooks = { isLocked: null, onMutate: null }
@@ -124,10 +184,10 @@ async function startCrossPlatformBridge (getDbCall, opts = {}) {
     stores: {
       pairingSecret: secretMetaStore(dbCall, SECRET_KEY, safeStorage),
       sessionNonce: secretMetaStore(dbCall, NONCE_KEY, safeStorage),
-      revocations: metaStore(dbCall, REVOCATIONS_KEY),
+      revocations: metaStore(dbCall, REVOCATIONS_KEY, parseRevocations, v => JSON.stringify(Array.isArray(v) ? v : [])),
       devices: metaStore(dbCall, DEVICES_KEY, v => JSON.parse(v || '[]'), v => JSON.stringify(v))
     },
-    allowedOrigins: opts.allowedOrigins || [],
+    allowedOrigins: resolveAllowedOrigins(dbCall, opts.allowedOrigins),
     bindAddress: isLanEnabled(dbCall) ? '0.0.0.0' : '127.0.0.1',
     isLocked: opts.isLocked || runtimeHooks.isLocked || (() => false),
     onMutate: opts.onMutate || runtimeHooks.onMutate || null,
@@ -167,14 +227,26 @@ function setLanEnabled (dbCall, enabled) {
   writeMeta(dbCall, LAN_ENABLED_KEY, enabled ? '1' : '0')
 }
 
-/** Settings surface: full sanitized snapshot (running, port, bind, devices, lastError). */
+/** Settings surface: full sanitized snapshot (running, port, bind, lanAddresses, locked, devices, lastError). */
 function getStatus (dbCall) {
+  const lanAddresses = detectLanAddresses()
   if (!singleton || singleton.port == null) {
-    return { running: false, enabled: isBridgeEnabled(dbCall), lanEnabled: isLanEnabled(dbCall), devices: (metaStore(dbCall, DEVICES_KEY, v => JSON.parse(v || '[]')).load() || []), lastError: null }
+    let locked = false
+    try { locked = !!(typeof runtimeHooks.isLocked === 'function' && runtimeHooks.isLocked()) } catch { locked = false }
+    return {
+      running: false,
+      locked,
+      enabled: isBridgeEnabled(dbCall),
+      lanEnabled: isLanEnabled(dbCall),
+      lanAddresses,
+      devices: (metaStore(dbCall, DEVICES_KEY, v => JSON.parse(v || '[]')).load() || []),
+      lastError: null
+    }
   }
   const st = singleton.status()
   st.enabled = isBridgeEnabled(dbCall)
   st.lanEnabled = isLanEnabled(dbCall)
+  st.lanAddresses = lanAddresses
   return st
 }
 
