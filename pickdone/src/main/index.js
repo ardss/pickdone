@@ -488,9 +488,7 @@ if (!app.requestSingleInstanceLock(...__multiLockArgs)) {
     // let go (wrong-window binds / silent OWN_WINDOW-DESKTOP misses). prewarm never rejects and
     // is deliberately NOT called per-IPC.
     try { require('./win-bind').prewarm() } catch { /* best-effort boot prewarm */ }
-    try {
-      require('./capture-port-sentinel').wireCaptureDoor(require('./capture-endpoint').start(), log)
-    } catch (e) { log.warn('[Init] capture endpoint failed to start:', e && e.message) }
+    require('./cross-platform/bridge-bootstrap').bootExternalDoors({ isLocked, broadcastTodosChanged, scheduler, dbApi, extWatch, dbm, log })
     // Perf (2026-10-02): reloadAll + Meta GC moved AFTER registerIpc/extWatch — they used to run
     // before the IPC/bus wiring, blocking the window-ready path on synchronous GC work. No
     // behavior change: registerIpc is synchronous wiring, reloadAll's fingerprint gate
@@ -755,6 +753,8 @@ app.on('will-quit', (event) => {
     // Round-3 stability (2026-09-26): AWAIT the stop — the settle-point persists (security ring +
     // peer watermarks) run via db.call and must beat dbm.close(); fire-and-forget lost the
     // in-flight round's watermark confirmations.
+    try { await require('./capture-endpoint').stop() } catch { /* capture door never initialized */ }
+    try { await require('./cross-platform/bridge-bootstrap').stopCrossPlatformBridge() } catch { /* bridge never initialized */ }
     try { await require('./lan-sync-bootstrap').stopSyncForQuit() } catch { /* sync never initialized */ }  try { await require('./relay-sync-bootstrap').stopForQuit() } catch { /* relay never initialized */ } // relay: halt poller + let an in-flight round's persist beat dbm.close()
     // TQ-1 (2026-10-03): the quit is now committed (confirm resolved / will-quit teardown) — clear
     // the durable running-session row before the DB closes, so the next boot does not reconcile a

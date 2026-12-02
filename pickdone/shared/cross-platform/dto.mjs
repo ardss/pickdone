@@ -35,11 +35,44 @@ export const TASK_DTO_FIELDS = [
   // byte-compatible; names are the db column names 1:1 (no second alias table).
   'syncTime', 'status', 'tz', 'priority', 'sort', 'focusMinutes', 'difficulty',
   'important', 'urgent', 'recurGroupId', 'subtasks', 'predecessors',
-  'imageUrls', 'reminders'
+  'imageUrls', 'reminders',
+  // Workload & V2 project fields (optional — omitted when absent for wire compatibility)
+  'estimate', 'projectId'
   // NOTE: 'fileAttach' is deliberately NOT here — it holds device-local filesystem paths
   // and must never cross the wire (pinned by dto-mapping's "no device-private filesystem
   // path" contract). Raw-row callers (LAN sync upsert) still carry it outside the DTO.
 ]
+
+/**
+ * Canonical scheduledDay unit conversion shared by Android, Web, and Desktop clients.
+ * Desktop SQLite stores `dayStart` as local-midnight epoch ms; mobile/web UIs often
+ * represent calendar dates as YYYYMMDD integers (e.g. 20261203). Keeping the exact
+ * round-trip in one shared helper eliminates the mobile/web unit-mismatch class of bugs.
+ */
+export function scheduledDayToEpochMs (val) {
+  if (val == null || val === 0 || val === '') return 0
+  const n = Number(val)
+  if (!Number.isFinite(n) || n <= 0) return 0
+  // Already epoch ms (>= 1e11)
+  if (n >= 100000000000) return Math.trunc(n)
+  // YYYYMMDD integer (19700101..99991231)
+  const y = Math.floor(n / 10000)
+  const m = Math.floor((n % 10000) / 100)
+  const d = n % 100
+  if (y < 1970 || m < 1 || m > 12 || d < 1 || d > 31) return 0
+  return new Date(y, m - 1, d, 0, 0, 0, 0).getTime()
+}
+
+export function epochMsToScheduledDay (val) {
+  if (val == null || val === 0 || val === '') return 0
+  const n = Number(val)
+  if (!Number.isFinite(n) || n <= 0) return 0
+  // Already YYYYMMDD integer
+  if (n >= 19700101 && n <= 99991231) return Math.trunc(n)
+  const dt = new Date(n)
+  if (Number.isNaN(dt.getTime())) return 0
+  return dt.getFullYear() * 10000 + (dt.getMonth() + 1) * 100 + dt.getDate()
+}
 
 export const CATEGORY_DTO_FIELDS = [
   'id', 'name', 'color', 'isFolder', 'parentId', 'deleted', 'deletedAt', 'updatedAt'

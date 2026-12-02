@@ -19,23 +19,23 @@ test('stale-pin tie keeps the incumbent host AND its port — no fabricated (old
   const d = createDiscovery()
   try {
     // Incumbent: a private-LAN IPv4 announcing port A.
-    const first = d._upsertPeer({ deviceId: 'dev-tie', port: 11111, host: '192.168.31.50' })
+    const first = d._upsertPeer({ deviceId: 'dev-tie', port: 11111, host: '192.168.100.50' })
     assert.ok(first, 'first announcement is accepted')
-    assert.equal(first.host, '192.168.31.50')
+    assert.equal(first.host, '192.168.100.50')
     assert.equal(first.port, 11111)
     // Challenger: same device, an equal-scoring private-LAN IPv4 with a DIFFERENT port.
     // Equal score ⇒ tie ⇒ incumbent wins; the challenger is only tracked as pending.
-    const second = d._upsertPeer({ deviceId: 'dev-tie', port: 22222, host: '192.168.31.51' })
+    const second = d._upsertPeer({ deviceId: 'dev-tie', port: 22222, host: '192.168.100.51' })
     assert.ok(second, 'tie announcement is still accepted (tracked as challenger)')
-    assert.equal(second.host, '192.168.31.50', 'incumbent host must survive the tie')
+    assert.equal(second.host, '192.168.100.50', 'incumbent host must survive the tie')
     assert.equal(second.port, 11111, 'incumbent port must be pinned with the host (fix: challenger port leaked)')
-    assert.ok(second._challenger && second._challenger.host === '192.168.31.51',
+    assert.ok(second._challenger && second._challenger.host === '192.168.100.51',
       'the different host is still tracked as a pending challenger (stale-pin escape intact)')
     // A later adoption of the challenger (escape path) must still switch host AND port together.
     // Force the escape by faking challenger persistence past STALE_PIN_ESCAPE_MS.
     second._challenger.since = Date.now() - 24 * 60 * 60 * 1000
-    const third = d._upsertPeer({ deviceId: 'dev-tie', port: 22222, host: '192.168.31.51' })
-    assert.equal(third.host, '192.168.31.51', 'persistent challenger is adopted (stale-pin escape)')
+    const third = d._upsertPeer({ deviceId: 'dev-tie', port: 22222, host: '192.168.100.51' })
+    assert.equal(third.host, '192.168.100.51', 'persistent challenger is adopted (stale-pin escape)')
     assert.equal(third.port, 22222, 'adoption carries the challenger port atomically')
     assert.equal(third._challenger, null)
   } finally {
@@ -46,10 +46,10 @@ test('stale-pin tie keeps the incumbent host AND its port — no fabricated (old
 test('incumbent re-announcement with a new port updates the port (same host, port may change)', () => {
   const d = createDiscovery()
   try {
-    d._upsertPeer({ deviceId: 'dev-port', port: 11111, host: '192.168.31.50' })
+    d._upsertPeer({ deviceId: 'dev-port', port: 11111, host: '192.168.100.50' })
     // Same host re-announced with a different port: no tie on host, port update is legitimate.
-    const p = d._upsertPeer({ deviceId: 'dev-port', port: 33333, host: '192.168.31.50' })
-    assert.equal(p.host, '192.168.31.50')
+    const p = d._upsertPeer({ deviceId: 'dev-port', port: 33333, host: '192.168.100.50' })
+    assert.equal(p.host, '192.168.100.50')
     assert.equal(p.port, 33333, 'a genuine re-announce on the same host may move the port')
   } finally {
     d.stop()
@@ -64,14 +64,14 @@ test('LRU eviction runs once — the full table admits a new peer by expelling t
     for (let i = 0; i < 64; i++) {
       const id = 'fill-' + i
       ids.push(id)
-      d._upsertPeer({ deviceId: id, port: 40000 + i, host: '192.168.31.50' })
+      d._upsertPeer({ deviceId: id, port: 40000 + i, host: '192.168.100.50' })
       ids[i] = id
     }
     const cap = d.getPeers().length
     assert.ok(cap >= 60, 'table holds a large population for the eviction scenario')
     // One more peer: the oldest must be expelled exactly once and the newcomer admitted.
     const survivorsBefore = new Set(d.getPeers().map(p => p.deviceId))
-    d._upsertPeer({ deviceId: 'newcomer', port: 50000, host: '192.168.31.50' })
+    d._upsertPeer({ deviceId: 'newcomer', port: 50000, host: '192.168.100.50' })
     const after = d.getPeers()
     assert.ok(after.some(p => p.deviceId === 'newcomer'), 'newcomer is admitted past the cap')
     assert.ok(after.length <= cap, 'table size stays at the cap (no duplicate eviction growth)')

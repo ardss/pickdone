@@ -125,7 +125,8 @@ function applyPulledEnvelopesCore (received, store, deviceId) {
   // to pick its parent — with the remote head already persisted, a re-stamp revision
   // parents onto it (child > parent structural, spec §6 rule 2) instead of forking a
   // concurrent line from a stale local head.
-  const revisions = require('../db').__revisionsForTests
+  const dbMod = require('../db')
+  const revisions = dbMod.revisions || dbMod.__revisionsForTests
   const isCurrent = env => !!(store && store.currentByEntity &&
     store.currentByEntity.get(String(env.entityId)) === env.revisionId)
   const dag = revisions.ingestRemote(items.map(r => ({ envelope: r.envelope, isCurrent: isCurrent(r.envelope) })))
@@ -226,7 +227,8 @@ function applyPulledEnvelopesCore (received, store, deviceId) {
 // back both; otherwise the replay's knownIds optimization hides unfinished rows.
 // The existing ingestRemote and bulk-write transactions become SQLite savepoints.
 function applyPulledEnvelopes (received, store, deviceId) {
-  const revisions = require('../db').__revisionsForTests
+  const dbMod = require('../db')
+  const revisions = dbMod.revisions || dbMod.__revisionsForTests
   return revisions.withTransaction(() => applyPulledEnvelopesCore(received, store, deviceId))
 }
 

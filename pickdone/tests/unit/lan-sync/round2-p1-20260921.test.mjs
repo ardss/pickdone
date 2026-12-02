@@ -57,7 +57,7 @@ test('F1: status peers carry deviceName (the raw UUID display bug)', () => {
 test('F1: peer alias round-trips via syncSetPeerAlias and is attached to status peers', () => {
   const rows = []
   const state = {
-    node: { getStatus: () => ({ listening: true, port: 58471, peers: [{ deviceId: 'desk-9', name: 'DESKTOP-9', host: '192.168.31.5', port: 58471 }], recent: [], security: [] }) },
+    node: { getStatus: () => ({ listening: true, port: 58471, peers: [{ deviceId: 'desk-9', name: 'DESKTOP-9', host: '192.168.100.5', port: 58471 }], recent: [], security: [] }) },
     db: { call (op, p) {
       if (op === 'settingsRowsAll') return rows
       if (op === 'settingsRowPut') {

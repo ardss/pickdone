@@ -13,6 +13,8 @@
  * as the LAN sync-apply ingress, db-episode-ops.cjs).
  */
 
+const { createBus } = require('../command-bus')
+
 const ENTITIES = ['todos', 'categories', 'work_episodes', 'source_refs', 'task_source_links']
 
 // todos shape boundary (G2 contract fix, 2026-11-10): the DTO layer (shared/cross-platform/
@@ -48,12 +50,41 @@ function todoVmToCanonical (row) {
     handoffTo: t.handoffTo || null,
     handoffFrom: t.handoffFrom || null,
     handoffNote: t.handoffNote || null,
-    handoffAckedAt: t.handoffAckedAt || 0
+    handoffAckedAt: t.handoffAckedAt || 0,
+    ...(t.estimate != null ? { estimate: Number(t.estimate) || 0 } : {}),
+    ...(t.priority != null ? { priority: Number(t.priority) || 0 } : {}),
+    ...(t.projectId ? { projectId: String(t.projectId) } : {})
   }
+}
+
+function readProjectsV2Map (dbCall) {
+  const projects = []
+  const taskToProject = new Map()
+  try {
+    const keys = dbCall('projectV2Keys') || []
+    if (!Array.isArray(keys) || !keys.length) return { projects, taskToProject }
+    const map = dbCall('getMetaMany', keys) || {}
+    for (const k of keys) {
+      if (typeof k !== 'string') continue
+      if (k.startsWith('pd.project.v2:')) {
+        try {
+          const raw = map[k]
+          const p = typeof raw === 'string' ? JSON.parse(raw) : raw
+          if (p && p.id && !p.deleted) projects.push(p)
+        } catch { /* skip corrupt row */ }
+      } else if (k.startsWith('pd.taskProject.v2:')) {
+        const tid = k.slice('pd.taskProject.v2:'.length)
+        const pid = map[k]
+        if (tid && pid) taskToProject.set(tid, String(pid))
+      }
+    }
+  } catch { /* minimal unit-test stubs without projectV2Keys */ }
+  return { projects, taskToProject }
 }
 
 function createDesktopRepo (dbCall) {
   if (typeof dbCall !== 'function') throw new TypeError('createDesktopRepo: dbCall(op, params) required')
+  const metaBus = createBus(dbCall)
 
   return {
     entities: ENTITIES,
@@ -85,11 +116,17 @@ function createDesktopRepo (dbCall) {
 
     put (entity, row) {
       switch (entity) {
-        case 'todos':
-          // Canonical row passed through: the db layer's upsert/todoToRow normalizes BOTH
-          // accepted shapes (view model and canonical — see todoToRow in db-rows.js), so raw
-          // row test stubs and the real db.js op take the same payload.
-          return dbCall('upsert', row)
+        case 'todos': {
+          const res = dbCall('upsert', row)
+          if (row && row.id && Object.prototype.hasOwnProperty.call(row, 'projectId')) {
+            try {
+              const key = `pd.taskProject.v2:${row.id}`
+              if (row.projectId) metaBus.commit('meta', 'put', [key, String(row.projectId)], { preserveStamp: true })
+              else metaBus.commit('meta', 'delete', key, { preserveStamp: true })
+            } catch { /* best-effort projectV2 binding */ }
+          }
+          return res
+        }
         case 'categories':
           return dbCall('upsertCategory', row)
         case 'work_episodes':
@@ -119,8 +156,16 @@ function createDesktopRepo (dbCall) {
      */
     allRows (entity) {
       switch (entity) {
-        case 'todos':
-          return (dbCall('getAll', { deleted: null }) || []).map(todoVmToCanonical)
+        case 'todos': {
+          const { taskToProject } = readProjectsV2Map(dbCall)
+          return (dbCall('getAll', { deleted: null }) || []).map(r => {
+            const c = todoVmToCanonical(r)
+            if (c && c.id && !c.projectId && taskToProject.has(String(c.id))) {
+              c.projectId = taskToProject.get(String(c.id))
+            }
+            return c
+          })
+        }
         case 'categories':
           return dbCall('getAllCategories', {}) || []
         case 'work_episodes':
@@ -132,6 +177,10 @@ function createDesktopRepo (dbCall) {
         default:
           throw new Error(`desktop-repo: unknown entity ${entity}`)
       }
+    },
+
+    listProjectsV2 () {
+      return readProjectsV2Map(dbCall).projects
     }
   }
 }

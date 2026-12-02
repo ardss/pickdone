@@ -25,7 +25,10 @@ import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { PairingChallengeService, PAIRING_ERRORS } from '../../../shared/cross-platform/pairing-challenge.mjs'
 import { AuthGate, GATE_ERRORS } from '../../../shared/cross-platform/auth-gate.mjs'
-import { revokeToken, SCOPE_READ } from '../../../shared/cross-platform/capability-token.mjs'
+import {
+  revokeToken, issueToken, verifyTokenForRefresh,
+  SCOPE_READ, TRUSTED_TOKEN_TTL_MS
+} from '../../../shared/cross-platform/capability-token.mjs'
 import {
   taskToDto, categoryToDto, episodeToDto, sourceRefToDto, sourceLinkToDto,
   taskFromDto, categoryFromDto, episodeFromDto, sourceRefFromDto, sourceLinkFromDto
@@ -33,7 +36,7 @@ import {
 import { applyInboundBatch } from '../../../shared/cross-platform/dto-service.mjs'
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024
-const ROUTES = new Set(["/crossplatform/pair", "/crossplatform/pull", "/crossplatform/push"])
+const ROUTES = new Set(['/crossplatform/pair', '/crossplatform/refresh', '/crossplatform/pull', '/crossplatform/push'])
 const ENTITY_TO_DTO_IN = {
   todos: taskFromDto,
   categories: categoryFromDto,
@@ -84,6 +87,8 @@ export class CrossPlatformBridge {
     this.stores = st
     this.log = deps.log || (() => {})
     this.now = deps.now || (() => Date.now())
+    this.isLocked = typeof deps.isLocked === 'function' ? deps.isLocked : (() => false)
+    this.onMutate = typeof deps.onMutate === 'function' ? deps.onMutate : null
 
     // persisted trust root: mint once on first boot, reuse across restarts
     this.pairingSecret = st.pairingSecret.load()
@@ -263,7 +268,12 @@ export class CrossPlatformBridge {
         return this._send(res, 400, { error: 'invalid_json' }, req)
       }
 
+      if (this.isLocked()) {
+        return this._send(res, 423, { ok: false, error: 'app_locked' }, req)
+      }
+
       if (path === '/crossplatform/pair') return this._handlePair(res, req, body)
+      if (path === '/crossplatform/refresh') return this._handleRefresh(req, res, body)
       if (path === '/crossplatform/pull') return this._handlePull(req, res, body)
       if (path === '/crossplatform/push') return this._handlePush(req, res, body)
     } catch (e) {
@@ -334,6 +344,44 @@ export class CrossPlatformBridge {
     return this._send(res, status, out, req)
   }
 
+  _handleRefresh (req, res, body) {
+    const origin = req.headers.origin
+    const hasOrigin = typeof origin === 'string' && origin !== ''
+    const isLoopback = !hasOrigin && this._isLoopbackPeer(req)
+    if (!isLoopback && (!hasOrigin || !this.gate.allowedOrigins.has(origin))) {
+      return this._send(res, 403, { ok: false, error: GATE_ERRORS.ORIGIN }, req)
+    }
+    const csrf = req.headers['x-pickdone-request']
+    if (typeof csrf !== 'string' || csrf !== this.sessionNonce) {
+      return this._send(res, 403, { ok: false, error: GATE_ERRORS.CSRF }, req)
+    }
+    const bearer = this._bearer(req)
+    const v = verifyTokenForRefresh(this.pairingSecret, bearer, { now: this.now(), revocations: this.revocations })
+    if (!v.ok) {
+      this.log('bridge', `refresh rejected: ${v.code}`)
+      return this._send(res, 401, { ok: false, error: v.code }, req)
+    }
+    if (body && body.deviceId && String(body.deviceId) !== String(v.payload.deviceId)) {
+      return this._send(res, 401, { ok: false, error: 'token_bad_payload' }, req)
+    }
+    const minted = issueToken(this.pairingSecret, {
+      deviceId: v.payload.deviceId,
+      scope: v.payload.scope,
+      ttlMs: TRUSTED_TOKEN_TTL_MS,
+      now: this.now(),
+      revocations: this.revocations
+    })
+    this.log('bridge', `refreshed session deviceId=${v.payload.deviceId}`)
+    return this._send(res, 200, {
+      ok: true,
+      token: minted.token,
+      expiresAt: minted.expiresAt,
+      scope: v.payload.scope,
+      deviceId: v.payload.deviceId,
+      csrfHeader: this.sessionNonce
+    }, req)
+  }
+
   _handlePull (req, res, body) {
     const verdict = this.gate.handle(this._gateRequest(req, body, 'sync.pull'), deviceId => {
       try {
@@ -341,8 +389,9 @@ export class CrossPlatformBridge {
       for (const [entity, toDto] of Object.entries(ENTITY_TO_DTO_OUT)) {
         entities[entity] = (this.repo.allRows(entity) || []).map(toDto)
       }
+      const projectsV2 = typeof this.repo.listProjectsV2 === 'function' ? this.repo.listProjectsV2() : []
       this.log('bridge', `pull served deviceId=${deviceId} todos=${entities.todos.length}`)
-      return { entities, pulledAt: this.now() }
+      return { entities, projectsV2, pulledAt: this.now() }
       } catch (e) { this.log('bridge', 'pull handler failed: ' + e.message + ' :: ' + (e.stack || '').split(String.fromCharCode(10))[1]); throw e }
     })
     return this._sendGateVerdict(res, req, verdict)
@@ -380,6 +429,9 @@ export class CrossPlatformBridge {
         results.push({ entity: opEntry.entity, outcomes, decodeErrors })
       }
       this.log('bridge', `push applied deviceId=${deviceId} ops=${ops.length}`)
+      if (this.onMutate) {
+        try { this.onMutate('crossplatform-push') } catch { /* best-effort UI notify */ }
+      }
       return { results }
     })
     if (verdict.ok && verdict.result && verdict.result.invalid) {

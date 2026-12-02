@@ -336,6 +336,20 @@ module.exports = function systemHandlers (ctx) {
         // Fire-and-forget: the stops' internal await chains settle by design margin, the same
         // trade-off updater.js documents for the install window.
         try {
+          const cap = require('../capture-endpoint')
+          if (typeof cap.stop === 'function') {
+            const p = cap.stop()
+            if (p && typeof p.catch === 'function') p.catch(() => { /* best-effort */ })
+          }
+        } catch (e) { try { log.warn('[IPC] data:relocate capture endpoint stop failed:', e && e.message) } catch { /* best-effort */ } }
+        try {
+          const cpBoot = require('../cross-platform/bridge-bootstrap')
+          if (typeof cpBoot.stopCrossPlatformBridge === 'function') {
+            const p = cpBoot.stopCrossPlatformBridge()
+            if (p && typeof p.catch === 'function') p.catch(() => { /* best-effort */ })
+          }
+        } catch (e) { try { log.warn('[IPC] data:relocate cross-platform bridge stop failed:', e && e.message) } catch { /* best-effort */ } }
+        try {
           const lanSync = require('../lan-sync-bootstrap')
           if (typeof lanSync.stopSyncForQuit === 'function') {
             const p = lanSync.stopSyncForQuit()

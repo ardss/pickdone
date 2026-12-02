@@ -35,13 +35,15 @@ const handoffModuleUrl = pathToFileURL(path.join(__dirname, '..', '..', '..', 's
 // CORS only lets the browser complete the fetch the key already gates.
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, ' + KEY_HEADER
 }
 
 function startCaptureServer (opts = {}) {
   const getSecret = opts.getSecret || (() => null)
   const isEnabled = opts.isEnabled || (() => false)
+  const isLocked = opts.isLocked || (() => false)
+  const onMutate = typeof opts.onMutate === 'function' ? opts.onMutate : null
   const getMeta = opts.getMeta || (() => null)
   const bus = opts.bus || null
   const customIngest = opts.ingest || null
@@ -110,8 +112,28 @@ function startCaptureServer (opts = {}) {
       }))
     },
     '/projects': () => {
+      const out = []
+      try {
+        const v2Keys = (query('projectV2Keys') || []).filter(k => typeof k === 'string' && k.startsWith('pd.project.v2:'))
+        if (v2Keys.length) {
+          const map = query('getMetaMany', v2Keys) || {}
+          for (const k of v2Keys) {
+            try {
+              const raw = map[k]
+              const p = typeof raw === 'string' ? JSON.parse(raw) : raw
+              if (p && p.id && !p.archived && !p.deleted) {
+                out.push({ projectId: p.id, categoryId: null, name: p.name || p.id, color: p.color || '#0f9d8f', kind: 'projectV2' })
+              }
+            } catch { /* skip malformed projectV2 row */ }
+          }
+        }
+      } catch { /* projectV2 keys unavailable in minimal test stubs */ }
       const rows = query('categoriesAllRows') || []
-      return rows.filter(r => !r.deleted).map(r => ({ categoryId: r.id, name: r.name }))
+      for (const r of rows) {
+        if (!r || r.deleted) continue
+        out.push({ categoryId: r.id, name: r.name, color: r.color || '', kind: 'category' })
+      }
+      return out
     },
     '/sources': taskId => query('querySourcesByTask', taskId) || [],
     '/episodes': taskId => query('queryEpisodesByTask', taskId) || []
@@ -141,6 +163,8 @@ function startCaptureServer (opts = {}) {
       if (!expected || !keysMatch(typeof provided === 'string' ? provided : undefined, expected)) {
         return respond(res, 401, { error: 'missing or invalid ' + KEY_HEADER })
       }
+      // Security lock guard: an unlocked-only desktop session never leaks or mutates tasks while locked
+      if (isLocked()) return respond(res, 423, { error: 'app is locked' })
 
       if (req.method === 'GET' && READ_ROUTES[pathOnly]) {
         if (!query) return respond(res, 503, { error: 'read door not wired' })
@@ -192,6 +216,7 @@ function startCaptureServer (opts = {}) {
           const r = linkSource(payload)
           if (!r.ok) return respond(res, r.status || 400, { error: r.error })
           if (r.status === 200) return respond(res, 200, { duplicate: true, sourceRefId: r.sourceRefId })
+          if (onMutate) { try { onMutate('link-source') } catch { /* best-effort UI notify */ } }
           return respond(res, 201, { sourceRefId: r.sourceRefId })
         } catch {
           return respond(res, 500, { error: 'link-source failed' })
@@ -209,6 +234,7 @@ function startCaptureServer (opts = {}) {
         const r = runIngest(payload)
         if (!r.ok) return respond(res, r.status || 400, { error: r.error })
         if (r.status === 200) return respond(res, 200, { duplicate: true, taskId: r.taskId })
+        if (onMutate) { try { onMutate('capture') } catch { /* best-effort UI notify */ } }
         return respond(res, 201, { taskId: r.taskId })
       } catch (e) {
         return respond(res, 500, { error: 'capture ingest failed' })

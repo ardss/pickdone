@@ -109,6 +109,8 @@ function readDoorQuery (op, arg) {
   }
 }
 
+let activeHandle = null
+
 function start (opts = {}) {
   const safeStorage = resolveSafeStorage(opts.safeStorage)
   // memoize the migration per raw value so per-request getSecret calls don't rewrite meta
@@ -120,12 +122,9 @@ function start (opts = {}) {
     migrateSecret({ read: () => raw, write: v => writeMeta(META_SECRET_KEY, v), safeStorage })
   }
   migrate() // encrypt anything plaintext left over from an earlier session
-  return startCaptureServer(Object.assign({
+  const handle = startCaptureServer(Object.assign({
     // THE ingest door's write side: every capture becomes a todo + sourceRef + link through
-    // the SAME command bus every other writer uses. Without this wiring the door binds and
-    // authenticates but answers 500 'no bus wired' to EVERY ingest (dead on arrival — the
-    // live Chrome journey j-pd20-extension E1 door-probe pins it: 400 invalid payload must
-    // reach the handler, never a 500).
+    // the SAME command bus every other writer uses.
     bus: require('../command-bus'),
     // read door (PD20 VS Code extension MVP): read-only db ops, fail-closed on a closed handle
     query: readDoorQuery,
@@ -141,10 +140,23 @@ function start (opts = {}) {
     },
     isEnabled: () => readMeta(META_ENABLED_KEY) === '1'
   }, opts))
+  activeHandle = handle
+  return handle
+}
+
+async function stop () {
+  if (!activeHandle) return
+  const h = activeHandle
+  activeHandle = null
+  try {
+    if (typeof h.close === 'function') await h.close()
+    else if (h.server && typeof h.server.close === 'function') await new Promise(r => h.server.close(r))
+  } catch { /* best-effort shutdown */ }
 }
 
 module.exports = {
   start,
+  stop,
   META_ENABLED_KEY,
   META_SECRET_KEY,
   SECRET_ENC_PREFIX,

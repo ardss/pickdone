@@ -17,6 +17,11 @@
  */
 
 const { createDesktopRepo } = require('./desktop-repo')
+const {
+  resolveSafeStorage,
+  encryptSecretValue,
+  decryptSecretValue
+} = require('../capture-endpoint')
 
 const META_PREFIX = 'crossplatform.'
 const ENABLED_KEY = `${META_PREFIX}enabled`
@@ -27,6 +32,38 @@ const REVOCATIONS_KEY = `${META_PREFIX}revocations`
 const DEVICES_KEY = `${META_PREFIX}devices`
 
 let singleton = null
+const runtimeHooks = { isLocked: null, onMutate: null }
+
+function configureBridgeRuntime (hooks = {}) {
+  if (typeof hooks.isLocked === 'function') runtimeHooks.isLocked = hooks.isLocked
+  if (typeof hooks.onMutate === 'function') runtimeHooks.onMutate = hooks.onMutate
+}
+
+function writeMeta (dbCall, key, value) {
+  dbCall('setMeta', [key, String(value)])
+}
+
+function secretMetaStore (dbCall, key, safeStorage) {
+  return {
+    load: () => {
+      try {
+        const raw = dbCall('getMeta', key)
+        if (raw == null) return null
+        const str = typeof raw === 'string' ? raw : (raw && raw.value != null ? String(raw.value) : null)
+        if (!str) return null
+        const plain = decryptSecretValue(str, safeStorage)
+        // Auto-migrate legacy plaintext secrets to OS keyring encryption when available
+        if (plain && safeStorage && !str.startsWith('enc1:')) {
+          try { writeMeta(dbCall, key, encryptSecretValue(plain, safeStorage)) } catch { /* best-effort migrate */ }
+        }
+        return plain
+      } catch { return null }
+    },
+    save: v => {
+      writeMeta(dbCall, key, encryptSecretValue(String(v), safeStorage))
+    }
+  }
+}
 
 function metaStore (dbCall, key, decode, encode) {
   const dec = decode || (v => v)
@@ -42,7 +79,7 @@ function metaStore (dbCall, key, decode, encode) {
         return raw && raw.value != null ? dec(raw.value) : null
       } catch { return null }
     },
-    save: v => { dbCall('setMeta', [key, enc(v)]) }
+    save: v => { writeMeta(dbCall, key, enc(v)) }
   }
 }
 
@@ -81,16 +118,19 @@ async function startCrossPlatformBridge (getDbCall, opts = {}) {
     return { started: true, port: singleton.port, bridge: singleton }
   }
   const { CrossPlatformBridge } = await import('./http-bridge.mjs')
+  const safeStorage = resolveSafeStorage(opts.safeStorage)
   const bridge = new CrossPlatformBridge({
     repo: createDesktopRepo(dbCall),
     stores: {
-      pairingSecret: metaStore(dbCall, SECRET_KEY),
-      sessionNonce: metaStore(dbCall, NONCE_KEY),
+      pairingSecret: secretMetaStore(dbCall, SECRET_KEY, safeStorage),
+      sessionNonce: secretMetaStore(dbCall, NONCE_KEY, safeStorage),
       revocations: metaStore(dbCall, REVOCATIONS_KEY),
       devices: metaStore(dbCall, DEVICES_KEY, v => JSON.parse(v || '[]'), v => JSON.stringify(v))
     },
     allowedOrigins: opts.allowedOrigins || [],
     bindAddress: isLanEnabled(dbCall) ? '0.0.0.0' : '127.0.0.1',
+    isLocked: opts.isLocked || runtimeHooks.isLocked || (() => false),
+    onMutate: opts.onMutate || runtimeHooks.onMutate || null,
     log: opts.log
   })
   const listening = await bridge.start({ port: opts.port || 0 })
@@ -117,14 +157,14 @@ function revokeDevice (deviceId) {
 }
 
 function setBridgeEnabled (dbCall, enabled) {
-  dbCall('setMeta', [ENABLED_KEY, enabled ? '1' : '0'])
+  writeMeta(dbCall, ENABLED_KEY, enabled ? '1' : '0')
   // disabling the bridge tears the LAN exposure with it (safer default on re-enable)
-  if (!enabled) dbCall('setMeta', [LAN_ENABLED_KEY, '0'])
+  if (!enabled) writeMeta(dbCall, LAN_ENABLED_KEY, '0')
 }
 
 function setLanEnabled (dbCall, enabled) {
   if (!isBridgeEnabled(dbCall)) throw new Error('enable cross-platform sync before enabling LAN access')
-  dbCall('setMeta', [LAN_ENABLED_KEY, enabled ? '1' : '0'])
+  writeMeta(dbCall, LAN_ENABLED_KEY, enabled ? '1' : '0')
 }
 
 /** Settings surface: full sanitized snapshot (running, port, bind, devices, lastError). */
@@ -138,9 +178,30 @@ function getStatus (dbCall) {
   return st
 }
 
+function bootExternalDoors ({ isLocked, broadcastTodosChanged, scheduler, dbApi, extWatch, dbm, log }) {
+  const onMutate = () => {
+    try { broadcastTodosChanged() } catch { /* best-effort */ }
+    try { scheduler.reloadAll(dbApi()) } catch { /* best-effort */ }
+    try { extWatch.resyncExternalWatch() } catch { /* best-effort */ }
+  }
+  try {
+    require('../capture-port-sentinel').wireCaptureDoor(
+      require('../capture-endpoint').start({ isLocked, onMutate }),
+      log
+    )
+  } catch (e) { log.warn('[Init] capture endpoint failed to start:', e && e.message) }
+  try {
+    configureBridgeRuntime({ isLocked, onMutate })
+    startCrossPlatformBridge(() => (op, p) => dbm.call(op, p), { log: (tag, msg) => log.info(`[${tag}]`, msg) })
+      .catch(err => log.warn('[Init] cross-platform bridge auto-start failed:', err && err.message))
+  } catch (e) { log.warn('[Init] cross-platform bridge bootstrap failed:', e && e.message) }
+}
+
 module.exports = {
   startCrossPlatformBridge,
   stopCrossPlatformBridge,
+  configureBridgeRuntime,
+  bootExternalDoors,
   issuePairing,
   revokeDevice,
   setBridgeEnabled,

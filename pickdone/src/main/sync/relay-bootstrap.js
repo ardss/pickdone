@@ -102,7 +102,8 @@ function resolveNodeId () {
  *  incremental feed is the engine worktree's follow-up (documented slice gap). */
 async function loadStore () {
   const merge = await import(pathToFileURL(path.join(__dirname, '..', '..', '..', 'shared', 'sync-core', 'causality', 'merge.mjs')).href)
-  const rev = require('../db').__revisionsForTests
+  const dbMod = require('../db')
+  const rev = dbMod.revisions || dbMod.__revisionsForTests
   return rev.exportToStore(merge.createRevisionStore, merge.applyEnvelope)
 }
 

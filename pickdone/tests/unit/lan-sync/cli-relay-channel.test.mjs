@@ -51,13 +51,13 @@ test('relay-enable forwards account/baseUrl and OMITS an absent rootKey', async 
       return { enabled: true, account: p.account }
     },
   })
-  ch.forward(JSON.stringify({ seq: 2, action: 'relay-enable', account: 'acc-1', baseUrl: 'http://192.168.31.68:58490' }))
+  ch.forward(JSON.stringify({ seq: 2, action: 'relay-enable', account: 'acc-1', baseUrl: 'http://192.168.100.68:58490' }))
   await settle()
   assert.equal(dispatchLog.length, 1)
   const [op, payload] = dispatchLog[0]
   assert.equal(op, 'relaySetEnabled')
   assert.equal(payload.account, 'acc-1')
-  assert.equal(payload.baseUrl, 'http://192.168.31.68:58490')
+  assert.equal(payload.baseUrl, 'http://192.168.100.68:58490')
   assert.equal('rootKey' in payload, false, 'absent rootKey must not arrive as null/"" — the adapter generates one')
   assert.equal(receipts[0].ok, true)
   assert.equal(receipts[0].result.account, 'acc-1')
