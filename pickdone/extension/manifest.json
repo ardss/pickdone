@@ -1,10 +1,26 @@
 {
   "manifest_version": 3,
   "name": "PickDone Capture",
-  "version": "0.1.0",
-  "description": "Capture page URLs into the local PickDone queue (offline-tolerant persistent queue).",
+  "version": "0.2.0",
+  "description": "Quickly capture the current page or selection to your local PickDone desktop app with an offline-tolerant queue.",
   "permissions": ["activeTab", "contextMenus", "storage", "alarms"],
   "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
-  "background": { "service_worker": "sw.js" },
-  "action": { "default_popup": "popup.html", "default_title": "PickDone queue" }
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "background": {
+    "service_worker": "sw.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "PickDone Capture",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  }
 }

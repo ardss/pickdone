@@ -149,17 +149,56 @@ export function dateInput(key) {
 export function dayKey(value) { return value ? Number(value.replaceAll('-', '')) : 0 }
 export function newTask(content, categoryId = 0, scheduledDay = todayKey()) {
   const now = Date.now()
-  return { id: crypto.randomUUID(), content: content.trim(), description: '', categoryId: Number(categoryId), complete: 0, completedAt: 0, scheduledAt: 0, scheduledDay, remindAt: null, deadlineTs: 0, createdAt: now, updatedAt: now, deleted: 0, deletedAt: 0, syncAuthor: null, version: 0, sort: now }
+  return { id: crypto.randomUUID(), content: content.trim(), description: '', categoryId: Number(categoryId), complete: 0, completedAt: 0, scheduledAt: 0, scheduledDay, remindAt: null, deadlineTs: 0, estimate: 0, createdAt: now, updatedAt: now, deleted: 0, deletedAt: 0, syncAuthor: null, version: 0, sort: now }
 }
 export function newProject(name, existing) {
   const now = Date.now()
-  return { id: Math.max(0, ...existing.map(row => Number(row.id) || 0)) + 1, name: name.trim(), color: '#7a9e65', isFolder: 0, parentId: 0, createdAt: now, updatedAt: now, deleted: 0, deletedAt: 0, sort: existing.length }
+  return { id: Math.max(0, ...existing.map(row => Number(row.id) || 0)) + 1, name: name.trim(), color: '#0f9d8f', isFolder: 0, parentId: 0, createdAt: now, updatedAt: now, deleted: 0, deletedAt: 0, sort: existing.length }
 }
 export function newEpisode(taskId, note, startedAt, endedAt) {
   return { id: crypto.randomUUID(), taskId, note: note.trim(), startedAt, endedAt, updatedAt: Date.now(), deleted: 0, deletedAt: 0 }
 }
 export function episodeView(row) {
   return { ...row, episodeId: row.id, summary: row.note || '' }
+}
+
+const PROJECTS_V2_KEY = 'pickdone-web-projects-v2'
+
+/** Normalize a V2 project row returned by desktop /crossplatform/pull. */
+export function normalizeProjectV2(raw) {
+  if (!raw || typeof raw !== 'object' || raw.deleted) return null
+  const id = String(raw.id || raw.projectId || '').trim()
+  const name = String(raw.name || '').trim()
+  if (!id || !name) return null
+  return {
+    id,
+    name,
+    status: String(raw.status || 'active'),
+    color: typeof raw.color === 'string' ? raw.color : '',
+    legacyCategoryId: raw.legacyCategoryId != null && Number.isFinite(Number(raw.legacyCategoryId)) ? Number(raw.legacyCategoryId) : null,
+    origin: raw.origin || '',
+    createdAt: Number(raw.createdAt || 0)
+  }
+}
+
+export function readProjectsV2(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  if (!storage) return []
+  try {
+    const raw = storage.getItem(PROJECTS_V2_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.map(normalizeProjectV2).filter(Boolean) : []
+  } catch {
+    return []
+  }
+}
+
+export function saveProjectsV2(list, storage = typeof localStorage !== 'undefined' ? localStorage : null) {
+  const normalized = Array.isArray(list) ? list.map(normalizeProjectV2).filter(Boolean) : []
+  if (storage) {
+    try { storage.setItem(PROJECTS_V2_KEY, JSON.stringify(normalized)) } catch { /* ignore quota errors */ }
+  }
+  return normalized
 }
 
 

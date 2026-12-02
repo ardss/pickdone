@@ -4,40 +4,28 @@
 // Local IndexedDB rows already carry the canonical desktop column names (id/content/name/note),
 // so the DTO swap is pure aliasing; unknown fields ride verbatim both ways. No transport here.
 
+import { scheduledDayToEpochMs, epochMsToScheduledDay } from '../../../shared/cross-platform/dto.mjs'
+
 export const DTO_VERSION = 1
 
 // ---- scheduledDay unit boundary (G2 FAIL-2 fix) ----
 // Desktop persists todos.scheduledDay as the LOCAL DAY-START EPOCH MS
 // (src/main/db-rows.js: +dayjs(todoTime).startOf('day')); the web canonical
-// form is the yyyymmdd day key (web/src/storage.js todayKey()). The desktop DTO
-// layer (shared/cross-platform/dto.mjs) carries the column verbatim, so THIS
-// layer converts — desktop ms in, web key out on pull; web key in, desktop ms
-// out on push. Disambiguation: a yyyymmdd integer is <= 99991231 (< 1e8) while
-// any real epoch-ms day start is >= 1e11, so the ranges never overlap.
-const DAY_KEY_MAX = 99991231
-
-function msToDayKey(ms) {
-  const d = new Date(ms)
-  return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate()
-}
-
-function dayKeyToMs(key) {
-  const s = String(key)
-  return new Date(Number(s.slice(0, 4)), Number(s.slice(4, 6)) - 1, Number(s.slice(6, 8))).getTime()
-}
-
+// form is the yyyymmdd day key (web/src/storage.js todayKey()). Delegate the
+// exact conversion to the shared DTO helpers so Desktop, Android, and Web stay
+// in lockstep.
 function desktopDayToWeb(value) {
   if (value == null || value === '' || value === 0) return value
   const n = Number(value)
   if (!Number.isFinite(n)) return value
-  return n > DAY_KEY_MAX ? msToDayKey(n) : n // already a day key (web echo) -> verbatim
+  return epochMsToScheduledDay(n)
 }
 
 function webDayToDesktop(value) {
   if (value == null || value === '' || value === 0) return value
   const n = Number(value)
   if (!Number.isFinite(n)) return value
-  return n > DAY_KEY_MAX ? n : dayKeyToMs(n) // already epoch ms (double-converted echo) -> verbatim
+  return scheduledDayToEpochMs(n)
 }
 
 function pick(row, fields) {
@@ -50,7 +38,11 @@ function carryUnknown(source, out, known) {
   }
 }
 
-const TASK_DTO_FIELDS = ['description', 'categoryId', 'complete', 'scheduledAt', 'scheduledDay', 'remindAt', 'deadlineTs', 'createdAt', 'updatedAt', 'deleted', 'deletedAt', 'syncAuthor', 'version']
+const TASK_DTO_FIELDS = [
+  'description', 'categoryId', 'complete', 'scheduledAt', 'scheduledDay',
+  'remindAt', 'deadlineTs', 'createdAt', 'updatedAt', 'deleted', 'deletedAt',
+  'syncAuthor', 'version', 'priority', 'sort', 'focusMinutes', 'estimate', 'projectId'
+]
 const CATEGORY_DTO_FIELDS = ['id', 'name', 'color', 'isFolder', 'parentId', 'deleted', 'deletedAt', 'updatedAt']
 const EPISODE_DTO_FIELDS = ['taskId', 'startedAt', 'endedAt', 'deleted', 'deletedAt', 'updatedAt']
 

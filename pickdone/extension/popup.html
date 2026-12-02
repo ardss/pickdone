@@ -1,15 +1,97 @@
 <!doctype html>
-<html>
-<head><meta charset="utf-8" /><link rel="stylesheet" href="popup.css" /></head>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>PickDone Capture</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
 <body>
-  <h1>PickDone queue</h1>
-  <div id="connState" role="alert" aria-live="polite"></div>
-  <button id="checkConn">Check desktop connection</button>
-  <div class="row"><label for="apiKey">Access key (loopback)</label><input id="apiKey" type="password" placeholder="paste key from PickDone settings" /></div>
-  <div class="row"><label for="endpoint">Desktop capture address (localhost only)</label><input id="endpoint" type="text" spellcheck="false" placeholder="http://127.0.0.1:7789/capture" /></div>
-  <div id="endpointError" role="status" aria-live="polite"></div>
-  <div id="summary"></div><ul id="entries"></ul>
-  <button id="flush">Retry queued items now</button>
+  <main class="popup-shell">
+    <header class="popup-header">
+      <div class="brand-lockup">
+        <img class="brand-icon" src="icons/icon48.png" alt="PickDone" width="22" height="22" />
+        <h1 class="brand-title">PickDone</h1>
+      </div>
+      <div class="header-actions">
+        <span id="statusBadge" class="pd-pill" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="statusBadgeText">Checking...</span>
+        </span>
+        <button id="themeToggle" type="button" class="pd-btn pd-btn--ghost icon-btn" title="Toggle light/dark theme" aria-label="Toggle light or dark theme">
+          <svg id="themeIconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg id="themeIconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="connState" role="alert" aria-live="polite">
+      <div id="connMessage"></div>
+      <div id="connActions" class="conn-actions" hidden></div>
+    </div>
+
+    <section class="pd-card capture-card" aria-label="Capture current tab">
+      <div class="section-header">
+        <span class="section-title">Capture current tab</span>
+      </div>
+      <form id="captureForm" class="capture-form">
+        <div class="field">
+          <label for="captureTitle">Task title</label>
+          <input id="captureTitle" class="pd-input" type="text" placeholder="Task title from active tab" maxlength="500" />
+        </div>
+        <div id="captureUrlPreview" class="url-chip" title="">Reading active tab...</div>
+        <div class="field">
+          <label for="captureNote">Note (optional)</label>
+          <textarea id="captureNote" class="pd-input" rows="2" placeholder="Add context or next step..."></textarea>
+        </div>
+        <div class="capture-footer">
+          <button id="captureBtn" type="submit" class="pd-btn pd-btn--primary">Capture to PickDone</button>
+        </div>
+      </form>
+      <div id="captureFeedback" class="feedback-line" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="pd-card queue-card" aria-label="Offline capture queue">
+      <div class="section-header">
+        <div class="queue-meta">
+          <span class="section-title">Queue</span>
+          <span id="summary" class="pd-pill">0 pending</span>
+        </div>
+        <button id="flush" type="button" class="pd-btn pd-btn--sm">Retry now</button>
+      </div>
+      <ul id="entries"></ul>
+    </section>
+
+    <details id="settingsPanel" class="pd-card settings-card">
+      <summary class="settings-summary">
+        <span>Connection settings</span>
+        <svg class="settings-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </summary>
+      <div class="settings-body">
+        <div class="field">
+          <label for="apiKey">Access key (loopback)</label>
+          <div class="input-group">
+            <input id="apiKey" class="pd-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste key from PickDone Settings -> Capture" />
+            <button id="toggleKey" type="button" class="pd-btn pd-btn--sm" aria-label="Show or hide access key">Show</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="endpoint">Desktop capture address (localhost only)</label>
+          <input id="endpoint" class="pd-input" type="text" spellcheck="false" placeholder="http://127.0.0.1:7789/capture" />
+        </div>
+        <div class="settings-actions">
+          <button id="checkConn" type="button" class="pd-btn">Check desktop connection</button>
+        </div>
+        <div id="endpointError" class="feedback-line" role="status" aria-live="polite"></div>
+      </div>
+    </details>
+  </main>
   <script type="module" src="popup.js"></script>
 </body>
 </html>
