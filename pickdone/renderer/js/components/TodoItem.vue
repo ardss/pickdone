@@ -249,7 +249,15 @@ export default {
     // module off there is no badge, and goProject's !projCat guard keeps the row un-navigable
     projCat () {
       if (!this.$store.state.settings.showProjectsModule) return null
-      if (!this.projectBadge || !this.todo.categoryId) return null
+      if (!this.projectBadge) return null
+      const forTask = this.$store.getters['projectV2/forTask']
+      const byId = this.$store.getters['projectV2/byId']
+      const pid = forTask && this.todo.taskId ? forTask(this.todo.taskId) : null
+      if (pid && byId) {
+        const p = byId(pid)
+        if (p) return { categoryId: p.projectId, categoryName: p.name, categoryColor: p.color || '#0f9d8f', isV2: true }
+      }
+      if (!this.todo.categoryId) return null
       const projects = this.$store.getters['category/projects'] || []
       return projects.find(p => p.categoryId === this.todo.categoryId) || null
     },

@@ -61,9 +61,25 @@ export function focusStartedAtOf (tomatoId) {
  *  reactive — see P1-6). */
 export function remainingSecOfState (s, now) {
   if (!s) return 25 * 60
+  if (s.paused && (s.status === 'startTomatoTime' || s.status === 'startRestTime') && Number.isFinite(Number(s.pausedRemainSec))) {
+    return Math.max(0, Math.ceil(Number(s.pausedRemainSec)))
+  }
   const running = remainSecOf(s.status, s.startedAt, s.tomatoTime, s.restTime, Number(now) || Date.now())
   if (running !== null) return running
   // Idle fallback — same defaults as remainSecOf: focus ||25, rest ||5 (r5: the rest half used to
   // fall back to 25, making a missing restTime show 25:00 in float/panel vs 5:00 in TodayXView).
   return ((s.status === 'startRestTime' ? s.restTime : s.tomatoTime) || (s.status === 'startRestTime' ? 5 : 25)) * 60
+}
+
+export function pauseFocusPatch (state, now = Date.now()) {
+  if (!state || state.paused || (state.status !== 'startTomatoTime' && state.status !== 'startRestTime')) return null
+  const rem = remainingSecOfState(state, now)
+  return { paused: true, pausedRemainSec: rem, remainSec: rem }
+}
+
+export function resumeFocusPatch (state, now = Date.now()) {
+  if (!state || !state.paused || (state.status !== 'startTomatoTime' && state.status !== 'startRestTime')) return null
+  const totalMin = state.status === 'startRestTime' ? (state.restTime || 5) : (state.tomatoTime || 25)
+  const rem = Math.max(1, Math.min(totalMin * 60, Number(state.pausedRemainSec) || totalMin * 60))
+  return { paused: false, pausedRemainSec: 0, startedAt: now - (totalMin * 60 - rem) * 1000, remainSec: rem }
 }

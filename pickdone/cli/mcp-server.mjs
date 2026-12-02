@@ -6,12 +6,12 @@
  * Data access is DELEGATED to the existing CLI lib (pickdone/cli/lib.js) — the same SQLite
  * single source the CLI and the App use. Nothing here re-implements data access.
  *
- * Write posture: the three write-capable tools (add/complete/update task) refuse to run unless BOTH
+ * Write posture: the five write-capable tools (add/complete/update task, plan task, tomato backfill) refuse to run unless BOTH
  *   1. the server was started with writes enabled (`pickdone mcp --allow-writes` or
  *      MCP_ALLOW_WRITES=1), AND
- *   2. the CLI's own isolation gate passes (lib.assertIsolationForWrite — an explicit
- *      TODO_DB_DIR pointing at an isolated data dir; the real user DB is never written
- *      from an MCP session without that explicit override).
+ *   2. one of: the CLI's isolation gate passes (an explicit TODO_DB_DIR pointing at an isolated
+ *      data dir), OR the user explicitly enabled "Allow AI writes" in PickDone Settings -> AI
+ *      (config.json aiAllowWrite=true, read via lib-ai.cjs — fail-closed on any read error).
  *
  * Read posture (honest statement, W80 F6): read tools are NOT isolated — they open the
  * real user database unless the server process is started with TODO_DB_DIR set, exactly
@@ -159,7 +159,55 @@ const weeklyReviewContext = () => {
   }
 }
 
-const WRITE_TOOLS = new Set(['pickdone_add_task', 'pickdone_complete_task', 'pickdone_update_task'])
+// ---- closed-loop tools: the app's own plan -> focus -> auto-log pipeline, exposed to AI ----
+
+const planTask = (args = {}) => {
+  const ref = args.taskId != null ? String(args.taskId) : args.ref
+  if (!ref) throw new lib.CliError('taskId (id or keyword) required', 'USAGE')
+  if (args.time == null) throw new lib.CliError('time required (HH:mm)', 'USAGE')
+  return lib.planSet(ref, String(args.time), { date: args.date != null ? String(args.date) : undefined, replace: !!args.replace })
+}
+
+const resolveDay = (v, fallbackDays = 0) => {
+  // Normalize relative day words (today/tomorrow/+Nd/ISO) to the YYYY-MM-DD backfillRecord expects.
+  const dayjs = require('dayjs')
+  if (v == null || v === '') return dayjs().add(fallbackDays, 'day').format('YYYY-MM-DD')
+  const s = String(v)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+  return dayjs(lib.parseDate(s)).format('YYYY-MM-DD')
+}
+
+const tomatoBackfill = (args = {}) => {
+  const ref = args.taskId != null ? String(args.taskId) : args.ref
+  let taskId = null
+  let content = ''
+  if (ref) {
+    const t = lib.resolveTask(ref, lib.liveTasks())
+    taskId = t.taskId
+    content = t.taskContent
+  }
+  const data = lib.backfillRecord({ taskId, content, date: resolveDay(args.date), at: args.at != null ? String(args.at) : '20:00', minutes: args.minutes != null ? Number(args.minutes) : 25 })
+  return { backfilled: data.backfilled || data, taskId: taskId || null }
+}
+
+const tomatoList = (args = {}) => {
+  const recs = lib.tomatoRecords().sort((a, b) => (b.endTime || 0) - (a.endTime || 0))
+  const dateKey = resolveDay(args.date)
+  const limit = Math.max(0, Math.min(200, Number.isFinite(Number(args.limit)) ? Number(args.limit) : 30))
+  const live = lib.liveTasks()
+  return recs.filter(r => r.dateKey === dateKey).slice(0, limit).map(r => ({
+    tomatoId: r.tomatoId, dateKey: r.dateKey, endTime: r.endTime, focusDuration: r.focusDuration,
+    restDuration: r.restDuration, succeed: r.succeed !== false, manual: !!r.manual,
+    focusTaskId: r.focusTaskId || null, content: (live.find(x => x.taskId === r.focusTaskId) || {}).taskContent || r.focus || ''
+  }))
+}
+
+const auditLog = (args = {}) => {
+  const n = Math.max(0, Math.min(200, Number.isFinite(Number(args.n)) ? Number(args.n) : 20))
+  return { entries: lib.readAuditLog({ n, action: args.action != null ? String(args.action) : undefined }) }
+}
+
+const WRITE_TOOLS = new Set(['pickdone_add_task', 'pickdone_complete_task', 'pickdone_update_task', 'pickdone_plan_task', 'pickdone_tomato_backfill'])
 
 const TOOLS = [
   {
@@ -241,6 +289,59 @@ const TOOLS = [
     name: 'pickdone_weekly_review_context',
     description: 'Deep-review context bundle (read-only): 7-day done/focus stats, overview counters, and the current ready pool — feed this to an AI weekly review.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'pickdone_plan_task',
+    description: 'Place a task on the 24h timeline (schedule chip) at HH:mm. WRITE tool: same gate as pickdone_add_task. date defaults to the task\'s own day.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        taskId: { type: 'string', description: 'task id or unique keyword' },
+        time: { type: 'string', description: 'HH:mm (00:00-23:59)' },
+        date: { type: 'string', description: 'today|tomorrow|YYYY-MM-DD (optional)' },
+        replace: { type: 'boolean', description: 'replace all existing chips for that day' }
+      },
+      required: ['taskId', 'time'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'pickdone_tomato_backfill',
+    description: 'Log a finished focus block to the ledger and the timeline (the same auto-log a completed pomodoro produces). WRITE tool: same gate as pickdone_add_task.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        taskId: { type: 'string', description: 'task id or unique keyword (omit for free focus)' },
+        date: { type: 'string', description: 'today|yesterday|YYYY-MM-DD (default today)' },
+        at: { type: 'string', description: 'end time HH:mm (default 20:00)' },
+        minutes: { type: 'number', description: 'focused minutes (default 25)' }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'pickdone_tomato_list',
+    description: 'Read the focus ledger (pomodoro records) for a day: duration, success, backfilled flag and the task it is attached to.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        date: { type: 'string', description: 'today|yesterday|YYYY-MM-DD (default today)' },
+        limit: { type: 'number', description: 'row cap (default 30, max 200)' }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'pickdone_audit_log',
+    description: 'Read the audit trail of AI/CLI writes (every automated change is recorded with before/after snapshots).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        n: { type: 'number', description: 'entries (default 20, max 200)' },
+        action: { type: 'string', description: 'filter by action, e.g. add / done / tomato.backfill' }
+      },
+      additionalProperties: false
+    }
   }
 ]
 
@@ -250,9 +351,10 @@ function assertWriteAllowed (tool) {
   if (!WRITE_TOOLS.has(tool)) return
   const flagOn = process.env.MCP_ALLOW_WRITES === '1'
   if (!flagOn) {
-    throw new lib.CliError('MCP write tools are disabled (read-only server). Start the server with `pickdone mcp --allow-writes` (or MCP_ALLOW_WRITES=1) after the user explicitly approved writes.', 'WRITES_DISABLED')
+    throw new lib.CliError('MCP write tools are disabled (read-only server). Start the server with `pickdone mcp --allow-writes` (or MCP_ALLOW_WRITES=1), or enable "Allow AI writes" in PickDone Settings -> AI.', 'WRITES_DISABLED')
   }
-  // Same gate the CLI applies before every write: an explicit isolated data dir, never the real user DB.
+  // Same gate the CLI applies before every write: an explicit isolated data dir, or the user's
+  // explicit Settings -> AI write authorization (config.json aiAllowWrite=true).
   lib.assertIsolationForWrite()
 }
 
@@ -298,19 +400,20 @@ function dispatch (msg) {
     try {
       assertWriteAllowed(name)
       const args = (params && params.arguments) || {}
-      const data = name === 'pickdone_overview'
-        ? lib.overview()
-        : name === 'pickdone_list_tasks'
-          ? listTasks(args)
-          : name === 'pickdone_search_tasks'
-            ? searchTasks(args)
-            : name === 'pickdone_add_task'
-              ? addTask(args)
-              : name === 'pickdone_complete_task'
-                ? completeTask(args)
-                : name === 'pickdone_update_task'
-                  ? updateTask(args)
-                  : weeklyReviewContext()
+      const TOOL_IMPL = {
+        pickdone_overview: () => lib.overview(),
+        pickdone_list_tasks: () => listTasks(args),
+        pickdone_search_tasks: () => searchTasks(args),
+        pickdone_add_task: () => addTask(args),
+        pickdone_complete_task: () => completeTask(args),
+        pickdone_update_task: () => updateTask(args),
+        pickdone_weekly_review_context: () => weeklyReviewContext(),
+        pickdone_plan_task: () => planTask(args),
+        pickdone_tomato_backfill: () => tomatoBackfill(args),
+        pickdone_tomato_list: () => tomatoList(args),
+        pickdone_audit_log: () => auditLog(args)
+      }
+      const data = (TOOL_IMPL[name] || weeklyReviewContext)()
       return rpcResult(id, toolText(data))
     } catch (e) {
       // Structured CLI errors (USAGE etc.) are tool-level results, not protocol errors —

@@ -320,7 +320,8 @@ const FLOAT_FORBIDDEN_SETTINGS_KEYS = new Set([
   // The float's legitimate write surface (whiteNoiseAudio / whiteNoiseVolume) stays allowed.
   'winBounds', 'winIsMaximized', 'hideMainWindowOnStartup',
   'closeActionMinimize', 'closeTrayNotified',
-  'appLocale', 'enableHardwareAcceleration', 'autoDownloadUpdates'
+  'appLocale', 'enableHardwareAcceleration', 'autoDownloadUpdates',
+  'aiAllowWrite'
 ])
 function stripForbiddenSettingsKeys (patch, { float } = {}) {
   const clean = { ...(patch && typeof patch === 'object' ? patch : {}) }

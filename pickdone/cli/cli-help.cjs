@@ -129,14 +129,16 @@ Version & updates:
   update                          check GitHub for a newer release (installing stays in the App's updater)
 MCP (Model Context Protocol, AI host integration):
   mcp [--allow-writes]            run the zero-dependency MCP server on stdio (JSON-RPC 2.0;
-                                  tools: pickdone_overview / list_tasks / search_tasks / add_task /
-                                  complete_task / update_task / weekly_review_context).
-                                  Read-only by default; --allow-writes additionally requires an
-                                  isolated TODO_DB_DIR (never the real user data).
+                                  11 closed-loop tools: overview / list_tasks / search_tasks /
+                                  add_task / complete_task / update_task / plan_task /
+                                  tomato_backfill / tomato_list / audit_log / weekly_review_context).
+                                  Read-only by default; writes require --allow-writes plus either
+                                  Settings -> AI write access or an isolated TODO_DB_DIR.
+  mcp config [--client <name>]    print copy-ready MCP config for claude|cursor|codex|opencode|zcode
 Skills (AI agent integration):
-  skill install                   install the PickDone SKILL.md into the local skill dirs
-                                  (~/.zcode, ~/.claude and ~/.cursor skill dirs), so coding
-                                  agents discover how to drive this CLI. Re-run after App updates.
+  skill status                    show detection & install state for Claude Code / Codex / Cursor / OpenCode / ZCode / .agents
+  skill install [--targets ...]   install/update PickDone SKILL.md into local agent skill dirs
+  skill uninstall [--targets ...] remove PickDone SKILL.md from local agent skill dirs
   -h       help
 
 Environment:
@@ -163,7 +165,8 @@ const VALUE_KEYS = [
   'format', 'file', 'view', 'quad', 'keyword', 'action', 'from',
   'project', 'parent', 'color', 'reason', 'minutes', 'rest', 'succeed', 'task',
   'host', 'port', 'timeout', 'code', 'account', 'base-url', 'root-key',
-  'type', 'interval', 'weekdays', 'monthday', 'count', 'remind-offset', 'remind-extra', 'status'
+  'type', 'interval', 'weekdays', 'monthday', 'count', 'remind-offset', 'remind-extra', 'status',
+  'targets', 'client'
 ]
 const CMD_FLAGS = {
   overview: [],
@@ -182,8 +185,8 @@ const CMD_FLAGS = {
   // W42 F3: purge's dead 'dryRun' entry removed -- --dry-run is a GLOBAL_FLAGS key, so a CMD_FLAGS
   // entry under the parser's OPTS key namespace could never match anything (silent dead whitelist).
   clean: ['all', 'dry'], purge: [],
-  events: ['file'], skill: [], update: [],
-  mcp: ['allow-writes']
+  events: ['file'], skill: ['targets'], update: [],
+  mcp: ['allow-writes', 'client']
 }
 const GLOBAL_FLAGS = new Set(['json', 'help', 'yes', 'yesIKnow', 'dry-run'])
 // Flags whose long name the parser renames (--yes-i-know → opts.yesIKnow, --no-date → noDate,

@@ -95,8 +95,8 @@
         <div v-if="abandoning" class="tf-abandon" @pointerdown.stop>
           <div class="tf-abandon__q">{{ working ? $t('statsB.TomatoFloatPage.giveUpFocusTitle') : $t('statsB.TomatoFloatPage.giveUpRestTitle') }}</div>
           <div class="tf-abandon__actions">
-            <button type="button" class="mini danger" @click="confirmAbandon">{{ $t('statsB.TomatoFloatPage.giveUp') }}</button>
             <button type="button" class="mini primary" @click="cancelAbandon">{{ $t('statsB.TomatoFloatPage.continueBtn') }}</button>
+            <button type="button" class="mini danger" @click="confirmAbandon">{{ $t('statsB.TomatoFloatPage.giveUp') }}</button>
           </div>
         </div>
       </transition>
@@ -121,7 +121,7 @@ import { roleButtonActivate } from '../utils/roleButtonKey.js' // [maint/d23 FIX
 
 /** The browser debug host shim's todoAPI carries a version stamp; the real preload does not */
 function isPreviewHost () {
-  return !window.todoAPI || window.todoAPI.version === '0.1.0-browser-shim'
+  return !window.todoAPI || String(window.todoAPI.version || '').endsWith('-browser-shim')
 }
 export default {
   name: 'TomatoFloatPage',

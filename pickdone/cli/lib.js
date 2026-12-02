@@ -52,16 +52,17 @@ const { findRenewedNextInstance } = require('../shared/repeat-undo-core.mjs')
 let opened = false
 // P3-9 (dw wave): the userData directory has ONE source — src/main/user-dir.js (no third copy; // audit.js defaultDirResolver reads the same module). Env priority: TODO_DB_DIR > TODO_USER_DATA_DIR > platform default.
 const { userDataDir, hasIsolationEnv } = require('../src/main/user-dir.js')
+const libAi = require('./lib-ai.cjs')
 /* ================= data-safety isolation gate (P0, single point) =================
  * Structural rule: without an explicitly declared isolation dir, no CLI entry may touch the real
- * user database (%APPDATA%/pickdone). Path resolution is single-sourced in src/main/user-dir.js;
- * the gate was missing at the CONSUMER side — every write-side entry (pickdone.js dispatch,
- * launchApp) calls assertIsolationForWrite here instead of re-implementing the check.
- * Same contract as cli/e2e-walkthrough.js assertIsolationEnv, one exported implementation. */
+ * user database (%APPDATA%/pickdone) unless the user explicitly authorized AI writes in App
+ * Settings (config.json aiAllowWrite=true) or passed --yes-i-know. Path resolution is
+ * single-sourced in src/main/user-dir.js. */
 const ISOLATION_HINT = 'CLI write commands default to the REAL user database (%APPDATA%\\pickdone). ' +
-  'Set TODO_DB_DIR=<isolated dir> (or TODO_USER_DATA_DIR) to isolate, or pass --yes-i-know to confirm writing the real database.'
+  'Enable "Allow AI writes" in PickDone Settings -> AI, set TODO_DB_DIR=<isolated dir> to isolate, or pass --yes-i-know to confirm.'
 function assertIsolationForWrite ({ allowReal = false } = {}) {
   if (hasIsolationEnv() || allowReal) return
+  if (process.env.TODO_STRICT_ISOLATION !== '1' && libAi.readAiPolicy(userDataDir()).aiAllowWrite) return
   const e = new CliError(ISOLATION_HINT, 'ISOLATION_REQUIRED')
   throw e
 }

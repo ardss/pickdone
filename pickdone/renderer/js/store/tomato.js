@@ -38,9 +38,11 @@ const PING_KEY = 'tomatoSyncPing'
  *  removing any dependency on the main process's bumpSnow return value. */
 import {
   todayCountPatch, recountToday, resolveFocusedTask, focusStartedAtOf,
+  pauseFocusPatch, resumeFocusPatch
 } from './tomato-pure.js'
 export {
   todayCountPatch, recountToday, resolveFocusedTask, focusStartedAtOf, remainingSecOfState,
+  pauseFocusPatch, resumeFocusPatch
 } from './tomato-pure.js'
 
 
@@ -91,7 +93,7 @@ const DEF = {
   // (notify-sound.js never consulted them); they only kept dead bytes flowing through every
   // persist/sync round. loadState() strips their residue out of old blobs.
   whiteNoiseAudio: '',
-  remainSec: 1500, startedAt: 0, _pendingRestRowId: null, // [w24 P2] rides the LS blob (see completeFocus/resolvePendingRestRow)
+  remainSec: 1500, startedAt: 0, paused: false, pausedRemainSec: 0, _pendingRestRowId: null, // [w24 P2] rides the LS blob (see completeFocus/resolvePendingRestRow)
   // Wall-clock stamp of the last STATUS transition (patch sets it when status changes). Cross-window
   // sync compares these so a throttled peer's stale blob can never resurrect a phase the local
   // window already transitioned past (2026-09-27: float-window stale write rolled the main window's
@@ -378,7 +380,7 @@ export default {
         // transitioned past (throttled float writing mid-focus state after the main window flipped).
         // Applying it would roll the phase back; and with the phase claim already recorded, every
         // retry tick would no-op — a permanent wedge. Preferences still sync; the phase stays local.
-        const PHASE_KEYS = ['status', 'startedAt', 'remainSec', 'phaseTs', '_plannedFocusMin', '_plannedRestMin', '_pendingRestRowId'] // [W87 F1] planned-duration stamps + pending rest row id belong to the running phase: a throttled peer overwrite used to clobber them and made W77-F1 void detection misjudge
+        const PHASE_KEYS = ['status', 'startedAt', 'remainSec', 'paused', 'pausedRemainSec', 'phaseTs', '_plannedFocusMin', '_plannedRestMin', '_pendingRestRowId']
         const prefs = Object.fromEntries(Object.entries(withoutLocal(fresh)).filter(([k]) => !PHASE_KEYS.includes(k)))
         Object.assign(s, prefs)
       } else {
@@ -446,25 +448,22 @@ export default {
       if (s.todayTomatoCount && s._countDate !== todayKey) {
         commit('patch', { todayTomatoCount: 0, _countDate: todayKey })
       }
+      if (s.paused) return
       const remain = remainSecOf(s.status, s.startedAt, s.tomatoTime, s.restTime, Date.now())
       if (remain === null || remain > 0) return
       if (s.status === 'startTomatoTime') dispatch('completeFocus')
       else dispatch('finishRest')
     },
+    pauseFocus ({ state, commit }) { const p = pauseFocusPatch(state); if (p) commit('patch', p) },
+    resumeFocus ({ state, commit }) { const p = resumeFocusPatch(state); if (p) commit('patch', p) },
     startFocus ({ state, commit }) {
       if (state.status !== 'default') return // triggering during focus/rest = illegal transition, prevents silently zeroing already-focused time
-      // W22 P2: 本窗副本陈旧防改 (mirror giveUp's shared-LS re-read, tomato.js giveUp 先 loadState(false)
-      // 再决定的形态): 本窗为 default 而共享 LS 已有他窗进行中的相位 (storage 事件未达/浮窗显示滞后 ≤1 拍)
-      // 时,旧写法直接整包 patch 覆盖 startedAt,静默清零他窗正在进行的番茄且零记录。重读共享瞬态,
-      // 发现进行中相位则放弃本窗启动 (他窗的 tick 会完成它),可重试 —— 用户稍后再点即可。
       const fresh = loadState(false)
       if (fresh.startedAt && (fresh.status === 'startTomatoTime' || fresh.status === 'startRestTime')) {
         console.info('[tomato] startFocus aborted: the shared mirror already shows a running phase in another window (startedAt ' + fresh.startedAt + ')')
         return
       }
-      // _plannedFocusMin (W77-F1 fix3): stamp the phase's own planned duration so the startup
-      // voidExpired check judges against what was planned when THIS phase started, not the live setting
-      commit('patch', { status: 'startTomatoTime', startedAt: Date.now(), remainSec: state.tomatoTime * 60, _plannedFocusMin: state.tomatoTime })
+      commit('patch', { status: 'startTomatoTime', startedAt: Date.now(), paused: false, pausedRemainSec: 0, remainSec: state.tomatoTime * 60, _plannedFocusMin: state.tomatoTime })
       reportRunningTransition('start', state) // TQ-1: durable row (main + float windows both report)
       announceCrossDevice(this, 'running')
     },
@@ -568,7 +567,7 @@ export default {
         }
         dispatch('todo/writeCriticalBackup', null, { root: true })
       }
-      commit('patch', { status: 'default', startedAt: 0, remainSec: s.tomatoTime * 60 })
+      commit('patch', { status: 'default', startedAt: 0, paused: false, pausedRemainSec: 0, remainSec: s.tomatoTime * 60 })
       reportRunningTransition('clear', s) // TQ-1: the phase was explicitly given up — release the durable row
       announceCrossDevice(this, 'idle')
     },
@@ -654,7 +653,7 @@ export default {
         dispatch('todo/writeCriticalBackup', null, { root: true })
         try { new Audio(confirmUrl(rootState.settings.completeSound)).play().catch(() => {}) } catch (e) { /* empty */ }
         if (s.enableNotification !== false) { try { window.todoAPI.notification({ title: tt('statsA.core.tomatoDoneTitle'), body: tt('statsA.core.tomatoDoneBody', { n: focusMin }) }) } catch (e) { /* locked screen rejects the channel — fire-and-forget */ } }
-        commit('patch', { status: 'startRestTime', startedAt: Date.now(), remainSec: s.restTime * 60, _countDate: dayjs().format(FMT.date), _pendingRestRowId: focusTomatoId, _plannedRestMin: s.restTime })
+        commit('patch', { status: 'startRestTime', startedAt: Date.now(), paused: false, pausedRemainSec: 0, remainSec: s.restTime * 60, _countDate: dayjs().format(FMT.date), _pendingRestRowId: focusTomatoId, _plannedRestMin: s.restTime })
         // TQ-1: the focus phase completed; the durable row now tracks the rest phase (also a
         // running phase for the quit confirm; rest itself is never a ledger asset).
         reportRunningTransition('start', s)
@@ -689,7 +688,7 @@ export default {
         return
       }
       if (state.enableNotification !== false) { try { window.todoAPI.notification({ title: tt('statsA.core.restOverTitle'), body: tt('statsA.core.restOverBody') }) } catch (e) { /* locked screen rejects the channel — fire-and-forget */ } }
-      commit('patch', { status: 'default', startedAt: 0, remainSec: state.tomatoTime * 60 })
+      commit('patch', { status: 'default', startedAt: 0, paused: false, pausedRemainSec: 0, remainSec: state.tomatoTime * 60 })
       reportRunningTransition('clear', state) // TQ-1: rest finished — release the durable row
       // [maint-0924 A9] phase flip feedback: rest over, back to ready
       announceUi('statsH.tomato.restOverAnnounce')

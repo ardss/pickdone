@@ -18,9 +18,6 @@ html[data-theme="dark"] {
 html[data-theme="dark"] body { background: var(--bg); color: var(--text-1); }
 html[data-theme="dark"] .content-area { background: var(--bg); }
 html[data-theme="dark"] .app-shell { background: var(--bg); }
-html[data-theme="dark"] .td-desc
-html[data-theme="dark"] .desc, html[data-theme="dark"] .empty-tip, html[data-theme="dark"] .empty-state p,
-html[data-theme="dark"] .tg-head em, html[data-theme="dark"] .sn-badge
 html[data-theme="dark"] .td-item { border-bottom-color: var(--gray-bg); }
 
 /* 组件局部 */

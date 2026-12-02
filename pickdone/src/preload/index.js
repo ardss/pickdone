@@ -42,6 +42,14 @@ contextBridge.exposeInMainWorld('todoAPI', {
   openLogsDir: () => invoke('log:open-dir'),
   setAppLocale: locale => invoke('set-app-locale', locale),
 
+  // ---- AI integration (Settings -> AI; main window only) ----
+  aiGetStatus: () => invoke('ai:get-status'),
+  aiSetWritePolicy: allow => invoke('ai:set-write-policy', allow === true),
+  aiSkillInstall: targets => invoke('ai:skill-install', targets),
+  aiSkillUninstall: targets => invoke('ai:skill-uninstall', targets),
+  aiMcpConfig: (client, allowWrites) => invoke('ai:mcp-config', client, allowWrites === true),
+  aiAuditLog: opts => invoke('ai:audit-log', opts || {}),
+
   // ---- Settings / config ----
   getSettings: () => invoke('get-settings'),
   updateSettings: patch => invoke('notify-settings-updated', patch),

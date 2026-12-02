@@ -5,6 +5,7 @@ const i18nM = require('../i18n')
 const tomatoFloat = require('../tomato-float')
 const tomatoTaskbar = require('../tomato-taskbar')
 const { makeAssertMainWindow, makeSenderIsMain, stripForbiddenSettingsKeys } = require('./shared')
+const libAi = require('../../../cli/lib-ai.cjs')
 
 // Response-shaped projector for outbound config: stripForbiddenSettingsKeys only cleans the
 // INBOUND patch, but writeConfig returns the FULL merged on-disk config (config-store.js
@@ -154,6 +155,46 @@ module.exports = function settingsHandlers (ctx) {
         try { app.setLoginItemSettings({ openAtLogin: !!clean.runWhenComputerStart }) } catch (err) { log.warn(err) }
       }
       return sanitizeConfigOut(c)
+    },
+
+    // --- AI integration (Settings -> AI). Main-window only; no secrets travel, the only state
+    // is the user's explicit write authorization (config.json aiAllowWrite) and the install state
+    // of the bundled SKILL.md in the local agent skill directories. ---
+    'ai:get-status': (e) => {
+      assertMainWindow(e)
+      const c = readConfig() || {}
+      return { aiAllowWrite: c.aiAllowWrite === true, skill: libAi.getSkillStatus() }
+    },
+    'ai:set-write-policy': (e, allow) => {
+      assertMainWindow(e)
+      const c = writeConfig({ aiAllowWrite: allow === true })
+      if (c == null) {
+        const err = new Error('ai:set-write-policy: config is unreadable (read-failed gate) — policy NOT persisted')
+        err.code = 'CONFIG_READ_FAILED'
+        throw err
+      }
+      return { aiAllowWrite: c.aiAllowWrite === true }
+    },
+    'ai:skill-install': (e, targets) => {
+      assertMainWindow(e)
+      try { return { ok: true, ...libAi.installSkills({ targets }) } } catch (err) {
+        const e2 = new Error(String(err && err.message || err)); e2.code = (err && err.code) || 'SKILL_INSTALL_FAILED'; throw e2
+      }
+    },
+    'ai:skill-uninstall': (e, targets) => {
+      assertMainWindow(e)
+      try { return { ok: true, ...libAi.uninstallSkills({ targets }) } } catch (err) {
+        const e2 = new Error(String(err && err.message || err)); e2.code = (err && err.code) || 'SKILL_UNINSTALL_FAILED'; throw e2
+      }
+    },
+    'ai:mcp-config': (e, client, allowWrites) => {
+      assertMainWindow(e)
+      return libAi.buildMcpConfig({ client, allowWrites: allowWrites === true })
+    },
+    'ai:audit-log': (e, opts) => {
+      assertMainWindow(e)
+      const n = Math.max(0, Math.min(200, Number(opts && opts.n) || 20))
+      try { return { entries: require('../../../cli/audit.js').readEntries({ n, action: opts && opts.action }) } } catch (err) { return { entries: [], error: String(err && err.message || err) } }
     }
   }
 }

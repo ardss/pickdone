@@ -4,10 +4,6 @@
       "lines": 811,
       "net": null
     },
-    "renderer/js/components/settings/SettingsSyncTab.vue": {
-      "lines": 811,
-      "net": 22766
-    },
     "renderer/js/store/todo.js": {
       "lines": 745,
       "net": 26247

@@ -379,6 +379,18 @@ export default {
         if (o.op === 'updateChip') dayPlans.updateChip(o.planId, o.day, o.mm).catch(resync)
         else dayPlans.addChips(o.chips).catch(resync)
       }
+      // Keep Calendar Timeblock grid in sync with Today 24h rail drops
+      const parts = String(this.today || '').split('-').map(Number)
+      if (parts.length === 3 && parts.every(Number.isFinite)) {
+        const dayTs = new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0).getTime()
+        const slotTs = new Date(parts[0], parts[1] - 1, parts[2], h, 0, 0, 0).getTime()
+        if (t.todoTime !== slotTs || t.dayStart !== dayTs) {
+          this.$store.dispatch('todo/updateTodoFields', {
+            taskId,
+            patch: { dayStart: dayTs, todoTime: slotTs, status: 'update' }
+          }).catch(() => { /* best-effort calendar timeblock sync */ })
+        }
+      }
     },
     /* Drag within the rail to reschedule (instance-level: carries idx so drop moves instead of appending) */
     onChipDragStart (e, p) {

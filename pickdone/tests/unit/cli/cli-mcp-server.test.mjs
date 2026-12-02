@@ -36,12 +36,13 @@ test('notifications get no response; unknown methods return -32601', () => {
   assert.equal(res.error.code, -32601)
 })
 
-test('tools/list exposes exactly the 7 PickDone AI tools', () => {
+test('tools/list exposes the 11 PickDone AI tools (7 core + 4 closed-loop)', () => {
   const res = handleMessage({ jsonrpc: '2.0', id: 3, method: 'tools/list' })
   const names = res.result.tools.map(t => t.name)
   assert.deepEqual(names.sort(), [
-    'pickdone_add_task', 'pickdone_complete_task', 'pickdone_list_tasks', 'pickdone_overview',
-    'pickdone_search_tasks', 'pickdone_update_task', 'pickdone_weekly_review_context'
+    'pickdone_add_task', 'pickdone_audit_log', 'pickdone_complete_task', 'pickdone_list_tasks', 'pickdone_overview',
+    'pickdone_plan_task', 'pickdone_search_tasks', 'pickdone_tomato_backfill', 'pickdone_tomato_list',
+    'pickdone_update_task', 'pickdone_weekly_review_context'
   ].sort())
   for (const t of res.result.tools) {
     assert.ok(t.description, `${t.name} documents itself`)
@@ -97,7 +98,7 @@ test('stdio handshake: initialize → tools/list → tools/call(pickdone_overvie
     { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'pickdone_overview', arguments: {} } }
   ])
   assert.equal(init.result.serverInfo.name, 'pickdone-mcp')
-  assert.equal(list.result.tools.length, 7)
+  assert.equal(list.result.tools.length, 11)
   assert.ok(!call.result.isError)
   const overview = JSON.parse(call.result.content[0].text)
   assert.ok(overview.today, 'overview exposes the today counter group')
@@ -109,6 +110,7 @@ test('weekly review context composes stats + overview + ready pool (read-only)',
     const [res] = await rpcSession([], { TODO_DB_DIR: dir }, [
       { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'pickdone_weekly_review_context', arguments: {} } }
     ])
+    assert.ok(!res.result.isError, 'weekly review context is a read tool: ' + (res.result.content[0].text || ''))
     const ctx = JSON.parse(res.result.content[0].text)
     assert.ok(Array.isArray(ctx.stats), '7-day stats rows')
     assert.ok(ctx.overview, 'overview counters')

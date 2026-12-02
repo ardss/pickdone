@@ -150,6 +150,13 @@ interface TodoAPI {
   tomatoFloatPanel: (...args: any[]) => any
   tomatoFloatShown: (...args: any[]) => any
   updateSettings: (...args: any[]) => any
+  /** AI integration (Settings -> AI). Main-window-only channels; see src/main/handlers/settings.js. */
+  aiGetStatus: () => Promise<{ aiAllowWrite: boolean, skill: { targets: Array<{ id: string, label: string, dest: string | null, detected: boolean, installed: boolean, upToDate: boolean }> } }>
+  aiSetWritePolicy: (allow: boolean) => Promise<{ aiAllowWrite: boolean }>
+  aiSkillInstall: (targets?: string | string[]) => Promise<{ ok: boolean, results: Array<{ id: string, label: string, dest: string, installed: boolean }> }>
+  aiSkillUninstall: (targets?: string | string[]) => Promise<{ ok: boolean, results: Array<{ id: string, label: string, dest: string, removed: boolean }> }>
+  aiMcpConfig: (client: string, allowWrites?: boolean) => Promise<{ client: string, fileHint: string, config: any, toml?: string }>
+  aiAuditLog: (opts?: { n?: number, action?: string }) => Promise<{ entries: any[], error?: string }>
   updaterStatus: (...args: any[]) => any
   uploadAttachment: (...args: any[]) => any
   writeCriticalStateBackup: (...args: any[]) => any

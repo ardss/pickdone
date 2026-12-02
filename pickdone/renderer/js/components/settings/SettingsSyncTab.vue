@@ -1,20 +1,15 @@
 <template>
   <div class="tab-panel">
-    <!-- The root must stay a single element (no comment before the root div): a comment sibling
-         before the root makes the component root a Fragment and Vue cannot apply the parent's
-         v-show directive in dev builds (dev compiler keeps comments; prod strips them). -->
-    <!-- LAN sync tab (P3a); lazily gated by the parent's v-if on local tab state. -->
-    <!-- free-forever tip on the header line: a dedicated empty-label card read as clutter -->
+    <!-- LAN sync tab; single root element required for Vue v-show compatibility. -->
     <div class="form">
       <div class="form-label sync-section-head">{{ $t('sync.section') }}<span class="tip sync-free-tip">{{ $t('sync.freeForever') }}</span></div>
-      <div class="form-item"><span class="form-item__label">{{ $t('sync.enableLabel') }}</span>
-        <div class="form-item__control">
-          <el-switch :model-value="enabled" :disabled="busy" @change="onToggle"/>
-          <span class="tip">{{ $t('sync.enableTip') }}</span>
-        </div></div>
+      <div class="form-item">
+        <div class="form-item__meta"><span class="form-item__label">{{ $t('sync.enableLabel') }}</span><span class="tip">{{ $t('sync.enableTip') }}</span></div>
+        <div class="form-item__control"><el-switch :model-value="enabled" :disabled="busy" @change="onToggle"/></div>
+      </div>
       <div class="form-item"><span class="form-item__label">{{ $t('sync.deviceNameLabel') }}</span>
         <div class="form-item__control">
-          <el-input size="small" class="ctl-md" maxlength="40" :aria-label="$t('sync.deviceNameLabel')"
+          <el-input size="small" class="ctl-lg" maxlength="40" :aria-label="$t('sync.deviceNameLabel')"
                     v-model="nameDraft" @keydown.enter="e => { if (e.isComposing || e.keyCode === 229) return; saveName() }" @blur="saveName"/>
         </div></div>
     </div>
@@ -220,7 +215,7 @@ const dbCallLoose = (op: string, params?: unknown) => (window.todoAPI.dbCall as 
 const syncPairRespond = (opts: { accept: boolean }) => dbCallLoose('syncPairRespond', opts)
 const syncPairRequest = (host, port) => dbCallLoose('syncPairRequest', { host, port })
 
-import { peerDotClass, peerPendingKind, capFeed, feedIcon, parseConnectAddress, pairFailureKey, relTimeParts, securityVisible, peerFlushStalled, peerDisplayName, peerStatusInfo } from './sync-tab-helpers.js'
+import { buildIncomingPairState, handlePairDialogKeydown, mapSyncFeedEvent, peerDotClass, peerPendingKind, capFeed, feedIcon, parseConnectAddress, pairFailureKey, relTimeParts, securityVisible, peerFlushStalled, peerDisplayName, peerStatusInfo } from './sync-tab-helpers.js'
 
 /** W16 (2026-10-28): sync version-gate structured codes → i18n copy. peer-too-new/peer-too-old ride
  *  the peer-unauthorized syncEvent (97d541ca), snapshot-schema-too-new rides round-error; both
@@ -445,34 +440,12 @@ export default {
         const notice = gateKey ? this.$t(gateKey) : this.$t('sync.peerUnauthorizedNotice')
         this.feedLive = [{ at: Date.now(), kind: 'error', peer: who, detail: notice }].concat(this.feedLive).slice(0, 50)
         this.$message.warning(notice)
-      } else if (evt.type === 'peer-unpaired') {
-        const who = evt.deviceName || evt.deviceId || ''
-        this.feedLive = [{ at: Date.now(), kind: 'pair', peer: who, detail: this.$t('sync.peerUnpairedNotice') }].concat(this.feedLive).slice(0, 50)
-      } else if (evt.type === 'snapshot-sync') {
-        const who = evt.peer || ''
-        const detail = `${evt.direction || ''} ${evt.rows != null ? this.$t('sync.snapshotRows', { n: evt.rows }) : ''}`.trim()
-        this.feedLive = [{ at: Date.now(), kind: 'snapshot', peer: who, detail }].concat(this.feedLive).slice(0, 50)
-      } else if (evt.type === 'server-error') {
-        const detail = evt.detail || evt.code || ''
-        this.feedLive = [{ at: Date.now(), kind: 'error', peer: '', detail: `${this.$t('sync.serverErrorNotice')} ${detail}`.trim() }].concat(this.feedLive).slice(0, 50)
-        this.$message.error(this.$t('sync.serverErrorNotice'))
-      }
-      // r6 fix (2026-09-28): the last four emit-only syncEvent types — the r5 gate only proved
-      else if (evt.type === 'peer-online') {
-        const who = evt.deviceName || evt.deviceId || ''
-        this.feedLive = [{ at: Date.now(), kind: 'pair', peer: who, detail: this.$t('sync.peerOnlineNotice', { name: who }) }].concat(this.feedLive).slice(0, 50)
-      } else if (evt.type === 'peer-offline') {
-        const who = evt.deviceName || evt.deviceId || ''
-        this.feedLive = [{ at: Date.now(), kind: 'pair', peer: who, detail: this.$t('sync.peerOfflineNotice', { name: who }) }].concat(this.feedLive).slice(0, 50)
-      } else if (evt.type === 'flush-quarantined') {
-        const n = evt.count || (Array.isArray(evt.ops) ? evt.ops.length : 0)
-        this.feedLive = [{ at: Date.now(), kind: 'error', peer: '', detail: this.$t('sync.flushQuarantined', { n }) }].concat(this.feedLive).slice(0, 50)
-        this.$message.warning(this.$t('sync.flushQuarantined', { n }))
-      } else if (evt.type === 'sync-conflict') {
-        // Feed entry only — main.js owns the (rate-limited) toast; without a feed entry the
-        // conflict was invisible once the 6s toast expired.
-        const who = evt.name || evt.entity || ''
-        this.feedLive = [{ at: Date.now(), kind: 'error', peer: '', detail: this.$t('sync.conflictFeedEntry', { name: who }) }].concat(this.feedLive).slice(0, 50)
+      } else {
+        const mapped = mapSyncFeedEvent(evt, (k, p) => this.$t(k, p))
+        if (mapped) {
+          this.feedLive = [mapped.entry].concat(this.feedLive).slice(0, 50)
+          if (mapped.toast) this.$message[mapped.toast.level](mapped.toast.text)
+        }
       }
       this.refresh()
     },
@@ -495,27 +468,13 @@ export default {
       if (pp && !this.incomingPair) this.showIncomingPair({ deviceName: pp.deviceName, deviceId: pp.deviceId, host: pp.host, at: pp.at })
     },
     showIncomingPair (evt) {
-      // 2026-10-10 sync-ui state machine: a second pair-request while the EXPIRED first one is
-      // inside its 2.5s auto-dismiss grace used to inherit the first request's _pairExpiryTimer
-      // — 2.5s later dismissIncomingPair() closed the NEW dialog before the user could answer.
-      // Each incoming request starts its own lifecycle: clear the stale expiry timer first.
       if (this._pairExpiryTimer) { clearTimeout(this._pairExpiryTimer); this._pairExpiryTimer = null }
       this.pairExpired = false
-      // A7: the real 60s window is owned by the main-process transport, which stamps the
-      const expiresAt = (evt.at || Date.now()) + 60 * 1000
-      const leftSec = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000)) // r6: floor — repo-wide remaining-seconds caliber
-      this.incomingPair = {
-        deviceName: evt.deviceName || '',
-        deviceId: evt.deviceId || '',
-        host: evt.host || '',
-        expiresAt,
-        leftSec
-      }
-      if (leftSec === 0) this.tickIncomingPair() // already expired: route into the expiry-hint path immediately
+      this.incomingPair = buildIncomingPairState(evt)
+      if (this.incomingPair.leftSec === 0) this.tickIncomingPair()
       if (!this._pairReqTimer) this._pairReqTimer = setInterval(() => this.tickIncomingPair(), 1000)
       this.focusPairDialog()
     },
-    /** A11y: move focus into the dialog (safe default = 拒绝) and remember where to restore it. */
     focusPairDialog () {
       if (typeof document === 'undefined') return
       this._pairPrevFocus = document.activeElement
@@ -524,25 +483,8 @@ export default {
         if (btn && btn.focus) btn.focus()
       })
     },
-    /** Keydown on the overlay: Escape = reject (stopped — must not bubble up and close the
-     *  whole settings modal); Tab = cycle focus inside the dialog (focus trap). */
     onPairKeydown (e) {
-      if (e.key === 'Escape') {
-        e.preventDefault(); e.stopPropagation()
-        this.respondPair(false)
-        return
-      }
-      if (e.key !== 'Tab') return
-      const root = this.$refs.pairDialog
-      if (!root || !root.querySelectorAll) return
-      const focusables = [...root.querySelectorAll('button, [href], input, select, [tabindex]')].filter((el: HTMLButtonElement) => !el.disabled)
-      if (!focusables.length) { e.preventDefault(); return }
-      const first = focusables[0]
-      const last = focusables[focusables.length - 1]
-      const active = document.activeElement
-      if (!root.contains(active)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); return }
-      if (e.shiftKey && active === first) { e.preventDefault(); last.focus() }
-      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus() }
+      handlePairDialogKeydown(e, this.$refs.pairDialog, () => this.respondPair(false))
     },
     tickIncomingPair () {
       if (!this.incomingPair) { clearInterval(this._pairReqTimer); this._pairReqTimer = null; return }
@@ -755,56 +697,5 @@ export default {
 </script>
 
 <style>
-.sync-free-tip { color: var(--text-3); font-weight: 400; margin-left: 10px; }
-.sync-section-head { display: flex; align-items: baseline; }
-.sync-devices { display: flex; flex-direction: column; gap: 6px; width: 100%; }
-.sync-device-card { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px;
-  background: var(--hover-bg); border-radius: 6px; }
-.sync-device-card--self { border: 1px solid var(--brand); }
-.sync-device-name { color: var(--text-0); font-weight: 500; }
-.sync-device-meta { color: var(--text-2); }
-/* collapse sections read as one intentional header row, not a near-blank card + tiny caret */
-.sync-collapse-head { display: flex; margin: 2px 0; }
-.sync-collapse-toggle { flex: 1; display: flex; align-items: center; justify-content: space-between;
-  background: none; border: none; cursor: pointer; color: var(--text-0); padding: 6px 2px;
-  font-size: var(--fs-base, 14px); }
-.sync-collapse-toggle:hover { color: var(--brand); }
-.sync-collapse-caret { color: var(--text-3); font-size: 12px; }
-.sync-group-label { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-top: 8px;
-  color: var(--text-1); font-weight: 500; font-size: var(--fs-sm, 13px); }
-.sync-group-hint { font-weight: 400; font-size: var(--fs-sm, 12px); color: var(--text-3); }
-.sync-conflict-hint { color: var(--text-3); margin-bottom: 4px; }
-.sync-device-error { color: var(--danger, var(--text-2)); width: 100%; }
-.sync-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--text-3); }
-.sync-dot--ok { background: var(--success, var(--brand)); }
-.sync-dot--off { background: var(--text-3); }
-.sync-dot--err { background: var(--danger, var(--brand)); }
-.sync-pending { color: var(--brand); font-size: 12px; }
-.sync-security-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%;
-  padding: 6px 10px; border-radius: 6px; background: var(--hover-bg); color: var(--text-0); }
-.sync-security-list { width: 100%; }
-.sync-security-item { padding: 2px 0; }
-.sync-collapse-toggle { background: none; border: none; cursor: pointer; color: var(--text-0); }
-.sync-feed { display: flex; flex-direction: column; gap: 4px; width: 100%; }
-.sync-feed-item { display: flex; align-items: baseline; gap: 8px; }
-.sync-feed-icon { color: var(--brand); font-weight: 600; width: 14px; text-align: center; }
-.sync-feed-time { color: var(--text-3); flex: none; min-width: 64px; }
-.sync-feed-text { color: var(--text-1); }
-.sync-pair-overlay { position: fixed; inset: 0; background: var(--mask, rgba(0, 0, 0, 0.35));
-  display: flex; align-items: center; justify-content: center; }
-.sync-pair-dialog { background: var(--bg-0, var(--hover-bg)); border-radius: 8px; padding: 16px 20px;
-  min-width: 280px; box-shadow: var(--shadow, none); }
-.sync-pair-dialog__title { color: var(--text-0); font-weight: 600; margin-bottom: 8px; }
-.sync-pair-dialog__body { color: var(--text-1); margin-bottom: 6px; }
-.sync-pair-dialog__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-.sync-connecting { opacity: 0.6; cursor: wait; }
-.sync-feed-hint { color: var(--text-3); }
-.sync-pair-expired { color: var(--danger, var(--text-2)); }
-/* destructive action anchored right so the card scans name → meta → action */
-.sync-unpair-btn { color: var(--danger, var(--text-2)); margin-left: auto; }
-.sync-addpeer-tip { margin: -8px 0 6px; }
-.sync-alias-btn { background: none; border: none; cursor: pointer; color: var(--text-3); padding: 0 2px; }
-.sync-alias-btn:hover { color: var(--brand); }
-.sync-alias-input { width: 160px; }
-.sync-pair-dialog__body { white-space: pre-line; }
+@import "./settingsSyncTab.css";
 </style>

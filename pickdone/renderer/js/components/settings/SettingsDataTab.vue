@@ -10,7 +10,7 @@
       <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.backupIntervalLabel') }}</span>
         <div class="form-item__control">
           <el-radio-group size="small" :model-value="String(st.autoBackupIntervalMin || 30)" @change="v=>set({autoBackupIntervalMin:+v})" :aria-label="$t('statsE.SettingsModal.backupIntervalLabel')">
-            <el-radio-button v-for="o in ['10','30','60','180','360']" :key="o" :value="o">{{ (Number(o)>=60 ? (Number(o)/60)+$t('statsE.SettingsModal.hoursUnit') : $t('statsH.SettingsModal.minutesUnit', { n: o })) }}</el-radio-button>
+            <el-radio-button v-for="o in ['10','30','60','180','360']" :key="o" :value="o">{{ (Number(o)>=60 ? (Number(o)/60)+(Number(o)===60 ? $t('statsE.SettingsModal.hourUnitSingular') : $t('statsE.SettingsModal.hoursUnit')) : $t('statsH.SettingsModal.minutesUnit', { n: o })) }}</el-radio-button>
           </el-radio-group>
         </div></div>
       <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.recentCopiesLabel') }}</span>

@@ -5,15 +5,21 @@
          is a SECOND explicit opt-in and only selectable once the bridge itself is on. -->
     <div class="form">
       <div class="form-label">{{ $t('crossPlatform.section') }}</div>
-      <div class="form-item"><span class="form-item__label">{{ $t('crossPlatform.enableLabel') }}</span>
+      <div class="form-item">
+        <div class="form-item__meta">
+          <span class="form-item__label">{{ $t('crossPlatform.enableLabel') }}</span>
+          <span class="tip">{{ $t('crossPlatform.enableTip') }}</span>
+        </div>
         <div class="form-item__control">
           <el-switch :model-value="status.enabled" :disabled="busy" @change="onToggleEnabled"/>
-          <span class="tip">{{ $t('crossPlatform.enableTip') }}</span>
         </div></div>
-      <div class="form-item" v-if="status.enabled"><span class="form-item__label">{{ $t('crossPlatform.lanLabel') }}</span>
+      <div class="form-item" v-if="status.enabled">
+        <div class="form-item__meta">
+          <span class="form-item__label">{{ $t('crossPlatform.lanLabel') }}</span>
+          <span class="tip">{{ $t('crossPlatform.lanTip') }}</span>
+        </div>
         <div class="form-item__control">
           <el-switch :model-value="status.lanEnabled" :disabled="busy" @change="onToggleLan"/>
-          <span class="tip">{{ $t('crossPlatform.lanTip') }}</span>
         </div></div>
       <div class="form-item form-item--bare">
         <div class="form-item__control">

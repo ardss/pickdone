@@ -117,7 +117,8 @@ export default {
      *  still covered. With the projects module off the filter is inert too (no dropdown to clear
      *  it otherwise). */
     syncProjFromRoute (v) {
-      const id = Number(v) || 0
+      const raw = v != null ? String(v) : ''
+      const id = raw.startsWith('prj_') ? raw : (Number(raw) || 0)
       const valid = !!(id && this.settings.showProjectsModule && this.projects.some(p => p.categoryId === id))
       const next = valid ? id : 0
       if (next !== this.projFilter) this.projFilter = next
@@ -127,9 +128,14 @@ export default {
     },
     /** Filter dropdown -> state (0 = All); the projFilter watcher mirrors the choice back into the route query */
     setProjFilter (id) { this.projFilter = id || 0 },
-    /** Client-side project filter applied to every today group (expired / selected day / today / completed) */
+    /** Client-side project filter applied to every today group (supports both projectV2 prj_* and legacy categoryId) */
     fitProj (list) {
-      return this.projFilter ? list.filter(t => t.categoryId === this.projFilter) : list
+      if (!this.projFilter) return list
+      if (typeof this.projFilter === 'string' && this.projFilter.startsWith('prj_')) {
+        const forTask = this.$store.getters['projectV2/forTask']
+        return list.filter(t => forTask && forTask(t.taskId) === this.projFilter)
+      }
+      return list.filter(t => t.categoryId === this.projFilter)
     },
     projTriggerKey (e) { (e.currentTarget as HTMLElement).click() },
     /* [A9] dropdown trigger button: Space joins Enter as activation keys (same .prevent, no .stop, as before) */
@@ -198,8 +204,19 @@ export default {
     },
     v () { return this.$store.getters['todo/views'] },
     settings () { return this.$store.state.settings },
-    // Project-type categories (flagged via category/projectIds) — drives both the toolbar filter and the row badges
-    projects () { return this.$store.getters['category/projects'] || [] },
+    // Unified project list: authoritative projectV2 entities plus any non-migrated legacy project categories
+    projects () {
+      const v2 = (this.$store.getters['projectV2/all'] || []).map(p => ({
+        categoryId: p.projectId,
+        categoryName: p.name,
+        categoryColor: p.color || '#0f9d8f',
+        legacyCategoryId: p.legacyCategoryId || null,
+        isV2: true
+      }))
+      const migratedLegacy = new Set(v2.map(p => p.legacyCategoryId).filter(Boolean))
+      const legacy = (this.$store.getters['category/projects'] || []).filter(c => !migratedLegacy.has(c.categoryId))
+      return [...v2, ...legacy]
+    },
     projFilterLabel () {
       if (!this.projFilter) return this.$t('todayT.filterAll')
       const p = this.projects.find(x => x.categoryId === this.projFilter)

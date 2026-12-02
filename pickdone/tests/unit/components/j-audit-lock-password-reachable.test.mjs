@@ -19,13 +19,13 @@ const modal = read('renderer/js/components/SettingsModal.vue')
 
 test('lock password row is reachable while the lock is OFF (not v-if-gated behind enableSecurityLock)', () => {
   // The exact dead form: password form-item gated on the very switch it must precede.
-  assert.ok(!/v-if="st\.enableSecurityLock"><span class="form-item__label">\{\{ \$t\('statsE\.SettingsModal\.lockPasswordLabel'\) \}\}/.test(modal),
+  assert.ok(!/v-if="st\.enableSecurityLock"[^>]*>(?:<div class="form-item__meta">)?<span class="form-item__label">\{\{ \$t\('statsE\.SettingsModal\.lockPasswordLabel'\) \}\}/.test(modal),
     'password row must not be gated behind st.enableSecurityLock')
   // The ROW OPENING TAG carries no condition (the lock-now button inside may keep its own v-if).
-  const openTag = modal.match(/<div class="form-item"(?:\s[^>]*)?><span class="form-item__label">\{\{ \$t\('statsE\.SettingsModal\.lockPasswordLabel'\) \}\}/)
+  const openTag = modal.match(/<div class="form-item"(?:\s[^>]*)?>\s*(?:<div class="form-item__meta">\s*)?<span class="form-item__label">\{\{ \$t\('statsE\.SettingsModal\.lockPasswordLabel'\) \}\}/)
   assert.ok(openTag, 'password form-item opening tag found')
   assert.ok(!/<div class="form-item"\s+v-if/.test(openTag[0]), 'password row opening tag has no v-if')
-  const row = modal.match(/<div class="form-item"(?:\s[^>]*)?><span class="form-item__label">\{\{ \$t\('statsE\.SettingsModal\.lockPasswordLabel'\) \}\}<\/span>[\s\S]*?<\/div><\/div>/)
+  const row = modal.match(/<div class="form-item"(?:\s[^>]*)?>\s*(?:<div class="form-item__meta">\s*)?<span class="form-item__label">\{\{ \$t\('statsE\.SettingsModal\.lockPasswordLabel'\) \}\}[\s\S]*?<\/div><\/div>/)
   assert.match(row[0], /show-password/, 'password input keeps show-password')
   assert.match(row[0], /@change="saveLockPassword\(\$event\)"/, 'password input routes through saveLockPassword')
 })
@@ -35,7 +35,7 @@ test('"Lock now" only renders while the lock is enabled', () => {
 })
 
 test('hint (lockNeedsPassword) shows only until a password is stored', () => {
-  const row = modal.match(/<div class="form-item"><span class="form-item__label">\{\{ \$t\('statsE\.SettingsModal\.lockPasswordLabel'\) \}\}<\/span>[\s\S]*?<\/div><\/div>/)
+  const row = modal.match(/<div class="form-item"(?:\s[^>]*)?>\s*(?:<div class="form-item__meta">\s*)?<span class="form-item__label">\{\{ \$t\('statsE\.SettingsModal\.lockPasswordLabel'\) \}\}[\s\S]*?<\/div><\/div>/)
   assert.ok(row, 'password form-item found')
   assert.match(row[0], /v-if="!st\.securityLockPassword"[^>]*class="tip"/, 'tip is gated on !st.securityLockPassword')
   assert.match(row[0], /lockNeedsPassword/, 'tip reuses the existing guard copy, no new i18n key')

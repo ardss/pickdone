@@ -111,8 +111,8 @@ export default {
     isToday () { return this.$route.name === 'todo-list-today' },
     tomatoVisible () {
       const st = this.$store.state.tomato
-      // Design-finalized: the full tomato bar only on Today's todos (focus's home ground); other views show a narrow strip only while focus/rest is running (TomatoBar decides its render form internally)
-      if (st.status && st.status !== 'default') return true
+      // Show full bar on Today; show slim bar on any other view whenever focus/rest is active OR a task is attached so Start is always reachable
+      if ((st.status && st.status !== 'default') || st.attachTodo) return true
       return this.routeNav === 'today'
     }
   },

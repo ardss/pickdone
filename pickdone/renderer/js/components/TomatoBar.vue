@@ -66,11 +66,18 @@
       <div class="tomato-timer__time" :class="{'tomato-timer__time--rest': isRest}">{{clock}}</div>
     </div>
 
-    <button type="button" class="tomato-timer__play"
-            :class="{'tomato-timer__play--work': isWork, 'tomato-timer__play--rest': isRest}"
-            @click="onPlayClick">
-      {{playText}}
-    </button>
+    <div class="tomato-timer__actions">
+      <button v-if="isRunning" type="button" class="tomato-timer__pause"
+              :aria-pressed="isPaused ? 'true' : 'false'"
+              @click="togglePause">
+        {{ isPaused ? $t('statsE.TomatoBar.resumeFocusBtn') : $t('statsE.TomatoBar.pauseFocusBtn') }}
+      </button>
+      <button type="button" class="tomato-timer__play"
+              :class="{'tomato-timer__play--work': isWork, 'tomato-timer__play--rest': isRest}"
+              @click="onPlayClick">
+        {{playText}}
+      </button>
+    </div>
 
   </div>
 </template>
@@ -99,8 +106,9 @@ export default {
     status () { return this.s.status || 'default' },
     isWork () { return this.status === 'startTomatoTime' },
     isRest () { return this.status === 'startRestTime' },
+    isPaused () { return !!(this.s && this.s.paused && this.isRunning) },
     isRunning () { return this.status !== 'default' },
-    // Design-final: the full bar only appears on the today-todo view; other views show only a slim strip while focus/rest is running (phase + countdown + give up; harvest/noise/minimize hidden)
+    // Design-final: the full bar only appears on the today-todo view; other views show only a slim strip while focus/rest is running or a task is attached
     slim () { return this.$route.name !== 'todo-list-today' },
     clock () {
       // maint/d11-r4: single-source remaining seconds (store/tomato remainingSecOfState) — the
@@ -109,6 +117,7 @@ export default {
     },
     attachName () { return this.s.attachTodo ? this.s.attachTodo.taskContent : '' },
     statusText () {
+      if (this.isPaused) return this.$t('statsE.TomatoBar.pausedStatus')
       if (this.isRest) return this.$t('statsE.TomatoBar.restingStatus')
       if (this.isWork) return this.$t('statsE.TomatoBar.focusingStatus')
       return this.attachName ? this.$t('statsE.TomatoBar.readyPrefix') + this.attachName : this.$t('statsH.TomatoBar.notStarted')
@@ -235,8 +244,12 @@ export default {
       import('../utils/onboardingTours.js').then(mod => {
         if (mod.tourSeenState().pips) { this._pipsTourDone = true; return }
         this._pipsTourDone = true
-        setTimeout(() => { if (!this._unmounted) mod.runTour('pips', true) }, 800)
+        if (!this._unmounted && typeof mod.maybeRunTour === 'function') mod.maybeRunTour('pips', 800)
       }).catch(() => {})
+    },
+    togglePause () {
+      if (!this.isRunning) return
+      store.dispatch(this.isPaused ? 'tomato/resumeFocus' : 'tomato/pauseFocus')
     },
     fmt (n) { return formatMMSS(n) },
     /* [maint/d23 FIX-3b] shared failure toast for observed tomato dispatches (same shape as
@@ -392,17 +405,34 @@ export default {
   text-overflow: ellipsis;
 }
 .tomato-timer__status > div > div:last-of-type { flex-shrink: 0; }
-.tomato-timer__play {
+.tomato-timer__actions {
   position: absolute;
   top: 0;
   bottom: 0;
+  right: 25px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: auto;
+}
+.tomato-timer__pause {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm, 6px);
+  border: 1px solid var(--line-strong, var(--line));
+  background: var(--panel);
+  color: var(--text-1);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color var(--dur-fast, .15s), color var(--dur-fast, .15s), background-color var(--dur-fast, .15s);
+}
+.tomato-timer__pause:hover { border-color: var(--brand); color: var(--brand); }
+.tomato-bar--slim .tomato-timer__pause { height: 28px; padding: 0 10px; font-size: var(--fs-xs); }
+.tomato-timer__play {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: auto;
-}
-.tomato-timer__play {
-  right: 25px;
   width: 138px;
   height: 48px;
   padding: 0;
@@ -607,12 +637,20 @@ html[data-theme="dark"] .tomato-timer__time--rest { color: #ffb066; }
 /* —— 弹窗卡片统一进场：fade + 上移 + 轻缩放（180ms 快进慢出）。
       .modal 均为 v-if 挂载，动画每次打开自动播放；离场不做（v-if 直接卸载） —— */
 .modal { animation: modal-pop .18s cubic-bezier(.2, .8, .2, 1) both; }
-/* ==================== 4.5 设置中心:左侧分类导航版式 ==================== */
+/* ==================== 4.5 Settings center: left category navigation ==================== */
 .modal--settings-center { position: relative; flex-direction: row; width: min(1024px, 94vw); height: min(80vh, 680px); align-items: stretch; }
-/* header 曾是 close 的定位锚(position:relative),左导航版式下 header=148px 左列,关闭钮被钉在左列右上角悬在"通用"旁;改锚到整个弹窗,落 dialog 真右上角(主流位置) */
-/* W23：左列顶距 20px→--space-4，与搜索条、tab 内容（各 16px）三处顶距对齐 */
-.modal--settings-center .modal__header { position: static; flex-direction: column; align-items: stretch; width: 148px; flex-shrink: 0; padding: var(--space-4) 0 0; height: auto; }
-/* 垂直居中于搜索行(行高33,close高28→top≈2.5):之前 top:12 使钮心比搜索行心低约10px,一高一低 */
-.modal--settings-center .modal__close { position: absolute; top: 3px; right: 12px; margin: 0; z-index: 5; }
+.modal--settings-center .modal__header {
+  position: static;
+  flex-direction: column;
+  align-items: stretch;
+  width: 176px;
+  flex-shrink: 0;
+  padding: var(--space-3) var(--space-2);
+  height: auto;
+  border-right: 1px solid var(--line);
+  border-bottom: 0;
+}
+/* Vertically centered with the top search bar (bar top margin 16px, height 34px -> center ~33px) */
+.modal--settings-center .modal__close { position: absolute; top: 14px; right: 14px; margin: 0; z-index: 5; }
 @keyframes scBlink { 50% { opacity: .4 } }
 </style>

@@ -4,7 +4,7 @@
 export function restoreSettingsTab () {
   let tab0 = 'general'
   try { tab0 = localStorage.getItem('settingsTab') || 'general' } catch (e) { /* privacy mode etc. */ }
-  return ['general', 'appearance', 'calendar', 'shortcuts', 'tomato', 'sync', 'cross', 'capture', 'data', 'about'].indexOf(tab0) >= 0 ? tab0 : 'general'
+  return ['general', 'appearance', 'calendar', 'shortcuts', 'tomato', 'ai', 'sync', 'cross', 'capture', 'data', 'about'].indexOf(tab0) >= 0 ? tab0 : 'general'
 }
 
 /** Human label for a custom white-noise entry: file: URLs show the decoded file name,

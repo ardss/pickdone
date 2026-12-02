@@ -95,10 +95,12 @@
  * Calendar overview —— built on the FullCalendar library (@fullcalendar/core+daygrid+interaction, v6 IIFE global)
  * Month/week view switching, events = category-colored task chips, today highlight, privacy blur, completion strikethrough, lunar/festival badges
  */
-import {dayjs, safeSet, FMT } from '../utils/core.js'
+import { dayjs, safeSet, FMT } from '../utils/core.js'
 import { taskContextMenu } from '../utils/taskMenu.js'
 import { moveWithUndo } from '../utils/confirm.js'
 import { crossDayMovePatch, crossDayRevertPatch } from '../utils/crossDayMove.js' // [R4] shared reminder re-anchoring invariant
+import * as dayPlans from '../utils/dayPlans.js'
+import { localDayKey } from '../../../shared/date-key.mjs'
 import { ensureFullCalendar } from '../utils/lazy-script.js'
 // Locale-aware format helpers + FullCalendar options builder (extracted verbatim — structure-size ratchet)
 import { fmtMonth, fmtDate, fmtFull, wdLabel, buildCalendarOptions } from './calendarOptions.js'
@@ -376,9 +378,25 @@ export default {
       const patch = crossDayMovePatch(t, dayTs, startOf)
       patch.todoTime = ts
       const revert = crossDayRevertPatch(t, patch)
+      const dayKey = localDayKey(dayTs)
+      const mm = String(hour).padStart(2, '0') + ':00'
+      const syncChip = async () => {
+        try {
+          const all = await dayPlans.allPlans()
+          const dayMap = all && all[dayKey]
+          const existing = dayMap && Array.isArray(dayMap[t.taskId]) && dayMap[t.taskId][0]
+          if (existing && existing.id) await dayPlans.updateChip(existing.id, dayKey, mm)
+          else await dayPlans.addChips([{ id: 'cal_' + t.taskId + '_' + Date.now().toString(36), day: dayKey, taskId: t.taskId, mm }])
+          window.dispatchEvent(new Event('day-plans-changed'))
+        } catch { /* best-effort day rail mirror */ }
+      }
       moveWithUndo(this, {
         label: this.$t('statsJ.CalendarView.movedTo', { d: fmtDate(dayjs(ts)) + ' ' + dayjs(ts).format('HH:mm') }),
-        apply: () => this.$store.dispatch('todo/updateTodoFields', { taskId: t.taskId, patch }),
+        apply: async () => {
+          const r = await this.$store.dispatch('todo/updateTodoFields', { taskId: t.taskId, patch })
+          syncChip()
+          return r
+        },
         revert: () => this.$store.dispatch('todo/updateTodoFields', { taskId: t.taskId, patch: revert })
       })
     },

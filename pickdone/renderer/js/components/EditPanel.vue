@@ -209,7 +209,7 @@ import * as reminderOps from './editpanel/reminderOps.js'; import { buildHandoff
 import { computeDateChange } from './edit-panel/dateShift.js' // structure-size ratchet: pure date→reminder re-anchoring
 import { titleWithTag, removeTagWithUndo } from './edit-panel/tags.js' // structure-size ratchet: pure #tag token helpers
 
-const PRIOS = [{ v: 3, l: 'statsJ.EditPanel.priorityHigh' }, { v: 1, l: 'statsJ.EditPanel.prioLow' }]
+const PRIOS = [{ v: 3, l: 'statsJ.EditPanel.priorityHigh' }, { v: 2, l: 'statsJ.EditPanel.prioMedium' }, { v: 1, l: 'statsJ.EditPanel.prioLow' }]
 const w21Components = { EpDateChips, EpBinBanner, EpSaveHint, EpWork } // pd20 S3 adds EpWork
 
 export default {

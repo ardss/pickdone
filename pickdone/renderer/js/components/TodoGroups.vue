@@ -4,6 +4,7 @@
     <div v-if="!hasAny" class="empty-state">
       <img src="app://app/assets/img/todo-list-empty.svg" alt="" draggable="false">
       <p>{{emptyText || $t('statsH.TodoGroups.empty')}}</p>
+      <button type="button" class="mini primary empty-cta-btn" @click="focusQuickAdd">{{ $t('statsC.TodoBox.emptyCreate') }}</button>
     </div>
     <section v-for="g in groups.filter(x=>x.todos.length||!x.hideEmpty)" :key="g.key" class="tg-group">
       <header class="tg-head" role="button" tabindex="0"
@@ -83,6 +84,9 @@ export default {
     hasAny () { return this.groups.some(g => g.todos.length) }
   },
   methods: {
+    focusQuickAdd () {
+      window.dispatchEvent(new CustomEvent('todo:focus-quickadd'))
+    },
     isOpen (key, g) {
       if (g && g.defaultFold) return this.sessionFold[key] === true
       return !this.folded.includes(key)

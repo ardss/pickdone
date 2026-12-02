@@ -138,7 +138,6 @@
     <div class="sn-account">
       <span class="sn-avatar" :style="avatarStyle" aria-hidden="true">{{avatarChar}}</span>
       <span class="sn-username" :title="userNameMasked">{{userNameMasked}}</span>
-      <span class="ml-auto"></span>
       <sn-foot-actions :spinning="spinning" :sync-done="syncDone"
                        :drag-ready="catDragId!=null" :trash-hot="trashHot"
                        :recycle-count="recycleCount" :update-ready="$store.state.ui.updateReady"
@@ -429,20 +428,21 @@ export default {
 /* 回收站：常态保持灰，hover 才高亮红（危险语义） */
 /* 账户卡片（底部）：头像 + 用户名 + 同步 + 设置，替代原顶部用户行与三点菜单 */
 .sn-account {
-  display: flex; align-items: center; gap: var(--space-2);
-  margin-top: 10px; padding: 6px 8px; border-radius: var(--radius-lg);
+  display: flex; align-items: center; gap: 4px;
+  margin-top: 10px; padding: 6px; border-radius: var(--radius-lg);
   background: var(--gray-bg);
 }
 .sn-account .ml-auto { margin-left: auto; }
 .sn-account .sn-username {
-  font-size: var(--fs-md); font-weight: 600; color: var(--text-1);
-  max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 1 1 auto; min-width: 0;
+  font-size: var(--fs-sm); font-weight: 600; color: var(--text-1);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* 主题按钮共用外观，但不共用 .sn-account-gear 身份类（活体 UI 测试靠它认"设置"）。 */
 .sn-account-gear, .sn-theme-toggle {
   position: relative;
   display: flex; align-items: center; justify-content: center;
-  width: 26px; height: 26px; border: 0; border-radius: var(--radius-md); padding: 0;
+  width: 22px; height: 24px; border: 0; border-radius: var(--radius-md); padding: 0;
   background: none; color: var(--text-3); cursor: pointer;
   transition: background-color var(--dur-mid), color var(--dur-mid);
 }

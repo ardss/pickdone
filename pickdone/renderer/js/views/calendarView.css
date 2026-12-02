@@ -68,7 +68,44 @@
 .cal-more-pop__item:hover { filter: brightness(.92); }
 /* 工具栏单行化：窄容器不再把开关挤到第二行(会被误读为弹层)，间距压缩保证 ~490px 下单行 */
 .cal-toolbar { flex-wrap: nowrap; gap: 6px; white-space: nowrap; }
-.cal-toolbar .chk { white-space: nowrap; }
+.cal-toolbar .chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  user-select: none;
+}
+.cal-toolbar .chk input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  border: 1.5px solid var(--text-4, var(--line-strong));
+  border-radius: 4px;
+  background: var(--panel);
+  cursor: pointer;
+  position: relative;
+  transition: background-color var(--dur-fast, .12s), border-color var(--dur-fast, .12s);
+}
+.cal-toolbar .chk input[type="checkbox"]:checked {
+  background: var(--brand);
+  border-color: var(--brand);
+}
+.cal-toolbar .chk input[type="checkbox"]:checked::after {
+  content: '';
+  position: absolute;
+  left: 3.5px;
+  top: 1px;
+  width: 4px;
+  height: 7px;
+  border: solid #fff;
+  border-width: 0 1.8px 1.8px 0;
+  transform: rotate(45deg);
+}
 /* 跨月淡显(a11y):FC 自身的 other-month 灰 #c2c2c2/#d3d5d7 对比度 1.5 不达标,压到 text-3
    须连 FC 挂色的宿主 A.fc-daygrid-day-number 一起压(axe 对比度按该宿主编造,只改内层不认账) */
 .cal-fc.fc .fc-day-other .fc-daygrid-day-number,

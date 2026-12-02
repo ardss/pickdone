@@ -725,44 +725,53 @@ async function main () {
     }
 
     case 'skill': {
-      // Install the bundled SKILL.md so local AI agents (ZCode / Claude Code) discover the CLI.
-      if (argv[1] !== 'install') throw new lib.CliError('usage: skill install', 'USAGE')
-      const src = path.join(__dirname, 'SKILL.md')
-      if (!fs.existsSync(src)) throw new lib.CliError('SKILL.md not found next to pickdone.js', 'NOT_FOUND')
-      const content = fs.readFileSync(src, 'utf8')
-      const home = process.env.USERPROFILE || process.env.HOME
-      // F4 fix (2026-10-15): an empty/undefined home (both env vars unset — stripped-service
-      // contexts, sandboxed schedulers) hit path.join(undefined, ...) → raw TypeError → INTERNAL.
-      // Fail with a readable structured error instead.
-      if (!home || !String(home).trim()) throw new lib.CliError('cannot determine the home directory (USERPROFILE and HOME are both unset) — set one of them and retry skill install', 'NO_HOME')
-      const targets = [
-        path.join(home, '.zcode', 'skills', 'pickdone', 'SKILL.md'),
-        path.join(home, '.claude', 'skills', 'pickdone', 'SKILL.md'),
-        path.join(home, '.cursor', 'skills', 'pickdone', 'SKILL.md')
-      ]
-      const results = targets.map(dest => {
-        const exists = fs.existsSync(dest) && fs.readFileSync(dest, 'utf8') === content
-        if (!exists) {
-          fs.mkdirSync(path.dirname(dest), { recursive: true })
-          fs.writeFileSync(dest, content)
+      // Unified AI skill lifecycle (status / install / uninstall) via cli/lib-ai.cjs.
+      const libAi = require('./lib-ai.cjs')
+      const sub = argv[1]
+      if (sub === 'status') {
+        const st = libAi.getSkillStatus()
+        const policy = libAi.readAiPolicy(lib.userDataDir())
+        const data = { ...st, aiAllowWrite: policy.aiAllowWrite }
+        if (opts.json) return emit(data)
+        console.log(`AI write access: ${policy.aiAllowWrite ? 'enabled (Settings -> AI)' : 'read-only (default)'}`)
+        for (const t of st.targets) {
+          const mark = t.upToDate ? '✓ installed' : (t.installed ? '↻ outdated' : (t.detected ? '○ detected' : '· not installed'))
+          console.log(`${mark.padEnd(16)} ${t.id.padEnd(10)} ${t.dest || '(no home dir)'}`)
         }
-        return { dest, installed: !exists }
-      })
-      // Legacy install name from earlier builds — clean up so agents don't see a stale duplicate skill
-      for (const root of ['.zcode', '.claude']) {
-        // Install already succeeded at this point — a locked/EPERM legacy dir must not fail the whole command
-        try { fs.rmSync(path.join(home, root, 'skills', 'todo-cli'), { recursive: true, force: true }) } catch { /* note below */ }
+        return
       }
-      const data = { source: src, results }
-      if (opts.json) return emit(data)
-      for (const r of results) console.log(`${r.installed ? '✓ installed' : '• up to date'}  ${r.dest}`)
-      return
+      if (sub === 'install') {
+        try {
+          const data = libAi.installSkills({ targets: opts.targets })
+          if (opts.json) return emit(data)
+          for (const r of data.results) console.log(`${r.installed ? '✓ installed' : '• up to date'}  ${r.dest}`)
+          return
+        } catch (e) { throw new lib.CliError(e.message, e.code || 'INTERNAL') }
+      }
+      if (sub === 'uninstall') {
+        try {
+          const data = libAi.uninstallSkills({ targets: opts.targets })
+          if (opts.json) return emit(data)
+          for (const r of data.results) console.log(`${r.removed ? '✓ removed' : '· not present'}  ${r.dest}`)
+          return
+        } catch (e) { throw new lib.CliError(e.message, e.code || 'INTERNAL') }
+      }
+      throw new lib.CliError('usage: skill status|install|uninstall [--targets claude,codex,cursor,opencode,zcode,agents]', 'USAGE')
     }
 
     case 'mcp': {
-      // MCP server (Model Context Protocol over stdio) — zero third-party dependencies, delegates
-      // all data access to cli/lib.js. Read-only unless --allow-writes, and even then the lib's
-      // isolation gate (TODO_DB_DIR) is enforced per write-tool call.
+      if (argv[1] === 'config') {
+        const libAi = require('./lib-ai.cjs')
+        const policy = libAi.readAiPolicy(lib.userDataDir())
+        const data = libAi.buildMcpConfig({
+          client: opts.client || 'claude',
+          allowWrites: !!(opts['allow-writes'] || policy.aiAllowWrite)
+        })
+        if (opts.json) return emit(data)
+        console.log(`# Target file: ${data.fileHint}`)
+        console.log(data.toml || JSON.stringify(data.config, null, 2))
+        return
+      }
       const { startServer } = await import('./mcp-server.mjs')
       if (opts['allow-writes']) process.env.MCP_ALLOW_WRITES = '1'
       startServer()

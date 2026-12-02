@@ -88,7 +88,7 @@ export default {
     inTodoBox () {
       return this.$route && this.$route.name === 'todo-list-todo-box'
     },
-    // Category/project page context: created tasks should belong to the current list (categoryId), otherwise they land in the default category and are invisible on the current page
+    // Category/project page context: created tasks should belong to the current list (categoryId or projectV2)
     routeCategoryId () {
       const name = this.$route && this.$route.name
       if (name === 'todo-list-category' || name === 'todo-list-project') {
@@ -96,6 +96,12 @@ export default {
         return Number.isFinite(id) && id > 0 ? id : null
       }
       return null
+    },
+    routeProjectV2Id () {
+      const name = this.$route && this.$route.name
+      if (name !== 'todo-list-project') return null
+      const raw = String((this.$route.params && this.$route.params.id) || '')
+      return raw.startsWith('prj_') ? raw : null
     },
     // Tag page context: tags are embedded in the content (#tag); the tag text must be appended at creation for the task to appear on that tag page
     routeTag () {
@@ -228,7 +234,10 @@ export default {
             todoDifficultyLevel: 0
           }
           if (catId != null) payload.categoryId = catId
-          await this.$store.dispatch('todo/addTodo', payload)
+          const created = await this.$store.dispatch('todo/addTodo', payload)
+          if (this.routeProjectV2Id && created && created.taskId) {
+            try { await this.$store.dispatch('projectV2/assign', { taskId: created.taskId, projectId: this.routeProjectV2Id }) } catch { /* best-effort projectV2 bind */ }
+          }
           done++
         }
         const n = lines.length
@@ -375,7 +384,10 @@ export default {
       // effDate is a live computed — reading it after the await raced user edits / the clear
       // below and could toast a different day than the task actually went to.
       let d = this.effDate
-      await this.$store.dispatch('todo/addTodo', payload)
+      const created = await this.$store.dispatch('todo/addTodo', payload)
+      if (this.routeProjectV2Id && created && created.taskId) {
+        try { await this.$store.dispatch('projectV2/assign', { taskId: created.taskId, projectId: this.routeProjectV2Id }) } catch { /* best-effort projectV2 bind */ }
+      }
       this.text = ''
       this.pickedDate = null
       // When created with a date, toast which day it landed on; when unspecified: the todo box page stays undated (toast says it went to the todo box), others default to today (consistent with addTodo semantics);
@@ -406,18 +418,11 @@ export default {
 <style>
 .qa-inputwrap {
   position: relative; flex: 1; display: flex; align-items: center;
-  background: var(--gray-bg); border: 1px solid var(--line); border-radius: var(--radius-lg);
-  transition: border-color .2s, box-shadow .2s;
-}
-.qa-inputwrap:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(15, 157, 143, .08); background: var(--panel, #fff); }
-/* —— 6. 快捷添加输入条：设计稿 .todo-input-add__input[scoped]
-      padding:10px 17px 字号12px lh17 底#f8f8f8 边1px #f3f3f3 圆角5px —— */
-.qa-inputwrap {
-  border-radius: var(--radius-sm);
+  background: var(--gray-bg); border: 1px solid var(--line); border-radius: var(--radius-sm);
   overflow: hidden;
   transition: border-color var(--dur-mid) cubic-bezier(.645,.045,.355,1);
 }
-.qa-inputwrap:focus-within { box-shadow: none; }
+.qa-inputwrap:focus-within { border-color: var(--brand); box-shadow: none; background: var(--panel, #fff); }
 html[data-theme="dark"] .qa-inputwrap:focus-within { background: var(--active-bg); }
 
 .qa-cal .todo-input-add__calender { position: static; width: 100%; height: 100%; }
