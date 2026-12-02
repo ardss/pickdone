@@ -1,4 +1,14 @@
 ## [Unreleased]
+### 新增
+- 跨端共享架构底座（`shared/`）：统一浅色/深色设计令牌（`shared/design-tokens.css`，曜石深色 `#12151a`/`#1a1e26` + 品牌青 `#0f9d8f`/`#22b3a4`）、统一跨端客户端 SDK（`shared/cross-platform/client-sdk.mjs`，持久化令牌 + 30 天静默续期 + 三路冲突解决）、跨端番茄与工作量引擎（`shared/cross-platform/pomodoro-engine.mjs`，`idle|focus|paused|break` 状态机与日负载计算），以及统一的日期时间戳换算原语。
+- 桌面端专注支持暂停/继续（`pauseFocus` / `resumeFocus` 状态流转、`TomatoBar.vue` 暂停/继续按钮与双语词条），并在已挂载任务时保持全页专注入口可见。
+- 配套生态端基于共享底座全面升级至统一 v1：Android 移动端（`mobile/` 接入统一 `--pd-*` 曜石深浅色主题、修复 `scheduledDay` 单位错位、持久化会话与静默续期、SQLite 富字段迁移/墓碑删除/`projectsV2`、番茄与负载容量条、中英双语并通过 `cap sync android` 同步）、浏览器插件（`extension/` 补齐品牌 PNG 图标、统一深浅色弹窗、备注字段、`423`/`503`/`401` 状态提示与打包脚本）、VS Code 插件（`vscode-extension/` 新增 `pickdone.quickCapture`、支持 Project V2 与安全端口探测及打包校验）、Web PWA（`web/` 修复写队崩溃与离线队列绕过、接入持久化会话/静默续期/三路冲突/番茄负载条与 `projectsV2`）及自托管中继（`server/sync-relay.mjs` 新增 `/v1/healthz`、`--store` 别名、`Dockerfile` 与部署说明）。
+
+### 变更
+- 桌面端本地门加固与生命周期闭环：`capture-endpoint`（`127.0.0.1:7789`）与 `cross-platform/http-bridge.mjs` 统一接入锁屏 `423 Locked` 拦截、`onMutate` 实时刷新桌面端/调度器/监听、`safeStorage` 密钥加密、`POST /crossplatform/refresh`（24h 令牌 + 30d 续期宽限）、开机自启以及退出/迁库时干净关闭。
+- 桌面端核心体验一致性打通：`QuickAdd.vue`、`TodayView.vue`、`TodoItem.vue` 统一支持 Project V2（`prj_*`）与传统分类；今日时间轴（`DayRail.vue`）与日历时间块（`CalendarView.vue`）拖拽双向同步；今日空列表新增一键快速添加引导；编辑面板恢复“中”优先级；放弃专注确认弹窗按钮顺序统一为 `[继续 | 放弃]`；`SettingsSyncTab.vue` 样式抽离至独立 CSS；移除生产依赖中的开发期类型包。
+- 隐私与仓库治理：清除 `browser-dev/todo-browser-shim.js` 中的个人任务泄露、脱敏 `LR-REPORT.md` 本地绝对路径、替换单测中的真实局域网段，并清理 50 个已合并/过期远端分支。
+
 - 撤销跨同步重载历史屏障时，用户重载前自建任务现在会落软删墓碑（按行屏障 id 门控）；删除已被对端移除的任务不再弹假成功撤销 toast；被取代的 pending-upsert 条目立即回写 LS 镜像。LAN 发现 stale-pin 的 host+port 原子保持（不再制造不存在的地址对）；重复 att-chunk 重传不再双计已收字节；plan/tomato 删除回退戳的 updatedAt 对齐已解析 deletedAt（消除 NULL 纪元最老墓碑年龄）。MCP list_tasks 对未知 range 抛 USAGE（缺省 range 的全库查询不变）；edit --reminder "" 走完整 B3/B13 清除路径（锚定 offsets/extras 随主提醒消亡）；裸 add --estimate 抛 USAGE；edit --dry-run 预览 remind-offset/extra/estimate 并执行空内容守卫；list <错token> --on 抛未知首词 USAGE；run-all 失败重试路径不再依赖 cwd。
 ### 新增
 - 原生 MCP Server：`pickdone mcp` 启动零依赖的 JSON-RPC 2.0 stdio 服务，暴露 7 个 AI 工具（`pickdone_overview` / `pickdone_list_tasks` / `pickdone_search_tasks` / `pickdone_add_task` / `pickdone_complete_task` / `pickdone_update_task` / `pickdone_weekly_review_context`）。默认只读；写入需 `--allow-writes` 加隔离 `TODO_DB_DIR`。`cli/SKILL.md` 内置 Claude Desktop / Cursor / Windsurf 一键接入配置，`docs/PRODUCT-V1-ROADMAP.md` 给出 V1 商业化路线（MIT 底座 + 买断 Pro）。
