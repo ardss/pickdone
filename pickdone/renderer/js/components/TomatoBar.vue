@@ -67,7 +67,7 @@
     </div>
 
     <div class="tomato-timer__actions">
-      <button v-if="isRunning" type="button" class="tomato-timer__pause"
+      <button v-if="isWork" type="button" class="tomato-timer__pause"
               :aria-pressed="isPaused ? 'true' : 'false'"
               @click="togglePause">
         {{ isPaused ? $t('statsE.TomatoBar.resumeFocusBtn') : $t('statsE.TomatoBar.pauseFocusBtn') }}
@@ -416,30 +416,32 @@ export default {
   margin: auto;
 }
 .tomato-timer__pause {
-  height: 36px;
-  padding: 0 12px;
+  height: 48px;
+  padding: 0 16px;
   border-radius: var(--radius-sm, 6px);
   border: 1px solid var(--line-strong, var(--line));
   background: var(--panel);
   color: var(--text-1);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-base);
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: border-color var(--dur-fast, .15s), color var(--dur-fast, .15s), background-color var(--dur-fast, .15s);
 }
 .tomato-timer__pause:hover { border-color: var(--brand); color: var(--brand); }
-.tomato-bar--slim .tomato-timer__pause { height: 28px; padding: 0 10px; font-size: var(--fs-xs); }
+.tomato-bar--slim .tomato-timer__pause { height: 30px; padding: 0 10px; font-size: var(--fs-sm); }
 .tomato-timer__play {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 138px;
+  min-width: 138px;
   height: 48px;
-  padding: 0;
+  padding: 0 16px;
   color: #fff;
   font-weight: 400;
   font-size: var(--fs-lg);
   line-height: 21px;
+  white-space: nowrap;
   background-color: #0c8172;
   border: none;
   border-radius: var(--radius-sm);
@@ -563,9 +565,9 @@ html[data-theme="dark"] .tb-noise-pop { background: var(--panel); border-color: 
 }
 .tomato-timer__time--rest { color: #fe9933; }
 .tomato-timer__play {
-  position: absolute; right: 25px; top: 0; bottom: 0; margin: auto;
-  width: 138px; height: 48px; padding: 0;
+  min-width: 138px; height: 48px; padding: 0 16px;
   color: #fff; font-weight: 400; font-size: var(--fs-lg); line-height: 21px;
+  white-space: nowrap;
   border: none; border-radius: var(--radius-sm); transition: all var(--dur-fast, .2s);
   display: flex; align-items: center; justify-content: center; gap: 8px;
 }
@@ -573,7 +575,7 @@ html[data-theme="dark"] .tb-noise-pop { background: var(--panel); border-color: 
 .tomato-bar--slim { padding: 0 16px; }
 .tomato-bar--slim .tomato-timer__status { max-width: 46%; }
 .tomato-bar--slim .tomato-timer__time { font-size: 18px; line-height: 24px; }
-.tomato-bar--slim .tomato-timer__play { width: 108px; height: 30px; font-size: var(--fs-sm); }
+.tomato-bar--slim .tomato-timer__play { min-width: 108px; height: 30px; padding: 0 12px; font-size: var(--fs-sm); }
 html[data-theme="dark"] .tomato-bar { background: var(--panel); }
 html[data-theme="dark"] .tomato-bar.running { background: var(--tomato-bg); }
 /* 番茄计时数字:--brand-dark 暗底对比不足 */
