@@ -73,8 +73,8 @@
           <span class="form-item__label">{{ $t('aiSettings.mcpClientLabel') }}</span>
           <span class="tip">{{ $t('aiSettings.mcpClientTip') }}</span>
         </div>
-        <div class="form-item__control">
-          <el-select size="small" class="ai-client-select" v-model="mcpClient" :aria-label="$t('aiSettings.mcpClientLabel')" @change="loadMcpConfig">
+        <div class="form-item__control form-item__control--inline">
+          <el-select size="small" class="ctl-md" v-model="mcpClient" :aria-label="$t('aiSettings.mcpClientLabel')" @change="loadMcpConfig">
             <el-option v-for="c in mcpClients" :key="c.id" :label="c.label" :value="c.id"/>
           </el-select>
           <button type="button" class="mini" :disabled="!mcpSnippet" @click="copyMcpConfig">{{ $t('aiSettings.copyConfigBtn') }}</button>
@@ -279,10 +279,17 @@ export default {
 .ai-pill--det { background: var(--hover-bg); color: var(--text-2); border: 1px solid var(--line-strong); }
 .ai-pill--warn { background: var(--danger-soft, rgba(240, 160, 78, .15)); color: var(--tt-rest-accent, #d9822b); }
 
+.ai-tab .form > .form-item:has(+ .ai-targets),
+.ai-tab .form > .form-item:has(+ .ai-mcp-box),
+.ai-tab .form > .form-item:has(+ .ai-audit-empty),
+.ai-tab .form > .form-item:has(+ .ai-audit-list) {
+  border-bottom: 0;
+  padding-bottom: 6px;
+}
 .ai-targets {
   display: flex;
   flex-direction: column;
-  margin-top: 6px;
+  margin-top: 2px;
 }
 .ai-target-row {
   display: flex;

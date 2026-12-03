@@ -50,7 +50,7 @@ import {
   readProjectsV2,
   saveProjectsV2
 } from './storage.js'
-import { createDurableSyncClient, normalizeEndpoint } from './sync/bridge-client.js'
+import { createDurableSyncClient, normalizeEndpoint, parsePairingInput, describeSyncError } from './sync/bridge-client.js'
 import { mergePull, planPush, summarizePushResults, resolveConflictPlan, ENTITY_TO_STORE } from './sync/sync-engine.js'
 import { enqueueMutation, outboxSummary } from './sync/outbox.js'
 import { parseHash, hashFor } from './router.js'
@@ -118,12 +118,16 @@ const episodeNote = ref('')
 const episodeStart = ref(localDateTime(Date.now() - 30 * 60000))
 const episodeEnd = ref(localDateTime(Date.now()))
 const fileInput = ref(null)
-const today = todayKey()
+const today = ref(todayKey())
+function refreshTodayIfRolledOver() {
+  const next = todayKey()
+  if (next !== today.value) today.value = next
+}
 
 const activeTasks = computed(() => rows.value.tasks.filter(row => !row.deleted))
 const activeProjects = computed(() => rows.value.projects.filter(row => !row.deleted && !row.isFolder))
 const activeEpisodes = computed(() => rows.value.episodes.filter(row => !row.deleted && activeTasks.value.some(task => task.id === row.taskId)).sort((a, b) => b.startedAt - a.startedAt))
-const todayTasks = computed(() => activeTasks.value.filter(row => Number(row.scheduledDay) === today).sort((a, b) => Number(a.complete) - Number(b.complete) || Number(a.sort) - Number(b.sort)))
+const todayTasks = computed(() => activeTasks.value.filter(row => Number(row.scheduledDay) === today.value).sort((a, b) => Number(a.complete) - Number(b.complete) || Number(a.sort) - Number(b.sort)))
 const doneCount = computed(() => todayTasks.value.filter(row => row.complete).length)
 const progress = computed(() => todayTasks.value.length ? Math.round(doneCount.value / todayTasks.value.length * 100) : 0)
 
@@ -158,7 +162,10 @@ function projectV2StatusLabel(status) {
   return t.projectV2StatusActive
 }
 
-const dayLabel = computed(() => new Intl.DateTimeFormat(locale.value, { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date()))
+const dayLabel = computed(() => {
+  void today.value
+  return new Intl.DateTimeFormat(locale.value, { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())
+})
 function localDateTime(ms) {
   const date = new Date(ms - new Date(ms).getTimezoneOffset() * 60000)
   return date.toISOString().slice(0, 16)
@@ -240,6 +247,8 @@ const pending = ref(0)
 const flushing = ref(false)
 let flushTimer = null
 let flushInterval = null
+let dayRolloverTimer = null
+let pendingFlushAgain = false
 
 async function recountPending() { pending.value = outboxSummary(await readOutbox()).total }
 async function enqueueOp(store, rowId, kind) {
@@ -299,34 +308,113 @@ function applyPulledProjectsV2(result) {
   }
 }
 
-async function flushOutbox() {
+function formatPullConflicts(conflicts) {
+  return (conflicts || []).map(c => ({
+    store: c.store,
+    id: c.id,
+    verdict: c.verdict,
+    title: c.incoming?.content || c.local?.content || c.incoming?.name || c.local?.name || c.incoming?.note || c.local?.note || c.id,
+    local: c.local,
+    remote: c.incoming
+  }))
+}
+
+function formatPushConflicts(conflicts, local) {
+  return (conflicts || []).map(c => {
+    const store = ENTITY_TO_STORE[c.entity] || 'tasks'
+    const localRow = (local[store] || []).find(r => String(r.id) === String(c.id)) || null
+    return {
+      store,
+      id: c.id,
+      verdict: c.winner ? `conflict_${c.winner}` : 'conflict',
+      title: localRow?.content || localRow?.name || localRow?.note || c.id,
+      local: localRow,
+      remote: null
+    }
+  })
+}
+
+async function flushOutbox({ forcePull = false } = {}) {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return
-  if (!syncCreds.value || flushing.value) return
-  const queue = await readOutbox()
-  if (!queue.length) return
+  if (!syncCreds.value) return
+  if (flushing.value) {
+    pendingFlushAgain = true
+    return
+  }
+  const snapshotQueue = await readOutbox()
+  if (!snapshotQueue.length && !forcePull) return
   flushing.value = true
   try {
     const local = await readAll()
     const { ops } = planPush(local)
-    if (ops.length && syncCreds.value.scope === 'WRITE') await durableSync.push(ops)
+    let pushed = false
+    let pushConflicts = []
+    let downgradedToRead = false
+    if (snapshotQueue.length && ops.length) {
+      if (syncCreds.value.scope === 'WRITE') {
+        try {
+          const pushRes = await durableSync.push(ops)
+          pushed = true
+          pushConflicts = formatPushConflicts(summarizePushResults(pushRes.results).conflicts, local)
+        } catch (pushErr) {
+          if (pushErr && pushErr.code === 'token_bad_scope') {
+            // Desktop downgraded to READ: preserve outbox and continue pulling desktop updates
+            downgradedToRead = true
+          } else {
+            throw pushErr
+          }
+        }
+      } else {
+        downgradedToRead = true
+      }
+    }
     const result = await durableSync.pull()
     applyPulledProjectsV2(result)
-    const { changes } = mergePull(local, result.entities)
+    const freshLocal = await readAll()
+    const { changes, conflicts: pullConflicts } = mergePull(freshLocal, result.entities)
     for (const change of changes) await putRow(change.store, change.row)
     recordLastPull(Date.now())
-    await clearOutbox()
-    pending.value = 0
+    if (pushed) {
+      // Only remove entries present in snapshotQueue; preserve any edits created mid-flight!
+      const currentQueue = await readOutbox()
+      const entryKey = item => item.id || `${item.store}:${item.rowId}:${item.ts || ''}`
+      const flushedIds = new Set(snapshotQueue.map(entryKey))
+      const remaining = currentQueue.filter(item => !flushedIds.has(entryKey(item)))
+      if (remaining.length) await saveOutbox(remaining)
+      else await clearOutbox()
+      pending.value = outboxSummary(remaining).total
+    }
+    const allConflicts = [...pushConflicts, ...formatPullConflicts(pullConflicts)]
+    if (allConflicts.length) syncConflicts.value = allConflicts
     await refresh()
-    notice.value = t.syncConverged
-  } catch {
+    if (pushed) {
+      notice.value = allConflicts.length ? (allConflicts.length + ' ' + t.syncConflicts) : t.syncConverged
+    } else if (downgradedToRead && snapshotQueue.length) {
+      notice.value = t.syncReadOnlyNotice
+    }
+  } catch (cause) {
     // Offline again, bridge unreachable, or session revoked: keep durable outbox intact for retry.
+    const code = cause && (cause.code || cause.message)
+    if (code === 'token_revoked' || code === 'app_locked' || code === 'origin_rejected' || code === 'token_bad_scope') {
+      error.value = describeSyncError(code, locale.value)
+    }
   } finally {
     flushing.value = false
+    if (pendingFlushAgain) {
+      pendingFlushAgain = false
+      scheduleFlush(400)
+    }
   }
 }
 
-function handleOnline() { online.value = true; scheduleFlush(300) }
+function handleOnline() { online.value = true; refreshTodayIfRolledOver(); flushOutbox({ forcePull: true }) }
 function handleOffline() { online.value = false }
+function handleVisibilityChange() {
+  if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+    refreshTodayIfRolledOver()
+    if (syncCreds.value && online.value) flushOutbox({ forcePull: true })
+  }
+}
 
 async function run(action) {
   error.value = ''
@@ -364,7 +452,12 @@ onMounted(async () => {
     await recountPending()
     window.addEventListener('online', handleOnline)
     window.addEventListener('offline', handleOffline)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     flushInterval = setInterval(() => { flushOutbox() }, 10000)
+    dayRolloverTimer = setInterval(refreshTodayIfRolledOver, 60_000)
+    if (syncCreds.value && online.value) {
+      flushOutbox({ forcePull: true })
+    }
     if (deepLinkedTask.value) {
       const task = rows.value.tasks.find(row => row.id === deepLinkedTask.value)
       if (task && !task.deleted) startTask(task)
@@ -378,10 +471,12 @@ onMounted(async () => {
 onUnmounted(() => {
   clearTimeout(flushTimer)
   clearInterval(flushInterval)
+  clearInterval(dayRolloverTimer)
   clearInterval(pomoInterval)
   window.removeEventListener('hashchange', applyHash)
   window.removeEventListener('online', handleOnline)
   window.removeEventListener('offline', handleOffline)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 
 // ---- Task, Project & Episode mutations ----
@@ -523,30 +618,45 @@ async function withSync(action, failLabel, okNotice) {
     syncConflicts.value = conflicts || []
     notice.value = conflicts?.length ? (conflicts.length + ' ' + t.syncConflicts) : okNotice
   } catch (cause) {
-    error.value = failLabel + cause.message
+    const code = cause && (cause.code || cause.message)
+    error.value = describeSyncError(code, locale.value) || (failLabel + cause.message)
   } finally {
     syncBusy.value = false
   }
 }
 
 async function doSyncPair() {
-  let payload
-  try { payload = JSON.parse(syncPairPayload.value) } catch { error.value = t.syncInvalidPayload; return }
-  if (!payload || !payload.challengeId || payload.code == null || !payload.deviceId) { error.value = t.syncInvalidPayload; return }
+  const parsed = parsePairingInput(syncPairPayload.value)
+  if (!parsed.ok) { error.value = describeSyncError('invalid_payload', locale.value); return }
+  const targetEndpoint = parsed.endpoint || normalizeEndpoint(syncUrl.value)
+  if (!targetEndpoint) { error.value = describeSyncError('endpoint_required', locale.value); return }
   error.value = ''
   notice.value = ''
   syncBusy.value = true
   try {
     const session = await durableSync.pair({
-      baseUrl: normalizeEndpoint(syncUrl.value),
-      challengeId: payload.challengeId,
-      code: payload.code,
-      deviceId: payload.deviceId
+      baseUrl: targetEndpoint,
+      challengeId: parsed.challengeId,
+      code: parsed.code,
+      deviceId: parsed.deviceId
     })
+    syncUrl.value = session.endpoint || targetEndpoint
     rememberEndpoint()
+    syncPairPayload.value = ''
+    // Immediately pull desktop data after pairing so the user sees their tasks right away
+    try {
+      const result = await durableSync.pull()
+      applyPulledProjectsV2(result)
+      const local = await readAll()
+      const { changes } = mergePull(local, result.entities)
+      for (const change of changes) await putRow(change.store, change.row)
+      recordLastPull(Date.now())
+      await refresh()
+    } catch { /* initial pull best-effort; user is still paired */ }
     notice.value = t.syncPaired + ' (' + (session.scope === 'WRITE' ? t.syncScopeWrite : t.syncScopeRead) + ')'
   } catch (cause) {
-    error.value = t.syncPairFailed + cause.message
+    const code = cause && (cause.code || cause.message)
+    error.value = describeSyncError(code, locale.value) || (t.syncPairFailed + cause.message)
   } finally {
     syncBusy.value = false
   }
@@ -566,6 +676,54 @@ function conflictRowLabel(row) {
   return row.deleted ? `${text} (${t.conflictDeleted})` : text
 }
 
+async function doSyncNow() {
+  await withSync(async () => {
+    const snapshotQueue = await readOutbox()
+    const local = await readAll()
+    const { ops } = planPush(local)
+    let pushConflicts = []
+    let readOnlySkipped = false
+    let pushed = false
+    if (ops.length && syncCreds.value && (snapshotQueue.length > 0 || syncCreds.value.scope === 'WRITE')) {
+      if (syncCreds.value.scope === 'WRITE') {
+        try {
+          const pushRes = await durableSync.push(ops)
+          pushed = true
+          pushConflicts = formatPushConflicts(summarizePushResults(pushRes.results).conflicts, local)
+        } catch (err) {
+          if (err && err.code === 'token_bad_scope') {
+            readOnlySkipped = snapshotQueue.length > 0
+          } else {
+            throw err
+          }
+        }
+      } else if (snapshotQueue.length > 0) {
+        readOnlySkipped = true
+      }
+    }
+    const result = await durableSync.pull()
+    applyPulledProjectsV2(result)
+    const freshLocal = await readAll()
+    const { changes, conflicts } = mergePull(freshLocal, result.entities)
+    for (const change of changes) await putRow(change.store, change.row)
+    recordLastPull(Date.now())
+    if (pushed) {
+      // Preserve any edits added while doSyncNow() was in flight!
+      const currentQueue = await readOutbox()
+      const entryKey = item => item.id || `${item.store}:${item.rowId}:${item.ts || ''}`
+      const flushedIds = new Set(snapshotQueue.map(entryKey))
+      const remaining = currentQueue.filter(item => !flushedIds.has(entryKey(item)))
+      if (remaining.length) await saveOutbox(remaining)
+      else await clearOutbox()
+      pending.value = outboxSummary(remaining).total
+    }
+    if (readOnlySkipped) {
+      error.value = describeSyncError('token_bad_scope', locale.value)
+    }
+    return [...pushConflicts, ...formatPullConflicts(conflicts)]
+  }, t.syncPullFailed, t.syncDone)
+}
+
 async function doSyncPull() {
   await withSync(async () => {
     const result = await durableSync.pull()
@@ -574,14 +732,7 @@ async function doSyncPull() {
     const { changes, conflicts } = mergePull(local, result.entities)
     for (const change of changes) await putRow(change.store, change.row)
     recordLastPull(Date.now())
-    return conflicts.map(c => ({
-      store: c.store,
-      id: c.id,
-      verdict: c.verdict,
-      title: c.incoming?.content || c.local?.content || c.incoming?.name || c.local?.name || c.incoming?.note || c.local?.note || c.id,
-      local: c.local,
-      remote: c.incoming
-    }))
+    return formatPullConflicts(conflicts)
   }, t.syncPullFailed, t.syncPullDone)
 }
 
@@ -592,18 +743,7 @@ async function doSyncPush() {
     if (!ops.length) return []
     const result = await durableSync.push(ops)
     const { conflicts } = summarizePushResults(result.results)
-    return conflicts.map(c => {
-      const store = ENTITY_TO_STORE[c.entity] || 'tasks'
-      const localRow = (local[store] || []).find(r => String(r.id) === String(c.id)) || null
-      return {
-        store,
-        id: c.id,
-        verdict: c.winner ? `conflict_${c.winner}` : 'conflict',
-        title: localRow?.content || localRow?.name || localRow?.note || c.id,
-        local: localRow,
-        remote: null
-      }
-    })
+    return formatPushConflicts(conflicts, local)
   }, t.syncPushFailed, t.syncPushDone)
 }
 
@@ -934,8 +1074,11 @@ async function resolveConflict(conflict, choice) {
           <div class="sync-layout">
             <form class="card sync-card" @submit.prevent="doSyncPair">
               <h2>{{ t.syncPairBtn }}</h2>
-              <label>{{ t.syncEndpoint }}<input v-model="syncUrl" type="url" required :placeholder="t.syncEndpointHint"></label>
-              <label>{{ t.syncPairPayload }}<textarea v-model="syncPairPayload" rows="4" placeholder='{"challengeId":"…","code":"123456","deviceId":"web-1"}'></textarea></label>
+              <label>{{ t.syncPairPayload }}<textarea v-model="syncPairPayload" rows="4" :placeholder="t.syncPairPlaceholder"></textarea></label>
+              <details class="sync-advanced">
+                <summary>{{ t.syncEndpoint }}</summary>
+                <label><input v-model="syncUrl" type="url" :placeholder="t.syncEndpointHint"></label>
+              </details>
               <div class="form-actions">
                 <PdActionButton tone="primary" type="submit" :disabled="syncBusy">{{ t.syncPairBtn }}</PdActionButton>
               </div>
@@ -953,10 +1096,16 @@ async function resolveConflict(conflict, choice) {
               <p class="sync-auto-note">{{ t.syncAutoNote }}</p>
               <p class="sync-warn">{{ t.dataClearWarning }}</p>
               <div class="form-actions">
-                <PdActionButton tone="primary" :disabled="syncBusy || !syncCreds" @click="doSyncPull">{{ t.syncPullBtn }}</PdActionButton>
-                <PdActionButton tone="secondary" :disabled="syncBusy || !syncCreds" @click="doSyncPush">{{ t.syncPushBtn }}</PdActionButton>
+                <PdActionButton tone="primary" :disabled="syncBusy || !syncCreds" @click="doSyncNow">{{ t.syncNowBtn }}</PdActionButton>
                 <button v-if="syncCreds" type="button" class="pd-btn pd-btn--danger" :disabled="syncBusy" @click="doSyncUnpair">{{ t.syncUnpairBtn }}</button>
               </div>
+              <details v-if="syncCreds" class="sync-advanced">
+                <summary>{{ locale === 'zh-CN' ? '高级：单独拉取 / 推送' : 'Advanced: pull or push separately' }}</summary>
+                <div class="form-actions" style="margin-top: 8px">
+                  <PdActionButton tone="secondary" :disabled="syncBusy || !syncCreds" @click="doSyncPull">{{ t.syncPullBtn }}</PdActionButton>
+                  <PdActionButton tone="secondary" :disabled="syncBusy || !syncCreds" @click="doSyncPush">{{ t.syncPushBtn }}</PdActionButton>
+                </div>
+              </details>
               <ul v-if="syncConflicts.length" class="sync-conflicts">
                 <li v-for="c in syncConflicts" :key="c.store + ':' + c.id" class="conflict-item">
                   <div class="conflict-head">
@@ -1036,15 +1185,9 @@ async function resolveConflict(conflict, choice) {
       </form>
 
       <form v-else class="modal card" @submit.prevent="saveProject">
-        <div class="modal-head">
-          <h2>{{ t.edit }}{{ t.project }}</h2>
-          <button type="button" class="icon-button" :aria-label="t.cancel" @click="editingProject = null">×</button>
-        </div>
+        <div class="modal-head"><h2>{{ t.edit }}{{ t.project }}</h2><button type="button" class="icon-button" :aria-label="t.cancel" @click="editingProject = null">×</button></div>
         <label>{{ t.projectName }}<input v-model="editingProject.name" required></label>
-        <div class="form-actions">
-          <button type="button" class="secondary" @click="editingProject = null">{{ t.cancel }}</button>
-          <PdActionButton tone="primary" type="submit">{{ t.save }}</PdActionButton>
-        </div>
+        <div class="form-actions"><button type="button" class="secondary" @click="editingProject = null">{{ t.cancel }}</button><PdActionButton tone="primary" type="submit">{{ t.save }}</PdActionButton></div>
       </form>
     </div>
   </div>

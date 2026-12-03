@@ -85,11 +85,11 @@ export class AuthGate {
 
   /**
    * Gate one request.
-   * @param {object} req {op, origin, csrfHeader, bearer, deviceId, messageId, isLocalLoopback}
+   * @param {object} req {op, origin, csrfHeader, bearer, deviceId, messageId, isLocalLoopback, overrideScope?}
    * @param {function} handler (deviceId, payload?) => result — called ONLY when all checks pass
    */
   handle (req, handler) {
-    const { op, origin, csrfHeader, bearer, deviceId, messageId, isLocalLoopback = false } = req || {}
+    const { op, origin, csrfHeader, bearer, deviceId, messageId, isLocalLoopback = false, overrideScope = null } = req || {}
 
     // 1. origin: loopback/native clients pass; browser origins must be allowlisted
     if (isLocalLoopback !== true) {
@@ -121,6 +121,11 @@ export class AuthGate {
     const verdict = verifyToken(this.secret, bearer, { requiredScope, now: this.now(), revocations: this.revocations })
     if (!verdict.ok) return { ok: false, code: verdict.code, status: 401 }
     if (verdict.payload.deviceId !== String(deviceId)) return { ok: false, code: TOKEN_ERRORS.BAD_PAYLOAD, status: 401 }
+    // Live scope override (e.g. desktop downgraded a device from WRITE -> READ): reject cleanly
+    // BEFORE handler execution and BEFORE writing into this.settled, so no messageId is burned.
+    if (overrideScope && requiredScope === 'WRITE' && overrideScope !== 'WRITE') {
+      return { ok: false, code: TOKEN_ERRORS.BAD_SCOPE, status: 401 }
+    }
 
     let result
     try {

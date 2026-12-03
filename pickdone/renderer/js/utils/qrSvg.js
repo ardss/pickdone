@@ -262,11 +262,11 @@ export function encodeQrMatrix (text) {
   return grid
 }
 
-export function qrToSvg (text, px = 148) {
+export function qrToSvg (text, px = 184) {
   const m = encodeQrMatrix(text)
   if (!m) return ''
   const n = m.length
-  const quiet = 2
+  const quiet = 4
   const dim = n + quiet * 2
   const paths = []
   for (let r = 0; r < n; r++) {

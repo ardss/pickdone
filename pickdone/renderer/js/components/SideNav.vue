@@ -474,6 +474,7 @@ export default {
 .side-nav--collapsed .sn-weather .w-temp,
 .side-nav--collapsed .sn-weather .w-desc,
 .side-nav--collapsed .sn-weather .w-shape,
+.side-nav--collapsed .sn-weather .w-stale-chip,
 .side-nav--collapsed .sn-weather .w-city { display: none; }
 .side-nav--collapsed .sn-search input,
 .side-nav--collapsed .sn-search .main-nav-search__clear { display: none; }
@@ -755,7 +756,7 @@ html[data-theme="dark"] .main-nav-search__input:focus { border-color: var(--bran
   background: var(--danger-strong); box-shadow: 0 0 0 2px var(--panel, #fff); pointer-events: none; }
 /* 放大镜字形画在视框左上角，折叠态无输入框衬托时视觉偏左，向中心补偿 */
 .sn-collapsed-foot { margin-top: auto; display: none; padding: 8px 0 10px; }
-.sn-expand-hint { position: absolute; right: 0; top: 22px; width: 18px; height: 34px;
+.sn-expand-hint { position: absolute; right: 0; top: 64px; width: 18px; height: 34px;
   border: 0; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;
   color: var(--text-2); background: var(--gray-bg, #f5f5f5); border-radius: var(--radius-pill) 0 0 var(--radius-pill);
   opacity: 0; transition: opacity var(--dur-fast), background var(--dur-fast), color var(--dur-fast); z-index: 5; }

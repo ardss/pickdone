@@ -38,7 +38,7 @@ const PING_KEY = 'tomatoSyncPing'
  *  removing any dependency on the main process's bumpSnow return value. */
 import {
   todayCountPatch, recountToday, resolveFocusedTask, focusStartedAtOf,
-  pauseFocusPatch, resumeFocusPatch
+  pauseFocusPatch, resumeFocusPatch, newPingToken, resolvePendingRestRow, normalizeLoadedTomatoState
 } from './tomato-pure.js'
 export {
   todayCountPatch, recountToday, resolveFocusedTask, focusStartedAtOf, remainingSecOfState,
@@ -53,10 +53,8 @@ export {
  *  crash and replays like any bump) with a NEGATIVE delta and its OWN dedupKey ('undo:' + the
  *  phase identity) so it can never be deduped against the original credit. Zero/negative-minute
  *  records, non-focus ids and unlinked records are skipped (nothing was ever credited).
- *  MAIN-PROCESS PARITY NOTE (coordination point): db.js bumpSnow currently clamps minutes with
- *  Math.max(0, ...) — for this rollback to actually subtract, the clamp must accept negative
- *  compensations (e.g. dedupKey.startsWith('undo:')); until then the compensation no-ops server
- *  side (ok:true, minutes:0) and the entry retires — no data corruption, just no un-credit. */
+ *  MAIN-PROCESS PARITY: db/bump-snow.cjs accepts a NEGATIVE delta only for keys prefixed 'undo:'
+ *  (clamped to [-FOCUS_MAX, 0], and the row is floored at 0); every other key stays positive-only. */
 function rollbackFocusSnow (rec) {
   const startedAt = focusStartedAtOf(rec && rec.tomatoId)
   const minutes = Math.round(Number(rec && rec.focusDuration) || 0)
@@ -107,55 +105,13 @@ function loadState (voidExpired = true) {
     const v = JSON.parse(localStorage.getItem(LS_KEY))
     if (v && typeof v === 'object') {
       const merged = Object.assign({}, DEF, v)
-      // F2-P3 (2026-10-18): the LS blob bypasses patch()'s clampNumericSettings — a hand-edited or
-      // legacy blob carrying tomatoTime: 9999 loaded straight into the RUNNING countdown and was
-      // re-persisted on the next write. Same clamp caliber as settings.js F-C3 (the shared
-      // SETTINGS_MANIFEST ranges, already imported here), applied at load so every reader agrees.
       clampNumericSettings(merged)
-      // 版本守卫真正接线(此前只写不读=仪式代码):未来版本 blob 拒载回退默认,防降级读取错语义
-      if ((merged.schemaV || 1) > SCHEMA_V) return Object.assign({}, DEF)
-      const statusMap = { focusing: 'startTomatoTime', resting: 'startRestTime', paused: 'default' }
-      if (statusMap[merged.status]) merged.status = statusMap[merged.status]
-      // Day rollover reset: startedAt older than 24h or an inactive period → back to default
-      if (merged.startedAt && Date.now() - merged.startedAt > 24 * 3600000) {
-        merged.status = 'default'; merged.startedAt = 0
-      }
-      // Only at process startup: an expired in-progress phase is voided outright (no retroactive tomato), preventing "focused last night, free tomato this morning".
-      // Cross-window sync (voidExpired=false) must not void — otherwise it would race ahead of the shared tick and silently zero out a focus that should be recorded
-      if (voidExpired) {
-        // W77-F1 fix3 (M-LOW): the elapsed comparison used to run against the CURRENT tomatoTime /
-        // restTime setting — lowering 25→5 mid-focus and restarting voided a real 10-minute focus
-        // with NO ledger row, while the same state without a restart booked its measured minutes
-        // (the ledger's measured caliber). The planned duration is now stamped at phase start
-        // (startFocus stamps _plannedFocusMin, completeFocus's rest flip stamps _plannedRestMin)
-        // and the void compares against the phase's own stamp; legacy blobs without the stamp fall
-        // back to the live setting (old behavior). The overnight-stale (>=24h) void above is
-        // untouched and still voids every stale phase regardless of duration.
-        const plannedFocusMin = Number(merged._plannedFocusMin) > 0 ? Number(merged._plannedFocusMin) : merged.tomatoTime
-        const plannedRestMin = Number(merged._plannedRestMin) > 0 ? Number(merged._plannedRestMin) : merged.restTime
-        if (merged.status === 'startTomatoTime' && Date.now() - merged.startedAt >= plannedFocusMin * 60000) {
-          merged.status = 'default'; merged.startedAt = 0
-        }
-        if (merged.status === 'startRestTime' && Date.now() - merged.startedAt >= plannedRestMin * 60000) {
-          merged.status = 'default'; merged.startedAt = 0
-        }
-      }
-      if (merged.status !== 'startTomatoTime' && merged.status !== 'startRestTime') {
-        merged.status = 'default'; merged.startedAt = 0
-      }
-      // Today's tomato count resets across days (window.dayjs is globally available in the renderer)
-      // [d21-A17] the reset is STARTUP-only: gate it on the same voidExpired condition the phase
-      // voiding above uses. The cross-window re-read (voidExpired=false) must not zero the count
-      // just because the blob was written yesterday — the owning window rolls the count itself.
-      const today = window.dayjs().format(FMT.date)
-      if (voidExpired && merged._countDate !== today) { merged.todayTomatoCount = 0; merged._countDate = today }
-      // 账本已迁行表:blob 里的历史记录字段直接忽略(内存副本由 recordsLoad 从 DB 装载)
-      if (Array.isArray(merged.tomatoRecordList)) merged.tomatoRecordList = []
-      delete merged.unSyncTomatoRecordList
-      // D15-B11: dead preference keys (zero consumers) are stripped from old blobs instead of
-      // lingering forever via the Object.assign merge — same residue-sweep contract as above.
-      delete merged.enableBeep; delete merged.preTomatoTimes; delete merged.preRestTimes
-      return merged
+      const normalized = normalizeLoadedTomatoState(merged, {
+        voidExpired,
+        schemaV: SCHEMA_V,
+        today: window.dayjs().format(FMT.date)
+      })
+      return normalized || Object.assign({}, DEF)
     }
   } catch (e) { /* empty */ }
   return Object.assign({}, DEF)
@@ -163,33 +119,16 @@ function loadState (voidExpired = true) {
 
 /** Cross-window sync token: each persist generates a unique ping value; the receiver records the "applied" token and skips the full re-read when it matches. */
 let lastAppliedPing = null
-function newPingToken (seq) {
-  return Date.now().toString(36) + ':' + (seq || 0) + ':' + Math.random().toString(36).slice(2, 8)
-}
 
-/** TQ-6 (2026-10-03): the transient LS blob is a LOUD-degradation surface, not a fail-silent one.
- *  persistState runs on every mutation, so a quota failure must not throw into unrelated UI —
- *  but the old safeSet call returned a boolean NOBODY consumed, so an unhealthy mirror was
- *  invisible. The degraded flag latches for the process lifetime: one look, one surface. */
+/** TQ-6: transient LS mirror degraded flag (latched on quota failure). */
 let _mirrorDegraded = false
 export function tomatoMirrorDegraded () { return _mirrorDegraded }
 
-// F2-P3 (2026-10-18): completeFocus books the row with the PLANNED rest (restDuration = s.restTime
-// — the rest hasn't happened yet at booking time). finishRest / a rest-phase giveUp settle the row
-// to the MEASURED duration afterwards, same caliber as giveUp's measured-focus bookkeeping. This
-// window-local pointer finds the just-booked row cheaply; the fallback scan covers the
-// cross-window case (focus completed in window A, rest finished in window B).
+// F2-P3: settles booked focus row's restDuration to measured minutes when rest ends/aborts.
 let _lastBookedFocus = null // { tomatoId }
-function resolvePendingRestRow (s, restStartedAt) {
-  const list = s.tomatoRecordList || []
-  // [w24 P2] id first: blob-carried _pendingRestRowId (a PEER may settle; _lastBookedFocus dies with its window); ±2000ms scan stays as the old-blob fallback
-  const pendingId = (s._pendingRestRowId || (_lastBookedFocus && _lastBookedFocus.tomatoId)) || null
-  const byId = pendingId && list.find(r => r && r.tomatoId === pendingId)
-  if (byId && byId.succeed) return byId
-  return list.find(r => r && r.succeed && typeof r.endTime === 'number' && Math.abs(r.endTime - restStartedAt) <= 2000) || null // endTime ≈ restStartedAt (±2s): completeFocus flips to rest right after booking
-}
 function settleRestDuration (commit, s, restStartedAt) {
-  const rec = resolvePendingRestRow(s, restStartedAt)
+  const pendingId = (s._pendingRestRowId || (_lastBookedFocus && _lastBookedFocus.tomatoId)) || null
+  const rec = resolvePendingRestRow(s.tomatoRecordList, pendingId, restStartedAt)
   if (!rec) return
   // Sub-minute rest books 0 (no phantom rest minute) — mirrors giveUp's sub-minute focus caliber.
   const measured = Math.round((Date.now() - restStartedAt) / 60000)
@@ -535,7 +474,13 @@ export default {
         // a phantom focus minute"), so the row still lands with its abandonReason audit trail; choosing
         // 0 over filtering succeed===false in the stats keeps the ledger row and the day totals
         // consistent (row-sum == stats-sum for every date).
-        const rawMin = Math.round((Date.now() - s.startedAt) / 60000)
+        // When paused, elapsed focus time is (plannedSec - pausedRemainSec), NOT wall-clock (Date.now() - startedAt),
+        // so pausing for hours before abandoning does not record phantom focused minutes.
+        const plannedSec = (Number(s._plannedFocusMin) > 0 ? Number(s._plannedFocusMin) : (s.tomatoTime || 25)) * 60
+        const elapsedMs = s.paused && Number.isFinite(Number(s.pausedRemainSec))
+          ? Math.max(0, plannedSec - Math.max(0, Number(s.pausedRemainSec))) * 1000
+          : Math.max(0, Date.now() - s.startedAt)
+        const rawMin = Math.round(elapsedMs / 60000)
         const focusedMin = Math.min(FOCUS_MAX_MINUTES, Math.max(0, rawMin))
         const focused = resolveFocusedTask(s.attachTodo, focusTodoPool(this))
         // G1 (2026-10-09 P2): booking is fallible (ledgerWrite mirror throws on quota) — without release-on-failure the leaked claim's 30s lease let completeFocus record the ABANDON as a full succeed. Owner-checked release; the error propagates loud.

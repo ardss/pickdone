@@ -480,6 +480,22 @@ h2 { margin: 0; font-size: 16px; color: var(--pd-ink); }
   align-items: center;
   margin-bottom: var(--pd-space-4);
 }
+.sync-advanced {
+  margin: 8px 0 12px;
+  font-size: 13px;
+  color: var(--pd-ink-2);
+}
+.sync-advanced summary {
+  cursor: pointer;
+  user-select: none;
+  color: var(--pd-ink-3);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.sync-advanced input {
+  width: 100%;
+  box-sizing: border-box;
+}
 .sheet-header h2 { font-size: 20px; }
 .close-x {
   border: 1px solid var(--pd-border-subtle);

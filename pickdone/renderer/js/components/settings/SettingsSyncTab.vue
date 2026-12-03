@@ -1,176 +1,220 @@
 <template>
   <div class="tab-panel">
-    <!-- LAN sync tab; single root element required for Vue v-show compatibility. -->
+    <!-- Unified Sync & Devices Hub: ONE status, ONE master switch, ONE + Add device wizard,
+         ONE connected-devices list (phones, web browsers, and LAN computers together), with
+         technical plumbing tucked into a collapsed Advanced drawer. -->
     <div class="form">
-      <div class="form-label sync-section-head">{{ $t('sync.section') }}<span class="tip sync-free-tip">{{ $t('sync.freeForever') }}</span></div>
-      <div class="form-item">
-        <div class="form-item__meta"><span class="form-item__label">{{ $t('sync.enableLabel') }}</span><span class="tip">{{ $t('sync.enableTip') }}</span></div>
-        <div class="form-item__control"><el-switch :model-value="enabled" :disabled="busy" @change="onToggle"/></div>
+      <div class="form-label sync-section-head">
+        <span>{{ $t('sync.section') }}</span>
+        <span class="tip sync-free-tip">{{ $t('sync.freeForever') }}</span>
       </div>
-      <div class="form-item"><span class="form-item__label">{{ $t('sync.deviceNameLabel') }}</span>
+      <div class="form-item">
+        <div class="form-item__meta">
+          <span class="form-item__label">{{ $t('sync.enableLabel') }}</span>
+          <span class="tip">{{ $t('sync.enableTip') }}</span>
+        </div>
         <div class="form-item__control">
-          <el-input size="small" class="ctl-lg" maxlength="40" :aria-label="$t('sync.deviceNameLabel')"
+          <el-switch :model-value="masterEnabled" :disabled="busy" @change="onToggle"/>
+        </div>
+      </div>
+
+      <!-- Unified live status strip -->
+      <div class="form-item form-item--bare">
+        <div class="sync-status-banner">
+          <span class="sync-dot" :class="unifiedStatusDot"></span>
+          <span class="sync-status-banner__text">{{ unifiedStatusText }}</span>
+        </div>
+      </div>
+
+      <div class="form-item" v-if="masterEnabled">
+        <div class="form-item__meta">
+          <span class="form-item__label">{{ $t('sync.deviceNameLabel') }}</span>
+        </div>
+        <div class="form-item__control">
+          <el-input size="small" class="ctl-md" maxlength="40" :aria-label="$t('sync.deviceNameLabel')"
                     v-model="nameDraft" @keydown.enter="e => { if (e.isComposing || e.keyCode === 229) return; saveName() }" @blur="saveName"/>
-        </div></div>
+        </div>
+      </div>
     </div>
 
-    <!-- Device Center: this device + peers -->
-    <div class="form" v-if="enabled">
-      <div class="form-label">{{ $t('sync.devicesSection') }}</div>
+    <!-- Unified Connected Devices card + primary + Add device entry -->
+    <div class="form sync-searchable" v-if="masterEnabled">
+      <div class="form-label sync-devices-head">
+        <span>{{ $t('sync.devicesSection') }}</span>
+        <button type="button" class="primary mini" :disabled="busy" @click="openAddWizard('pick')">
+          {{ $t('sync.addDeviceBtn') }}
+        </button>
+      </div>
+
       <div class="sync-devices">
+        <!-- This computer -->
         <div class="sync-device-card sync-device-card--self">
           <span class="sync-dot sync-dot--ok" :aria-label="$t('sync.onlineTip')"></span>
+          <span class="sync-device-icon" aria-hidden="true">💻</span>
           <span class="sync-device-name">{{ selfName }}</span>
-          <span class="tip sync-device-meta">{{ $t('sync.thisDevice') }}</span>
-          <span class="tip sync-device-meta" :title="String(selfInfo.deviceId || deviceId || '')">{{ $t('sync.deviceIdShort', { id: shortId }) }} · {{ $t('sync.portLabel') }} {{ port }}</span>
+          <span class="sync-type-pill">{{ $t('sync.thisDevice') }}</span>
         </div>
-        <div v-for="p in peers" :key="p.deviceId" class="sync-device-card" :data-device-id="p.deviceId">
+
+        <!-- Paired Phone / Web devices -->
+        <div v-for="d in liveCrossDevices" :key="'cp:' + d.deviceId" class="sync-device-card" :data-device-id="d.deviceId">
+          <span class="sync-dot" :class="crossDeviceFresh(d) ? 'sync-dot--ok' : 'sync-dot--off'" :aria-label="$t('sync.deviceTypePhone')"></span>
+          <span class="sync-device-icon" aria-hidden="true">📱</span>
+          <div class="sync-device-info">
+            <div class="sync-device-title-row">
+              <span class="sync-device-name">{{ d.label || d.deviceId }}</span>
+              <button class="mini sync-alias-btn" v-if="aliasEditingId !== 'cp:' + d.deviceId"
+                      :aria-label="$t('sync.aliasEdit')" :title="$t('sync.aliasEdit')"
+                      :disabled="busy" @click="startCrossAlias(d)"><app-icon name="edit" :size="11"/></button>
+              <el-input v-else size="small" class="ctl-sm sync-alias-input"
+                        maxlength="40" v-model="aliasDraft" :placeholder="$t('sync.aliasPh')"
+                        :aria-label="$t('sync.aliasEdit')" @keydown.enter="e => { if (e.isComposing || e.keyCode === 229) return; saveCrossAlias(d) }" @blur="saveCrossAlias(d)"/>
+              <span class="sync-type-pill">{{ $t('sync.deviceTypePhone') }}</span>
+            </div>
+            <span class="tip sync-device-meta">
+              {{ d.lastSeenAt ? $t('sync.lastSyncedAt', { time: relTime(d.lastSeenAt) }) : (d.pairedAt ? $t('sync.waitingFirstSync') : $t('sync.waitingFirstSync')) }}
+            </span>
+          </div>
+          <div class="sync-device-actions">
+            <el-select size="small" class="ctl-sm" :model-value="d.scope" :disabled="busy"
+                       :aria-label="$t('crossPlatform.pairScopeLabel')"
+                       @change="s => changeCrossScope(d.deviceId, s)">
+              <el-option value="WRITE" :label="$t('crossPlatform.scopeWriteShort')"/>
+              <el-option value="READ" :label="$t('crossPlatform.pairScopeRead')"/>
+            </el-select>
+            <button type="button" class="mini sync-unpair-btn" :disabled="busy" @click="askRevokeCross(d)">
+              {{ $t('sync.unpairBtn') }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Paired Desktop LAN peers -->
+        <div v-for="p in peers" :key="'lan:' + p.deviceId" class="sync-device-card" :data-device-id="p.deviceId">
           <span class="sync-dot" :class="peerStatusInfo(p).dot" :title="dotTip(p)" :aria-label="dotTip(p)"></span>
-          <!-- F1 (round-2 P1): alias wins display order, then the advertised deviceName (main now
-               carries it — the payload used to only have `name`, so raw UUIDs were shown), then
-               the raw record fields. Pencil icon = inline machine-local alias editor. -->
-          <span class="sync-device-name">{{ peerDisplayName(p) }}</span>
-          <button class="mini sync-alias-btn" v-if="aliasEditingId !== p.deviceId"
-                  :aria-label="$t('sync.aliasEdit')" :title="$t('sync.aliasEdit')"
-                  :disabled="busy" @click="startAlias(p)">✎</button>
-          <el-input v-if="aliasEditingId === p.deviceId" size="small" class="ctl-sm sync-alias-input"
-                    maxlength="40" v-model="aliasDraft" :placeholder="$t('sync.aliasPh')"
-                    :aria-label="$t('sync.aliasEdit')" @keydown.enter="e => { if (e.isComposing || e.keyCode === 229) return; saveAlias(p) }" @blur="saveAlias(p)"/>
-          <span class="tip sync-device-meta">{{ p.host }}</span>
-          <span v-if="p.appVersion" class="tip sync-device-meta">{{ $t('sync.peerBuild', { v: p.appVersion }) }}</span>
-          <span v-if="p.appVersion && selfInfo.appVersion && p.appVersion !== selfInfo.appVersion" class="tip sync-device-error">{{ $t('sync.buildMismatch') }} <button class="mini" @click="$emit('open-updates')">{{ $t('sync.viewUpdates') }}</button></span>
-          <span class="tip sync-device-meta" v-if="p.lastRoundAt">{{ $t('sync.lastRound', { time: relTime(p.lastRoundAt) }) }}</span>
-          <span class="tip sync-device-meta" v-else>{{ $t('sync.neverRan') }}</span>
-          <span class="sync-pending" v-if="pendingBadge(p)">{{ pendingBadge(p) }}</span>
-          <!-- 2026-10-10 work-package C: ONE structured status line per peer card — the mapper reads
-               peerState/nextDialAt (main-owned truth), never error-text regex alone. -->
-          <span class="tip sync-device-error" v-if="peerStatusInfo(p).labelKey === 'sync.unpairedByRemote'">{{ $t('sync.unpairedByRemote') }}</span>
-          <span class="tip sync-device-error" v-else-if="peerStatusInfo(p).labelKey">{{ peerStatusLabel(p) }}</span>
-          <button class="mini sync-unpair-btn" v-if="!isUnpairedByRemote(p)" :disabled="busy || connecting" @click="askUnpair(p)">{{ $t('sync.unpairBtn') }}</button>
+          <span class="sync-device-icon" aria-hidden="true">💻</span>
+          <div class="sync-device-info">
+            <div class="sync-device-title-row">
+              <span class="sync-device-name">{{ peerDisplayName(p) }}</span>
+              <button class="mini sync-alias-btn" v-if="aliasEditingId !== p.deviceId"
+                      :aria-label="$t('sync.aliasEdit')" :title="$t('sync.aliasEdit')"
+                      :disabled="busy" @click="startAlias(p)">✎</button>
+              <el-input v-if="aliasEditingId === p.deviceId" size="small" class="ctl-sm sync-alias-input"
+                        maxlength="40" v-model="aliasDraft" :placeholder="$t('sync.aliasPh')"
+                        :aria-label="$t('sync.aliasEdit')" @keydown.enter="e => { if (e.isComposing || e.keyCode === 229) return; saveAlias(p) }" @blur="saveAlias(p)"/>
+              <span class="sync-type-pill">{{ $t('sync.deviceTypePc') }}</span>
+              <span class="sync-pending" v-if="pendingBadge(p)">{{ pendingBadge(p) }}</span>
+            </div>
+            <div class="sync-device-sub">
+              <span class="tip sync-device-meta">{{ p.host }}</span>
+              <span v-if="p.appVersion" class="tip sync-device-meta">· {{ $t('sync.peerBuild', { v: p.appVersion }) }}</span>
+              <span class="tip sync-device-meta" v-if="p.lastRoundAt">· {{ $t('sync.lastRound', { time: relTime(p.lastRoundAt) }) }}</span>
+              <span class="tip sync-device-meta" v-else>· {{ $t('sync.neverRan') }}</span>
+            </div>
+            <span v-if="p.appVersion && selfInfo.appVersion && p.appVersion !== selfInfo.appVersion" class="tip sync-device-error">
+              {{ $t('sync.buildMismatch') }} <button type="button" class="mini" @click="$emit('open-updates')">{{ $t('sync.viewUpdates') }}</button>
+            </span>
+            <span class="tip sync-device-error" v-if="peerStatusInfo(p).labelKey === 'sync.unpairedByRemote'">{{ $t('sync.unpairedByRemote') }}</span>
+            <span class="tip sync-device-error" v-else-if="peerStatusInfo(p).labelKey">{{ peerStatusLabel(p) }}</span>
+          </div>
+          <div class="sync-device-actions">
+            <button type="button" class="mini sync-unpair-btn" v-if="!isUnpairedByRemote(p)" :disabled="busy || connecting" @click="askUnpair(p)">
+              {{ $t('sync.unpairBtn') }}
+            </button>
+            <button type="button" class="mini" v-else :disabled="busy || connecting" @click="forgetDeadPeer(p)">
+              {{ $t('sync.removeDeadPeerBtn') }}
+            </button>
+          </div>
         </div>
-        <!-- discovery always ran; the tab never showed sightings, so users typed IPs by hand -->
+
+        <!-- Empty state when no other devices are connected yet -->
+        <div v-if="liveCrossDevices.length === 0 && peers.length === 0" class="sync-empty-hint tip">
+          {{ $t('sync.noConnectedDevices') }}
+        </div>
+
+        <!-- Nearby auto-discovered computers -->
         <template v-if="discovered.length">
           <div class="sync-group-label">{{ $t('sync.discoveredSection') }}<span class="tip sync-group-hint">{{ $t('sync.discoveredHint') }}</span></div>
           <div v-for="d in discovered" :key="d.deviceId" class="sync-device-card" :data-device-id="d.deviceId">
             <span class="sync-dot sync-dot--ok" :title="$t('sync.onlineTip')"></span>
-            <span class="sync-device-name">{{ d.deviceName || d.deviceId }}</span>
-            <span class="tip sync-device-meta">{{ d.host }} · {{ $t('sync.portLabel') }} {{ d.port }}</span>
-            <button class="mini" :disabled="busy || connecting" @click="pairDiscovered(d)">{{ $t('sync.discoverPairBtn') }}</button>
+            <span class="sync-device-icon" aria-hidden="true">💻</span>
+            <div class="sync-device-info">
+              <span class="sync-device-name">{{ d.deviceName || d.deviceId }}</span>
+              <span class="tip sync-device-meta">{{ d.host }} · {{ $t('sync.portLabel') }} {{ d.port }}</span>
+            </div>
+            <div class="sync-device-actions">
+              <button type="button" class="primary mini" :disabled="busy || connecting" @click="pairDiscovered(d)">
+                {{ $t('sync.discoverPairBtn') }}
+              </button>
+            </div>
           </div>
         </template>
       </div>
     </div>
 
-    <!-- Security notices -->
-    <div class="form" v-if="securityStripVisible">
-      <div class="sync-security-strip" role="alert">
-        <span>{{ $t('sync.securityWarn') }}</span>
-        <button class="mini" @click="securityOpen = !securityOpen">{{ $t('sync.securityDetail') }}</button>
-        <div class="sync-security-list" v-if="securityOpen">
-          <div v-for="(s, i) in securityList" :key="i" class="sync-security-item">
-            <span class="tip">{{ fmtFull(s.at) }} · {{ s.ip }} · {{ s.reason }}</span>
-          </div>
-        </div>
-      </div>
-    </div>
+    <SyncAdvancedDrawer
+      :master-enabled="masterEnabled"
+      :enabled="enabled"
+      :busy="busy"
+      :cross-status="crossStatus"
+      :active-endpoint="activeEndpoint"
+      :short-id="shortId"
+      :full-device-id="String(selfInfo.deviceId || deviceId || '')"
+      :port="port"
+      :security-strip-visible="securityStripVisible"
+      :security-list="securityList"
+      :conflict-backups="conflictBackups"
+      :conflict-busy="conflictBusy"
+      :flush-quarantine="flushQuarantine"
+      :quarantine-count="quarantineCount"
+      :feed-display="feedDisplay"
+      :fmt-full="fmtFull"
+      :rel-time="relTime"
+      :feed-icon="feedIcon"
+      :feed-line="feedLine"
+      @restore-conflict="askRestoreConflict"
+      @toggle-local-only="onToggleLocalOnly"
+      @copy="copyText"
+    />
 
-    <!-- Y9 (sync-coverage-2): sync conflict backups (meta conflict lost-data snapshots, agent X's
-         contract: syncConflictBackupsList -> [{key, lostAt, preview}], syncConflictBackupRestore({key})).
-         Defensive: if the main process does not expose the ops yet (agent X not merged), the whole
-         section stays hidden. -->
-    <!-- hidden at 0 (an empty collapsible row read as clutter); hint explains the jargon -->
-    <div class="form" v-if="conflictBackups && conflictBackups.length">
-      <div class="sync-collapse-head">
-        <button class="sync-collapse-toggle" @click="conflictOpen = !conflictOpen">
-          <span>{{ $t('sync.conflictSection') }} ({{ conflictBackups.length }})</span><span class="sync-collapse-caret">{{ conflictOpen ? '▾' : '▸' }}</span>
-        </button>
-      </div>
-      <div v-if="conflictOpen" class="sync-conflict-list">
-        <div class="tip sync-conflict-hint">{{ $t('sync.conflictHint') }}</div>
-        <div v-for="b in conflictBackups" :key="b.key" class="sync-conflict-item">
-          <span class="tip sync-conflict-key">{{ b.originalKey || b.key }}</span>
-          <span class="tip" v-if="b.lostAt">{{ $t('sync.conflictLostAt', { time: fmtFull(b.lostAt) }) }}</span>
-          <span class="tip sync-conflict-preview" v-if="b.preview">{{ b.preview }}</span>
-          <button class="mini" :disabled="conflictBusy === b.key" @click="askRestoreConflict(b)">{{ $t('sync.conflictRestore') }}</button>
-        </div>
-      </div>
-    </div>
+    <SyncAddDeviceWizard
+      :wizard-step="wizardStep"
+      :wizard-kind="wizardKind"
+      :wizard-paired-success="wizardPairedSuccess"
+      :busy="busy"
+      :connecting="connecting"
+      :cross-status="crossStatus"
+      :cross-pairing="crossPairing"
+      :cross-pairing-expired="crossPairingExpired"
+      :cross-pair-seconds-left="crossPairSecondsLeft"
+      :pairing-compact-uri="pairingCompactUri"
+      :qr-svg="qrSvg"
+      :lan-address-choices="lanAddressChoices"
+      v-model:selected-lan-ip="selectedLanIp"
+      v-model:pair-label="pairLabel"
+      v-model:pair-scope="pairScope"
+      :discovered="discovered"
+      v-model:connect-host="connectHost"
+      :pairing-code="pairingCode"
+      :pairing-left-sec="pairingLeftSec"
+      :manual-pair-targets="manualPairTargets"
+      v-model:pair-target="pairTarget"
+      v-model:pair-draft="pairDraft"
+      :pair-draft-ok="pairDraftOk"
+      @close="closeAddWizard"
+      @back="backToWizardPick"
+      @start-mobile="startMobileWizard"
+      @start-pc="startPcWizard"
+      @open-capture="openCaptureFromWizard"
+      @open-web="openWebCompanion"
+      @enable-lan="enableLanForWizard"
+      @issue-pairing="issueCrossPairing"
+      @copy="copyText"
+      @pair-discovered="pairDiscovered"
+      @connect-peer="connectPeer"
+      @show-pairing="showPairing"
+      @submit-pairing="submitPairing"
+    />
 
-    <!-- 2026-09-27 sync wave: machine-local flush quarantine (rows a failed sync flush dropped are
-         parked under the sync.flushQuarantine meta keys by main). READ-ONLY surfacing only —
-         count + op names + last error; the re-apply action is a registered follow-up. Hidden
-         entirely when main does not expose status.flushQuarantine (older main / CLI test host). -->
-    <div class="form" v-if="enabled && flushQuarantine.length">
-      <div class="sync-collapse-head">
-        <button class="sync-collapse-toggle" @click="quarantineOpen = !quarantineOpen">
-          <span>{{ $t('sync.quarantineSection') }} ({{ quarantineCount }})</span><span class="sync-collapse-caret">{{ quarantineOpen ? '▾' : '▸' }}</span>
-        </button>
-      </div>
-      <div v-if="quarantineOpen" class="sync-conflict-list">
-        <div v-for="q in flushQuarantine" :key="q.key" class="sync-conflict-item">
-          <span class="tip sync-conflict-key">{{ q.op }}</span>
-          <span class="tip">{{ $t('sync.quarantineRows', { n: q.count }) }}</span>
-          <span class="tip" v-if="q.lastAt">{{ $t('sync.conflictLostAt', { time: fmtFull(q.lastAt) }) }}</span>
-          <span class="tip sync-conflict-preview" v-if="q.lastError">{{ String(q.lastError).slice(0, 80) }}</span>
-        </div>
-        <div class="tip sync-feed-hint">{{ $t('sync.quarantineHint') }}</div>
-      </div>
-    </div>
-
-    <!-- Outbound pairing: add device by host -->
-    <div class="form" v-if="enabled">
-      <div class="form-label">{{ $t('sync.addDeviceLabel') }}</div>
-      <div class="form-item sync-addpeer-row"><span class="form-item__label">{{ $t('sync.addPeerLabel') }}</span>
-        <div class="form-item__control">
-          <el-input size="small" class="ctl-sm" :placeholder="$t('sync.addPeerHostPh')" :aria-label="$t('sync.addPeerLabel')" v-model="connectHost"/>
-          <button class="mini" :class="{ 'sync-connecting': connecting }" :disabled="busy || connecting || !connectHost" @click="connectPeer">{{ $t('sync.connectBtn') }}</button>
-          <span class="tip" v-if="connecting">{{ $t('sync.pairWaiting') }}</span>
-        </div></div>
-      <!-- own line: inline beside the button it squeezed the host input to ~90px -->
-      <div class="tip sync-addpeer-tip" v-if="!connecting">{{ $t('sync.addPeerTip') }}</div>
-      <div class="sync-collapse-head">
-        <button class="sync-collapse-toggle" @click="manualOpen = !manualOpen">
-          <span>{{ $t('sync.manualPairLabel') }}</span><span class="sync-collapse-caret">{{ manualOpen ? '▾' : '▸' }}</span>
-        </button>
-      </div>
-      <div v-if="manualOpen">
-        <div class="form-item"><span class="form-item__label">{{ $t('sync.pairingLabel') }}</span>
-          <div class="form-item__control">
-            <button class="mini" :disabled="busy" @click="showPairing">{{ pairingCode || $t('sync.pairingBtn') }}</button>
-            <span class="tip" v-if="pairingCode">{{ $t('sync.pairingExpiresIn', { n: pairingLeftSec }) }}</span>
-          </div></div>
-        <div class="form-item"><span class="form-item__label">{{ $t('sync.pairInputLabel') }}</span>
-          <div class="form-item__control">
-            <select v-if="peers.length" class="ctl-sm" v-model="pairTarget" :aria-label="$t('sync.pairTargetLabel')">
-              <option v-for="p in peers" :key="p.deviceId" :value="p.deviceId">{{ peerDisplayName(p) }}</option>
-            </select>
-            <el-input size="small" class="ctl-sm" maxlength="6" :placeholder="$t('sync.pairInputPh')"
-                      :aria-label="$t('sync.pairInputLabel')" v-model="pairDraft"/>
-            <button class="mini" :disabled="busy || !pairDraftOk" @click="submitPairing">{{ $t('sync.pairSubmitBtn') }}</button>
-          </div></div>
-      </div>
-    </div>
-
-    <!-- Activity feed -->
-    <div class="form" v-if="enabled">
-      <div class="sync-collapse-head">
-        <button class="sync-collapse-toggle" @click="feedOpen = !feedOpen">
-          <span>{{ $t('sync.activitySection') }}</span><span class="sync-collapse-caret">{{ feedOpen ? '▾' : '▸' }}</span>
-        </button>
-      </div>
-      <div class="sync-feed" v-if="feedOpen">
-        <div class="tip" v-if="!feedDisplay.length">{{ $t('sync.feedEmpty') }}</div>
-        <div v-for="(it, i) in feedDisplay" :key="i" class="sync-feed-item" :data-feed-kind="it.kind">
-          <span class="sync-feed-icon">{{ feedIcon(it.kind) }}</span>
-          <span class="sync-feed-time tip">{{ relTime(it.at) }}</span>
-          <span class="sync-feed-text">{{ feedLine(it) }}</span>
-        </div>
-        <div class="tip sync-feed-hint">{{ $t('sync.feedSessionHint') }}</div>
-      </div>
-    </div>
-
-    <!-- Inbound pair-request dialog (custom inline modal, not ElMessageBox — this Element build
-         exposes service components awkwardly; codebase prefers parent-v-if custom modals) -->
+    <!-- Inbound desktop pair-request dialog -->
     <div class="sync-pair-overlay" v-if="incomingPair" @keydown="onPairKeydown">
       <div class="sync-pair-dialog" role="dialog" aria-modal="true" :aria-label="$t('sync.pairRequestTitle')" ref="pairDialog">
         <div class="sync-pair-dialog__title">{{ $t('sync.pairRequestTitle') }}</div>
@@ -178,22 +222,20 @@
         <div class="tip" v-if="!pairExpired">{{ $t('sync.pairCountdown', { n: incomingPair.leftSec }) }}</div>
         <div class="tip sync-pair-expired" v-if="pairExpired">{{ $t('sync.pairExpiredHint') }}</div>
         <div class="sync-pair-dialog__actions" v-if="!pairExpired">
-          <button class="mini" ref="pairRejectBtn" @click="respondPair(false)">{{ $t('sync.rejectBtn') }}</button>
-          <button class="mini sync-pair-accept" @click="respondPair(true)">{{ $t('sync.acceptBtn') }}</button>
+          <button type="button" class="mini" ref="pairRejectBtn" @click="respondPair(false)">{{ $t('sync.rejectBtn') }}</button>
+          <button type="button" class="primary mini" @click="respondPair(true)">{{ $t('sync.acceptBtn') }}</button>
         </div>
       </div>
     </div>
 
-    <!-- Destructive-action confirm dialog: unpair a device (P1-3) / re-pair while other devices
-         exist (P1-4 — one shared pairing secret means the new pair disconnects existing peers).
-         Same custom-modal convention as the pair-request dialog above. -->
+    <!-- Destructive-action confirm dialog -->
     <div class="sync-pair-overlay" v-if="confirmBox" @keydown="onConfirmKeydown">
       <div class="sync-pair-dialog" role="dialog" aria-modal="true" :aria-label="$t(confirmBox.titleKey)" ref="confirmDialog">
         <div class="sync-pair-dialog__title">{{ $t(confirmBox.titleKey) }}</div>
         <div class="sync-pair-dialog__body">{{ $t(confirmBox.textKey, confirmBox.params || {}) }}</div>
         <div class="sync-pair-dialog__actions">
-          <button class="mini" ref="confirmCancelBtn" @click="cancelConfirm">{{ $t('sync.confirmCancelBtn') }}</button>
-          <button class="mini sync-pair-accept" @click="okConfirm">{{ $t('sync.confirmOkBtn') }}</button>
+          <button type="button" class="mini" ref="confirmCancelBtn" @click="cancelConfirm">{{ $t('sync.confirmCancelBtn') }}</button>
+          <button type="button" class="danger-btn" @click="okConfirm">{{ $t('sync.confirmOkBtn') }}</button>
         </div>
       </div>
     </div>
@@ -201,27 +243,23 @@
 </template>
 
 <script lang="ts">
-/** LAN sync settings tab: master toggle (off by default), device name, Device Center (peers,
- *  confirm-style pairing, activity feed, security notices). All state lives in the main-process
- *  DB (syncGetStatus / syncEvent channel) — no localStorage writes here. */
+/** Unified Sync & Devices settings tab: combines Phone/Web Companion bridge (window.crossPlatformAPI)
+ *  and Desktop-to-Desktop LAN sync (lanSync) behind ONE master switch, ONE + Add device wizard,
+ *  and ONE connected-devices list. All existing LAN sync contracts & event handlers stay intact. */
 import { getSyncSettings, getSyncStatus, setSyncEnabled, getPairingCode, setSyncDeviceName, pairWithCode } from '../../utils/lanSync.js'
-// r6: the pairing-code TTL fallback comes from the SHARED constant (shared/pairing-ttl.mjs) — // the old inline 5*60*1000 drifted from main's PAIRING_CODE_TTL_MS (10 min), so the UI cleared // the code at minute 5 while main still accepted it until minute 10.
 import { PAIRING_CODE_TTL_MS } from '../../../../shared/pairing-ttl.mjs'
+import { qrToSvg } from '../../utils/qrSvg.js'
+import SyncAddDeviceWizard from './SyncAddDeviceWizard.vue'
+import SyncAdvancedDrawer from './SyncAdvancedDrawer.vue'
+import { syncCrossPlatformMethods } from './syncCrossPlatformMethods.js'
 
-/** Device Center IPC ops (main-process agent's contract): answered pair-requests + outbound pairing.
- *  Kept inline (not in utils/lanSync.js) so the Device Center rework stays pathspec-scoped; the
- *  loose cast keeps vue-tsc green until contracts.d.ts grows the new op names. */
 const dbCallLoose = (op: string, params?: unknown) => (window.todoAPI.dbCall as unknown as (o: string, p?: unknown) => Promise<unknown>)(op, params)
 const syncPairRespond = (opts: { accept: boolean }) => dbCallLoose('syncPairRespond', opts)
 const syncPairRequest = (host, port) => dbCallLoose('syncPairRequest', { host, port })
 
 import { buildIncomingPairState, handlePairDialogKeydown, mapSyncFeedEvent, peerDotClass, peerPendingKind, capFeed, feedIcon, parseConnectAddress, pairFailureKey, relTimeParts, securityVisible, peerFlushStalled, peerDisplayName, peerStatusInfo } from './sync-tab-helpers.js'
 
-/** W16 (2026-10-28): sync version-gate structured codes → i18n copy. peer-too-new/peer-too-old ride
- *  the peer-unauthorized syncEvent (97d541ca), snapshot-schema-too-new rides round-error; both
- *  branches below look the code up here and fall back to the event's raw detail text. Kept as a
- *  named module-scope const so the regression test can extract and evaluate the exact mapping
- *  from the SFC source (plain <script> blocks must not add named exports for the SFC compiler). */
+/** W16 (2026-10-28): sync version-gate structured codes → i18n copy. */
 const SYNC_GATE_NOTICE_KEYS: Record<string, string> = {
   'peer-too-new': 'sync.peerTooNewNotice',
   'peer-too-old': 'sync.peerTooOldNotice',
@@ -230,8 +268,11 @@ const SYNC_GATE_NOTICE_KEYS: Record<string, string> = {
 
 export default {
   name: 'SettingsSyncTab',
+  components: { SyncAddDeviceWizard, SyncAdvancedDrawer },
+  emits: ['open-updates', 'open-capture'],
   data () {
     return {
+      // Desktop LAN state
       enabled: false,
       deviceId: '',
       status: null,
@@ -243,70 +284,133 @@ export default {
       connectHost: '',
       pairingExpiresAt: 0,
       pairingLeftSec: 0,
-      // Device Center state
-      connecting: false, // outbound pair request in flight (60s await) — button disabled + inline hint
-      incomingPair: null, // { deviceName, deviceId, host, expiresAt, leftSec }
-      pairExpired: false, // pair-request countdown hit 0 — brief inline hint before auto-dismiss
-      relTick: 0, // 30s-ticker counter; a render dependency of relTime so times stay fresh
-      feedLive: [], // live-appended items from round-done/round-error while tab is open
+      connecting: false,
+      incomingPair: null,
+      pairExpired: false,
+      relTick: 0,
+      feedLive: [],
       throttledAlert: false,
-      securityOpen: false,
-      manualOpen: false,
-      feedOpen: false,
-      confirmBox: null, // P1-3/P1-4: { titleKey, textKey, params, onOk } destructive-action confirm
-      // F1 (round-2 P1): inline per-peer alias editor state (machine-local, sync.peerAlias.<id>)
-      aliasEditingId: null, // deviceId currently being aliased (null = no editor open)
+      confirmBox: null,
+      aliasEditingId: null,
       aliasDraft: '',
-      // Y9 conflict backups: null = ops unavailable (hide the section); array = list from main
       conflictBackups: null,
-      conflictOpen: false,
       conflictBusy: null,
-      quarantineOpen: false // 2026-09-27: flush-quarantine section collapse state (read-only view)
+
+      // Phone / Web Companion bridge state (unified into the same hub)
+      crossStatus: { running: false, locked: false, enabled: false, lanEnabled: false, lanReachable: false, lanAddresses: [], port: null, devices: [], challenge: null, lastError: null },
+      selectedLanIp: '',
+      wizardStep: null, // null | 'pick' | 'mobile' | 'pc'
+      wizardKind: 'phone', // 'phone' | 'web'
+      wizardPairedSuccess: false,
+      pairLabel: '',
+      pairScope: 'WRITE',
+      crossPairing: null, // snapshot { challengeId, code, deviceId, endpoint, expiresAt, scope }
+      crossPairSecondsLeft: 0,
+      crossPairingExpired: false
     }
   },
   computed: {
+    masterEnabled () { return !!(this.enabled || this.crossStatus.enabled) },
+    liveCrossDevices () { return (this.crossStatus.devices || []).filter(d => !d.revokedAt) },
+    lanAddressChoices () {
+      return Array.isArray(this.crossStatus.lanAddresses) ? this.crossStatus.lanAddresses : []
+    },
+    activeEndpoint () {
+      if (!this.crossStatus.running || !this.crossStatus.port) return ''
+      const ips = this.lanAddressChoices
+      if (this.crossStatus.lanReachable && ips.length > 0) {
+        const chosen = (this.selectedLanIp && ips.includes(this.selectedLanIp)) ? this.selectedLanIp : ips[0]
+        return `http://${chosen}:${this.crossStatus.port}`
+      }
+      return `http://127.0.0.1:${this.crossStatus.port}`
+    },
+    unifiedStatusDot () {
+      if (!this.masterEnabled) return 'sync-dot--off'
+      if (this.crossStatus.lastError) return 'sync-dot--err'
+      if (this.crossStatus.locked) return 'sync-dot--warn'
+      if (!this.crossStatus.running) return 'sync-dot--warn'
+      if (this.crossStatus.lanEnabled && this.lanAddressChoices.length === 0) return 'sync-dot--warn'
+      return 'sync-dot--ok'
+    },
+    unifiedStatusText () {
+      if (!this.masterEnabled) return this.$t('sync.statusOff')
+      if (this.crossStatus.lastError) return this.$t('sync.statusBridgeError', { msg: String(this.crossStatus.lastError).slice(0, 80) })
+      if (this.crossStatus.locked) return this.$t('sync.statusLocked')
+      if (!this.crossStatus.running) return this.$t('sync.statusLanOnly')
+      if (!this.crossStatus.lanEnabled) return this.$t('sync.statusLocalOnly')
+      if (this.lanAddressChoices.length === 0) return this.$t('sync.statusNoLan')
+      return this.$t('sync.statusReady')
+    },
+    pairingCompactUri () {
+      const p = this.crossPairing
+      if (!p) return ''
+      const qs = new URLSearchParams()
+      if (p.endpoint) qs.set('e', p.endpoint)
+      qs.set('c', p.challengeId)
+      qs.set('k', String(p.code))
+      qs.set('d', p.deviceId)
+      return `pickdone://pair?${qs.toString()}`
+    },
+    qrSvg () {
+      return this.pairingCompactUri ? qrToSvg(this.pairingCompactUri, 184) : ''
+    },
     peers () { return (this.status && this.status.peers) || [] },
-    /** mDNS/UDP-announced devices not paired yet — one-click pair targets (main getStatus.discovered). */
     discovered () { return (this.status && this.status.discovered) || [] },
+    manualPairTargets () {
+      const seen = new Set()
+      const out = []
+      for (const d of this.discovered) {
+        if (!d || !d.deviceId || seen.has(d.deviceId)) continue
+        seen.add(d.deviceId)
+        out.push({ deviceId: d.deviceId, name: d.deviceName || d.deviceId })
+      }
+      for (const p of this.peers) {
+        if (!p || !p.deviceId || seen.has(p.deviceId)) continue
+        seen.add(p.deviceId)
+        out.push({ deviceId: p.deviceId, name: peerDisplayName(p) })
+      }
+      return out
+    },
     selfInfo () { return (this.status && this.status.self) || {} },
-    selfName () { return this.selfInfo.deviceName || this.nameDraft || this.$t('sync.thisDevice') },
+    selfName () { return this.selfInfo.deviceName || this.nameDraft || 'PickDone' },
     shortId () { return String(this.selfInfo.deviceId || this.deviceId || '').slice(0, 8) },
     port () { return this.selfInfo.port || (this.status && this.status.port) || '' },
     securityList () { return (this.status && this.status.security) || [] },
     securityStripVisible () { return securityVisible(this.securityList, this.throttledAlert) },
-    /** status.recent (newest first from main) merged with live-appended items, display-capped. */
     feedDisplay () {
       const stored = capFeed((this.status && this.status.recent) || [], 20)
       const live = capFeed(this.feedLive, 20)
-      const merged = live.concat(stored)
-        .sort((a, b) => (b.at || 0) - (a.at || 0))
+      const merged = live.concat(stored).sort((a, b) => (b.at || 0) - (a.at || 0))
       return capFeed(merged, 20)
     },
     pairDraftOk () { return /^\d{6}$/.test(String(this.pairDraft || '')) },
-    /** 2026-09-27: machine-local flush quarantine summary from status.flushQuarantine
-     *  (main: lan-sync-bootstrap flushQuarantineSummary). [] when main does not expose it. */
     flushQuarantine () { return (this.status && this.status.flushQuarantine) || [] },
     quarantineCount () { return this.flushQuarantine.reduce((n, q) => n + ((q && q.count) || 0), 0) }
   },
   methods: {
-    /** Y9: probe + list conflict backups. Missing/unavailable op (agent X not merged) => null
-     *  (section hidden); any other failure also degrades to hidden — this UI must never block sync. */
+    ...syncCrossPlatformMethods,
+    async forgetDeadPeer (p) {
+      if (!p || !p.deviceId || this.busy) return
+      this.busy = true
+      try {
+        await dbCallLoose('syncForgetPeer', { deviceId: p.deviceId })
+        await this.refresh()
+      } catch {
+        this.$message && this.$message.error(this.$t('sync.unpairFailMsg'))
+      } finally {
+        this.busy = false
+      }
+    },
     async loadConflictBackups () {
       try {
         const list = await dbCallLoose('syncConflictBackupsList')
         this.conflictBackups = Array.isArray(list) ? list : []
       } catch (e) { this.conflictBackups = null }
     },
-    /** P3 UX: restoring overwrites the currently kept conflict winner — confirm first, matching
-     *  the destructive-action convention (unpair / re-pair). Show the friendly originalKey
-     *  (entity:id), not the raw metaConflictBackup meta key. */
     askRestoreConflict (b) {
       if (!b || !b.key || this.conflictBusy === b.key) return
       this.askConfirm('sync.conflictRestoreTitle', 'sync.conflictRestoreConfirm', { key: b.originalKey || b.key }, () => this.restoreConflict(b))
     },
-    /** Y9/U6: restore one backup via the contract op, then refresh the list. Main expects a
-     *  `{key}` payload object (src/main/sync-conflict-backups.js), not a bare key string — the
-     *  old bare-string call made every restore throw "not a metaConflictBackup key". */
     async restoreConflict (b) {
       this.conflictBusy = b.key
       try {
@@ -320,19 +424,15 @@ export default {
       }
     },
     dotClass (p) {
-      void this.relTick // 30s ticker dependency: re-render ages out the red error dot past 5min
+      void this.relTick
       return peerDotClass(p)
     },
-    /** F1: alias-wins display name for a peer card / pairing target select. */
     peerDisplayName (p) { return peerDisplayName(p) },
-    /** F1: open the inline alias editor pre-filled with the current alias. */
     startAlias (p) {
       if (!p || !p.deviceId) return
       this.aliasEditingId = p.deviceId
       this.aliasDraft = p.alias || ''
     },
-    /** F1: persist the machine-local alias (empty clears it back to the advertised name).
-     *  Blur+Enter can both fire — the editing-id reset makes the second call a no-op. */
     async saveAlias (p) {
       if (!p || this.aliasEditingId !== p.deviceId) return
       this.aliasEditingId = null
@@ -344,13 +444,8 @@ export default {
       } catch (e) { this.$message.error(this.$t('sync.aliasSaveFail')) }
     },
     feedIcon (k) { return feedIcon(k) },
-    /** P2c: peer card in the "unpaired by the other device" state — dedicated copy + no Unpair button. */
     isUnpairedByRemote (p) { return this.peerStatusInfo(p).labelKey === 'sync.unpairedByRemote' },
-    /** 2026-09-27: peer card in the persistent 'flush-stalled' state (see peerFlushStalled). */
     isFlushStalled (p) { return peerFlushStalled(p) },
-    /** 2026-10-10 work-package C: structured peer status line. Renders the mapper's i18n key with
-     *  its real params — errorPrefix gets the sliced lastError, hibernatingNotice the backoff
-     *  countdown from nextDialAt. relTick is a dependency so the retry countdown stays fresh. */
     peerStatusLabel (p) {
       void this.relTick
       const info = this.peerStatusInfo(p)
@@ -364,11 +459,10 @@ export default {
       return peerStatusInfo(p)
     },
     dotTip (p) {
-      void this.relTick // 30s ticker dependency: tooltip stays in sync with the dot's error window
+      void this.relTick
       if (p && p.lastError && p.lastErrorAt && (Date.now() - p.lastErrorAt) < 5 * 60 * 1000) return this.$t('sync.errTip')
       return this.$t(p && p.online ? 'sync.onlineTip' : 'sync.offlineTip')
     },
-    /** Rendered badge text: 落后 N 条 / 已同步; '' hides it. */
     pendingBadge (p) {
       const kind = peerPendingKind(p && p.pendingCount)
       if (!kind) return ''
@@ -381,7 +475,7 @@ export default {
       return `${this.$t(kindKey)} · ${who}${detail}`.trim()
     },
     relTime (ts) {
-      void this.relTick // 30s ticker dependency: re-render refreshes relative times
+      void this.relTick
       const { n, unit } = relTimeParts(ts)
       if (unit === 'now') return this.$t('sync.relJustNow')
       return this.$t(unit === 'min' ? 'sync.relMinutes' : unit === 'hour' ? 'sync.relHours' : 'sync.relDays', { n })
@@ -393,6 +487,7 @@ export default {
       try { return window.dayjs ? window.dayjs(ts).format('YYYY-MM-DD HH:mm') : new Date(ts).toLocaleString() } catch (e) { return '' }
     },
     async refresh () {
+      await this.refreshCross()
       try {
         const s = await getSyncSettings()
         this.enabled = !!s.enabled
@@ -400,12 +495,9 @@ export default {
         if (!this.nameDraft) this.nameDraft = s.deviceName || ''
         if (this.enabled) {
           this.status = await getSyncStatus()
-          // [UX r7] do NOT prefill connectHost from peers[0].host — auto-dialing a stale
-          // paired host on the next click silently rotates the shared secret (repair flow).
         }
-      } catch (e) { /* main process without LAN sync (CLI/test host) — leave defaults */ }
+      } catch (e) { /* main process without LAN sync (CLI/test host) */ }
     },
-    /** syncEvent channel listener: refresh status (cheap re-render) + handle pairing UX. */
     onSyncEvent (evt) {
       if (!evt || !evt.type) return
       if (evt.type === 'pair-request') this.showIncomingPair(evt)
@@ -414,28 +506,19 @@ export default {
       else if (evt.type === 'pair-throttled') this.throttledAlert = true
       else if (evt.type === 'round-done' || evt.type === 'round-error') {
         const kind = evt.type === 'round-error' ? 'error' : (evt.kind === 'snapshot' ? 'snapshot' : (evt.dir === 'pull' ? 'pull' : 'push'))
-        // W16: a version-gate round failure (snapshot-schema-too-new) carries a structured code —
-        // map it to localized copy instead of leaking the raw main-process error string.
         const gateKey = evt.type === 'round-error' && SYNC_GATE_NOTICE_KEYS[evt.code as string]
         const detail = gateKey ? this.$t(gateKey) : (evt.detail || evt.error || '')
         this.feedLive = [{ at: Date.now(), kind, peer: evt.deviceName || evt.deviceId || '', detail }].concat(this.feedLive).slice(0, 50)
         if (gateKey) this.$message.warning(this.$t(gateKey))
-      }
-      // r3 fix (2026-09-28): one-way data-loss alerts used to be emit-only — the event type had
-      else if (evt.type === 'egress-hydration-failed') {
+      } else if (evt.type === 'egress-hydration-failed') {
         const n = evt.count || (Array.isArray(evt.failures) ? evt.failures.length : 0)
         this.feedLive = [{ at: Date.now(), kind: 'error', peer: '', detail: this.$t('sync.egressHydrationFailed', { n }) }].concat(this.feedLive).slice(0, 50)
         this.$message.warning(this.$t('sync.egressHydrationFailed', { n }))
       } else if (evt.type === 'oplog-append-failed') {
         this.feedLive = [{ at: Date.now(), kind: 'error', peer: '', detail: evt.error || this.$t('sync.oplogAppendFailed') }].concat(this.feedLive).slice(0, 50)
         this.$message.warning(this.$t('sync.oplogAppendFailed'))
-      }
-      // r5 fix (2026-09-28): four more emit-only syncEvent types had zero renderer consumers —
-      else if (evt.type === 'peer-unauthorized') {
+      } else if (evt.type === 'peer-unauthorized') {
         const who = evt.deviceName || evt.deviceId || ''
-        // W16: 97d541ca routes the protoVer window gate through this event with a structured code
-        // (peer-too-new / peer-too-old) — show the specific upgrade direction; unknown codes keep
-        // the generic re-pair notice.
         const gateKey = SYNC_GATE_NOTICE_KEYS[evt.code as string]
         const notice = gateKey ? this.$t(gateKey) : this.$t('sync.peerUnauthorizedNotice')
         this.feedLive = [{ at: Date.now(), kind: 'error', peer: who, detail: notice }].concat(this.feedLive).slice(0, 50)
@@ -453,18 +536,13 @@ export default {
       if (this._syncEventBound) return
       const api = (typeof window !== 'undefined' && window.todoAPI) as unknown as Record<string, unknown> | null
       if (api && typeof api.onSyncEvent === 'function') {
-        // Keep the disposer: without it every tab remount stacks another listener (duplicate toasts/feed entries)
         const off = (api.onSyncEvent as (cb: (evt: { type?: string }) => void) => (void | (() => void)))(this.onSyncEvent)
         this._syncEventDisposer = typeof off === 'function' ? off : null
         this._syncEventBound = true
       }
     },
-    /** Main holds an unanswered pair request for 60s and exposes it via syncGetStatus —
-     *  recover the confirm dialog when the settings tab is (re)opened mid-request. */
     checkPendingPair () {
       const pp = this.status && this.status.pendingPair
-      // A7: pass the main-stamped arrival time through — the recovery path must derive the
-      // remaining window from it, not restart the countdown at a full 60s.
       if (pp && !this.incomingPair) this.showIncomingPair({ deviceName: pp.deviceName, deviceId: pp.deviceId, host: pp.host, at: pp.at })
     },
     showIncomingPair (evt) {
@@ -488,8 +566,7 @@ export default {
     },
     tickIncomingPair () {
       if (!this.incomingPair) { clearInterval(this._pairReqTimer); this._pairReqTimer = null; return }
-      this.incomingPair.leftSec = Math.max(0, Math.floor((this.incomingPair.expiresAt - Date.now()) / 1000)) // r6: floor caliber
-      // Expiry is not silent anymore: brief inline hint, then auto-dismiss
+      this.incomingPair.leftSec = Math.max(0, Math.floor((this.incomingPair.expiresAt - Date.now()) / 1000))
       if (this.incomingPair.leftSec === 0 && !this.pairExpired) {
         this.pairExpired = true
         if (!this._pairExpiryTimer) this._pairExpiryTimer = setTimeout(() => this.dismissIncomingPair(), 2500)
@@ -508,88 +585,59 @@ export default {
       this.dismissIncomingPair()
       try {
         const r = (await syncPairRespond({ accept: !!accept })) as { ok?: boolean } | null
-        // [d21-A6] ok:false = the 60s window already elapsed in main — say so instead of faking
         if (accept) (r && r.ok) ? this.$message.success(this.$t('sync.pairOkMsg')) : this.$message.warning(this.$t('sync.pairExpiredMsg'))
       } catch (e) { this.$message.error(this.$t('sync.pairFailMsg')) }
       if (req) this.refresh()
     },
-    /** One-click pair a discovered (mDNS/UDP-announced) device: dials its advertised host/port.
-     *  Same shared-secret repair warning as the IP path — pairing rotates the secret. */
     pairDiscovered (d) {
       if (!d || !d.host || this.busy || this.connecting) return
-      const proceed = () => {
-        this.busy = true
-        this.connecting = true
-        syncPairRequest(d.host, d.port).then(() => {
-          // resolve = pairing accepted by peer — success, not "sent, awaiting" (was a race with the real await window)
+      this.busy = true
+      this.connecting = true
+      syncPairRequest(d.host, d.port).then(() => {
+        this.$message.success(this.$t('sync.pairOkMsg'))
+        if (this.wizardStep === 'pc') this.closeAddWizard()
+      }).catch(e => {
+        const key = pairFailureKey(e)
+        this.$message.error(this.$t(key || 'sync.pairFailGenericMsg'))
+      }).finally(() => { this.busy = false; this.connecting = false; this.refresh() })
+    },
+    async connectPeer () {
+      const parsed = parseConnectAddress(this.connectHost)
+      if (this.busy || this.connecting) return
+      if (!parsed || !parsed.host) { this.$message.warning(this.$t('sync.connectInvalidAddress')); return }
+      this.busy = true
+      this.connecting = true
+      try {
+        syncPairRequest(parsed.host, parsed.port).then(() => {
           this.$message.success(this.$t('sync.pairOkMsg'))
+          this.connectHost = ''
+          if (this.wizardStep === 'pc') this.closeAddWizard()
         }).catch(e => {
           const key = pairFailureKey(e)
           this.$message.error(this.$t(key || 'sync.pairFailGenericMsg'))
         }).finally(() => { this.busy = false; this.connecting = false; this.refresh() })
-      }
-      if (this.peers.length) this.askConfirm('sync.repairTitle', 'sync.repairWarning', {}, proceed)
-      else proceed()
-    },
-    async connectPeer () {      // D2-b: accept "host:port" (and bare host, which main defaults to 58471) — the combined
-      const parsed = parseConnectAddress(this.connectHost)
-      // P1-4: ONE in-flight guard for both pairing flows — submitPairing used `busy` while
-      if (this.busy || this.connecting) return
-      // [P2 fix] a malformed address used to return SILENTLY — the button appeared dead.
-      if (!parsed || !parsed.host) { this.$message.warning(this.$t('sync.connectInvalidAddress')); return }
-      // P1-4: pairing adopts a NEW single shared secret — existing peers are disconnected and
-      const proceed = () => {
-        this.busy = true
-        this.connecting = true // immediate feedback: the 63s await must not leave the user staring at a dead button
-        try {
-          syncPairRequest(parsed.host, parsed.port).then(() => {
-            // resolve = pairing accepted by peer — success, not "sent, awaiting" (was a race with the real await window)
-            this.$message.success(this.$t('sync.pairOkMsg'))
-            // 2026-10-10 sync-ui state machine: reset the input on success — a leftover host
-            // made one more click re-dial the just-paired address straight into the secret-
-            // rotation (repair) flow. Cleared to '' only, never populated from stored peers.
-            this.connectHost = ''
-          }).catch(e => {
-            const key = pairFailureKey(e)
-            this.$message.error(this.$t(key || 'sync.pairFailGenericMsg'))
-          }).finally(() => { this.busy = false; this.connecting = false; this.refresh() })
-        } catch (e) { this.busy = false; this.connecting = false }
-      }
-      if (this.peers.length) this.askConfirm('sync.repairTitle', 'sync.repairWarning', {}, proceed)
-      else proceed()
+      } catch (e) { this.busy = false; this.connecting = false }
     },
     async submitPairing () {
-      // P1-4: shared in-flight guard (see connectPeer)
       if (this.busy || this.connecting) return
-      const proceed = () => {
-        this.busy = true
-        pairWithCode(this.pairDraft, this.pairTarget || (this.peers[0] && this.peers[0].deviceId)).then(async () => {
-          this.$message.success(this.$t('sync.pairOkMsg'))
-          this.pairDraft = ''
-          // W55-F1: the post-pair status refresh used to share the promise chain — a
-          // getSyncStatus rejection fell into the pairFailureKey .catch and toasted "pairing
-          // failed" right after the success toast, while the already-cleared pairDraft pushed
-          // the user into a retry that re-dials straight into secret rotation (breaking the
-          // fresh pair). Status refresh is non-fatal: warn only, next refresh() covers it
-          // (d21-A7 filters/save caliber).
-          try {
-            this.status = await getSyncStatus()
-          } catch (e) {
-            console.warn('[sync] post-pair status refresh failed (non-fatal):', e)
-          }
-        // Map the failure through pairFailureKey like connectPeer — the main process rejects
-        }).catch(e => {
-          const key = pairFailureKey(e)
-          this.$message.error(this.$t(key || 'sync.pairFailMsg'))
-        }).finally(() => { this.busy = false })
-      }
-      if (this.peers.length) this.askConfirm('sync.repairTitle', 'sync.repairWarning', {}, proceed)
-      else proceed()
+      this.busy = true
+      const fallbackTarget = (this.manualPairTargets[0] && this.manualPairTargets[0].deviceId) || (this.peers[0] && this.peers[0].deviceId)
+      pairWithCode(this.pairDraft, this.pairTarget || fallbackTarget).then(async () => {
+        this.$message.success(this.$t('sync.pairOkMsg'))
+        this.pairDraft = ''
+        try {
+          this.status = await getSyncStatus()
+        } catch (e) {
+          console.warn('[sync] post-pair status refresh failed (non-fatal):', e)
+        }
+        if (this.wizardStep === 'pc') this.closeAddWizard()
+      }).catch(e => {
+        const key = pairFailureKey(e)
+        this.$message.error(this.$t(key || 'sync.pairFailMsg'))
+      }).finally(() => { this.busy = false })
     },
-    /* ---------- P1-3/P1-4 confirm dialog ---------- */
     askConfirm (titleKey, textKey, params, onOk) {
       this.confirmBox = { titleKey, textKey, params: params || {}, onOk }
-      // P2d (2026-09-19 UX review round 2): the overlay @keydown never fired because nothing inside
       if (typeof document !== 'undefined') this._confirmPrevFocus = document.activeElement
       this.$nextTick(() => {
         const btn = this.$refs.confirmCancelBtn as HTMLButtonElement | undefined
@@ -611,8 +659,6 @@ export default {
     onConfirmKeydown (e) {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.cancelConfirm() }
     },
-    /** P1-3: unpair a peer card — confirm first (revoking the shared pairing secret disconnects
-     *  ALL previously paired devices; both sides must re-pair). */
     askUnpair (p) {
       if (!p || !p.deviceId || this.busy || this.connecting) return
       const name = p.deviceName || p.deviceId
@@ -629,23 +675,54 @@ export default {
     },
     async onToggle (v) {
       this.busy = true
+      const on = !!v
+      let crossErr = null
+      let lanErr = null
+      let crossAttempted = false
       try {
-        const s = await setSyncEnabled(v)
-        this.enabled = !!s.enabled
-        this.status = this.enabled ? await getSyncStatus() : null
-        // P2f: sync off kills the remote running-tomato chip immediately (no stale announce)
-        if (!this.enabled && this.$store) { try { this.$store.commit('tomatoAnnounce/clearRemote') } catch (e) { /* store absent in isolated mounts */ } }
-        this.$message.success(this.$t(this.enabled ? 'sync.enabledMsg' : 'sync.disabledMsg'))
-      } catch (e) { this.$message.error(this.$t('sync.toggleFailed')) } finally { this.busy = false }
+        const api = typeof window !== 'undefined' ? window.crossPlatformAPI : null
+        if (api && typeof api.setEnabled === 'function') {
+          crossAttempted = true
+          try {
+            this.crossStatus = await api.setEnabled(on, { lan: on })
+          } catch (err) {
+            crossErr = err
+            console.warn('[sync] crossPlatform toggle failed:', err)
+          }
+        }
+        try {
+          const s = await setSyncEnabled(on)
+          this.enabled = !!s.enabled
+          this.status = this.enabled ? await getSyncStatus() : null
+        } catch (err) {
+          lanErr = err
+          // If LAN sync backend is absent (e.g. isolated env), rely on crossPlatform state
+          if (!this.crossStatus.enabled) this.enabled = false
+        }
+        if (!on) {
+          this.closeAddWizard()
+          if (this.$store) { try { this.$store.commit('tomatoAnnounce/clearRemote') } catch (e) { /* store absent */ } }
+        }
+        if ((crossAttempted && crossErr && lanErr) || (!crossAttempted && lanErr)) {
+          this.$message.error(this.$t('sync.toggleFailed'))
+        } else if (on && (crossErr || lanErr)) {
+          this.$message.warning(this.$t('sync.togglePartialWarn'))
+        } else if (on && !this.masterEnabled) {
+          this.$message.error(this.$t('sync.toggleFailed'))
+        } else {
+          this.$message.success(this.$t(this.masterEnabled ? 'sync.enabledMsg' : 'sync.disabledMsg'))
+        }
+      } catch (e) {
+        this.$message.error(this.$t('sync.toggleFailed'))
+      } finally {
+        this.busy = false
+      }
     },
     async saveName () {
-      // [W52 F1] Enter + blur both fire saveName (same shape as saveAlias below): without a
-      // guard the second call re-issued the IPC and stacked a second success toast. Idempotency
-      // guard — in-flight or unchanged value is a no-op; a failed write re-arms the retry.
       if (this._nameSaving) return
       const name = String(this.nameDraft || '').trim()
-      if (!name) { await this.refresh(); return } // empty input echoes the stored name back
-      if (name === this._lastNameSaved) return // Enter+blur double fire: second call is a no-op
+      if (!name) { await this.refresh(); return }
+      if (name === this._lastNameSaved) return
       this._lastNameSaved = name
       this._nameSaving = true
       try {
@@ -663,19 +740,17 @@ export default {
         const r = await getPairingCode()
         if (!r || !r.code) { this.$message.error(this.$t('sync.pairingUnavailable')); return }
         this.pairingCode = r.code
-        this.pairingExpiresAt = r.expiresAt || (Date.now() + PAIRING_CODE_TTL_MS) // r6: shared 10-min truth, was a drifted 5-min inline literal
+        this.pairingExpiresAt = r.expiresAt || (Date.now() + PAIRING_CODE_TTL_MS)
         this.tickPairing()
         if (!this._pairTimer) this._pairTimer = setInterval(() => this.tickPairing(), 1000)
       } catch (e) { this.$message.error(this.$t('sync.pairingUnavailable')) }
     },
     tickPairing () {
-      this.pairingLeftSec = Math.max(0, Math.floor((this.pairingExpiresAt - Date.now()) / 1000)) // r6: floor caliber
+      this.pairingLeftSec = Math.max(0, Math.floor((this.pairingExpiresAt - Date.now()) / 1000))
       if (this.pairingLeftSec === 0) { this.pairingCode = ''; clearInterval(this._pairTimer); this._pairTimer = null }
     },
-    /** 30s ticker: relative times ("3 分钟前") are computed from Date.now() at render time, so a  light tick (bumps _relTick, a render dependency) refreshes them without a status round-trip. */
     startRelTicker () {
       if (this._relTimer) return
-      // Instance-field timer (not data — vue/no-reserved-keys; timers need no reactivity)
       this._relTimer = setInterval(() => { this.relTick++ }, 30 * 1000)
     }
   },
@@ -683,6 +758,8 @@ export default {
     if (this._pairTimer) { clearInterval(this._pairTimer); this._pairTimer = null }
     if (this._pairReqTimer) { clearInterval(this._pairReqTimer); this._pairReqTimer = null }
     if (this._pairExpiryTimer) { clearTimeout(this._pairExpiryTimer); this._pairExpiryTimer = null }
+    if (this._crossCountdownTimer) { clearInterval(this._crossCountdownTimer); this._crossCountdownTimer = null }
+    if (this._wizardPollTimer) { clearInterval(this._wizardPollTimer); this._wizardPollTimer = null }
     if (this._relTimer) { clearInterval(this._relTimer); this._relTimer = null }
     if (this._syncEventDisposer) { try { this._syncEventDisposer() } catch (e) { /* already gone */ } this._syncEventDisposer = null }
     this._syncEventBound = false

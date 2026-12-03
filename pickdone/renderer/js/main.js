@@ -356,7 +356,7 @@ async function bootstrap () {
   // [H2 2026-10-25] conflict (30s rate-limit) + increment-loss (once per type per session)
   // syncEvent toasts: wired in utils/syncDegradedToast.js (structure ratchet split).
   if (window.todoAPI.onSyncEvent && isMainShell) {
-    installSyncEventToasts({ onSyncEvent: window.todoAPI.onSyncEvent, i18n, toast: toastBelowChrome, EP: window.ElementPlus })
+    installSyncEventToasts({ onSyncEvent: window.todoAPI.onSyncEvent, i18n, toast: toastBelowChrome, EP: window.ElementPlus, store })
   }
 
   // Quit-flush ack handshake (main waits for this before closing the DB, ≤2s cap): dbMirror/store flush
@@ -503,7 +503,7 @@ async function bootstrap () {
       const st = store.state.tomato
       const key = store.state.settings.whiteNoiseAudio
       const vol = Number(store.state.settings.whiteNoiseVolume)
-      if (st.status === 'startTomatoTime' && key) noisePlayer.startNoise(key, Number.isFinite(vol) ? vol : .55)
+      if (st.status === 'startTomatoTime' && !st.paused && key) noisePlayer.startNoise(key, Number.isFinite(vol) ? vol : .55)
       else noisePlayer.stopNoise()
     }
     store.subscribe((mutation) => {

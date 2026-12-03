@@ -272,7 +272,7 @@ html[data-theme="dark"] .ep-chip:active, html[data-theme="dark"] .ep-date-chip:a
 }
 /* Keep the slide-over edit panel above the bottom Pomodoro bar so it never occludes the Pomodoro button */
 .app-shell--tomato .edit-panel {
-  bottom: 68px;
+  bottom: 72px;
 }
 /* 「添加提醒」行：设计稿 .picker__text{color:#9b9b9b;font-size: var(--fs-md)}
    --active{color:var(--brand-dark)}

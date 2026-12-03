@@ -380,15 +380,33 @@ export default {
       const revert = crossDayRevertPatch(t, patch)
       const dayKey = localDayKey(dayTs)
       const mm = String(hour).padStart(2, '0') + ':00'
+      let chipUndo = null
       const syncChip = async () => {
         try {
           const all = await dayPlans.allPlans()
           const dayMap = all && all[dayKey]
           const existing = dayMap && Array.isArray(dayMap[t.taskId]) && dayMap[t.taskId][0]
-          if (existing && existing.id) await dayPlans.updateChip(existing.id, dayKey, mm)
-          else await dayPlans.addChips([{ id: 'cal_' + t.taskId + '_' + Date.now().toString(36), day: dayKey, taskId: t.taskId, mm }])
+          if (existing && existing.id) {
+            chipUndo = { kind: 'update', id: existing.id, day: existing.day || dayKey, mm: existing.mm }
+            await dayPlans.updateChip(existing.id, dayKey, mm)
+          } else {
+            const newId = 'cal_' + t.taskId + '_' + Date.now().toString(36)
+            chipUndo = { kind: 'remove', id: newId }
+            await dayPlans.addChips([{ id: newId, day: dayKey, taskId: t.taskId, mm }])
+          }
           window.dispatchEvent(new Event('day-plans-changed'))
         } catch { /* best-effort day rail mirror */ }
+      }
+      const revertChip = async () => {
+        if (!chipUndo) return
+        try {
+          if (chipUndo.kind === 'remove' && typeof dayPlans.removeChips === 'function') {
+            await dayPlans.removeChips([chipUndo.id])
+          } else if (chipUndo.kind === 'update' && typeof dayPlans.updateChip === 'function') {
+            await dayPlans.updateChip(chipUndo.id, chipUndo.day, chipUndo.mm)
+          }
+          window.dispatchEvent(new Event('day-plans-changed'))
+        } catch { /* best-effort rollback */ }
       }
       moveWithUndo(this, {
         label: this.$t('statsJ.CalendarView.movedTo', { d: fmtDate(dayjs(ts)) + ' ' + dayjs(ts).format('HH:mm') }),
@@ -397,7 +415,11 @@ export default {
           syncChip()
           return r
         },
-        revert: () => this.$store.dispatch('todo/updateTodoFields', { taskId: t.taskId, patch: revert })
+        revert: async () => {
+          const r = await this.$store.dispatch('todo/updateTodoFields', { taskId: t.taskId, patch: revert })
+          await revertChip()
+          return r
+        }
       })
     },
     tbCreate (dayTs, hour) {
@@ -465,6 +487,11 @@ export default {
       if (this.cal) this.cal.gotoDate(`${this.popYear}-${String(m).padStart(2, '0')}-01`)
     },
     rangeText () {
+      if (this.view === 'timeblock') {
+        const start = this.tbWeekAnchor
+        const end = dayShift(start, 6)
+        return fmtDate(dayjs(start)) + ' – ' + fmtDate(dayjs(end))
+      }
       if (!this.cursorTs) return ''
       const d = dayjs(this.cursorTs)
       if (this.view === 'dayGridWeek') return fmtFull(d) + ' · ' + wdLabel(this.$t.bind(this), d.day())
@@ -564,6 +591,15 @@ export default {
     // 全新渲染两种状态都正常,故走 renderCalendar 并保持当前月份不跳
     this.$watch(() => this.settings.isShowCalendarCompleted, () => {
       this.$nextTick(() => this.renderCalendar(+this.cursorTs))
+    })
+    this.$watch(() => this.settings.weekStartDay, v => {
+      if (this.tbWeekStart) {
+        this.tbWeekStart = weekGridStart(this.tbWeekStart, v === 'sun')
+      }
+      if (this.cal) {
+        // Full rebuild ensures FullCalendar v6 repaints weekday column headers immediately on firstDay change
+        this.$nextTick(() => this.renderCalendar(+this.cursorTs || undefined))
+      }
     })
   },
   watch: {

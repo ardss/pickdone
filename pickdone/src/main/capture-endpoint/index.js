@@ -140,6 +140,11 @@ function start (opts = {}) {
     },
     isEnabled: () => readMeta(META_ENABLED_KEY) === '1'
   }, opts))
+  if (handle && handle.ready && typeof handle.ready.then === 'function') {
+    handle.ready.then(boundPort => {
+      if (Number.isInteger(boundPort) && boundPort > 0) writeMeta('_captureEndpointPort', String(boundPort))
+    }).catch(() => {})
+  }
   activeHandle = handle
   return handle
 }

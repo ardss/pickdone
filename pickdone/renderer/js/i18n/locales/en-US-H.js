@@ -70,7 +70,7 @@ export default {
       notRunYet: 'Not run yet',
       logsLabel: 'Logs',
       openLogsDir: 'Open logs folder',
-      backupRetentionTip: 'Stored in the app data directory backups/ · Retention: last 24 copies + 14 daily + 8 weekly + snapshot before dangerous actions',
+      backupRetentionTip: 'Retention: last {n} copies + 14 daily + 8 weekly + snapshot before dangerous actions',
       lastBackupFailPrefix: 'Last backup failed: '
     },
     TomatoBar: {

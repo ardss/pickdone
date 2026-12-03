@@ -51,7 +51,13 @@
   let todos = load()
   if (!todos) {
     const now = Date.now()
-    const startOfDay = n => +window.dayjs().add(n, 'day').startOf('day')
+    const startOfDay = n => {
+      if (typeof window.dayjs === 'function') return +window.dayjs().add(n, 'day').startOf('day')
+      const d = new Date()
+      d.setHours(0, 0, 0, 0)
+      d.setDate(d.getDate() + n)
+      return d.getTime()
+    }
     let seq = 0
     // 字段命名与渲染层一致（camelCase，同主进程蛇形→驼峰转换后的结果）
     // 分类 ID 与 store/category.js 初始示例一致：工作100001 学习100002 生活100003，0=未分类
@@ -650,6 +656,19 @@
     // In the browser-only demo there is no native backup directory. Settings
     // expects this read-only bridge method; without it, opening Settings fails.
     getDefaultBackupDir: async () => '',
+    getMetaMany: async keys => {
+      const out = []
+      for (const k of (Array.isArray(keys) ? keys : [])) {
+        const val = await dbCall('getMeta', k)
+        if (val != null) out.push({ key: k, value: String(val) })
+      }
+      return out
+    },
+    winBindList: async () => [],
+    getDataLocationInfo: async () => ({ dir: '(browser localStorage)', redirected: false }),
+    onWinBindChanged: () => () => {},
+    onReminderOpenTask: () => () => {},
+    onMigrateProgress: () => () => {},
     getSettings: async () => {
       try { return JSON.parse(localStorage.getItem('settingsState') || '{}') || {} } catch { return {} }
     },
@@ -815,7 +834,7 @@
     // 番茄浮窗/任务栏:纯窗口 UI,5175 无窗口面
     'showTomatoFloat', 'hideTomatoFloat', 'flushTomatoFloat', 'tomatoFloatPanel', 'tomatoFloatShown',
     'setTomatoFloatBounds', 'startTomatoFloatDrag', 'stopTomatoFloatDrag', 'showMainFromFloat',
-    'pushTomatoTaskbar'
+    'pushTomatoTaskbar', 'tomatoRunningSession', 'tomatoRunAnnounce', 'tomatoRunAnnounces'
   ])
   window.todoAPI = new Proxy(window.todoAPI || {}, {
     get (t, k) {
@@ -830,4 +849,87 @@
       return () => Promise.reject(new Error('[appBrowserShim] todoAPI.' + String(k) + ' 未实现(浏览器调试宿主)'))
     }
   })
+
+  // Unified Phone/Web Companion bridge demo stub (persisted in localStorage so the Settings -> Sync
+  // wizard and connected-devices list work cleanly in browser demos without throwing).
+  if (!window.crossPlatformAPI) {
+    const CP_KEY = 'appBrowserShim.crossPlatform.v1'
+    const loadCp = () => {
+      try {
+        const s = JSON.parse(localStorage.getItem(CP_KEY) || 'null')
+        if (s && typeof s === 'object') return s
+      } catch {}
+      return {
+        enabled: false,
+        running: false,
+        locked: false,
+        lanEnabled: true,
+        lanReachable: true,
+        lanAddresses: ['198.51.100.10'],
+        port: 52119,
+        devices: [],
+        challenge: null,
+        lastError: null
+      }
+    }
+    const saveCp = s => { try { localStorage.setItem(CP_KEY, JSON.stringify(s)) } catch {} }
+    window.crossPlatformAPI = {
+      status: async () => loadCp(),
+      setEnabled: async (enabled, opts) => {
+        const s = loadCp()
+        s.enabled = !!enabled
+        s.running = !!enabled
+        if (opts && typeof opts === 'object' && 'lan' in opts) s.lanEnabled = !!opts.lan
+        s.lanReachable = !!(s.running && s.lanEnabled)
+        saveCp(s)
+        return s
+      },
+      setLan: async (lan) => {
+        const s = loadCp()
+        s.lanEnabled = !!lan
+        s.lanReachable = !!(s.running && s.lanEnabled)
+        saveCp(s)
+        return s
+      },
+      issuePairing: async (label, scope) => {
+        const s = loadCp()
+        const code = String(Math.floor(100000 + Math.random() * 900000))
+        const deviceId = 'd-demo-' + Math.random().toString(36).slice(2, 8)
+        const challengeId = 'ch-demo-' + Math.random().toString(36).slice(2, 8)
+        const expiresAt = Date.now() + 5 * 60 * 1000
+        s.challenge = { challengeId, deviceId, label: label || deviceId, scope: scope || 'WRITE', expiresAt, state: 'pending' }
+        saveCp(s)
+        return { challengeId, code, deviceId, label: label || deviceId, scope: scope || 'WRITE', expiresAt }
+      },
+      setScope: async (deviceId, scope) => {
+        const s = loadCp()
+        const d = (s.devices || []).find(x => x.deviceId === deviceId)
+        if (d) d.scope = scope === 'READ' ? 'READ' : 'WRITE'
+        saveCp(s)
+        return s
+      },
+      setLabel: async (deviceId, label) => {
+        const s = loadCp()
+        const d = (s.devices || []).find(x => x.deviceId === deviceId)
+        if (d) d.label = String(label || '').trim() || d.deviceId
+        saveCp(s)
+        return s
+      },
+      revoke: async (deviceId) => {
+        const s = loadCp()
+        const d = (s.devices || []).find(x => x.deviceId === deviceId)
+        if (d) d.revokedAt = Date.now()
+        saveCp(s)
+        return s
+      },
+      revokeDevice: async (deviceId) => {
+        const s = loadCp()
+        const d = (s.devices || []).find(x => x.deviceId === deviceId)
+        if (d) d.revokedAt = Date.now()
+        saveCp(s)
+        return s
+      },
+      setAllowedOrigins: async () => loadCp()
+    }
+  }
 })()

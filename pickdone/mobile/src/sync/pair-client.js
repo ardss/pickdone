@@ -3,10 +3,13 @@ import { bridgeFetch } from './native-transport.js'
 import {
   createCrossPlatformClient,
   DEFAULT_SESSION_KEY,
-  normalizeEndpoint
+  normalizeEndpoint,
+  parsePairingInput,
+  describeSyncError,
+  isAllowedSyncEndpoint
 } from '../../../shared/cross-platform/client-sdk.mjs'
 
-export { DEFAULT_SESSION_KEY, normalizeEndpoint }
+export { DEFAULT_SESSION_KEY, normalizeEndpoint, parsePairingInput, describeSyncError, isAllowedSyncEndpoint }
 
 const encoders = { todos: taskToDto, categories: categoryToDto, work_episodes: episodeToDto }
 const REFRESH_MARGIN_MS = 5 * 60 * 1000

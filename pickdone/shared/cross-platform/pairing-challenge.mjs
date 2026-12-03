@@ -49,19 +49,40 @@ export class PairingChallengeService {
     if (!deviceId) throw new TypeError('issue: deviceId required')
     if (scope !== SCOPE_READ && scope !== SCOPE_WRITE) throw new TypeError(`issue: scope must be ${SCOPE_READ} or ${SCOPE_WRITE}`)
     const challengeId = randomBytes(12).toString('hex')
-    const code = derivePairingCode(pairingSecret, deviceId)
+    // Salt the code with the challenge id: without it the same device name always derived the
+    // SAME six digits, so "one-time code" was false and a code seen once was reusable forever.
+    const code = derivePairingCode(pairingSecret, `${deviceId}:${challengeId}`)
     const expiresAt = this.now() + this.ttlMs
     // Reclaim expired challenges on every issue so idle sessions never retain dead entries
     const now = this.now()
     for (const [id, e] of this.challenges) {
-      if (now > e.expiresAt) this.challenges.delete(id)
+      if (now > e.expiresAt || e.consumed) this.challenges.delete(id)
     }
     while (this.challenges.size >= 64) {
       const oldest = this.challenges.keys().next().value
       this.challenges.delete(oldest)
     }
     this.challenges.set(challengeId, { secret: pairingSecret, deviceId: String(deviceId), scope, expiresAt, attempts: 0, consumed: false })
+    this.latest = challengeId
     return { challengeId, code, expiresAt, scope }
+  }
+
+  /** Settings surface: is the most recently issued code still usable? */
+  stateOfLatest () {
+    const id = this.latest
+    const e = id ? this.challenges.get(id) : null
+    if (!e) return { state: 'none' }
+    if (e.consumed) return { state: 'used', challengeId: id }
+    if (this.now() > e.expiresAt) return { state: 'expired', challengeId: id }
+    return { state: 'open', challengeId: id, expiresAt: e.expiresAt, attemptsLeft: this.maxAttempts - e.attempts }
+  }
+
+  /** Lookup active open challenge for 6-digit code pairing when challengeId is omitted. */
+  latestOpen () {
+    const id = this.latest
+    const e = id ? this.challenges.get(id) : null
+    if (!e || e.consumed || this.now() > e.expiresAt) return null
+    return { challengeId: id, deviceId: e.deviceId }
   }
 
   _fail (entry, code) {
@@ -93,9 +114,13 @@ export class PairingChallengeService {
     }
     const secret = pairingSecretOverride != null ? pairingSecretOverride : entry.secret
     entry.attempts += 1
-    if (!verifyPairingCode(secret, deviceId, code)) {
-      // after the last allowed bad attempt the challenge is dead
-      if (entry.attempts >= this.maxAttempts) entry.consumed = true
+    if (!verifyPairingCode(secret, `${deviceId}:${challengeId}`, code)) {
+      // after the last allowed bad attempt the challenge is dead; say so on THAT attempt
+      // (returning "wrong code" once more invited a sixth guess and hid the lockout)
+      if (entry.attempts >= this.maxAttempts) {
+        entry.consumed = true
+        return { ok: false, code: PAIRING_ERRORS.THROTTLED }
+      }
       return { ok: false, code: PAIRING_ERRORS.BAD_CODE }
     }
     entry.consumed = true // keep the entry so a replay reports BURNED, not "unknown"; sweep cleans up

@@ -19,11 +19,13 @@
           </div>
         </div>
       </template>
-      <div class="form-item" v-if="capturing"><span class="form-item__hint">{{ $t('statsE.SettingsModal.scCaptureHint') }} {{ $t('statsE.w7.scClearHint') }}</span></div>
-      <div class="form-item"><span class="form-item__label"></span>
-        <div class="form-item__control"><button class="primary mini-lg" :disabled="!shortcutsLoaded" @click="saveShortcuts">{{ $t('statsE.SettingsModal.saveShortcutBtn') }}</button></div></div>
-      <div class="form-item"><span class="form-item__label"></span>
-        <div class="form-item__control"><button class="mini" @click="resetShortcuts">{{ $t('statsE.SettingsModal.resetDefaultBtn') }}</button></div></div>
+      <div class="form-item form-item--bare" v-if="capturing"><span class="tip">{{ $t('statsE.SettingsModal.scCaptureHint') }} {{ $t('statsE.w7.scClearHint') }}</span></div>
+      <div class="form-item form-item--bare">
+        <div class="form-item__control form-item__control--inline form-item__control--actions">
+          <button type="button" class="mini" @click="resetShortcuts">{{ $t('statsE.SettingsModal.resetDefaultBtn') }}</button>
+          <button type="button" class="primary mini-lg" :disabled="!shortcutsLoaded" @click="saveShortcuts">{{ $t('statsE.SettingsModal.saveShortcutBtn') }}</button>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -89,7 +91,8 @@ export default {
   },
   computed: {
     shortcutDefs () {
-      return [
+      const st = (this.$store && this.$store.state && this.$store.state.settings) || {}
+      const defs = [
         { key: 'toggleMainWindow', label: this.$t('statsE.SettingsModal.scToggleWin') },
         { key: 'quickAddGlobal', label: this.$t('statsE.SettingsModal.scQuickAddGlobal') },
         { key: 'addEvent', label: this.$t('statsE.SettingsModal.scAddEvent') },
@@ -100,10 +103,13 @@ export default {
         { key: 'startPomodoro', label: this.$t('statsE.SettingsModal.scPomodoro') },
         { key: 'sync', label: this.$t('statsE.SettingsModal.scSync') },
         { key: 'switchToDaytodo', label: this.$t('statsE.SettingsModal.scNavToday') },
-        { key: 'switchToRecentTodos', label: this.$t('statsE.SettingsModal.scNavRecent') },
         { key: 'switchToSchedule', label: this.$t('statsE.SettingsModal.scNavCalendar') },
         { key: 'switchToInbox', label: this.$t('statsE.SettingsModal.scNavInbox') }
       ]
+      if (st.developerMode && st.showTodayXModule) {
+        defs.splice(10, 0, { key: 'switchToRecentTodos', label: this.$t('statsE.SettingsModal.scNavRecent') })
+      }
+      return defs
     },
     shortcutDirty () {
       // Snapshot not yet resolved (getSettings pending/failed): there is no discardable state,
@@ -193,11 +199,8 @@ export default {
     },
     formatShortcut (v) { return formatShortcutText(v) || this.$t('statsE.SettingsModal.scEmpty') },
     resetShortcuts () {
-      // P2-3 (maint/dw 2026-09-23): restore now reads the SHARED factory table
-      // (shared/shortcut-defaults.mjs — the same map src/main/config-store.js ships). The old
-      // hand-copied literal had drifted by 5 keys: reset+save re-enabled 1 OS-level global hotkey
-      // (ctrl+alt+t) and 4 in-app shortcuts the factory ships empty.
       this.shortcutForm = { ...DEFAULT_SHORTCUTS }
+      if (this.$message && this.$t) this.$message.info(this.$t('statsE.SettingsModal.shortcutResetPendingMsg'))
     },
     async saveShortcuts () {
       // Same ledger as the parent's set(): go through the settings/update action in one hop so

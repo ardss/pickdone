@@ -35,7 +35,7 @@ export const TASK_DTO_FIELDS = [
   // byte-compatible; names are the db column names 1:1 (no second alias table).
   'syncTime', 'status', 'tz', 'priority', 'sort', 'focusMinutes', 'difficulty',
   'important', 'urgent', 'recurGroupId', 'subtasks', 'predecessors',
-  'imageUrls', 'reminders',
+  'imageUrls', 'reminders', 'completedAt',
   // Workload & V2 project fields (optional — omitted when absent for wire compatibility)
   'estimate', 'projectId'
   // NOTE: 'fileAttach' is deliberately NOT here — it holds device-local filesystem paths

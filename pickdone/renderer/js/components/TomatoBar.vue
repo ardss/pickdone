@@ -9,8 +9,8 @@
       <div class="tb-row">
         <template v-if="attachName">
           <app-icon name="link" :size="14" :style="{color: isRest ? 'var(--tt-rest-accent)' : isWork ? 'var(--danger-strong)' : 'var(--tt-work-accent)'}"/>
-          <!-- State-aware: idle + attached = "ready to start: X", no longer always "focusing" (residual-state bug after giving up, caught in dual-Persona testing) -->
-          {{ isRest ? $t('statsE.TomatoBar.restAttach', { name: attachName }) : (isWork ? $t('statsE.TomatoBar.workAttach', { name: attachName }) : $t('statsE.TomatoBar.readyPrefix') + attachName) }}
+          <!-- State-aware: paused / rest / focus / idle + attached -->
+          {{ isRest ? $t('statsE.TomatoBar.restAttach', { name: attachName }) : (isPaused ? ($t('statsE.TomatoBar.pausedStatus') + ' · ' + attachName) : (isWork ? $t('statsE.TomatoBar.workAttach', { name: attachName }) : $t('statsE.TomatoBar.readyPrefix') + attachName)) }}
           <button type="button" class="tb-unlink"
                   :title="$t('statsE.TomatoBar.unlinkBtn')" :aria-label="$t('statsE.TomatoBar.unlinkPrefix') + attachName" @click="cancelAttach">
             <app-icon name="x" :size="11"/>
@@ -270,7 +270,7 @@ export default {
         remainSec,
         todayDone: this.todayDone,
         overlayDesc: this.$t('statsE.TomatoBar.todayHarvestPrefix'),
-        phaseText: this.isRest ? this.$t('statsE.TomatoBar.restingStatus') : this.$t('statsE.TomatoBar.focusingStatus'),
+        phaseText: this.isRest ? this.$t('statsE.TomatoBar.restingStatus') : (this.isPaused ? this.$t('statsE.TomatoBar.pausedStatus') : this.$t('statsE.TomatoBar.focusingStatus')),
         btnStopText: this.isRest ? this.$t('statsE.TomatoBar.giveUpBreakBtn') : this.$t('statsE.TomatoBar.giveUpFocusBtn')
       })
     },
@@ -543,11 +543,14 @@ html[data-theme="dark"] .tb-noise-pop { background: var(--panel); border-color: 
 }
 .tomato-timer--rest { background-color: #f6e8d1; }
 .tomato-timer__status {
-  position: relative; z-index: 1; max-width: 40%;
+  position: relative; z-index: 1; max-width: 42%; min-width: 0;
   color: var(--brand-text); font-weight: 400; font-size: var(--fs-sm); line-height: 18px;
 }
 .tomato-timer__status .tb-row {
-  display: flex; align-items: center; gap: var(--space-1);
+  display: flex; align-items: center; gap: var(--space-1); min-width: 0;
+}
+.tomato-timer__status .tb-row span:first-child {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .tomato-timer__status .tb-row + .tb-row { margin-top: 5px; }
 .tomato-timer__center {
@@ -580,6 +583,16 @@ html[data-theme="dark"] .tomato-timer__time { color: var(--brand-bright, #35c2ae
 /* 休息态暗色:米黄底/橙字在暗底刺眼,沿用 --work 暗色思路 -- 暖色低透明底 + 提亮暖橙文字 */
 html[data-theme="dark"] .tomato-timer--rest { background-color: rgba(254, 153, 51, .12); }
 html[data-theme="dark"] .tomato-timer__time--rest { color: #ffb066; }
+@media (max-width: 1040px) {
+  .tomato-bar.tomato-timer { padding: 0 12px; }
+  .tomato-timer__status { max-width: 35%; font-size: 12px; }
+  .tb-row--harvest { gap: 4px !important; }
+  .tb-noise-cur { display: none; }
+  .tb-float-toggle span { display: none; }
+  .tomato-timer__actions { right: 12px; gap: 6px; }
+  .tomato-timer__play { min-width: 102px; height: 42px; padding: 0 12px; font-size: 14px; }
+  .tomato-timer__pause { height: 42px; padding: 0 10px; font-size: 13px; }
+}
 @media (max-width: 605px) {
   .tomato-timer__time { margin-right: 0; }
 }

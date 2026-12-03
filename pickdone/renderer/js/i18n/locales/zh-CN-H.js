@@ -70,7 +70,7 @@ export default {
       notRunYet: '尚未执行',
       logsLabel: '运行日志',
       openLogsDir: '打开日志目录',
-      backupRetentionTip: '存于 App 数据目录 backups/ · 保留策略：近期24份+每日14天+每周8周+危险操作前快照',
+      backupRetentionTip: '保留策略：近期 {n} 份 + 每日 14 天 + 每周 8 周 + 危险操作前快照',
       lastBackupFailPrefix: '上次备份失败：'
     },
     TomatoBar: {

@@ -298,9 +298,11 @@ contextBridge.exposeInMainWorld('todoAPI', {
 // responses are sanitized (no pairing secrets, no tokens, no user rows).
 contextBridge.exposeInMainWorld('crossPlatformAPI', {
   status: () => invoke('crossplatform:status'),
-  setEnabled: enabled => invoke('crossplatform:set-enabled', { enabled }),
+  setEnabled: (enabled, opts) => invoke('crossplatform:set-enabled', { enabled: !!enabled, ...(opts && typeof opts.lan === 'boolean' ? { lan: opts.lan } : {}) }),
   setLan: enabled => invoke('crossplatform:set-lan', { enabled }),
-  issuePairing: (deviceId, scope) => invoke('crossplatform:pair-issue', { deviceId, scope }),
+  issuePairing: (label, scope) => invoke('crossplatform:pair-issue', { label, scope }),
+  setScope: (deviceId, scope) => invoke('crossplatform:set-scope', { deviceId, scope }),
+  setLabel: (deviceId, label) => invoke('crossplatform:set-label', { deviceId, label }),
   revoke: deviceId => invoke('crossplatform:revoke', { deviceId }),
   port: () => invoke('crossplatform:port')
 })

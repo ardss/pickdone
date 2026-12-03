@@ -496,6 +496,25 @@ main {
   color: var(--pd-brand);
 }
 
+.sync-advanced {
+  margin: 8px 0 12px;
+  font-size: 13px;
+  color: var(--pd-ink-2);
+}
+
+.sync-advanced summary {
+  cursor: pointer;
+  user-select: none;
+  color: var(--pd-ink-3);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.sync-advanced input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
 .primary,
 .secondary {
   border: 1px solid transparent;

@@ -72,7 +72,7 @@ test('F6: poll window covers the store-side 5s debounce (widened past 5s)', () =
 })
 
 test('F8: export row carries the view/archive-only hint; key exists in both locales', () => {
-  const row = dataTab.match(/exportExcelLabel[\s\S]*?<\/div><\/div>/)
+  const row = dataTab.match(/exportExcelLabel[\s\S]*?<\/div>\s*<\/div>/)
   assert.ok(row, 'export row found')
   assert.match(row[0], /exportXlsxTip/)
   for (const [name, src] of [['zh-CN', zhE], ['en-US', enE]]) {

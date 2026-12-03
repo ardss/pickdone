@@ -38,12 +38,14 @@
           </template>
         </day-date-strip>
         <!-- Persistent daily workload & capacity band (stays visible even when DayRail collapses) -->
-        <div v-if="workloadSummary.openCount > 0" class="today-workload-band" :class="'today-workload-band--' + workloadSummary.level" role="status">
-          <span class="twb-label">{{ $t('loadR.bandLabel') }}</span>
+        <div v-if="workloadSummary.visible" class="today-workload-band" :class="'today-workload-band--' + workloadSummary.level" role="status">
+          <span class="twb-label">{{ workloadSummary.isOtherDay ? $t('loadR.bandLabelDay') : $t('loadR.bandLabel') }}</span>
           <span class="twb-meter" aria-hidden="true"><i class="twb-meter__fill" :style="{ width: workloadSummary.pct + '%' }"></i></span>
-          <span class="twb-nums">{{ $t('loadR.bandPlanned', { planned: workloadSummary.planned, cap: workloadSummary.capacity }) }}</span>
-          <span v-if="workloadSummary.overloadBy > 0" class="twb-chip twb-chip--danger">{{ $t('loadR.bandOverload', { n: workloadSummary.overloadBy }) }}</span>
-          <span v-else class="twb-chip twb-chip--ok">{{ $t('loadR.bandRemaining', { n: workloadSummary.remaining }) }}</span>
+          <span class="twb-nums">{{ $t('loadR.bandPlanned', { planned: workloadSummary.planned, cap: workloadSummary.effectiveCap }) }}</span>
+          <span v-if="workloadSummary.openCount === 0 && workloadSummary.planned > 0" class="twb-chip twb-chip--ok">{{ $t('loadR.bandAllDone') }}</span>
+          <span v-else-if="workloadSummary.planned === 0 && workloadSummary.unestimated > 0" class="twb-chip twb-chip--ok">{{ $t('loadR.bandNoEst') }}</span>
+          <span v-else-if="workloadSummary.overloadBy > 0" class="twb-chip twb-chip--danger">{{ $t('loadR.bandOverload', { n: workloadSummary.overloadBy }) }}</span>
+          <span v-else class="twb-chip" :class="'twb-chip--' + workloadSummary.level">{{ $t('loadR.bandRemaining', { n: workloadSummary.remaining }) }}</span>
           <span v-if="workloadSummary.unestimated > 0" class="twb-unest">{{ $t('loadR.bandUnestimated', { n: workloadSummary.unestimated }) }}</span>
         </div>
         <!-- The timeline is shared by all three today-page views: planning context stays coherent across list/matrix/deck (finalized by user 2026-08-31) -->
@@ -69,7 +71,7 @@
 import { FMT } from '../utils/core.js'
 import { dayStart } from '../utils/todayBounds.js' // [w17] consumer-side dayStart() normalization for the list bucketing (same caliber as the deck)
 import { maybeRunTour } from '../utils/onboardingTours.js'
-import { getEstimate } from '../utils/tomatoEstimate.js'
+import { getEstimate, ensureEstimate } from '../utils/tomatoEstimate.js'
 /** Today's todos —— expired uncompleted (collapsed groups by date) + today + completed today.
  *  The former "recent todos" page was removed (finalized by user on 2026-08-29): expired tasks roll into this page as a hierarchy,
  *  the "roll to today?" prompt logic stays unchanged — choosing "no" keeps the original date, still visible in this page's expired group. */
@@ -206,25 +208,40 @@ export default {
       // bypassing the "completed tasks are immovable" contract (MatrixGrid's own guards back this up).
       return this.groups.flatMap(g => g.todos).filter(t => !t.complete)
     },
+    // Workload = what was planned for THIS day only: today's open tasks plus today's completed
+    // tasks. Overdue tasks from earlier days are a separate problem (they have their own groups)
+    // and must not inflate today's number. Same caliber as the shared engine web/mobile use:
+    // planned = sum of estimates (open + done), done = estimates of completed tasks.
     workloadSummary () {
-      const open = this.matrixTasks
+      const DAY_KEYS = ['today-today', 'today-done', 'day-sel', 'day-done']
+      const todays = this.groups.filter(g => DAY_KEYS.includes(g.key)).flatMap(g => g.todos)
+      const selTs = this.$store.state.ui.daySelectedTs
+      const todayTs = +window.dayjs().startOf('day')
+      const isOtherDay = !!(selTs && selTs !== todayTs)
       const capacity = Math.max(1, Math.round(Number(this.settings.dailyTomatoTarget) || 8))
-      const warnCap = Math.round(Number(this.settings.dailyLoadWarnThreshold) || 0)
-      const effectiveCap = warnCap > 0 ? Math.min(capacity, warnCap) : capacity
+      const rawWarn = Number(this.settings.dailyLoadWarnThreshold)
+      const warnEnabled = Number.isFinite(rawWarn) ? rawWarn > 0 : true
+      const warnCap = warnEnabled ? Math.max(1, Math.round(rawWarn || 10)) : 0
+      // When load warnings are enabled, measure against the user's configured threshold (default 10)
+      // without clamping it down to dailyTomatoTarget; when disabled (0), display against capacity with no red/warn alert.
+      const effectiveCap = warnCap > 0 ? warnCap : capacity
       let planned = 0
+      let doneUnits = 0
       let unestimated = 0
-      for (const t of open) {
+      let openCount = 0
+      for (const t of todays) {
+        ensureEstimate(t.taskId)
         const est = Math.max(0, Math.round(Number(getEstimate(t.taskId)) || 0))
         if (est > 0) planned += est
-        else unestimated += 1
+        if (t.complete) { if (est > 0) doneUnits += est } else { openCount += 1; if (est === 0) unestimated += 1 }
       }
-      const overloadBy = Math.max(0, planned - capacity)
-      const remaining = Math.max(0, capacity - planned)
-      const pct = Math.min(100, Math.round((planned / capacity) * 100))
-      const level = overloadBy > 0 || (warnCap > 0 && planned > warnCap)
-        ? 'danger'
-        : (planned >= Math.ceil(effectiveCap * 0.85) && planned > 0 ? 'warn' : 'ok')
-      return { openCount: open.length, planned, capacity, remaining, overloadBy, unestimated, pct, level }
+      const overloadBy = (warnEnabled && openCount > 0) ? Math.max(0, planned - effectiveCap) : 0
+      const remaining = Math.max(0, effectiveCap - planned)
+      const pct = Math.min(100, Math.round((planned / effectiveCap) * 100))
+      const level = (!warnEnabled || openCount === 0)
+        ? 'ok'
+        : (overloadBy > 0 ? 'danger' : (planned >= Math.ceil(effectiveCap * 0.85) && planned > 0 ? 'warn' : 'ok'))
+      return { openCount, planned, doneUnits, capacity, effectiveCap, remaining, overloadBy, unestimated, pct, level, isOtherDay, visible: todays.length > 0 }
     },
     deckTasks () {
       // The card view buckets across its ±30d window (extendable to the selected day), so it needs
@@ -353,6 +370,7 @@ export default {
 .twb-nums { font-weight: 600; color: var(--text-1); white-space: nowrap; }
 .twb-chip { padding: 1px 7px; border-radius: 999px; font-weight: 600; white-space: nowrap; }
 .twb-chip--ok { background: color-mix(in srgb, var(--brand) 14%, transparent); color: var(--brand); }
+.twb-chip--warn { background: color-mix(in srgb, var(--warn, #d98a2b) 16%, transparent); color: var(--warn, #d98a2b); }
 .twb-chip--danger { background: color-mix(in srgb, var(--danger, #d94c45) 16%, transparent); color: var(--danger, #d94c45); }
 .twb-unest { margin-left: auto; color: var(--text-3); white-space: nowrap; }
 </style>

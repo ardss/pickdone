@@ -1,9 +1,8 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { openRepository } from './repository'
-import { createPersistentBridgeClient } from './sync/pair-client.js'
-import { mergePull, planPush, summarizePushResults } from './sync/sync-cycle.js'
-import { resolveConflict, conflictSides } from './conflict-resolve.js'
+import { createPersistentBridgeClient, parsePairingInput } from './sync/pair-client.js'
+import { useSyncFlow } from './composables/useSyncFlow.js'
 import { classifyFirstScreen } from './firstscreen.js'
 import { epochMsToScheduledDay } from '../../shared/cross-platform/dto.mjs'
 import {
@@ -59,8 +58,18 @@ const taskForm = ref({
 const projectName = ref('')
 const episodeForm = ref({ taskId: '', startedAt: '', endedAt: '', note: '' })
 
-const today = Number(new Date().toLocaleDateString('en-CA').replaceAll('-', ''))
-const dateTitle = computed(() => new Intl.DateTimeFormat(locale.value, { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date()))
+function computeTodayKey() {
+  return Number(new Date().toLocaleDateString('en-CA').replaceAll('-', ''))
+}
+const today = ref(computeTodayKey())
+function refreshTodayIfRolledOver() {
+  const next = computeTodayKey()
+  if (next !== today.value) today.value = next
+}
+const dateTitle = computed(() => {
+  void today.value
+  return new Intl.DateTimeFormat(locale.value, { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())
+})
 const priorityOptions = computed(() => [
   { value: 0, label: copy.value.priorityNone },
   { value: 1, label: copy.value.priorityLow },
@@ -107,8 +116,8 @@ const sortedEpisodes = computed(() => [...episodes.value].sort((a, b) => b.start
 // ---- Today Workload Capacity (shared pomodoro-engine) ----
 const todayWorkloadTasks = computed(() => filteredTasks.value.filter(task => {
   const day = epochMsToScheduledDay(task.scheduledDay)
-  if (!task.complete) return !day || day <= today
-  return day === today
+  if (!task.complete) return !day || day <= today.value
+  return day === today.value
 }))
 const todayWorkload = computed(() => computeWorkloadSummary(todayWorkloadTasks.value, DEFAULT_DAILY_CAPACITY))
 const workloadPillClass = computed(() => {
@@ -154,6 +163,7 @@ async function handlePomodoroCompleted(episode) {
       note
     })
     await refresh()
+    if (syncCreds.value) scheduleAutoSync(1200)
     pomodoroNotice.value = copy.value.pomodoroCompletedNotice
   } catch (cause) {
     error.value = cause.message || String(cause)
@@ -215,8 +225,26 @@ const DEVICE_ID = ref(localStorage.getItem('pickdone.deviceId') || 'android-1')
 const showAllPush = ref(false)
 const lastSyncAt = ref(Number(localStorage.getItem('pickdone.lastSyncAt') || 0))
 const online = ref(navigator.onLine)
-const goOnline = () => { online.value = true }
+let autoSyncTimer = null
+let dayRolloverTimer = null
+let pendingAutoSync = false
+function scheduleAutoSync(delay = 1200) {
+  if (!syncCreds.value || !online.value) return
+  if (syncBusy.value) {
+    pendingAutoSync = true
+    return
+  }
+  clearTimeout(autoSyncTimer)
+  autoSyncTimer = setTimeout(() => { doSyncNow({ silent: true }) }, delay)
+}
+const goOnline = () => { online.value = true; refreshTodayIfRolledOver(); scheduleAutoSync(400) }
 const goOffline = () => { online.value = false }
+const onVisibilityChange = () => {
+  if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+    refreshTodayIfRolledOver()
+    scheduleAutoSync(400)
+  }
+}
 
 // ---- Persistent Paired-Desktop Sync (shared client-sdk + durable storage + auto /crossplatform/refresh) ----
 const bridgeClient = createPersistentBridgeClient()
@@ -234,7 +262,7 @@ const cockPit = computed(() => classifyFirstScreen({
   conflicts: syncConflicts.value,
   syncError: lastSyncError.value,
   lastSyncAt: lastSyncAt.value,
-  today,
+  today: today.value,
   deviceId: DEVICE_ID.value,
   showAll: showAllPush.value
 }))
@@ -268,9 +296,23 @@ async function refresh() {
   }
 }
 
-async function action(work) {
+async function action(work, { mutate = true } = {}) {
   error.value = ''
-  try { await work(); await refresh() } catch (cause) { error.value = cause.message || String(cause) }
+  try {
+    await work()
+    await refresh()
+    if (mutate && syncCreds.value) scheduleAutoSync(1200)
+  } catch (cause) {
+    error.value = cause.message || String(cause)
+  }
+}
+
+const onDeepLinkPair = event => {
+  const url = event && event.detail && event.detail.url
+  if (!url || !String(url).startsWith('pickdone://pair')) return
+  tab.value = 'sync'
+  syncPayload.value = String(url)
+  doSyncPair()
 }
 
 onMounted(async () => {
@@ -278,6 +320,9 @@ onMounted(async () => {
   document.documentElement.setAttribute('lang', locale.value)
   window.addEventListener('online', goOnline)
   window.addEventListener('offline', goOffline)
+  window.addEventListener('pickdone-pair-url', onDeepLinkPair)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  dayRolloverTimer = setInterval(refreshTodayIfRolledOver, 60_000)
   try {
     repo.value = await openRepository()
     await refresh()
@@ -289,6 +334,12 @@ onMounted(async () => {
         DEVICE_ID.value = restoredSession.deviceId
         deviceNameInput.value = restoredSession.deviceId
       }
+      if (online.value) scheduleAutoSync(300)
+    }
+    if (typeof window !== 'undefined' && window.__pickdonePendingPairUrl) {
+      const pendingUrl = window.__pickdonePendingPairUrl
+      window.__pickdonePendingPairUrl = ''
+      onDeepLinkPair({ detail: { url: pendingUrl } })
     }
   } catch (cause) {
     error.value = cause.message || String(cause)
@@ -297,9 +348,13 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  clearTimeout(autoSyncTimer)
+  clearInterval(dayRolloverTimer)
   stopPomodoroTicker()
   window.removeEventListener('online', goOnline)
   window.removeEventListener('offline', goOffline)
+  window.removeEventListener('pickdone-pair-url', onDeepLinkPair)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
   disposeThemeListener()
 })
 
@@ -313,145 +368,40 @@ function ptrTouchMove(event) {
 function ptrTouchEnd() {
   if (!ptrActive.value) return
   ptrActive.value = false
-  action(refresh)
+  if (syncCreds.value && online.value) doSyncNow()
+  else action(refresh, { mutate: false })
 }
 
-function trimSyncUrl() { return syncEndpoint.value.trim().replace(/\/+$/, '') }
-
-async function syncAction(work) {
-  error.value = ''
-  syncNotice.value = ''
-  syncBusy.value = true
-  try {
-    const conflicts = await work()
-    await refresh()
-    if (conflicts) syncConflicts.value = conflicts
-    lastSyncError.value = ''
-    lastSyncAt.value = Date.now()
-    localStorage.setItem('pickdone.lastSyncAt', String(lastSyncAt.value))
-    if (!syncNotice.value) {
-      syncNotice.value = syncConflicts.value.length
-        ? (syncConflicts.value.length + ' ' + copy.value.syncConflicts)
-        : copy.value.syncDone
-    }
-  } catch (cause) {
-    error.value = cause.message || String(cause)
-    lastSyncError.value = error.value
-  } finally {
-    syncBusy.value = false
-  }
-}
-
-async function doSyncPair() {
-  let payload
-  try { payload = JSON.parse(syncPayload.value) } catch { error.value = copy.value.syncInvalidPayload; return }
-  if (!payload?.challengeId || payload.code == null || !payload.deviceId) {
-    error.value = copy.value.syncInvalidPayload
-    return
-  }
-  await syncAction(async () => {
-    const res = await bridgeClient.pair({
-      endpoint: trimSyncUrl(),
-      challengeId: payload.challengeId,
-      code: String(payload.code),
-      deviceId: payload.deviceId
-    })
-    if (!res.ok) throw new Error('pairing failed: ' + (res.error || ('HTTP ' + (res.status || 0))))
-    syncCreds.value = res.session
-    syncPayload.value = ''
-    syncNotice.value = copy.value.syncPairedState + ' (' + (res.session.scope === 'WRITE' ? copy.value.syncScopeWrite : copy.value.syncScopeRead) + ')'
-    return []
-  })
-}
-
-async function doSyncPull() {
-  await syncAction(async () => {
-    const res = await bridgeClient.pull()
-    syncCreds.value = bridgeClient.getSession()
-    if (!res.ok) throw new Error(res.error || ('HTTP ' + (res.status || 0)))
-    const result = res.result || {}
-    const raw = {
-      todos: await repo.value.rawAll('todos'),
-      categories: await repo.value.rawAll('categories'),
-      work_episodes: await repo.value.rawAll('work_episodes')
-    }
-    const { changes, conflicts } = mergePull(raw, result.entities)
-    for (const change of changes) await repo.value.applyPulled(change.entity, change.row)
-    if (Array.isArray(result.projectsV2)) {
-      await repo.value.saveProjectsV2(result.projectsV2)
-    }
-    return conflicts.map(c => ({ ...c, title: c.incoming?.content || c.incoming?.name || c.incoming?.note || c.id }))
-  })
-}
-
-async function doSyncPush() {
-  await syncAction(async () => {
-    const raw = {
-      todos: await repo.value.rawAll('todos'),
-      categories: await repo.value.rawAll('categories'),
-      work_episodes: await repo.value.rawAll('work_episodes')
-    }
-    const { ops } = planPush(raw)
-    if (!ops.length) return []
-    const res = await bridgeClient.push(ops)
-    syncCreds.value = bridgeClient.getSession()
-    if (!res.ok) throw new Error(res.error || ('HTTP ' + (res.status || 0)))
-    return summarizePushResults(res.result?.results).conflicts
-  })
-}
-
-async function doSyncRefresh() {
-  await syncAction(async () => {
-    const res = await bridgeClient.refresh()
-    syncCreds.value = bridgeClient.getSession()
-    if (!res.ok) throw new Error(res.error || ('HTTP ' + (res.status || 0)))
-    syncNotice.value = copy.value.syncRefreshedNotice
-    return null
-  })
-}
-
-async function doSyncUnpair() {
-  error.value = ''
-  await bridgeClient.clearSession()
-  syncCreds.value = null
-  syncNotice.value = copy.value.syncUnpairedNotice
-}
-
-async function retryLastSync() {
-  if (!syncCreds.value) { syncNotice.value = copy.value.syncNotPaired; return }
-  await doSyncPull()
-}
-
-// ---- G10 Conflict Resolution Sheet ----
-const conflictSheet = ref(null)
-const conflictSidePanel = computed(() => (conflictSheet.value ? conflictSides(conflictSheet.value) : null))
-function openConflict(row) {
-  conflictSheet.value = syncConflicts.value.find(c => c.entity === row.entity && String(c.id) === String(row.refId)) || null
-}
-
-function buildConflictPushOps(plan) {
-  const raw = { todos: [], categories: [], work_episodes: [] }
-  for (const item of plan.push) raw[item.entity] = (raw[item.entity] || []).concat(item.row)
-  return planPush(raw).ops
-}
-
-async function resolveConflictChoice(choice) {
-  const conflict = conflictSheet.value
-  if (!conflict) return
-  await action(async () => {
-    const plan = resolveConflict(conflict, choice)
-    for (const change of plan.apply) await repo.value.applyPulled(change.entity, change.row)
-    if (plan.push.length && syncCreds.value) {
-      const res = await bridgeClient.push(buildConflictPushOps(plan))
-      syncCreds.value = bridgeClient.getSession()
-      if (!res.ok) throw new Error(res.error || 'conflict_push_failed')
-    }
-    syncConflicts.value = syncConflicts.value.filter(c => c !== conflict)
-    const noticeKey = 'conflict_' + plan.resolution.replace(/-([a-z])/g, (_, ch) => ch.toUpperCase())
-    syncNotice.value = copy.value.conflictResolvedPrefix + ' ' + (copy.value[noticeKey] || plan.resolution)
-  })
-  conflictSheet.value = null
-}
+const {
+  doSyncPair,
+  doSyncNow,
+  doSyncUnpair,
+  retryLastSync,
+  conflictSheet,
+  conflictSidePanel,
+  openConflict,
+  resolveConflictChoice
+} = useSyncFlow({
+  repo,
+  bridgeClient,
+  copy,
+  locale,
+  error,
+  projects,
+  syncEndpoint,
+  syncPayload,
+  syncCreds,
+  syncBusy,
+  syncNotice,
+  syncConflicts,
+  lastSyncAt,
+  lastSyncError,
+  refresh,
+  action,
+  scheduleAutoSync,
+  getPendingAutoSync: () => pendingAutoSync,
+  setPendingAutoSync: v => { pendingAutoSync = v }
+})
 
 // ---- Task, Project & Episode Editors ----
 function selectProjectV2Filter(projectId) {
@@ -467,7 +417,7 @@ function newTask() {
     description: '',
     categoryId: 0,
     projectId: activeProjectV2Id.value || '',
-    scheduledDay: today,
+    scheduledDay: today.value,
     complete: 0,
     priority: 0,
     estimate: 0
@@ -946,24 +896,23 @@ const duration = episode => Math.max(1, Math.round((episode.endedAt - episode.st
           <p class="intro">{{ copy.syncIntro }}</p>
           <div class="sync-card">
             <label>
-              {{ copy.syncEndpoint }}
-              <input v-model="syncEndpoint" type="url" :placeholder="copy.syncEndpointHint" />
-            </label>
-            <label>
               {{ copy.syncPairPayload }}
               <textarea
                 v-model="syncPayload"
                 rows="3"
-                placeholder='{"challengeId":"…","code":"123456","deviceId":"android-1"}'
+                :placeholder="copy.syncPairPlaceholder"
               ></textarea>
             </label>
+            <details class="sync-advanced">
+              <summary>{{ copy.syncEndpoint }}</summary>
+              <label>
+                <input v-model="syncEndpoint" type="url" :placeholder="copy.syncEndpointHint" />
+              </label>
+            </details>
             <div class="sync-actions">
-              <PdActionButton :disabled="syncBusy" @click="doSyncPair">{{ copy.syncPairBtn }}</PdActionButton>
-              <PdActionButton :disabled="syncBusy || !syncCreds" @click="doSyncPull">{{ copy.syncPullBtn }}</PdActionButton>
-              <PdActionButton :disabled="syncBusy || !syncCreds" @click="doSyncPush">{{ copy.syncPushBtn }}</PdActionButton>
-              <PdActionButton v-if="syncCreds" tone="quiet" :disabled="syncBusy" @click="doSyncRefresh">
-                {{ copy.syncRefreshBtn }}
-              </PdActionButton>
+              <PdActionButton v-if="!syncCreds" :disabled="syncBusy" @click="doSyncPair">{{ copy.syncPairBtn }}</PdActionButton>
+              <PdActionButton v-if="syncCreds" :disabled="syncBusy" @click="doSyncNow">{{ copy.syncNowBtn }}</PdActionButton>
+              <PdActionButton v-if="syncCreds && syncPayload.trim()" tone="quiet" :disabled="syncBusy" @click="doSyncPair">{{ copy.syncPairBtn }}</PdActionButton>
               <PdActionButton v-if="syncCreds" tone="danger" :disabled="syncBusy" @click="doSyncUnpair">
                 {{ copy.syncUnpairBtn }}
               </PdActionButton>

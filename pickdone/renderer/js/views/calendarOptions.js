@@ -25,6 +25,8 @@ export function buildCalendarOptions (self, initialDateTs) {
   return {
     // Grid language follows the app locale (FullCalendar defaults to English, so locale must be passed explicitly; locale packs are fully loaded via locales-all)
     locale: getLocale() === 'en-US' ? 'en' : 'zh-cn',
+    // Respect Settings -> Calendar -> "Week starts on" (mon = 1, sun = 0)
+    firstDay: self.settings && self.settings.weekStartDay === 'sun' ? 0 : 1,
     // The page ships its own cal-toolbar (title/today/paging/view switch); FullCalendar's native header is not rendered to avoid double toolbars
     headerToolbar: false,
     // 不折叠(dayMaxEvents 默认 false):格子内滚动看全部(2026-09-04 用户定稿,弃 "+N"弹窗形式);
@@ -78,7 +80,7 @@ export function buildCalendarOptions (self, initialDateTs) {
       const revert = crossDayRevertPatch(raw, patch)
       // Same semantics as list/card drag: moveWithUndo provides the unified "moved to X + undo"
       moveWithUndo(self, {
-        label: self.$t('statsJ.TodoItem.movedTo', { d: dayjs(ts).format(FMT.cnDate) }),
+        label: self.$t('statsJ.TodoItem.movedTo', { d: fmtDate(dayjs(ts)) }),
         apply: () => self.$store.dispatch('todo/updateTodoFields', { taskId: info.event.id, patch }),
         revert: () => {
           const cur = self.taskById.get(info.event.id)
@@ -138,7 +140,7 @@ export function buildCalendarOptions (self, initialDateTs) {
           const revert = crossDayRevertPatch(t, patch)
           // Part of the drag gesture, but a whole-month silent shift is too easy to miss: same moveWithUndo as eventDrop
           moveWithUndo(self, {
-            label: self.$t('statsJ.TodoItem.movedTo', { d: dayjs(ts).format(FMT.cnDate) }),
+            label: self.$t('statsJ.TodoItem.movedTo', { d: fmtDate(dayjs(ts)) }),
             apply: () => self.$store.dispatch('todo/updateTodoFields', { taskId: t.taskId, patch }),
             revert: () => {
               const cur = self.taskById.get(t.taskId)

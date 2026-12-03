@@ -5,10 +5,9 @@
 /* W23 清理：旧 20px nav padding / nth-child(2)、last-child 20px 补偿 / 全宽下划线 ::after
    均已被下方 40px 段（6px nav padding + 左侧竖条 ::after，!important）取代，删除死规则。
    .el-tabs__item 的 position:relative 保留：它是下方竖条 ::after 的定位锚。 */
-/* 去掉打开设置时活动标签自带的焦点高亮（element-ui 的蓝色内发光 + 浏览器 outline），激活态由竖条表达 */
-.setting_tabs .el-tabs__item:focus,
-.setting_tabs .el-tabs__item:focus-visible,
-.setting_tabs .el-tabs__item:focus.is-active.is-focus:not(:active) { outline: none !important; box-shadow: none !important; }
+/* Only suppress mouse-click focus glow; preserve a clear keyboard :focus-visible ring for a11y */
+.setting_tabs .el-tabs__item:focus:not(:focus-visible) { outline: none !important; box-shadow: none !important; }
+.setting_tabs .el-tabs__item:focus-visible { outline: 2px solid var(--brand) !important; outline-offset: -2px; border-radius: var(--radius-md); }
 .setting_tabs .el-tabs__item.is-active,
 .setting_tabs .el-tabs__item:hover { color: var(--brand-dark); }
 /* EP 的活动条 translateX 计算在本布局下恒定偏右 20px（JS 内部测量），弃用之；
@@ -30,7 +29,7 @@
   padding-bottom: 2px;
 }
 .form-item__meta {
-  flex: 1 1 220px;
+  flex: 1 1 160px;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -54,15 +53,16 @@
   display: flex;
   margin-left: auto;
   min-width: 0;
-  max-width: 64%;
+  max-width: 68%;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
   justify-content: flex-end;
 }
-.form-item__control input:not(.el-input__inner), .form-item__control select {
+/* Explicit class only: never match bare <input> inside Element Plus internals (like .el-select__input) */
+.form-item__control input.pd-native-input, .form-item__control select.pd-native-select {
   display: block;
-  height: 24px;
+  height: 26px;
   padding: 0 10px;
   font-size: var(--fs-base, 14px);
   line-height: 1;
@@ -71,7 +71,7 @@
   background: transparent;
   color: inherit;
 }
-.form-item__control input:not(.el-input__inner):focus, .form-item__control select:focus {
+.form-item__control input.pd-native-input:focus, .form-item__control select.pd-native-select:focus {
   border-color: var(--brand);
   outline: 0;
   box-shadow: 0 0 0 3px var(--brand-focus-ring, rgba(15, 157, 143, .15));
@@ -146,8 +146,10 @@ html[data-theme="dark"] .el-switch.is-checked .el-switch__core {
   border-color: var(--brand);
 }
 html[data-theme="dark"] .form-item__label { color: var(--text-1); }
-html[data-theme="dark"] .form-item__control input:not(.el-input__inner),
-html[data-theme="dark"] .form-item__control select {
+.form-item.danger-row .form-item__label,
+html[data-theme="dark"] .form-item.danger-row .form-item__label { color: var(--danger); }
+html[data-theme="dark"] .form-item__control input.pd-native-input,
+html[data-theme="dark"] .form-item__control select.pd-native-select {
   background: var(--gray-bg); border-color: var(--line-strong); color: var(--text-1);
 }
 html[data-theme="dark"] .el-slider {
@@ -192,16 +194,14 @@ html[data-theme="dark"] .el-cascader-node.is-active { color: var(--el-color-prim
 html[data-theme="dark"] .tab-panel .form-label { color: var(--brand-bright, #35c2ae); }
 .sc { border-radius: var(--radius-xl); padding: 30px 32px; color: #fff; overflow: hidden; }
 .settings-modal-body { color: var(--text-1); }
-/* 控件宽度档位（设置页统一三档，替代原 8 档内联 px） */
-.ctl-sm { width: 110px; }
-.ctl-md { width: 160px; }
-.ctl-lg { width: 260px; }
+/* Unified 3-step control width scale across all Settings tabs */
+.ctl-sm { width: 120px; }
+.ctl-md { width: 170px; }
+.ctl-lg { width: 250px; }
 .tip { color: var(--text-3); font-size: var(--fs-sm, 12px); word-break: break-word; }
-/* W23：模板里的提示一律用 .tip，换行行为却只定义在 .form-item__tip 上——提示被当作 flex 项
-   挤在控件右侧而不是整行换行。补齐 .tip 在控件容器内的换行规则（与 .form-item__tip 同观感）。 */
 .form-item__control .tip { flex-basis: 100%; margin-top: 4px; margin-left: 0 !important; text-align: right; line-height: 1.45; }
 .form-item--bare .form-item__control .tip { text-align: left; margin-top: 0; }
-/* Inline slider + percentage readout (Pomodoro white-noise volume) */
+/* Inline slider + numeric readout (General description lines, Pomodoro white-noise volume) */
 .form-item__control--slider { flex-wrap: nowrap; align-items: center; gap: 14px; }
 .form-item__control--slider .ctl-slider {
   width: 156px; flex-shrink: 0; margin: 0 7px;
@@ -210,11 +210,12 @@ html[data-theme="dark"] .tab-panel .form-label { color: var(--brand-bright, #35c
   --el-slider-button-wrapper-size: 28px;
   --el-slider-button-wrapper-offset: -12px;
 }
-.form-item__control--slider .ctl-slider__val { flex-basis: auto; margin-top: 0; min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
-/* Inline controls that must stay on one aligned row (shortcuts, sound picker + preview, custom audio) */
+.form-item__control--slider .ctl-slider__val { flex-basis: auto; margin-top: 0; min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Inline controls that stay on one aligned row without crushing buttons */
 .form-item__control--inline { flex-wrap: nowrap; align-items: center; gap: 8px; }
 .form-item__control--inline .tip { flex-basis: auto; margin-top: 0; white-space: nowrap; }
-.ctl-audio-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.form-item__control--actions { margin-left: auto; justify-content: flex-end; max-width: 100%; }
+.ctl-audio-name { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Relocated from TomatoBar.vue & layout.vue: settings-modal shell and blink animation */
 .modal--settings {
   width: 680px;
@@ -222,7 +223,10 @@ html[data-theme="dark"] .tab-panel .form-label { color: var(--brand-bright, #35c
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-pop);
 }
-.modal--settings-center { position: relative; flex-direction: row; width: min(1024px, 94vw); height: min(80vh, 680px); align-items: stretch; }
+.modal--settings-center {
+  position: relative; flex-direction: row; width: min(1024px, 94vw); height: min(80vh, 680px); align-items: stretch;
+  --el-component-size-small: 26px;
+}
 .modal--settings-center .modal__header {
   position: static;
   flex-direction: column;
@@ -235,27 +239,28 @@ html[data-theme="dark"] .tab-panel .form-label { color: var(--brand-bright, #35c
   border-bottom: 0;
 }
 .modal--settings-center .modal__close { position: absolute; top: 14px; right: 14px; margin: 0; z-index: 5; }
-.modal--settings .el-input-number--small { width: 120px; }
-/* Unified Sync & Devices hub top switcher */
-.sync-hub-bar { padding: 14px 16px 0; display: flex; flex-direction: column; gap: 8px; }
-.sync-hub-seg {
-  display: inline-flex; align-self: flex-start; gap: 4px; padding: 3px;
-  background: var(--gray-bg, #f5f7f7); border: 1px solid var(--line); border-radius: var(--radius-md, 8px);
+.modal--settings-center .el-radio-group { flex-wrap: nowrap; }
+@media (max-width: 860px) {
+  .modal--settings-center .form-item__control { max-width: 100%; }
+  .modal--settings-center .ctl-lg { width: 200px; }
+  .modal--settings-center .ctl-md { width: 150px; }
 }
-.sync-hub-seg button {
-  border: 0; background: transparent; color: var(--text-2); cursor: pointer;
-  padding: 6px 14px; border-radius: var(--radius-sm, 6px); font-size: var(--fs-sm); font-weight: 500;
-  transition: background-color var(--dur-fast), color var(--dur-fast);
-}
-.sync-hub-seg button:hover { color: var(--text-1); }
-.sync-hub-seg button.on { background: var(--brand); color: #fff; font-weight: 600; }
-.sync-hub-hint { margin: 0; line-height: 1.45; }
 @keyframes scBlink { 50% { opacity: .4 } }
-/* —— 控件高度档位统一（全局）：.mini/.mini-lg/.danger-btn 收敛到 24px 档。
-      base.css 不便改动，此处后加载覆盖生效；全局生效属预期（统一档位正是目的） —— */
-.mini { padding: var(--space-1) var(--space-3); }
-.mini-lg { padding: var(--space-1) var(--space-4); }
-.danger-btn { padding: var(--space-1) var(--space-3); background: var(--danger-soft, #fef0f0); }
+/* Unified 26px button height & non-wrapping layout (matches small inputs/selects; primary keeps 1px transparent border so height matches .mini) */
+.mini, .mini-lg, .danger-btn, .primary.mini, .primary.mini-lg {
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+.mini { padding: 0 11px; }
+.mini-lg { padding: 0 14px; }
+.primary.mini, .primary.mini-lg { border: 1px solid transparent; }
+.danger-btn { padding: 0 11px; background: var(--danger-soft, #fef0f0); }
 /* ===== 设置页软件更新区块 ===== */
 .upd-version { font-size: var(--fs-sm); color: var(--text-2); }
 .upd-hint { margin-left: var(--space-2, 8px); font-size: var(--fs-sm); color: var(--text-3); }

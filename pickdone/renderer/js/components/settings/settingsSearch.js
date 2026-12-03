@@ -11,6 +11,16 @@
  */
 export function filterSettingsPanels (panels, q) {
   q = String(q || '').trim().toLowerCase()
+  // Empty query = restore: every hidden shell/row/label comes back unconditionally. Pass 3 used to
+  // run with q === '' and permanently hid sync-tab cards (devices, + Add device, advanced drawer)
+  // that contain no .form-item nodes, until Settings was reopened.
+  if (!q) {
+    panels.forEach(p => {
+      p.style.display = ''
+      p.querySelectorAll('.form, .form-label, .form-item, .hr, .sync-device-card').forEach(el => { el.style.display = '' })
+    })
+    return 0
+  }
   let totalHits = 0
   panels.forEach(p => {
     const kids = [...p.querySelectorAll('.form-item, .form-label, .hr')]
@@ -35,9 +45,25 @@ export function filterSettingsPanels (panels, q) {
       }
     })
     // Third pass: a form shell with no visible rows left collapses too (otherwise search leaves empty card strips behind)
+    let panelVisible = false
     p.querySelectorAll(':scope > .form').forEach(function (shell) {
-      const any = [...shell.querySelectorAll('.form-item, .form-label')].some(el => el.style.display !== 'none')
+      // Cards that are themselves the searchable unit (Sync & Devices device list / security strip /
+      // conflict list / the whole Advanced drawer) carry .sync-searchable: they are matched on their
+      // own text and stay visible only when they hit.
+      const selfMatched = shell.classList.contains('sync-searchable')
+        ? shell.textContent.toLowerCase().indexOf(q) >= 0
+        : false
+      const any = selfMatched || [...shell.querySelectorAll('.form-item, .form-label')].some(el => el.style.display !== 'none')
       shell.style.display = any ? '' : 'none'
+      if (any) panelVisible = true
+    })
+    // Collapse empty .tab-panel wrappers during search so later-tab matches (e.g. Capture) sit
+    // directly under the search bar instead of below 200px+ of dead padding.
+    p.style.display = panelVisible ? '' : 'none'
+    // Status banners / device cards inside a matched shell: hide the ones that do not match so a
+    // search for "phone" does not still show every unrelated device card
+    p.querySelectorAll('.sync-searchable .sync-device-card').forEach(function (card) {
+      card.style.display = card.textContent.toLowerCase().indexOf(q) >= 0 ? '' : 'none'
     })
   })
   return totalHits

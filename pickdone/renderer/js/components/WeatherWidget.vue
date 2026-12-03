@@ -478,13 +478,40 @@ export default {
 /* [D15-A14] 'is-loading' was bound but never styled: with a cached temp the placeholder never
    shows and a refresh in flight (up to the 8s timeout, plus retries) looked dead. The cached
    temp breathes while a fetch is pending — visible feedback without layout shift. */
+.weather-widget {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.weather-widget .w-icon,
+.weather-widget .w-temp,
+.weather-widget .w-desc {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.weather-widget .w-city {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .weather-widget.is-loading .w-temp { animation: w-breathe 1.2s ease-in-out infinite; }
 /* D6-F8: stale state — dim temperature, explicit refresh chip */
 .weather-widget.is-stale .w-temp { opacity: .45; }
 .w-stale-chip {
   font-size: var(--fs-xs, 11px); color: var(--text-3, #8a8f98);
   border: 1px solid var(--border, rgba(0,0,0,.12)); border-radius: 999px;
-  padding: 0 6px; line-height: 16px; flex-shrink: 0;
+  padding: 0 6px; line-height: 16px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-sizing: border-box;
 }
 .w-shape {
   width: 26px; height: 26px; flex-shrink: 0; margin-left: auto; /* 右对齐且紧贴城市名左侧 */

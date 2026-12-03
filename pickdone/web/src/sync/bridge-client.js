@@ -12,7 +12,10 @@ import {
   createCrossPlatformClient,
   DEFAULT_SESSION_KEY,
   normalizeEndpoint,
-  buildConflictResolution
+  buildConflictResolution,
+  parsePairingInput,
+  describeSyncError,
+  isAllowedSyncEndpoint
 } from '../../../shared/cross-platform/client-sdk.mjs'
 
 export const PAIR_ROUTES = {
@@ -23,19 +26,32 @@ export const PAIR_ROUTES = {
 }
 
 export const WEB_SESSION_KEY = DEFAULT_SESSION_KEY
-export { DEFAULT_SESSION_KEY, normalizeEndpoint, buildConflictResolution }
+export { DEFAULT_SESSION_KEY, normalizeEndpoint, buildConflictResolution, parsePairingInput, describeSyncError, isAllowedSyncEndpoint }
 
 function buildPostJson(fetchImpl, onMeta) {
   return async (url, headers, body) => {
-    const res = await fetchImpl(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...headers },
-      body: JSON.stringify(body)
-    })
-    let data = null
-    try { data = await res.json() } catch { data = null }
-    if (onMeta) onMeta(data)
-    return { status: res.status, ok: res.ok, data }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+    const timer = controller ? setTimeout(() => controller.abort(), 12_000) : null
+    try {
+      const res = await fetchImpl(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify(body),
+        redirect: 'error',
+        ...(controller ? { signal: controller.signal } : {})
+      })
+      let data = null
+      try { data = await res.json() } catch { data = null }
+      if (onMeta) onMeta(data)
+      return { status: res.status, ok: res.ok, data }
+    } catch (err) {
+      const code = err && err.name === 'AbortError' ? 'network_timeout' : 'network_unreachable'
+      const data = { ok: false, error: code }
+      if (onMeta) onMeta(data)
+      return { status: 0, ok: false, data }
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
   }
 }
 
@@ -140,9 +156,11 @@ export function createDurableSyncClient({
     async pair({ baseUrl, endpoint, challengeId, code, deviceId }) {
       const target = baseUrl || endpoint
       if (!target) throw new TypeError('baseUrl required')
-      if (!challengeId || !deviceId || code == null) throw new TypeError('challengeId, code and deviceId required')
+      if (code == null || (!/^\d{6}$/.test(String(code).trim()) && (!challengeId || !deviceId))) {
+        throw new TypeError('challengeId, code and deviceId required')
+      }
       lastData = null
-      const res = await sdk.pair({ endpoint: target, challengeId, code: String(code), deviceId })
+      const res = await sdk.pair({ endpoint: target, challengeId: challengeId || '', code: String(code).trim(), deviceId: deviceId || '' })
       if (!res.ok) {
         const reason = res.error && res.error !== 'pair_failed' ? res.error : ('HTTP ' + (res.status || 0))
         throw new Error('pairing failed: ' + reason)
@@ -159,7 +177,9 @@ export function createDurableSyncClient({
     async pull() {
       const cur = await sdk.loadSession()
       if (!cur || !cur.token || !cur.csrfHeader || !cur.expiresAt) {
-        throw new Error('Pairing credentials required — pair with the desktop first')
+        const err = new Error('Pairing credentials required — pair with the desktop first')
+        err.code = 'not_paired'
+        throw err
       }
       const wasExpired = cur.expiresAt <= now()
       lastData = null
@@ -177,12 +197,23 @@ export function createDurableSyncClient({
       return res.result
     },
     async push(ops) {
-      const cur = await sdk.loadSession()
+      let cur = await sdk.loadSession()
       if (!cur || !cur.token || !cur.csrfHeader || !cur.expiresAt) {
-        throw new Error('Pairing credentials required — pair with the desktop first')
+        const err = new Error('Pairing credentials required — pair with the desktop first')
+        err.code = 'not_paired'
+        throw err
       }
       if (cur.scope !== 'WRITE') {
-        throw new Error('WRITE scope required — ask the desktop for a write-scoped pairing')
+        // Check once if desktop upgraded this device from READ -> WRITE before rejecting locally
+        const ref = await sdk.refresh()
+        emit(sdk.getSession())
+        cur = sdk.getSession()
+        if (!ref.ok || !cur || cur.scope !== 'WRITE') {
+          const err = new Error('WRITE scope required — ask the desktop for a write-scoped pairing')
+          err.code = 'token_bad_scope'
+          err.status = 401
+          throw err
+        }
       }
       const wasExpired = cur.expiresAt <= now()
       lastData = null

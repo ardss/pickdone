@@ -188,9 +188,11 @@ interface Window {
   /** Cross-platform sync bridge (Lane A): main-window-gated, sanitized; exposed in src/preload/index.js */
   crossPlatformAPI: {
     status: () => Promise<any>
-    setEnabled: (enabled: boolean) => Promise<any>
+    setEnabled: (enabled: boolean, opts?: { lan?: boolean }) => Promise<any>
     setLan: (enabled: boolean) => Promise<any>
-    issuePairing: (deviceId: string, scope: string) => Promise<any>
+    issuePairing: (labelOrDeviceId: string, scope?: string) => Promise<any>
+    setScope: (deviceId: string, scope: string) => Promise<any>
+    setLabel: (deviceId: string, label: string) => Promise<any>
     revoke: (deviceId: string) => Promise<any>
     port: () => Promise<any>
   }

@@ -6,9 +6,12 @@ export default {
     warnBadge: "Overloaded {x}/{y}",
     warnTooltip: "Today's schedule plans {x} pomodoros, above the threshold of {y}",
     bandLabel: "Workload",
+    bandLabelDay: "Day workload",
     bandPlanned: "{planned} / {cap} pomodoros",
     bandRemaining: "{n} left",
     bandOverload: "Overloaded +{n}",
+    bandAllDone: "All done",
+    bandNoEst: "Not estimated",
     bandUnestimated: "{n} unestimated"
   }
 }

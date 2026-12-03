@@ -242,7 +242,47 @@ export async function syncNow (vm) {
   if (vm.spinning || vm.$store.state.todo.isSyncing) return
   vm.spinning = true
   try {
+    // Check whether multi-device sync is enabled AND whether any devices are connected
+    let anySyncOn = false
+    let pairedCount = 0
+    try {
+      if (typeof window !== 'undefined' && window.crossPlatformAPI && typeof window.crossPlatformAPI.status === 'function') {
+        const cp = await window.crossPlatformAPI.status()
+        if (cp && (cp.running || cp.enabled)) anySyncOn = true
+        if (cp && Array.isArray(cp.devices)) pairedCount += cp.devices.filter(d => d && !d.revokedAt).length
+      }
+    } catch { /* ignore */ }
+    try {
+      if (typeof window !== 'undefined' && window.todoAPI && typeof window.todoAPI.dbCall === 'function') {
+        const ls = await window.todoAPI.dbCall('syncGetSettings', {})
+        if (ls && ls.enabled) {
+          anySyncOn = true
+          const st = await window.todoAPI.dbCall('syncGetStatus', {}).catch(() => null)
+          if (st && Array.isArray(st.peers)) pairedCount += st.peers.length
+        }
+      }
+    } catch { /* ignore */ }
     await vm.$store.dispatch('todo/syncTodos')
+    if (!anySyncOn) {
+      vm.$notify({
+        title: vm.$t('sync.tab'),
+        message: vm.$t('sync.notEnabledHint'),
+        type: 'info',
+        duration: 3500,
+        onClick: () => { try { vm.$store.commit('ui/openSettingsAt', 'sync') } catch { /* ignore */ } }
+      })
+      return
+    }
+    if (pairedCount === 0) {
+      vm.$notify({
+        title: vm.$t('sync.tab'),
+        message: vm.$t('sync.savedWaitingDevices'),
+        type: 'info',
+        duration: 3000,
+        onClick: () => { try { vm.$store.commit('ui/openSettingsAt', 'sync') } catch { /* ignore */ } }
+      })
+      return
+    }
     vm.syncDone = true
     clearTimeout(vm._syncDoneTimer)
     vm._syncDoneTimer = setTimeout(() => { vm.syncDone = false }, 1400)

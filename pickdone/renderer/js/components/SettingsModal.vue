@@ -41,7 +41,7 @@
               <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.parentChecksSubtasksLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.isCompleteWithSubtasks" @change="v=>set({isCompleteWithSubtasks:v})"/></div></div>
               <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.languageLabel') }}</span>
                 <div class="form-item__control">
-                  <el-select size="small" class="ctl-md" :model-value="getLocale()" @change="onLangChange" :aria-label="$t('statsE.SettingsModal.languageLabel')">
+                  <el-select size="small" class="ctl-md" :model-value="currentLocale" @change="onLangChange" :aria-label="$t('statsE.SettingsModal.languageLabel')">
                     <el-option v-for="l in langOptions" :key="l[0]" :label="l[1]" :value="l[0]"/>
                   </el-select>
                 </div></div>
@@ -67,7 +67,10 @@
                   </el-select>
                 </div></div>
               <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.descLinesLabel') }}</span>
-                <div class="form-item__control"><el-slider class="ctl-md" :min="1" :max="6" v-model="localDescLines" :format-tooltip="v => $t('statsE.SettingsModal.descLinesUnit', { n: v })" @change="v=>set({todoDescriptionDisplayLineNumber:v})" :aria-label="$t('statsE.SettingsModal.descLinesLabel')"/></div></div>
+                <div class="form-item__control form-item__control--slider">
+                  <el-slider size="small" class="ctl-slider" :min="1" :max="6" v-model="localDescLines" :format-tooltip="v => $t('statsE.SettingsModal.descLinesUnit', { n: v })" @change="v=>set({todoDescriptionDisplayLineNumber:v})" :aria-label="$t('statsE.SettingsModal.descLinesLabel')"/>
+                  <span class="tip ctl-slider__val">{{ $t('statsE.SettingsModal.descLinesUnit', { n: localDescLines }) }}</span>
+                </div></div>
               <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.notifyDurationLabel') }}</span>
                 <div class="form-item__control">
                   <el-radio-group size="small" :model-value="String(st.notificationTimeoutInterval)" @change="v=>set({notificationTimeoutInterval:+v})" :aria-label="$t('statsE.SettingsModal.notifyDurationLabel')">
@@ -103,6 +106,12 @@
                 <div class="form-item__control">
                   <el-select size="small" :model-value="st.expiredUncompletedTodoRange" @change="v=>{set({expiredUncompletedTodoRange:v})}" class="ctl-sm" :aria-label="$t('statsE.SettingsModal.keepExpiredUncompletedLabel')">
                     <el-option v-for="o in enumOptions('expiredUncompletedTodoRange')" :key="o.v" :label="$t(o.l)" :value="o.v"/>
+                  </el-select>
+                </div></div>
+              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.upcomingRangeLabel') }}</span>
+                <div class="form-item__control">
+                  <el-select size="small" :model-value="st.upcomingTodoRange" @change="v=>{set({upcomingTodoRange:v})}" class="ctl-sm" :aria-label="$t('statsE.SettingsModal.upcomingRangeLabel')">
+                    <el-option v-for="o in enumOptions('upcomingTodoRange')" :key="o.v" :label="$t(o.l)" :value="o.v"/>
                   </el-select>
                 </div></div>
             </div>
@@ -148,9 +157,11 @@
                   <span class="form-item__label">{{ $t('statsE.SettingsModal.lockPasswordLabel') }}</span>
                   <span v-if="!st.securityLockPassword" class="tip">{{ $t('statsE.SettingsModal.lockNeedsPassword') }}</span>
                 </div>
-                <div class="form-item__control">
-                  <el-input size="small" class="ctl-md" show-password :aria-label="$t('statsE.SettingsModal.lockPasswordLabel')" :model-value="lockPwDraft" @change="saveLockPassword($event)"/>
-                  <button v-if="st.enableSecurityLock" class="mini" @click="setLockTest">{{ $t('statsE.SettingsModal.lockNowBtn') }}</button>
+                <div class="form-item__control form-item__control--inline">
+                  <el-input size="small" class="ctl-md" show-password :aria-label="$t('statsE.SettingsModal.lockPasswordLabel')"
+                            :placeholder="st.securityLockPassword ? $t('statsE.SettingsModal.lockPasswordSetPh') : $t('statsE.SettingsModal.lockPasswordEmptyPh')"
+                            :model-value="lockPwDraft" @change="saveLockPassword($event)"/>
+                  <button v-if="st.enableSecurityLock" type="button" class="mini" @click="setLockTest">{{ $t('statsE.SettingsModal.lockNowBtn') }}</button>
                 </div></div>
             </div>
             <!-- Projects module toggle in its own section; Developer mode stays de-emphasized at the bottom -->
@@ -159,7 +170,7 @@
               <!-- [pd20 lane B 2026-11-07] Projects graduated: always-visible toggle, schema default ON; off keeps the entry hidden -->
               <div class="form-item">
                 <div class="form-item__meta">
-                  <span class="form-item__label">{{ $t('statsE.SettingsModal.sProjects') }}</span>
+                  <span class="form-item__label">{{ $t('statsE.SettingsModal.sProjectsLabel') }}</span>
                   <span class="tip">{{ $t('statsE.SettingsModal.sProjectsTip') }}</span>
                 </div>
                 <div class="form-item__control"><el-switch :model-value="st.showProjectsModule === true" @change="v=>set({showProjectsModule:v})"/></div></div>
@@ -199,15 +210,6 @@
                 </div>
                 <div class="form-item__control">
                   <el-switch :model-value="st.taskFlyAnimation !== false" @change="v=>set({taskFlyAnimation:v})"/>
-                </div></div>
-            </div>
-            <div class="form">
-              <div class="form-label">{{ $t('statsE.SettingsModal.retentionSection') }}</div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.upcomingRangeLabel') }}</span>
-                <div class="form-item__control">
-                  <el-select size="small" :model-value="st.upcomingTodoRange" @change="v=>{set({upcomingTodoRange:v})}" class="ctl-sm" :aria-label="$t('statsE.SettingsModal.upcomingRangeLabel')">
-                    <el-option v-for="o in enumOptions('upcomingTodoRange')" :key="o.v" :label="$t(o.l)" :value="o.v"/>
-                  </el-select>
                 </div></div>
             </div>
           </div>
@@ -286,11 +288,14 @@
                                    @change="v=>set({restTime:v})"/>
                 </div></div>
               <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.floatingWindowLabel') }}</span><div class="form-item__control"><el-switch :model-value="floatShown === null ? st.enableTomatoFloating !== false : floatShown" @change="setTomatoFloat"/></div></div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.customSoundLabel') }}</span>
+              <div class="form-item">
+                <div class="form-item__meta">
+                  <span class="form-item__label">{{ $t('statsE.SettingsModal.customSoundLabel') }}</span>
+                  <span v-if="customAudioLabel" class="tip ctl-audio-name" :title="customAudioLabel">{{ customAudioLabel }}</span>
+                </div>
                 <div class="form-item__control form-item__control--inline">
-                  <span v-if="customAudioLabel" class="tip ctl-audio-name" :title="customAudioLabel">{{customAudioLabel}}</span>
-                  <button class="mini" @click="pickCustomAudio">{{isCustomNoise?$t('statsE.SettingsModal.selectedCount'):$t('statsH.SettingsModal.chooseAudio')}}</button>
-                  <button v-if="isCustomNoise" class="mini" @click="clearCustomAudio">{{ $t('statsE.SettingsModal.resetDefaultBtn') || 'Reset' }}</button>
+                  <button type="button" class="mini" @click="pickCustomAudio">{{ isCustomNoise ? $t('statsE.SettingsModal.changeAudioBtn') : $t('statsH.SettingsModal.chooseAudio') }}</button>
+                  <button v-if="isCustomNoise" type="button" class="mini" @click="clearCustomAudio">{{ $t('statsE.SettingsModal.resetDefaultBtn') || 'Reset' }}</button>
                 </div></div>
               <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.noiseVolumeLabel') }}</span>
                 <div class="form-item__control form-item__control--slider">
@@ -299,25 +304,17 @@
                   <span class="tip ctl-slider__val">{{ noiseVolumePct }}%</span>
                 </div></div>
               <div class="form-item">
-                <span class="form-item__label">{{ $t('statsE.SettingsModal.openPomodoroPanelBtn') }}</span>
-                <div class="form-item__control"><button class="mini" @click="openPomodoroPanel">{{ $t('statsE.SettingsModal.openPomodoroPanelBtn') }}</button></div></div>
+                <span class="form-item__label">{{ $t('statsE.SettingsModal.pomodoroPanelLabel') }}</span>
+                <div class="form-item__control"><button type="button" class="mini" @click="openPomodoroPanel">{{ $t('statsE.SettingsModal.openPanelBtn') }}</button></div></div>
             </div>
           </div>
 
           <!-- AI & CLI integration tab -->
           <settings-ai-tab v-if="tab==='ai' || searching" v-show="searching || tab==='ai'"/>
 
-          <!-- Unified Sync & Devices hub: Phone/Web Companion + Desktop-to-Desktop LAN in one clear tab -->
+          <!-- Unified Sync & Devices hub: Phone/Web Companion + Desktop-to-Desktop LAN in ONE view -->
           <div v-if="tab==='sync' || tab==='cross' || searching" v-show="searching || tab==='sync' || tab==='cross'" class="sync-hub-wrap">
-            <div v-if="!searching" class="sync-hub-bar">
-              <div class="sync-hub-seg" role="tablist" :aria-label="$t('sync.tab')">
-                <button type="button" role="tab" :aria-selected="syncMode==='mobile' ? 'true' : 'false'" :class="{ on: syncMode==='mobile' }" @click="syncMode='mobile'">{{ $t('sync.modeMobileWeb') }}</button>
-                <button type="button" role="tab" :aria-selected="syncMode==='lan' ? 'true' : 'false'" :class="{ on: syncMode==='lan' }" @click="syncMode='lan'">{{ $t('sync.modeDesktopLan') }}</button>
-              </div>
-              <p class="tip sync-hub-hint">{{ $t('sync.hubHint') }}</p>
-            </div>
-            <settings-cross-tab v-if="searching || syncMode==='mobile'" v-show="searching || syncMode==='mobile'"/>
-            <settings-sync-tab v-if="tab==='sync' || searching" v-show="searching || syncMode==='lan'" @open-updates="tab='about'"/>
+            <settings-sync-tab v-if="tab==='sync' || searching" v-show="searching || tab==='sync' || tab==='cross'" @open-updates="tab='about'" @open-capture="tab='capture'"/>
           </div>
           <settings-capture-tab v-show="searching || tab==='capture'"/>
           <!-- Data management tab (child component); the DOM order matches the tab order: tomato → sync → data → about -->
@@ -345,19 +342,32 @@
                 <div class="form-item__control"><button class="mini" @click="openLogsDir">{{ $t('statsH.SettingsModal.openLogsDir') }}</button></div></div>
             </div>
             <div class="form">
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.aboutLabel') }}</span><div class="form-item__control"><span class="tip">{{ $t('statsE.SettingsModal.aboutLead', { v: appVersion }) }}</span><!-- W31 P1: build fingerprint (version+SHA+channel), same string as the diagnostic payload --><div><span class="tip">{{ buildFingerprint }}</span></div></div></div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.syncSurveyLabel') }}</span>
+              <div class="form-label">{{ $t('statsE.SettingsModal.aboutLabel') }}</div>
+              <div class="form-item">
+                <div class="form-item__meta">
+                  <span class="form-item__label">{{ $t('statsE.SettingsModal.aboutLead', { v: appVersion }) }}</span>
+                  <span class="tip">{{ buildFingerprint }}</span>
+                </div>
+              </div>
+              <div class="form-item">
+                <div class="form-item__meta">
+                  <span class="form-item__label">{{ $t('statsE.SettingsModal.syncSurveyLabel') }}</span>
+                  <span class="tip">{{ $t('statsE.SettingsModal.syncSurveyTip') }}</span>
+                </div>
                 <div class="form-item__control">
-                  <button class="mini" @click="openSyncSettings">{{ $t('statsE.SettingsModal.syncManageBtn') }}</button>
-                  <div><span class="tip">{{ $t('statsE.SettingsModal.syncSurveyTip') }}</span></div>
-                </div></div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.aboutSiteLabel') }}</span>
-                <div class="form-item__control">
-                  <button class="mini" @click="openOfficialSite">{{ $t('statsE.SettingsModal.aboutSiteBtn') }}</button>
-                  <button class="mini" @click="openReleases">GitHub</button>
-                </div></div>
+                  <button type="button" class="mini" @click="openSyncSettings">{{ $t('statsE.SettingsModal.syncManageBtn') }}</button>
+                </div>
+              </div>
+              <div class="form-item">
+                <span class="form-item__label">{{ $t('statsE.SettingsModal.aboutSiteLabel') }}</span>
+                <div class="form-item__control form-item__control--inline">
+                  <button type="button" class="mini" @click="openOfficialSite">{{ $t('statsE.SettingsModal.aboutSiteBtn') }}</button>
+                  <button type="button" class="mini" @click="openReleases">GitHub</button>
+                </div>
+              </div>
               <div class="form-item form-item--bare">
-                <div class="form-item__control"><span class="tip">{{ $t('statsE.SettingsModal.aboutPrivacy') }}</span></div></div>
+                <div class="form-item__meta"><span class="tip">{{ $t('statsE.SettingsModal.aboutPrivacy') }}</span></div>
+              </div>
             </div>
           </div>
 
@@ -383,7 +393,6 @@ import SettingsShortcutsTab from './settings/SettingsShortcutsTab.vue'
 import SettingsDataTab from './settings/SettingsDataTab.vue'
 import SettingsSyncTab from './settings/SettingsSyncTab.vue'
 import SettingsCaptureTab from './settings/SettingsCaptureTab.vue'
-import SettingsCrossTab from './settings/SettingsCrossTab.vue'
 import SettingsAiTab from './settings/SettingsAiTab.vue'
 import { filterSettingsPanels } from './settings/settingsSearch.js'
 import { resolveBuildFingerprint } from './settings/buildInfo.js' // structure-size ratchet: vite-define fingerprint resolver
@@ -391,12 +400,11 @@ import { resolveBuildFingerprint } from './settings/buildInfo.js' // structure-s
 export default {
   name: 'SettingsModal',
   mixins: [dialogA11y, floatToggle],
-  components: { SettingsShortcutsTab, SettingsDataTab, SettingsSyncTab, SettingsCaptureTab, SettingsCrossTab, SettingsAiTab },
+  components: { SettingsShortcutsTab, SettingsDataTab, SettingsSyncTab, SettingsCaptureTab, SettingsAiTab },
   data () {
     const initialTab = restoreSettingsTab()
     return {
       tab: initialTab === 'cross' ? 'sync' : initialTab, // unified Sync & Devices hub (legacy 'cross' maps straight in)
-      syncMode: initialTab === 'cross' ? 'mobile' : 'mobile',
       searchQ: '',
       searching: false,
       searchEmpty: false,
@@ -413,12 +421,24 @@ export default {
   watch: {
     userName: { immediate: true, handler (v) { this.nameDraft = v } },
     // The tomato-tab re-read of the float's real visibility lives in floatToggleMixin's own watcher.
-    tab (v) { try { localStorage.setItem('settingsTab', v) } catch (e) { /* ignored */ } }
+    tab (v) { try { localStorage.setItem('settingsTab', v) } catch (e) { /* ignored */ } },
+    // Allow external callers (e.g. inbound LAN pair-request toast or SideNav sync button) to
+    // switch directly to Sync/Capture even when SettingsModal is ALREADY open on another tab.
+    '$store.state.ui.settingsModalTargetTab' (target) {
+      if (!target) return
+      const resolvedTarget = target === 'cross' ? 'sync' : target
+      if (this.tabs.some(t => t[0] === resolvedTarget)) {
+        this.searchQ = ''
+        this.tab = resolvedTarget
+      }
+      this.$store.commit('ui/consumeSettingsTargetTab')
+    }
   },
   computed: {
     /** Note: the computed name collides with the appVersion function in utils/core.js -- {{ appVersion }} in the template is a string;
      *  writing appVersion() would recursively call itself and report "appVersion is not a function" (this once broke the settings modal render) */
     appVersion () { return appVersion() },
+    currentLocale () { return (this.$i18n && (this.$i18n as any).locale) || getLocale() },
     buildFingerprint () { /* W31 P1: version+SHA+channel — resolver in settings/buildInfo.js (structure-size ratchet) */ return resolveBuildFingerprint() },
     confirmSoundOptions () { return CONFIRM_SOUNDS },
     /** Settings enum options: derived from the SETTING_ENUMS schema in store/settings.js (do not hardcode options in the template) */
@@ -589,7 +609,7 @@ export default {
       if (v && !this.st.securityLockPassword) { this.$message.warning(this.$t('statsE.SettingsModal.lockNeedsPassword')); return } this.set({ enableSecurityLock: v })
     },
     async saveLockPassword (v) { // empty v = untouched/cleared field: never overwrite the stored ciphertext with '' or enc('') (silent wipe) — changing = type a NEW password
-      try { if (!v) return; const enc = await window.todoAPI.encryptSecret(v); this.set({ securityLockPassword: enc }); this.lockPwDraft = '' } // encryption-unavailable refusal must surface, never a plaintext fallback
+      try { if (!v) return; const enc = await window.todoAPI.encryptSecret(v); this.set({ securityLockPassword: enc }); this.lockPwDraft = ''; this.$message.success(this.$t('statsE.SettingsModal.lockPasswordSaved')) } // encryption-unavailable refusal must surface, never a plaintext fallback
     catch (e) {
       console.error('[Settings] secure encryption unavailable, lock password not saved', e) // 加密服务不可用,密码未保存,必须告知用户
       this.$message.error(this.$t('statsE.SettingsModal.lockPasswordSaveFailed')); }
@@ -650,7 +670,8 @@ export default {
     // [W8] one-shot tab target (ui/openSettingsAt): honor it over the remembered last tab, then
     // clear it. No target = keep the last-visited memory exactly as before.
     const target = this.$store.state.ui.settingsModalTargetTab
-    if (target && this.tabs.some(t => t[0] === target)) this.tab = target
+    const resolvedTarget = target === 'cross' ? 'sync' : target
+    if (resolvedTarget && this.tabs.some(t => t[0] === resolvedTarget)) this.tab = resolvedTarget
     if (target) this.$store.commit('ui/consumeSettingsTargetTab')
     this.bindMaskOnce()
     // [W72-F1] snapshot the mount-time name draft (the translated default label for an offline user):

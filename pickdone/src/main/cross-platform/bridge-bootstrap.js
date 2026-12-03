@@ -17,12 +17,22 @@
  */
 
 const os = require('os')
+const crypto = require('crypto')
 const { createDesktopRepo } = require('./desktop-repo')
 const {
   resolveSafeStorage,
   encryptSecretValue,
   decryptSecretValue
 } = require('../capture-endpoint')
+
+// A FIXED port keeps paired phones and browsers working across desktop restarts (an ephemeral
+// port changed on every boot and silently broke every pairing). If the preferred port is taken,
+// the next ones are tried in order.
+const DEFAULT_PORT = 52119
+const PORT_CANDIDATES = Array.from({ length: 10 }, (_, i) => DEFAULT_PORT + i)
+// Adapter name fragments that are virtual (WSL, Docker, Hyper-V, VPN, tunnels): their address
+// is never the one a phone on the Wi-Fi can reach, so they sort last.
+const VIRTUAL_ADAPTER_HINTS = /vEthernet|WSL|Docker|Hyper-V|VMware|VirtualBox|Hypervisor|Tailscale|ZeroTier|utun|tun\d|tap\d|Loopback|Npcap|Wintun|ZeroTier|Cloudflare|Zerotier/i
 
 const META_PREFIX = 'crossplatform.'
 const ENABLED_KEY = `${META_PREFIX}enabled`
@@ -43,20 +53,25 @@ const DEFAULT_ALLOWED_ORIGINS = [
 ]
 
 function detectLanAddresses () {
-  const out = []
+  const preferred = []
+  const virtual = []
   try {
     const nets = os.networkInterfaces() || {}
-    for (const addrs of Object.values(nets)) {
+    for (const [name, addrs] of Object.entries(nets)) {
       if (!Array.isArray(addrs)) continue
+      const isVirtual = VIRTUAL_ADAPTER_HINTS.test(name)
       for (const info of addrs) {
         if (!info || info.internal) continue
         if (info.family === 'IPv4' || info.family === 4) {
-          if (info.address && !out.includes(info.address)) out.push(info.address)
+          // 169.254.x.x is a link-local address no other device can use
+          if (!info.address || info.address.startsWith('169.254.')) continue
+          const bucket = isVirtual ? virtual : preferred
+          if (!bucket.includes(info.address)) bucket.push(info.address)
         }
       }
     }
   } catch { /* non-fatal */ }
-  return out
+  return [...preferred, ...virtual]
 }
 
 function parseRevocations (raw) {
@@ -97,6 +112,16 @@ const runtimeHooks = { isLocked: null, onMutate: null }
 function configureBridgeRuntime (hooks = {}) {
   if (typeof hooks.isLocked === 'function') runtimeHooks.isLocked = hooks.isLocked
   if (typeof hooks.onMutate === 'function') runtimeHooks.onMutate = hooks.onMutate
+}
+
+function readMeta (dbCall, key) {
+  try {
+    const raw = dbCall('getMeta', key)
+    if (raw == null) return null
+    return typeof raw === 'string' ? raw : (raw && raw.value != null ? String(raw.value) : null)
+  } catch {
+    return null
+  }
 }
 
 function writeMeta (dbCall, key, value) {
@@ -174,8 +199,14 @@ async function startCrossPlatformBridge (getDbCall, opts = {}) {
   if (!isBridgeEnabled(dbCall)) {
     return { started: false, reason: 'disabled (sync.crossPlatform not enabled by the user)' }
   }
+  const wantedBind = isLanEnabled(dbCall) ? '0.0.0.0' : '127.0.0.1'
   if (singleton && singleton.port != null) {
-    return { started: true, port: singleton.port, bridge: singleton }
+    if (singleton.bindAddress === wantedBind) {
+      return { started: true, port: singleton.port, bridge: singleton }
+    }
+    // Rebind when LAN exposure changed (e.g. 127.0.0.1 -> 0.0.0.0)
+    await singleton.close()
+    singleton = null
   }
   const { CrossPlatformBridge } = await import('./http-bridge.mjs')
   const safeStorage = resolveSafeStorage(opts.safeStorage)
@@ -188,12 +219,26 @@ async function startCrossPlatformBridge (getDbCall, opts = {}) {
       devices: metaStore(dbCall, DEVICES_KEY, v => JSON.parse(v || '[]'), v => JSON.stringify(v))
     },
     allowedOrigins: resolveAllowedOrigins(dbCall, opts.allowedOrigins),
-    bindAddress: isLanEnabled(dbCall) ? '0.0.0.0' : '127.0.0.1',
+    bindAddress: wantedBind,
     isLocked: opts.isLocked || runtimeHooks.isLocked || (() => false),
     onMutate: opts.onMutate || runtimeHooks.onMutate || null,
     log: opts.log
   })
-  const listening = await bridge.start({ port: opts.port || 0 })
+  // Fixed port first, then the next candidates if one is already in use.
+  let lastErr = null
+  let listening = null
+  const wanted = Number.isInteger(opts.port) && opts.port >= 0 ? [opts.port] : PORT_CANDIDATES
+  for (const port of wanted) {
+    try {
+      listening = await bridge.start({ port })
+      lastErr = null
+      break
+    } catch (e) {
+      lastErr = e
+      if (!e || e.code !== 'EADDRINUSE') throw e
+    }
+  }
+  if (lastErr) throw lastErr
   singleton = bridge
   return { started: true, port: listening.port, bridge }
 }
@@ -204,22 +249,85 @@ async function stopCrossPlatformBridge () {
   singleton = null
 }
 
-/** Desktop settings/UI surface: mint a one-time challenge for the displayed code. */
-function issuePairing (deviceId, { scope } = {}) {
+/** Desktop settings/UI surface: mint a one-time challenge for the displayed code.
+ *  When `generateId` is true (UI flow), the device gets a random stable id and `label` is
+ *  only what the user sees so two phones can share a name and a name is never a credential. */
+function issuePairing (idOrLabel, { scope, label, generateId = false } = {}) {
   if (!singleton || singleton.port == null) throw new Error('cross-platform bridge is not running')
-  return singleton.issuePairing(deviceId, scope ? { scope } : undefined)
+  const deviceId = generateId
+    ? ('d-' + crypto.randomBytes(5).toString('hex'))
+    : String(idOrLabel || ('d-' + crypto.randomBytes(5).toString('hex')))
+  const displayLabel = label != null ? String(label) : (generateId ? String(idOrLabel || '') : deviceId)
+  const ch = singleton.issuePairing(deviceId, { scope, label: displayLabel })
+  return { ...ch, deviceId, label: displayLabel }
+}
+
+/** Desktop settings/UI surface: change a paired device's permission (no re-pairing needed). */
+function setDeviceScope (deviceId, scope, dbCall = null) {
+  if (singleton && singleton.port != null) {
+    singleton.setDeviceScope(deviceId, scope)
+    return
+  }
+  if (!dbCall) throw new Error('cross-platform bridge is not running')
+  if (scope !== 'READ' && scope !== 'WRITE') throw new TypeError('scope must be READ or WRITE')
+  const raw = readMeta(dbCall, DEVICES_KEY)
+  const list = raw ? JSON.parse(raw) : []
+  const hit = Array.isArray(list) && list.find(d => d && String(d.deviceId) === String(deviceId))
+  if (!hit) throw new Error('unknown device')
+  hit.scope = scope
+  writeMeta(dbCall, DEVICES_KEY, JSON.stringify(list))
+}
+
+/** Desktop settings/UI surface: rename a paired device in place. */
+function setDeviceLabel (deviceId, label, dbCall = null) {
+  if (singleton && singleton.port != null) {
+    singleton.setDeviceLabel(deviceId, label)
+    return
+  }
+  if (!dbCall) throw new Error('cross-platform bridge is not running')
+  const raw = readMeta(dbCall, DEVICES_KEY)
+  const list = raw ? JSON.parse(raw) : []
+  const hit = Array.isArray(list) && list.find(d => d && String(d.deviceId) === String(deviceId))
+  if (!hit) throw new Error('unknown device')
+  const clean = String(label || '').trim().slice(0, 40)
+  hit.label = clean || hit.deviceId
+  writeMeta(dbCall, DEVICES_KEY, JSON.stringify(list))
 }
 
 /** Desktop settings/UI surface: unpair (revoke every token of a device). */
-function revokeDevice (deviceId) {
-  if (!singleton) throw new Error('cross-platform bridge is not running')
-  singleton.revokeDevice(deviceId)
+function revokeDevice (deviceId, dbCall = null) {
+  if (singleton) {
+    singleton.revokeDevice(deviceId)
+    return
+  }
+  if (!dbCall) throw new Error('cross-platform bridge is not running')
+  const rawRev = readMeta(dbCall, REVOCATIONS_KEY)
+  const revList = rawRev ? parseRevocations(rawRev) : []
+  const tokenKey = 'device:' + String(deviceId)
+  if (!revList.includes(tokenKey)) revList.push(tokenKey)
+  writeMeta(dbCall, REVOCATIONS_KEY, JSON.stringify(revList))
+  const rawDev = readMeta(dbCall, DEVICES_KEY)
+  const devList = rawDev ? JSON.parse(rawDev) : []
+  const hit = Array.isArray(devList) && devList.find(d => d && String(d.deviceId) === String(deviceId))
+  if (hit) {
+    hit.revokedAt = Date.now()
+    writeMeta(dbCall, DEVICES_KEY, JSON.stringify(devList))
+  }
 }
 
-function setBridgeEnabled (dbCall, enabled) {
+function setBridgeEnabled (dbCall, enabled, { lan } = {}) {
   writeMeta(dbCall, ENABLED_KEY, enabled ? '1' : '0')
-  // disabling the bridge tears the LAN exposure with it (safer default on re-enable)
-  if (!enabled) writeMeta(dbCall, LAN_ENABLED_KEY, '0')
+  // Disabling the bridge always resets LAN exposure and rotates the CSRF session nonce
+  // so old browser headers cannot be reused across disable/re-enable cycles.
+  if (!enabled) {
+    writeMeta(dbCall, LAN_ENABLED_KEY, '0')
+    try {
+      const store = secretMetaStore(dbCall, NONCE_KEY, resolveSafeStorage(null))
+      store.save(crypto.randomBytes(24).toString('base64url'))
+    } catch { /* best-effort nonce rotation */ }
+  } else if (typeof lan === 'boolean') {
+    writeMeta(dbCall, LAN_ENABLED_KEY, lan ? '1' : '0')
+  }
 }
 
 function setLanEnabled (dbCall, enabled) {
@@ -275,6 +383,8 @@ module.exports = {
   configureBridgeRuntime,
   bootExternalDoors,
   issuePairing,
+  setDeviceScope,
+  setDeviceLabel,
   revokeDevice,
   setBridgeEnabled,
   setLanEnabled,

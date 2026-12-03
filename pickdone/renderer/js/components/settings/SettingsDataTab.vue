@@ -6,80 +6,122 @@
     <!-- Data management tab (extracted from SettingsModal.vue, W5 wave 1; zero behavior change) -->
     <div class="form">
       <div class="form-label">{{ $t('statsE.SettingsModal.autoBackupSection') }}</div>
-      <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.autoBackupLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.autoBackupEnabled !== false" @change="v=>set({autoBackupEnabled:v})"/></div></div>
-      <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.backupIntervalLabel') }}</span>
+      <div class="form-item">
+        <span class="form-item__label">{{ $t('statsE.SettingsModal.autoBackupLabel') }}</span>
+        <div class="form-item__control"><el-switch :model-value="st.autoBackupEnabled !== false" @change="v=>set({autoBackupEnabled:v})"/></div>
+      </div>
+      <div class="form-item">
+        <span class="form-item__label">{{ $t('statsE.SettingsModal.backupIntervalLabel') }}</span>
         <div class="form-item__control">
-          <el-radio-group size="small" :model-value="String(st.autoBackupIntervalMin || 30)" @change="v=>set({autoBackupIntervalMin:+v})" :aria-label="$t('statsE.SettingsModal.backupIntervalLabel')">
-            <el-radio-button v-for="o in ['10','30','60','180','360']" :key="o" :value="o">{{ (Number(o)>=60 ? (Number(o)/60)+(Number(o)===60 ? $t('statsE.SettingsModal.hourUnitSingular') : $t('statsE.SettingsModal.hoursUnit')) : $t('statsH.SettingsModal.minutesUnit', { n: o })) }}</el-radio-button>
-          </el-radio-group>
-        </div></div>
-      <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.recentCopiesLabel') }}</span>
+          <el-select size="small" class="ctl-sm" :model-value="String(st.autoBackupIntervalMin || 30)" @change="v=>set({autoBackupIntervalMin:+v})" :aria-label="$t('statsE.SettingsModal.backupIntervalLabel')">
+            <el-option v-for="o in ['10','30','60','180','360']" :key="o" :value="o" :label="(Number(o)>=60 ? (Number(o)/60)+(Number(o)===60 ? $t('statsE.SettingsModal.hourUnitSingular') : $t('statsE.SettingsModal.hoursUnit')) : $t('statsH.SettingsModal.minutesUnit', { n: o }))"/>
+          </el-select>
+        </div>
+      </div>
+      <div class="form-item">
+        <span class="form-item__label">{{ $t('statsE.SettingsModal.recentCopiesLabel') }}</span>
         <div class="form-item__control">
           <el-select size="small" :model-value="String(st.autoBackupKeep || 10)" @change="v=>set({autoBackupKeep:+v})" class="ctl-sm">
             <el-option v-for="o in ['5','10','20','30']" :key="o" :label="o+$t('statsE.SettingsModal.copiesUnit')" :value="o"/>
           </el-select>
-        </div></div>
-      <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.autoPurgeBinLabel') }}</span>
+        </div>
+      </div>
+      <div class="form-item">
+        <span class="form-item__label">{{ $t('statsE.SettingsModal.autoPurgeBinLabel') }}</span>
         <div class="form-item__control">
-          <el-radio-group size="small" :model-value="String(st.recycleBinAutoDeleteDays)" @change="v=>set({recycleBinAutoDeleteDays:+v})" :aria-label="$t('statsE.SettingsModal.autoPurgeBinLabel')">
-            <el-radio-button v-for="o in [7,15,30,60,90,0]" :key="o" :value="String(o)">{{ o===0 ? $t('statsH.SettingsModal.never') : $t('statsH.SettingsModal.dayUnit', { n: o }) }}</el-radio-button>
-          </el-radio-group>
-        </div></div>
-      <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.backupLocationLabel') }}</span>
-        <div class="form-item__control">
+          <el-select size="small" class="ctl-sm" :model-value="String(st.recycleBinAutoDeleteDays)" @change="v=>set({recycleBinAutoDeleteDays:+v})" :aria-label="$t('statsE.SettingsModal.autoPurgeBinLabel')">
+            <el-option v-for="o in [7,15,30,60,90,0]" :key="o" :value="String(o)" :label="o===0 ? $t('statsH.SettingsModal.never') : $t('statsH.SettingsModal.dayUnit', { n: o })"/>
+          </el-select>
+        </div>
+      </div>
+      <div class="form-item">
+        <div class="form-item__meta">
+          <span class="form-item__label">{{ $t('statsE.SettingsModal.backupLocationLabel') }}</span>
           <span class="tip">{{ backupDirDisplay }}</span>
-          <button class="mini" @click="pickBackupDir">{{ $t('statsE.SettingsModal.changeBtn') }}</button>
-          <button v-if="st.backupDir" class="mini" @click="resetBackupDir">{{ $t('statsE.SettingsModal.resetDefaultBtn') }}</button>
-        </div></div>
-      <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.backUpNowLabel') }}</span>
+        </div>
+        <div class="form-item__control form-item__control--inline">
+          <button type="button" class="mini" @click="pickBackupDir">{{ $t('statsE.SettingsModal.changeBtn') }}</button>
+          <button v-if="st.backupDir" type="button" class="mini" @click="resetBackupDir">{{ $t('statsE.SettingsModal.resetDefaultBtn') }}</button>
+        </div>
+      </div>
+      <div class="form-item">
+        <div class="form-item__meta">
+          <span class="form-item__label">{{ $t('statsE.SettingsModal.backUpNowLabel') }}</span>
+          <span class="tip">{{ autoBackupStatusLine + eventBackupFailSuffix }} · {{ $t('statsH.SettingsModal.backupRetentionTip', { n: st.autoBackupKeep || 10 }) }}</span>
+        </div>
         <div class="form-item__control">
-          <button class="mini" :disabled="backingUp" @click="runAutoBackupNow">{{ $t('statsE.SettingsModal.autoBackUpNowBtn') }}</button>
-          <span class="tip">{{ autoBackupStatusLine + eventBackupFailSuffix }} · {{ $t('statsH.SettingsModal.backupRetentionTip') }}</span>
-        </div></div>
+          <button type="button" class="mini" :disabled="backingUp" @click="runAutoBackupNow">{{ $t('statsE.SettingsModal.autoBackUpNowBtn') }}</button>
+        </div>
+      </div>
     </div>
     <div class="form">
       <div class="form-label">{{ $t('statsE.SettingsModal.dataLocationSection') }}</div>
-      <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.dataLocationCurrent') }}</span>
-        <div class="form-item__control">
+      <div class="form-item">
+        <div class="form-item__meta">
+          <span class="form-item__label">{{ $t('statsE.SettingsModal.dataLocationCurrent') }}</span>
           <span class="tip">{{ dataDirShown || $t('statsE.SettingsModal.loadingPlaceholder') }}<template v-if="dataDirRedirected"> · {{ $t('statsE.SettingsModal.dataLocationRedirected') }}</template></span>
-          <button class="mini" :disabled="relocating" @click="relocateData">{{ $t('statsE.SettingsModal.dataLocationChangeBtn') }}</button>
-        </div></div>
+        </div>
+        <div class="form-item__control">
+          <button type="button" class="mini" :disabled="relocating" @click="relocateData">{{ $t('statsE.SettingsModal.dataLocationChangeBtn') }}</button>
+        </div>
+      </div>
     </div>
     <div class="form">
       <div class="form-label">{{ $t('statsE.SettingsModal.dataManagementSection') }}</div>
-      <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.exportExcelLabel') }}</span>
-        <div class="form-item__control"><button class="primary mini-lg" :disabled="exporting" @click="exportXlsx">{{ $t('statsE.SettingsModal.exportXlsxBtn') }}</button>
-          <!-- B2 (2026-09-25): the tip now promises only "viewing / archive". The old "to migrate
-               data back use CSV import" pointed at an impossible round-trip: CSV import reads
-               TickTick/dida365/Todoist vendor exports only, NOT this app's own xlsx (and an
-               own-format CSV/CLI export capability does not exist yet — tracked as a legacy item). -->
-          <span class="tip">{{ $t('statsE.SettingsModal.exportXlsxTip') }}</span></div></div>
-      <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.importCsvLabel') }}</span>
-        <div class="form-item__control"><button class="mini-lg" :disabled="importing" @click="importFromCsv">{{ $t('statsE.SettingsModal.importCsvBtn') }}</button></div></div>
-      <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.snapshotWriteLabel') }}</span>
+      <div class="form-item">
+        <div class="form-item__meta">
+          <span class="form-item__label">{{ $t('statsE.SettingsModal.exportExcelLabel') }}</span>
+          <span class="tip">{{ $t('statsE.SettingsModal.exportXlsxTip') }}</span>
+        </div>
         <div class="form-item__control">
-          <button class="mini-lg" :disabled="backingUp" @click="writeBackupNow">{{ $t('statsE.SettingsModal.snapshotBackUpNowBtn') }}</button>
+          <button type="button" class="primary mini-lg" :disabled="exporting" @click="exportXlsx">{{ $t('statsE.SettingsModal.exportXlsxBtn') }}</button>
+        </div>
+      </div>
+      <div class="form-item">
+        <span class="form-item__label">{{ $t('statsE.SettingsModal.importCsvLabel') }}</span>
+        <div class="form-item__control">
+          <button type="button" class="mini-lg" :disabled="importing" @click="importFromCsv">{{ $t('statsE.SettingsModal.importCsvBtn') }}</button>
+        </div>
+      </div>
+      <div class="form-item">
+        <div class="form-item__meta">
+          <span class="form-item__label">{{ $t('statsE.SettingsModal.snapshotWriteLabel') }}</span>
           <span class="tip">{{ $t('statsE.SettingsModal.snapshotStructureHint') }}</span>
-        </div></div>
+        </div>
+        <div class="form-item__control">
+          <button type="button" class="mini-lg" :disabled="backingUp" @click="writeBackupNow">{{ $t('statsE.SettingsModal.snapshotBackUpNowBtn') }}</button>
+        </div>
+      </div>
     </div>
     <div class="form">
       <div class="form-label">{{ $t('statsE.SettingsModal.dangerZone') }}</div>
-      <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.restoreSnapshotLabel') }}</span>
-        <div class="form-item__control"><button class="danger-btn" :disabled="restoring" @click="restoreFromBackup">{{ $t('statsE.SettingsModal.restoreEllipsis') }}</button></div></div>
-      <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.autoRestoreLabel') }}</span>
-        <div class="form-item__control" style="display:flex;gap:8px">
-          <!-- round3-ux-perf-11: @focus removed — visible-change(true) already refreshes on every
-               dropdown open (the only moment the list renders); focus+visible-change doubled the
-               listAutoBackups IPC per open. -->
-          <el-select size="small" v-model="autoBackupPick" filterable style="max-width:260px" @visible-change="v => v && loadAutoBackupList()">
+      <div class="form-item danger-row">
+        <span class="form-item__label">{{ $t('statsE.SettingsModal.restoreSnapshotLabel') }}</span>
+        <div class="form-item__control">
+          <button type="button" class="danger-btn" :disabled="restoring" @click="restoreFromBackup">{{ $t('statsE.SettingsModal.restoreEllipsis') }}</button>
+        </div>
+      </div>
+      <div class="form-item danger-row">
+        <span class="form-item__label">{{ $t('statsE.SettingsModal.autoRestoreLabel') }}</span>
+        <div class="form-item__control form-item__control--inline">
+          <el-select size="small" class="ctl-md" v-model="autoBackupPick" filterable @visible-change="v => v && loadAutoBackupList()">
             <el-option v-for="f in autoBackupFiles" :key="f" :label="f" :value="f" />
           </el-select>
-          <button class="mini" :disabled="restoring" @click="restoreFromAutoBackup">{{ $t('statsE.SettingsModal.autoRestoreBtn') }}</button>
-        </div></div>
-      <div class="form-item danger-row"><span class="form-item__label">{{ $t('statsE.SettingsModal.clearDemoDataLabel') }}</span>
-        <div class="form-item__control"><button class="danger-btn" :disabled="purging" @click="purgeSeed">{{ $t('statsE.SettingsModal.clearBtn') }}</button></div></div>
-      <div class="form-item danger-row"><span class="form-item__label">{{ $t('statsE.SettingsModal.emptyBinLabel') }}</span>
-        <div class="form-item__control"><button class="danger-btn" :disabled="purging" @click="purgeRecycle">{{ $t('statsE.SettingsModal.emptyBinBtn') }}</button></div></div>
+          <button type="button" class="danger-btn" :disabled="restoring" @click="restoreFromAutoBackup">{{ $t('statsE.SettingsModal.autoRestoreBtn') }}</button>
+        </div>
+      </div>
+      <div class="form-item danger-row">
+        <span class="form-item__label">{{ $t('statsE.SettingsModal.clearDemoDataLabel') }}</span>
+        <div class="form-item__control">
+          <button type="button" class="danger-btn" :disabled="purging" @click="purgeSeed">{{ $t('statsE.SettingsModal.clearBtn') }}</button>
+        </div>
+      </div>
+      <div class="form-item danger-row">
+        <span class="form-item__label">{{ $t('statsE.SettingsModal.emptyBinLabel') }}</span>
+        <div class="form-item__control">
+          <button type="button" class="danger-btn" :disabled="purging" @click="purgeRecycle">{{ $t('statsE.SettingsModal.emptyBinBtn') }}</button>
+        </div>
+      </div>
     </div>
     <!-- Migration modal: shown for the whole close→copy→verify→boot→relaunch window. Unclosable
          on purpose — closing the settings tab is harmless, but the copy must not be second-guessed;
@@ -720,40 +762,26 @@ export default {
         const n = this.$store.state.todo.recycleList.length
         // Same strength as the recycle bin page: unified triple confirm confirmRecycleClear (previously only single confirm, inconsistent protection)
         await confirmRecycleClear(this, n)
-        // dispatch must be awaited: the async purge can fail (db write error); success toast only after it resolves
-        // QC r1: purgeAllRecycle now returns a success flag — it RESOLVES (not rejects) on IPC
-        // failure, so the flag must be checked or the success toast fires on a failed purge.
         const ok = await this.$store.dispatch('todo/purgeAllRecycle')
         if (ok) this.$message.success(this.$t('statsC.RecycleBin.cleared', { n }))
         else this.$message.error(this.$t('statsE.SettingsModal.purgeFailedMsg'))
       } catch (e) {
-        // Element confirm rejects with the 'cancel'/'close' string on user cancel — swallow those only
         if (e !== 'cancel' && e !== 'close') this.$message.error(this.$t('statsE.SettingsModal.purgeFailedMsg') + (e && e.message ? e.message : e))
       } finally { this.purging = false }
     },
     async purgeSeed () {
-      // round3-ux-perf-finding-3: busy flag blocks double-click re-entry (same contract as importFromCsv)
       if (this.purging) return
       this.purging = true
       try {
         const n = await window.todoAPI.dbCall('countSeedTodos')
         if (!n) return this.$message.info(this.$t('statsE.SettingsModal.noDemoDataMsg'))
         await this.confirmDanger(this.$t('statsH.SettingsModal.purgeSeedConfirm', { n }), this.$t('statsE.SettingsModal.clearDemoDataMsg'), 'warning')
-        // B8 (2026-09-25): event snapshot BEFORE the purge, same channel + boolean contract as
-        // import/restore above (writeEventBackup 'purge-seed' tags the evt- snapshot) — a demo-data
-        // purge used to be the only destructive op with NO rollback point.
         if (!(await this.$store.dispatch('todo/writeEventBackup', 'purge-seed'))) this.$message.warning(this.$t('statsE.SettingsModal.snapshotFailWarnMsg'))
         await window.todoAPI.purgeSeedTodos()
-        // W55-F1: both post-purge dispatches used to be bare fire-and-forget — a rejected
-        // tomato/removeRecordsByIdPrefix left stale seed_* records while the "cleared" success
-        // toast fired anyway. Await both (writeEventBackup/purgeAllRecycle caliber): a
-        // rejection now falls into the honest purgeFailedMsg catch instead of a fake success.
         await this.$store.dispatch('tomato/removeRecordsByIdPrefix', 'seed_')
         await this.$store.dispatch('_rt/refreshFromDb')
         this.$message.success(this.$t('statsE.SettingsModal.demoDataClearedMsg'))
       } catch (e) {
-        // Element confirm rejects with the 'cancel'/'close' string on user cancel — only those mean "cancelled";
-        // anything else is a real failure (countSeed/purgeSeed/refresh) and must not be reported as a silent success
         if (e !== 'cancel' && e !== 'close') this.$message.error(this.$t('statsE.SettingsModal.purgeFailedMsg') + (e && e.message ? e.message : e))
       } finally { this.purging = false }
     }

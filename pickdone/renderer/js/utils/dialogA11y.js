@@ -92,6 +92,12 @@ export default {
     },
     onKeydown (e) {
       if (!this._dlgRoot) return
+      // Yield Escape and Tab to any nested sub-modal (e.g. Sync Add-Device wizard or confirm
+      // dialog mounted inside SettingsModal) so capture-phase handling never steals focus or
+      // dismisses the parent modal out from under the child dialog.
+      const nestedOrigin = (e.target && e.target.closest && e.target.closest('[aria-modal="true"]')) ||
+        (typeof document !== 'undefined' && document.activeElement && document.activeElement.closest && document.activeElement.closest('[aria-modal="true"]'))
+      if (nestedOrigin && nestedOrigin !== this._dlgRoot) return
       // Escape to close (only when inside the dialog and not in an input/textarea) — Esc behavior inside inputs is left to the native one (clearing selection etc.)
       if (e.key === 'Escape') {
         const t = e.target

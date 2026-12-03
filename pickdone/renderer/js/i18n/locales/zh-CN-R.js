@@ -6,9 +6,12 @@ export default {
     warnBadge: '过载 {x}/{y}',
     warnTooltip: '今日排程 {x} 番茄，超过阈值 {y}',
     bandLabel: '今日工作量',
+    bandLabelDay: '当日工作量',
     bandPlanned: '{planned} / {cap} 番茄',
     bandRemaining: '余 {n}',
     bandOverload: '超载 +{n}',
+    bandAllDone: '今日已全部完成',
+    bandNoEst: '未估时',
     bandUnestimated: '{n} 项未估时'
   }
 }

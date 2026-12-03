@@ -161,9 +161,9 @@ test('J5 BRIDGE DISCONNECT: after close() the client fails LOUDLY; after restart
 })
 
 test('J5 TOKEN EXPIRY: an expired capability token is 401 token_expired over the real wire', async () => {
-  // pair through a pairing service whose clock sits ~16 min in the past: the minted
-  // token (15 min TTL) is ALREADY expired when the real gate clock verifies it
-  const stale = new PairingChallengeService({ now: () => Date.now() - 16 * 60 * 1000 })
+  // pair through a pairing service whose clock sits ~25h in the past: the minted
+  // trusted token (24h TTL) is ALREADY expired when the real gate clock verifies it
+  const stale = new PairingChallengeService({ now: () => Date.now() - 25 * 60 * 60 * 1000 })
   const expiredBridge = new CrossPlatformBridge({ repo: tdb.repo, stores, allowedOrigins: ['http://localhost:5173'], pairing: stale, log: () => {} })
   await expiredBridge.start({ port: 0 })
   try {
