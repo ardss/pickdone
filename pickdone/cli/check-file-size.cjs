@@ -50,7 +50,7 @@ const NEW_FILE_LIMITS = { warn: 400, error: 600 }
 // w29 fix(2026-11-01): 豁免目录用段边界匹配。旧 `rel.startsWith('tests')` 是裸前缀——
 // `tests-utils.js`、`teststrap.js`、`scripts-v2/` 这类恰好共用前缀的路径会被整条豁免
 // （连 fallback 上限都吃不到）。只有「目录本身」或「目录/子路径」才豁免。
-const EXEMPT_DIRS = ['tests', 'scripts', 'browser-dev']
+const EXEMPT_DIRS = ['tests', 'scripts', 'browser-dev', 'mobile/android/app/build']
 function inExemptDir (rel) {
   return EXEMPT_DIRS.some(d => rel === d || rel.startsWith(d + '/'))
 }

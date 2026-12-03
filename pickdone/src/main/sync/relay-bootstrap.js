@@ -10,9 +10,11 @@
  *     device identity (LAN sync's sync.deviceId when initialized), revision store bridge
  *     (db-revisions exportToStore), electron-log.
  *   - Register db-sync-ops handlers (relayGetSettings/relaySetEnabled/relayGetStatus/
- *     relaySyncNow/relayForget) so db.call reaches them; the db.js OPS delegates are the
- *     gate-visible surface. NOT renderer-whitelisted this slice: main/CLI only (the Device
- *     Center UI + three-way whitelist rows are a follow-up slice with the ux worktree).
+ *     relaySyncNow/relayForget + relayConfigure, 2026-12-03) so db.call reaches them; the
+ *     db.js OPS delegates are the gate-visible surface. NOT renderer-whitelisted on the
+ *     todo-db:call channel: the desktop UI reaches these ops through the dedicated
+ *     main-window-gated syncRelay:* IPC channels (sync/relay-ipc.js), main/CLI stay on
+ *     the dispatch surface.
  *   - Lifecycle: lazy like LAN sync — never auto-enables; if the flag was left on by a
  *     previous session, resume polling (adapter.start) without throwing at boot.
  *
@@ -43,13 +45,29 @@ let st = null // { adapter }
  * raw db.call write literals.
  */
 const KEY_PREFIX = 'sync.relay.'
+// Secret subkeys are encrypted at rest through the SAME OS-keyring door as every other
+// main-process secret (capture-endpoint: 'enc1:'-prefixed safeStorage blob, plaintext
+// fallback when no usable keyring — unit tests, Linux without a keyring). decryptSecretValue
+// passes legacy plaintext rows through unchanged, so pre-encryption persists keep working.
+const SECRET_SUBKEYS = new Set(['rootKey', 'enrollment', 'deviceSecret'])
+const resolveSecretBox = () => require('../capture-endpoint').resolveSafeStorage()
 const settingsGet = key => {
   const dbm = require('../db')
   const v = dbm.call('getMeta', KEY_PREFIX + key)
-  return v == null ? null : String(v)
+  if (v == null) return null
+  const raw = String(v)
+  if (!SECRET_SUBKEYS.has(key)) return raw
+  return require('../capture-endpoint').decryptSecretValue(raw, resolveSecretBox())
 }
 const settingsPut = (key, value) => {
-  require('../command-bus').commit('meta', 'put', [KEY_PREFIX + key, String(value)])
+  let stored = String(value)
+  if (SECRET_SUBKEYS.has(key)) stored = require('../capture-endpoint').encryptSecretValue(stored, resolveSecretBox())
+  require('../command-bus').commit('meta', 'put', [KEY_PREFIX + key, stored])
+}
+// Real-delete door (W51 F2): forget() must leave get(k) === null — no '' residue in the LWW
+// fan-out surface. Same bus verb the CLI slot cleanup uses (machine-local, preserveStamp).
+const settingsDel = key => {
+  require('../command-bus').commit('meta', 'delete', KEY_PREFIX + key, { preserveStamp: true })
 }
 
 /** Device identity: ONE stable nodeId shared with LAN sync when it is initialized (its
@@ -117,9 +135,41 @@ function applyPulled (received, store, nodeId) {
 /* ---------- IPC op handlers (registered into db.OPS via db-sync-ops) ---------- */
 
 function registerOps (adapter) {
+  const { ACCOUNT_RE } = require('./relay-adapter')
   require('../db-sync-ops').register({
     relayGetSettings: () => adapter.status(),
     relayGetStatus: () => adapter.status(),
+    // 2026-12-03 (desktop settings surface): persist {endpoint, account, token} WITHOUT
+    // enabling — the "Save" half of the settings form, so "Turn on" can run later from the
+    // stored configuration alone. Validation mirrors adapter.enable's input rules (fail
+    // BEFORE any write); the remote/loopback production gate stays in enable(), because
+    // whether an endpoint is usable depends on the env unlock at the moment of enabling.
+    relayConfigure: p => {
+      const endpoint = String((p && p.endpoint) || '').trim().replace(/\/+$/, '')
+      const account = String((p && p.account) || '').trim()
+      const token = p && p.token != null ? String(p.token).trim() : ''
+      if (!ACCOUNT_RE.test(account)) throw new Error('relayConfigure: account must match ' + ACCOUNT_RE.source)
+      let u
+      try { u = new URL(endpoint) } catch { throw new Error('relayConfigure: endpoint must be an absolute URL') }
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('relayConfigure: endpoint must be http(s)')
+      if (u.username || u.password || u.search || u.hash) throw new Error('relayConfigure: endpoint must be a bare origin (no credentials/query/hash)')
+      if (token.length > 512) throw new Error('relayConfigure: token too long (max 512)')
+      // Rebind guard (same doctrine as adapter.enable's identity-residue check): switching
+      // account/endpoint while a device credential or ACK cursor exists would carry the old
+      // bearer secret + cursor onto the new relay — demand an explicit forget first.
+      const prevAccount = settingsGet('account')
+      const prevEndpoint = settingsGet('baseUrl')
+      let prevCursor = 0
+      try { prevCursor = Number((JSON.parse(settingsGet('state') || 'null') || {}).cursor) || 0 } catch { /* unreadable residue counts via the other keys */ }
+      const identityResidue = !!(settingsGet('deviceSecret') || prevCursor > 0)
+      if (identityResidue && (prevAccount || prevEndpoint) && (prevAccount !== account || prevEndpoint !== endpoint)) {
+        throw new Error('relayConfigure: an existing relay registration belongs to another account/endpoint — forget it before rebinding')
+      }
+      settingsPut('account', account)
+      settingsPut('baseUrl', endpoint)
+      if (token) settingsPut('enrollment', token)
+      return adapter.status()
+    },
     relaySetEnabled: async p => {
       if (p && p.enabled) {
         // F4 #8 (2026-10-21): adapter.enable() VALIDATES first and fails BEFORE any settings
@@ -129,7 +179,16 @@ function registerOps (adapter) {
         // must still land BEFORE the first round (a head-less pull before the backfill is the
         // untracked-local-loss hazard syncv2-untracked-local-backfill pins), they just must not
         // run for an enable that never validated.
-        const r = await adapter.enable({ account: p.account, baseUrl: p.baseUrl, rootKey: p.rootKey, enrollment: p.enrollment }, { deferStart: true })
+        // 2026-12-03: the settings UI enables from the SAVED configuration (relayConfigure) —
+        // absent fields fall back to the persisted values; the adapter's own validation still
+        // runs on whatever resolves, so a torn/absent config is rejected, never guessed.
+        const saved = k => { const v = settingsGet(k); return v == null || v === '' ? undefined : v }
+        const r = await adapter.enable({
+          account: (p.account != null && p.account !== '') ? p.account : saved('account'),
+          baseUrl: (p.baseUrl != null && p.baseUrl !== '') ? p.baseUrl : saved('baseUrl'),
+          rootKey: p.rootKey,
+          enrollment: (p.enrollment != null && p.enrollment !== '') ? p.enrollment : saved('enrollment'),
+        }, { deferStart: true })
         // the relay transport's payload IS the v2 revision DAG — with the recorder flag off
         // there is nothing to push. Flip it on here (machine-local op, revisionsFlag doctrine);
         // disable() leaves it on deliberately: recording without a transport is inert, and
@@ -183,6 +242,7 @@ function initRelaySync () {
     nodeId: resolveNodeId(),
     settingsGet,
     settingsPut,
+    settingsDel,
     loadStore,
     applyPulled,
     log,

@@ -51,7 +51,15 @@ export const PANEL_FIELD_MAP = [
   ['important', 'important', 0],
   ['sublist', 'subtasks', null],       // parsed from JSON — ui.js maps it
   ['todoImageList', 'image', null],    // parsed from JSON — ui.js maps it
-  ['fileList', 'files', null]          // parsed from JSON — ui.js maps it
+  ['fileList', 'files', null],         // parsed from JSON — ui.js maps it
+  // [exp-modules fix 2026-12-03] predecessors joined the snapshot vocabulary: EpDependencies reads
+  // task.predecessors (the panel snapshot `e`) and the preds save path persists `this.e.predecessors`
+  // (EditPanel dirtyPatchFor 'preds'). The map lacked the field, so the panel ALWAYS hydrated with
+  // an empty dep list — the deps row showed "0 个前置" on tasks that had predecessors, and any
+  // addPred/rmPred through the panel wrote a predecessors array computed from [] (the real
+  // predecessors were silently wiped). Raw JSON-string passthrough, same vocabulary as the db row
+  // (EpDependencies parses it); no fingerprint entry — peer dep changes keep not prompting re-hydrate.
+  ['predecessors', 'predecessors', null]
 ]
 
 const FINGERPRINT_FIELDS = [

@@ -18,6 +18,45 @@ export const fmtFull = d => EN() ? d.format('dddd, MMM D, YYYY') : d.format(FMT.
 
 // Weekday labels: shared at module level (wd0 = Sunday-first, aligned with dayjs.day())
 export function wdLabel (t, d) { return t('statsJ.CalendarView.wd' + (((d % 7) + 7) % 7)) }
+
+// ===== Statutory-holiday day marker (pure, unit-tested) =====
+/** Resolve a calendar date against the store's `todo/holidayList` into a badge descriptor.
+ *  Data shape (shared/holidays.mjs convention): [{ dateString: 'YYYY-MM-DD', holiday: boolean, name?: string }]
+ *  where holiday:true = day off (休) and holiday:false = adjusted make-up workday (班).
+ *  Contract:
+ *    - dateStr: local 'YYYY-MM-DD' key (the same FMT.date caliber dayCellContent already builds)
+ *    - holidayList: the raw store array (or null/undefined — tolerated)
+ *    - returns null for a normal day, empty/malformed input, or an entry without a strict
+ *      boolean `holiday`; otherwise { kind: 'off' | 'work', name?: string } with `name`
+ *      passed through only when the entry carries a non-empty string (current data ships
+ *      without names; the field is future-proofing, not invented copy).
+ */
+export function holidayMarkerFor (dateStr, holidayList) {
+  if (!dateStr || !Array.isArray(holidayList)) return null
+  for (const h of holidayList) {
+    if (h && h.dateString === dateStr) {
+      if (h.holiday === true) {
+        const off = { kind: 'off' }
+        if (typeof h.name === 'string' && h.name) off.name = h.name
+        return off
+      }
+      if (h.holiday === false) {
+        const work = { kind: 'work' }
+        if (typeof h.name === 'string' && h.name) work.name = h.name
+        return work
+      }
+      return null // entry present but no usable flag: render nothing rather than guess
+    }
+  }
+  return null
+}
+
+/** Defensive read of the holiday list off a component instance (mocks/tests may pass a bare
+ *  $store without state — absence simply means no markers, never a render crash). */
+function holidayListOf (self) {
+  const st = self && self.$store && self.$store.state
+  return (st && st.todo) ? st.todo.holidayList : null
+}
 // Called via this in data/computed context — module top level has no this, so this._i18n is passed into the function;
 // actual calls all go through the this.wd(d) method (in CalendarView), keeping Vue template compilation friendly.
 
@@ -190,8 +229,15 @@ export function buildCalendarOptions (self, initialDateTs) {
       const lunar = zhSurface ? self.lunarMap[key] : ''
       const num = arg.dayNumberText
       const week = wdLabel(self.$t.bind(self), d.day())
+      // Statutory-holiday badge (off/work): holidayList is a static table injected once at boot,
+      // so no reactivity is needed; always shown by design — the old dead showHolidayMarkers key
+      // was removed and is deliberately NOT resurrected as a setting.
+      const hol = holidayMarkerFor(key, holidayListOf(self))
+      const holBadge = hol
+        ? `<span class="todo-holiday todo-holiday--${hol.kind}" title="${self.$t(hol.kind === 'off' ? 'statsJ.CalendarView.holidayOffTip' : 'statsJ.CalendarView.holidayWorkTip')}${hol.name ? ' · ' + hol.name : ''}">${self.$t(hol.kind === 'off' ? 'statsJ.CalendarView.holidayOff' : 'statsJ.CalendarView.holidayWork')}</span>`
+        : ''
       return {
-        html: `<div class="todo-daycell"><b>${num}</b><span class="todo-week">${week}</span>` +
+        html: `<div class="todo-daycell"><b>${num}</b>${holBadge}<span class="todo-week">${week}</span>` +
           (lunar ? `<span class="todo-lunar${/节|元|春|国/.test(lunar) ? ' todo-festival' : ''}">${lunar}</span>` : '') +
           `<span class="day-cell-actions"><button type="button" class="day-create-btn" data-create-date="${key}" title="${self.$t('statsE.CalendarView.dayCreateTip')}" aria-label="${self.$t('statsE.CalendarView.dayCreateTip')}"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button><button type="button" class="day-expand-btn" data-expand-date="${key}" title="${self.$t('statsE.CalendarView.dayExpandTip')}" aria-label="${self.$t('statsE.CalendarView.dayExpandTip')}"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6 3h7v7M13 3L8.5 7.5M10 13H3V6M3 13l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span>` +
           '</div>'

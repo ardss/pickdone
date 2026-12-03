@@ -225,6 +225,8 @@ test('[A16] undoToast tracks the arm deadline; resume/mouseleave schedule the re
 
 test('[A17] loadState gates the todayTomatoCount rollover reset on voidExpired', () => {
   const src = read('renderer/js/store/tomato.js').replace(/\r/g, '')
-  assert.match(src, /if \(voidExpired && merged\._countDate !== today\)/,
+  const pure = read('renderer/js/store/tomato-pure.js').replace(/\r/g, '')
+  assert.match(src, /normalizeLoadedTomatoState\(/, 'loadState delegates normalization to tomato-pure')
+  assert.match(pure, /if \(voidExpired && merged\._countDate !== today\)/,
     'cross-window re-read (voidExpired=false) must not zero the count; startup path unchanged')
 })

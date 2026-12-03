@@ -148,6 +148,10 @@ export default {
       "nextMonth": "Next month",
       "prevYear": "Previous year",
       "nextYear": "Next year",
+      "holidayOff": "Off",
+      "holidayWork": "Work",
+      "holidayOffTip": "Statutory holiday",
+      "holidayWorkTip": "Make-up workday",
       "labelPattern": "{w}, {m}/{d}",
       "calTitle": "{m}/{y}",
       "labelPatternYear": "{w}, {m}/{d}/{y}"

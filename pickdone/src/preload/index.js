@@ -306,3 +306,17 @@ contextBridge.exposeInMainWorld('crossPlatformAPI', {
   revoke: deviceId => invoke('crossplatform:revoke', { deviceId }),
   port: () => invoke('crossplatform:port')
 })
+
+// ---- Self-hosted relay sync (Sync v2, 2026-12-03) ----
+// Settings-surface only, main-window-gated like crossplatform:* (channels live in
+// src/main/sync/relay-ipc.js); responses are sanitized — status reports has* booleans,
+// never the secrets themselves. configure({endpoint, account, token}) persists config
+// (token encrypted at rest via the OS keyring when available); setEnabled(true) turns the
+// transport on LIVE from the saved config — no restart needed.
+contextBridge.exposeInMainWorld('syncRelayAPI', {
+  status: () => invoke('syncRelay:status'),
+  configure: payload => invoke('syncRelay:configure', payload),
+  setEnabled: enabled => invoke('syncRelay:set-enabled', { enabled: !!enabled }),
+  syncNow: () => invoke('syncRelay:sync-now'),
+  forget: () => invoke('syncRelay:forget')
+})

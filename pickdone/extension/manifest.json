@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "PickDone Capture",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Quickly capture the current page or selection to your local PickDone desktop app with an offline-tolerant queue.",
-  "permissions": ["activeTab", "contextMenus", "storage", "alarms"],
+  "permissions": ["activeTab", "contextMenus", "storage", "alarms", "scripting"],
   "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
   "icons": {
     "16": "icons/icon16.png",

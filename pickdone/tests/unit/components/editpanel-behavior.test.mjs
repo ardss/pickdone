@@ -114,7 +114,11 @@ test('P0 snapshot shape: openEdit keys ⊇ fingerprint keys ∪ every e.* field 
   const consumed = new Set()
   for (const m of src.matchAll(/\be\.([A-Za-z_$][\w$]*)/g)) consumed.add(m[1])
   // event-parameter fields and post-hydration-only fields are not snapshot vocabulary
-  const whitelist = new Set(['target', 'clipboardData', 'dataTransfer', 'preventDefault', 'predecessors', 'key', 'message']) // message: catch-block e.message
+  // [exp-modules fix 2026-12-03] predecessors LEFT the whitelist: it was mis-classified as an
+  // event-parameter field while EditPanel genuinely consumes e.predecessors (deps save path
+  // dirtyPatchFor 'preds'), and the missing snapshot key silently wiped real predecessors on
+  // any panel deps edit. PANEL_FIELD_MAP now carries it; the gate must keep enforcing that.
+  const whitelist = new Set(['target', 'clipboardData', 'dataTransfer', 'preventDefault', 'key', 'message']) // message: catch-block e.message
   const missing = [...consumed].filter(k => !whitelist.has(k) && !snapKeys.includes(k))
   assert.deepEqual(missing, [], 'EditPanel reads e.* fields the openEdit snapshot never provides')
 })

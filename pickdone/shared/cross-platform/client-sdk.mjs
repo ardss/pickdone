@@ -266,7 +266,7 @@ export function createCrossPlatformClient (opts = {}) {
       },
       { deviceId: cur.deviceId, messageId: defaultMsgId() }
     )
-    if (!r.ok || !r.data || !r.data.ok) {
+    if (!r.ok || !r.data || !r.data.ok || typeof r.data.token !== 'string' || !r.data.token) {
       const err = (r.data && r.data.error) || 'refresh_failed'
       if (err === 'token_revoked') await clearSession()
       return { ok: false, status: r.status, error: err }

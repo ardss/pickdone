@@ -148,6 +148,10 @@ export default {
       "nextMonth": "下个月",
       "prevYear": "上一年",
       "nextYear": "下一年",
+      "holidayOff": "休",
+      "holidayWork": "班",
+      "holidayOffTip": "法定节假日",
+      "holidayWorkTip": "调休上班",
       "labelPattern": "{m}月{d}日 {w}",
       "calTitle": "{y}年{m}月",
       "labelPatternYear": "{y}年{m}月{d}日 {w}"

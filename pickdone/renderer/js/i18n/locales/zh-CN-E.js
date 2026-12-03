@@ -47,6 +47,8 @@ export default {
       "sProjectsTip": "侧边栏显示项目入口；可在「管理分类」中将分类标记为项目",
       "sTodayX": "今日·实验（实验性 · 不建议日常使用）",
       "sDeps": "依赖视图（实验性 · 任务依赖关系图）",
+      "sWork": "工作续接（实验性 · 工作轮次记录）",
+      "sWorkTip": "在任务编辑面板与项目概览中启用「继续工作」区块，记录每轮工作的目标/成果/下一步",
       "calendarWidgetOpenedMsg": "已打开日历小组件",
       "selectedPrefix": "已选择：",
       "shortcutConflictTitle": "快捷键冲突",

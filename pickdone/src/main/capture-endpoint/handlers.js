@@ -28,10 +28,35 @@ const MAX_CONTENT = 5000 // same cap as the editor/db column (sanitizeText defau
 const MAX_FINGERPRINT = 256
 const MAX_TITLE = 500
 const MAX_URL = 2048
+const MAX_ESTIMATE_MINUTES = 1440
+const POMODORO_MINUTES = 25
+const MAX_POMODORO_UNITS = 20
 // printable identifier chars — fingerprints are client-generated correlation ids, not free text
 const FINGERPRINT_RE = /^[A-Za-z0-9._:\-/@+#]{1,256}$/
+const ISO_DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 
 function invalid (error) { return { ok: false, status: 400, error } }
+
+function parseDueDayStart (raw) {
+  if (raw == null || raw === '') return { ok: true, dayStart: 0 }
+  if (typeof raw !== 'string') return invalid('dueDay must be YYYY-MM-DD')
+  const m = ISO_DAY_RE.exec(raw.trim())
+  if (!m) return invalid('dueDay must be YYYY-MM-DD')
+  const y = Number(m[1]); const mo = Number(m[2]); const d = Number(m[3])
+  const dt = new Date(y, mo - 1, d, 0, 0, 0, 0)
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) {
+    return invalid('dueDay is not a valid calendar date')
+  }
+  return { ok: true, dayStart: dt.getTime() }
+}
+
+function parseEstimateMinutes (raw) {
+  if (raw == null || raw === '') return { ok: true, pomodoros: 0 }
+  if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > MAX_ESTIMATE_MINUTES) {
+    return invalid('estimateMinutes must be an integer between 1 and ' + MAX_ESTIMATE_MINUTES)
+  }
+  return { ok: true, pomodoros: Math.max(1, Math.min(MAX_POMODORO_UNITS, Math.ceil(raw / POMODORO_MINUTES))) }
+}
 
 /**
  * Ingest one captured item.
@@ -76,6 +101,11 @@ function ingestCapture ({ bus, getMeta, payload }) {
     sourceTitle = payload.sourceTitle
   }
 
+  const parsedDue = parseDueDayStart(payload.dueDay)
+  if (!parsedDue.ok) return parsedDue
+  const parsedEst = parseEstimateMinutes(payload.estimateMinutes)
+  if (!parsedEst.ok) return parsedEst
+
   // dedupe: the capture bookkeeping meta row IS the fingerprint index
   if (fp) {
     const existing = getMeta(META_TASK_LINK_PREFIX + fp)
@@ -93,14 +123,14 @@ function ingestCapture ({ bus, getMeta, payload }) {
   const idSeed = fp || (content + '\n' + now + ':' + crypto.randomBytes(8).toString('hex'))
   const taskId = 'cap-' + crypto.createHash('sha256').update(idSeed, 'utf8').digest('hex').slice(0, 16)
 
-  // 1. the inbox task — through the existing renderer-reachable todo.put manifest row
+  // 1. the captured task — inbox when dueDay is absent, day-scheduled when dueDay is supplied
   bus.commit('todo', 'put', {
     taskId,
     taskContent: content,
     userId: null,
     categoryId: 0, // inbox mode: no category
-    todoTime: 0, // inbox mode: unscheduled
-    dayStart: 0,
+    todoTime: parsedDue.dayStart, // day-scheduled anchor (0 = unscheduled inbox)
+    dayStart: parsedDue.dayStart,
     createTime: now,
     status: 'add'
   })
@@ -115,9 +145,17 @@ function ingestCapture ({ bus, getMeta, payload }) {
   })
   bus.commit('tasksource', 'put', { taskId, sourceRefId: String(sourceRefId) })
 
-  // 3. capture bookkeeping (dedupe index) — through THIS slice's capture.ingest internal row
+  // 3. capture bookkeeping (dedupe index + optional planned pomodoro estimate)
+  const metaPairs = []
   if (fp) {
-    bus.commit('capture', 'ingest', [[META_TASK_LINK_PREFIX + fp, JSON.stringify({ taskId, sourceRefId: String(sourceRefId) })]])
+    metaPairs.push([META_TASK_LINK_PREFIX + fp, JSON.stringify({ taskId, sourceRefId: String(sourceRefId) })])
+  }
+  if (parsedEst.pomodoros > 0) {
+    metaPairs.push(['tomatoEstimateState:' + taskId, String(parsedEst.pomodoros)])
+    metaPairs.push(['tomatoEstimateStateAt', String(now)])
+  }
+  if (metaPairs.length) {
+    bus.commit('capture', 'ingest', metaPairs)
   }
 
   return { ok: true, status: 201, taskId }

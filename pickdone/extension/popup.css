@@ -556,3 +556,23 @@ details[open] .settings-chevron {
 #checkConn {
   width: 100%;
 }
+
+/* Schedule card (site-aware capture: watching -> scheduled) */
+.schedule-row {
+  display: flex;
+  gap: 8px;
+}
+
+.schedule-row .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.schedule-row input[type='number'] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.schedule-row input[type='date'] {
+  color-scheme: inherit;
+}

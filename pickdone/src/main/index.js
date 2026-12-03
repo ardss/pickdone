@@ -814,28 +814,7 @@ function registerIpc () {
   // a handler module re-exporting an existing channel shadowed the earlier one with no trace,
   // bypassing ipcMain.handle's duplicate-registration throw entirely. Merge incrementally and
   // assert uniqueness instead: a collision is a programming error and fails LOUD at boot.
-  const handlerModules = [
-    () => require('./handlers/todo')(hctx),
-    () => require('./handlers/settings')(hctx),
-    () => require('./handlers/security')(hctx),
-    () => require('./handlers/backup')(hctx),
-    () => require('./handlers/attachments')(hctx),
-    () => require('./handlers/csv-import')(hctx),
-    () => require('./handlers/tomato')(hctx),
-    () => require('./handlers/system')(hctx),
-    () => require('./win-bind')(hctx), // T7: five dedicated win-bind:* channels (win-bind/index.js)
-    () => require('./cross-platform/bridge-ipc').bridgeIpcHandlers(hctx) // Lane A: crossplatform:* settings channels
-  ]
-  const handlers = {}
-  for (const build of handlerModules) {
-    const mod = build()
-    for (const ch of Object.keys(mod)) {
-      if (Object.prototype.hasOwnProperty.call(handlers, ch)) {
-        throw new Error('[IPC] duplicate IPC channel registration: "' + ch + '" is already registered — fix the colliding handler module instead of silently shadowing it')
-      }
-      handlers[ch] = mod[ch]
-    }
-  }
+  const handlers = require('./handlers/registry').collectIpcHandlers(hctx)
   // Flush-ack handshake receiver (see will-quit): renderer sends this after dispatching its debounced
   // flush writes on app-quitting-flush. fire-and-forget (ipcMain.on, not handle) — the main process is
   // on its way out and must not throw back into a dying renderer.

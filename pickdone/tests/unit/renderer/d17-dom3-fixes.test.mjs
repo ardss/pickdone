@@ -140,7 +140,7 @@ test('F4: TodayXView renders a running rest phase — no lying Start button', ()
 
 test('F6: SettingsSyncTab.connectPeer warns inline on a malformed address', () => {
   const src = read('renderer/js/components/settings/SettingsSyncTab.vue')
-  const m = src.match(/async connectPeer \(\) \{[\s\S]*?const proceed = /)
+  const m = src.match(/async connectPeer \(\) \{[\s\S]*?this\.busy = true/)
   assert.ok(m, 'connectPeer head found')
   assert.match(m[0], /connectInvalidAddress/, 'inline warning key used')
   assert.ok(!m[0].includes('if (!parsed || !parsed.host || this.busy'), 'silent combined guard replaced')
@@ -151,11 +151,11 @@ test('F7: RecycleBinView.purgeConfirm guards the untitled task name', () => {
   assert.match(src, /purgeConfirm', \{ name: t\.taskContent \|\| this\.\$t\('statsJ\.TodoItem\.untitled'\) \}/)
 })
 
-test('F8: FeedbackModal attach-log checkbox is unchecked + disabled (honest)', () => {
+test('F8 (rewired 2026-12-03): FeedbackModal attach-log checkbox defaults unchecked and is now honoured', () => {
   const src = read('renderer/js/components/FeedbackModal.vue')
-  assert.match(src, /attachLog: false/, 'data default false — nothing actually attaches')
-  assert.match(src, /<input type="checkbox" v-model="attachLog" disabled\/>/, 'checkbox stays disabled')
-  assert.match(src, /attachLogPending/, 'explanatory tooltip copy present')
+  assert.match(src, /attachLog: false/, 'data default false — attaching is an explicit user opt-in')
+  assert.ok(!/v-model="attachLog" disabled/.test(src), 'the checkbox is no longer a disabled lie (the logger error ring backs it)')
+  assert.ok(!src.includes('attachLogPending'), 'the not-wired tooltip copy is retired')
 })
 
 test('F9: QuickAdd bulk-paste toast names the target date (reuses onEnter idiom)', () => {

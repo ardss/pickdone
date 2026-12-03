@@ -187,6 +187,14 @@
                 <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.sTodayX') }}</span><div class="form-item__control"><el-switch :model-value="st.showTodayXModule === true" @change="v=>set({showTodayXModule:v})"/></div></div>
                 <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.habitExperimentalLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.showHabitModule !== false" @change="v=>set({showHabitModule:v})"/></div></div>
                 <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.sDeps') }}</span><div class="form-item__control"><el-switch :model-value="st.showDepsModule === true" @change="v=>set({showDepsModule:v})"/></div></div>
+                <!-- pd20 work-episode graduation: the continue-work blocks (EditPanel section +
+                     project overview handoff) ride their own two-layer gate, same as sDeps -->
+                <div class="form-item">
+                  <div class="form-item__meta">
+                    <span class="form-item__label">{{ $t('statsE.SettingsModal.sWork') }}</span>
+                    <span class="tip">{{ $t('statsE.SettingsModal.sWorkTip') }}</span>
+                  </div>
+                  <div class="form-item__control"><el-switch :model-value="st.workEpisode === true" @change="v=>set({workEpisode:v})"/></div></div>
               </div>
             </div>
           </div>

@@ -75,29 +75,39 @@ test('B5: CompletedView passes the setting into the bucket builder', () => {
 
 /* ---------------- A1/A2/A11/A16: FeedbackModal honesty + a11y ---------------- */
 
-test('A1: submit no longer fakes "submitted"; staging is surfaced and overwriting warns', () => {
+test('A1 (rewired 2026-12-03): submit opens a pre-filled GitHub issue — no fake success, no dead local queue', () => {
   const src = read('renderer/js/components/FeedbackModal.vue')
-  assert.ok(!src.includes("$t('feedback.submitted')"), 'the fake success copy is gone from submit()')
-  assert.match(src, /submittedLocal/, 'honest local-staging copy is used')
-  assert.match(src, /dropped \+ \+|dropped\+\+/, 'oldest-entry overwrite is counted')
-  assert.match(src, /pendingDropped/, 'and warned to the user')
-  assert.match(src, /pendingCount/, 'local queue size is surfaced in the modal')
+  assert.ok(!src.includes("$t('feedback.submitted')"), 'the fake success copy is still gone from submit()')
+  assert.match(src, /buildFeedbackIssueUrl/, 'the URL builder (pure, scrubbed) composes the issue')
+  assert.match(src, /openExternal\(url\)/, 'submit opens the pre-filled issue page via the existing bridge')
+  assert.ok(!src.includes('feedbackPending'), 'the dead local-only staging queue is gone')
+  assert.match(src, /feedbackDraft/, 'a local draft keeps the text when the browser fails to open')
   for (const f of ['renderer/js/i18n/zh-CN.js', 'renderer/js/i18n/en-US.js']) {
     const loc = read(f)
-    for (const key of ['submittedLocal', 'pendingNote', 'pendingDropped']) {
+    for (const key of ['githubNote', 'openedGitHub', 'submitFailed']) {
       assert.match(loc, new RegExp('"' + key + '":'), `${key} exists in ${path.basename(f)}`)
+    }
+    for (const dead of ['submittedLocal', 'pendingNote', 'pendingDropped', 'attachLogPending']) {
+      assert.doesNotMatch(loc, new RegExp('"' + dead + '":'), `${dead} retired from ${path.basename(f)}`)
     }
   }
 })
 
-test('A2: attach-log checkbox is disabled with an explanatory tooltip (renderer cannot read the log)', () => {
+test('A2 (rewired 2026-12-03): attach-logs checkbox is ENABLED and honoured via the logger error ring', () => {
   const src = read('renderer/js/components/FeedbackModal.vue')
-  assert.match(src, /type="checkbox" v-model="attachLog" disabled/, 'checkbox disabled — it attaches nothing')
-  assert.match(src, /attachLogPending/, 'tooltip key wired')
+  assert.match(src, /<input type="checkbox" v-model="attachLog"\/>/, 'checkbox is enabled (no disabled attr) — it attaches real diagnostics')
+  assert.match(src, /import \{ recentErrors \} from '\.\.\/utils\/logger\.js'/, 'the retained in-memory error ring is reused (no file reader)')
+  assert.match(src, /recentErrors\(\)/, 'the last renderer error strings travel with the payload when opted in')
   const zh = read('renderer/js/i18n/zh-CN.js')
   const en = read('renderer/js/i18n/en-US.js')
-  assert.match(zh, /"attachLogPending":/, 'zh tooltip key exists')
-  assert.match(en, /"attachLogPending":/, 'en tooltip key exists')
+  assert.match(zh, /"attachLog": "附带诊断信息/, 'zh copy describes what is actually included')
+  assert.match(en, /"attachLog": "Attach diagnostics/, 'en copy describes what is actually included')
+  for (const f of ['renderer/js/i18n/zh-CN.js', 'renderer/js/i18n/en-US.js']) {
+    const loc = read(f)
+    for (const key of ['diagTitle', 'diagVersion', 'diagPlatform', 'diagLocale', 'diagFlags', 'diagFlagsNone', 'diagErrors', 'diagErrorsNone']) {
+      assert.match(loc, new RegExp('"' + key + '":'), `${key} exists in ${path.basename(f)}`)
+    }
+  }
 })
 
 test('A11: type selector is a real radiogroup (role=radio, aria-checked, arrow-key roving)', () => {

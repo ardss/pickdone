@@ -520,4 +520,4 @@ function createRelayAdapter ({
       timers, schedule, clearTimers } }
 }
 
-module.exports = { createRelayAdapter, isLoopbackBaseUrl, isRetryable, SETTINGS_KEYS: K, REMOTE_GATE_ENV, MAX_PERSISTED_PUSHED }
+module.exports = { createRelayAdapter, isLoopbackBaseUrl, isRetryable, SETTINGS_KEYS: K, REMOTE_GATE_ENV, MAX_PERSISTED_PUSHED, ACCOUNT_RE }

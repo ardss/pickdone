@@ -30,6 +30,7 @@ const {
   formatQuickCaptureResult,
   formatProjectList,
   filterTasksForProject,
+  interpretHandoff,
   performDoorRequest
 } = require('./lib.js')
 const { execFile } = require('child_process')
@@ -330,7 +331,14 @@ function activate (context) {
         taskId = picked.taskId
       }
       const h = await request('GET', '/handoff?taskId=' + encodeURIComponent(taskId))
-      const doc = await vscode.workspace.openTextDocument({ content: (h && h.text) || '', language: 'markdown' })
+      // Work episodes are default-OFF on the desktop: an empty episode list is an honest
+      // empty state — tell the user what to switch on instead of opening an empty document.
+      const handoff = interpretHandoff(h, taskId)
+      if (!handoff.ok) {
+        vscode.window.showInformationMessage(handoff.message)
+        return
+      }
+      const doc = await vscode.workspace.openTextDocument({ content: handoff.text, language: 'markdown' })
       await vscode.window.showTextDocument(doc, { preview: true })
       const open = await vscode.window.showInformationMessage('Handoff ' + taskId + ' shown.', 'Open task in PickDone')
       if (open) await vscode.commands.executeCommand('pickdone.openTask', taskId)

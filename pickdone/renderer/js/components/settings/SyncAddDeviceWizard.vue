@@ -72,7 +72,7 @@
 
           <div v-if="wizardKind === 'web'" class="sync-wizard-web-hint">
             <span>{{ $t('sync.webOpenHint') }}</span>
-            <a href="https://app.pickdone.app" target="_blank" rel="noopener" @click.prevent="$emit('open-web')">{{ $t('sync.webOpenBtn') }}</a>
+            <a href="https://pickdone.app/app/" target="_blank" rel="noopener" @click.prevent="$emit('open-web')">{{ $t('sync.webOpenBtn') }}</a>
           </div>
 
           <div v-if="wizardKind === 'phone' && crossStatus.running && !crossStatus.lanReachable" class="sync-notice-banner sync-notice-banner--warn">

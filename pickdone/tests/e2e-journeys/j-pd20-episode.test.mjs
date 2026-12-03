@@ -5,7 +5,7 @@
  *
  *   Session A (fresh isolated userData):
  *   T1 boot: dedicated spawnApp instance, en-US locale, onboarding dismissed (real store).
- *   T2 gate: workEpisode section is hidden by default, including any historical synced enabled:true until developerMode is explicitly ON.
+ *   T2 gate: the workEpisode section is hidden by default (plain boolean key since the 2026-12-03 graduation; historical synced {enabled:true} blobs collapse to true) until developerMode is explicitly ON.
  *      on the real EditPanel of a UI-created task.
  *   T3 episode CRUD through the REAL form (EditPanelWork): type goal/outcome/nextAction →
  *      click Save → the persisted state line shows only after the commit resolves → dbCall
@@ -181,10 +181,10 @@ test('T2 gate: continue-work hidden by default; opt-in still requires developerM
   await openEditPanel(name)
   assert.ok(await untilJson(`!document.querySelector('${section('')}')`, 8, 500),
     'work-episode section must be hidden for fresh profiles')
-  const on = await evalJson(ctx, `(async () => { const s = ${storeQ}; return s.dispatch('settings/update', { workEpisode: { enabled: true } }) })()`)
+  const on = await evalJson(ctx, `(async () => { const s = ${storeQ}; return s.dispatch('settings/update', { workEpisode: true }) })()`)
   assert.ok(on && on.ok !== false, 'workEpisode opt-in failed')
   assert.ok(await untilJson(`!document.querySelector('${section('')}')`, 8, 500),
-    'stored enabled:true must not expose unapproved UI without developerMode')
+    'workEpisode:true must not expose unapproved UI without developerMode')
   const dev = await evalJson(ctx, `(async () => { const s = ${storeQ}; return s.dispatch('settings/update', { developerMode: true }) })()`)
   assert.ok(dev && dev.ok !== false, 'developer opt-in failed')
   assert.ok(await untilJson(`!!document.querySelector('${section('')}')`, 8, 500),
@@ -192,7 +192,7 @@ test('T2 gate: continue-work hidden by default; opt-in still requires developerM
   const off = await evalJson(ctx, `(async () => { const s = ${storeQ}; return s.dispatch('settings/update', { developerMode: false }) })()`)
   assert.ok(off && off.ok !== false, 'developer opt-out failed')
   assert.ok(await untilJson(`!document.querySelector('${section('')}')`, 8, 500),
-    'developer opt-out should hide work UI even with saved enabled:true')
+    'developer opt-out should hide work UI even with saved workEpisode:true')
   await evalJson(ctx, `(async () => { const s = ${storeQ}; return s.dispatch('settings/update', { developerMode: true }) })()`)
 })
 
@@ -204,7 +204,7 @@ test('T3 episode CRUD through the REAL form: create → state line → read-back
   const goal1b = 'Ship the pd20 vertical slice (revised)'
   const goal2 = 'A plain goal-only round'
   const taskId = await quickAdd(name)
-  await evalJson(ctx, `(async () => { const s = ${storeQ}; if (s) await s.dispatch('settings/update', { workEpisode: { enabled: true } }); return true })()`)
+  await evalJson(ctx, `(async () => { const s = ${storeQ}; if (s) await s.dispatch('settings/update', { workEpisode: true }); return true })()`)
   await openEditPanel(name)
   assert.ok(await untilJson(`!!document.querySelector('${section('[data-block="episode-form"]')}')`, 8, 500), 'the episode form block never rendered')
 
@@ -261,7 +261,7 @@ test('T4 source bind/unbind/delete through the REAL form: link → L0 read-back 
   const extId = 'docs/journey-' + Math.random().toString(36).slice(2, 8) + '.md'
   const title = 'Journey design notes'
   const taskId = await quickAdd(name)
-  await evalJson(ctx, `(async () => { const s = ${storeQ}; if (s) await s.dispatch('settings/update', { workEpisode: { enabled: true } }); return true })()`)
+  await evalJson(ctx, `(async () => { const s = ${storeQ}; if (s) await s.dispatch('settings/update', { workEpisode: true }); return true })()`)
   await openEditPanel(name)
   // LINK: provider select + external id + title (trust is L0-only in this slice)
   await typeInto(section('[data-input="provider"]'), 'github')
@@ -307,7 +307,7 @@ test('T5 Copy Handoff: real button → clipboard markdown with goal/outcome/next
   const next = 'Merge and publish'
   const extId = 'docs/handoff-' + Math.random().toString(36).slice(2, 8) + '.md'
   await quickAdd(name)
-  await evalJson(ctx, `(async () => { const s = ${storeQ}; if (s) await s.dispatch('settings/update', { workEpisode: { enabled: true } }); return true })()`)
+  await evalJson(ctx, `(async () => { const s = ${storeQ}; if (s) await s.dispatch('settings/update', { workEpisode: true }); return true })()`)
   await openEditPanel(name)
   // UI-driven data build: one full episode + one linked source
   await typeInto(section('[data-input="new-goal"]'), goal)
@@ -343,7 +343,7 @@ test('T6 RESTART: real process stop → respawn on the SAME userDataDir → gate
   const goal = 'This episode must outlive a real app restart'
   const extId = 'docs/restart-' + Math.random().toString(36).slice(2, 8) + '.md'
   const taskId = await quickAdd(name)
-  await evalJson(ctx, `(async () => { const s = ${storeQ}; if (s) await s.dispatch('settings/update', { workEpisode: { enabled: true } }); return true })()`)
+  await evalJson(ctx, `(async () => { const s = ${storeQ}; if (s) await s.dispatch('settings/update', { workEpisode: true }); return true })()`)
   await openEditPanel(name)
   await typeInto(section('[data-input="new-goal"]'), goal)
   assert.ok(await clickSec('.ep-work-save-episode'), 'the episode Save click failed')
@@ -360,8 +360,8 @@ test('T6 RESTART: real process stop → respawn on the SAME userDataDir → gate
   await connectCdp(ctx)
   await boot()
   // the gate survived
-  const gate = await evalJson(ctx, `(() => { const s = ${storeQ}; return !!(s && s.state && s.state.settings && s.state.settings.workEpisode && s.state.settings.workEpisode.enabled) })()`)
-  assert.ok(gate, 'workEpisode.enabled did not survive the restart (the settings write-through is broken)')
+  const gate = await evalJson(ctx, `(() => { const s = ${storeQ}; return !!(s && s.state && s.state.settings && s.state.settings.workEpisode === true) })()`)
+  assert.ok(gate, 'workEpisode (plain boolean since the 2026-12-03 graduation) did not survive the restart (the settings write-through is broken)')
   // storage reads survived
   const eps = await untilJson(`(async () => { const e = await window.todoAPI.dbCall('queryEpisodesByTask', ${JSON.stringify(taskId)}); return (e && e.length) ? e : null })()`, 10, 500)
   if (!eps || !eps.some(e => e.summary.includes(goal))) diag('T6 raw: taskId=' + taskId + ' eps=' + (await evalJson(ctx, `(async () => JSON.stringify(await window.todoAPI.dbCall('queryEpisodesByTask', ${JSON.stringify(taskId)})))()`)) + ' tasks=' + (await evalJson(ctx, `(async () => { const r = await window.todoAPI.dbCall('queryTodos', { deleted: 0 }); return JSON.stringify(r.map(x => x.taskId)) })()`)))

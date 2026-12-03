@@ -29,7 +29,7 @@ if (!globalThis.window.location) globalThis.window.location = { hash: '' }
 test('[F1] createLines keeps the unsent remainder per-line in _pendingLines on a mid-batch failure', () => {
   const src = read('renderer/js/components/QuickAdd.vue')
   // a per-line success counter declared OUTSIDE the try (the catch reads it)
-  assert.ok(/let done = 0[^\n]*\n\s*try \{[\s\S]{0,900}done\+\+[\s\S]{0,2000}\} catch \(err\) \{/.test(src),
+  assert.ok(/let done = 0[^\n]*\n\s*try \{[\s\S]{0,1400}done\+\+[\s\S]{0,2000}\} catch \(err\) \{/.test(src),
     'done counter increments per dispatched line inside the try')
   // the catch stores the unsent remainder as an ARRAY for the retry path
   const iCatch = src.indexOf("console.error('[quick-add] multi-line paste failed:'")

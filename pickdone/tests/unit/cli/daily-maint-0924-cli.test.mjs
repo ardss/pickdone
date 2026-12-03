@@ -83,13 +83,19 @@ test('B10: appLocale manifest entry is the zh-CN|en-US enum and the CLI rejects 
 /* ---------- B11: blob-only synced maps are registered, not silently missing ---------- */
 
 test('B11: repeatDefaultSettings/onboardingToursSeen are declared blobOnly in the manifest', () => {
-  // pd20 (2026-11-05): workEpisode={enabled} joins the blobOnly family (EditPanel-managed
-  // complex object — declared, syncable as a blob, never a CLI-settable primitive).
-  assert.deepEqual(SETTINGS_MANIFEST.blobOnly, ['repeatDefaultSettings', 'onboardingToursSeen', 'workEpisode'])
+  // pd20 (2026-11-05 → 2026-12-03 graduation): workEpisode LEFT the blobOnly family — the key
+  // collapsed from the {enabled:boolean} object to a plain boolean and joined the manifest's
+  // boolean family (dev-section settings switch; CLI `settings set workEpisode true|false`).
+  assert.deepEqual(SETTINGS_MANIFEST.blobOnly, ['repeatDefaultSettings', 'onboardingToursSeen'])
   // and they must NOT be CLI-settable primitives
   assert.equal(lib.settingsKnown('repeatDefaultSettings'), null)
   assert.equal(lib.settingsKnown('onboardingToursSeen'), null)
-  assert.equal(lib.settingsKnown('workEpisode'), null)
+  // workEpisode is now a first-class boolean setting (typed, settable, default mirrored)
+  assert.deepEqual(lib.settingsKnown('workEpisode'), { type: 'boolean' })
+  assert.equal(SETTINGS_MANIFEST.boolean.includes('workEpisode'), true)
+  assert.equal(SETTINGS_MANIFEST.defaults.workEpisode, false)
+  const setR = lib.settingsSet('workEpisode', 'true')
+  assert.equal(setR.value, true, 'a boolean workEpisode must be CLI-settable after the graduation')
 })
 
 /* ---------- B12: overview today counts pure-todoTime (dayStart=0) rows like metrics.js ---------- */

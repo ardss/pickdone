@@ -55,6 +55,36 @@
       <div id="captureFeedback" class="feedback-line" role="status" aria-live="polite"></div>
     </section>
 
+    <section id="scheduleCard" class="pd-card schedule-card" aria-label="Add to schedule" hidden>
+      <div class="section-header">
+        <div class="queue-meta">
+          <span class="section-title">Add to schedule</span>
+          <span id="scheduleSite" class="pd-pill pd-pill--brand">video</span>
+        </div>
+      </div>
+      <form id="scheduleForm" class="capture-form">
+        <div class="field">
+          <label for="scheduleTitle">Title</label>
+          <input id="scheduleTitle" class="pd-input" type="text" placeholder="Video or note title" maxlength="500" />
+        </div>
+        <div class="schedule-row">
+          <div class="field">
+            <label for="scheduleMinutes">Minutes</label>
+            <input id="scheduleMinutes" class="pd-input" type="number" min="1" max="1440" step="1" inputmode="numeric" placeholder="e.g. 25" />
+          </div>
+          <div class="field">
+            <label for="scheduleDay">Day</label>
+            <input id="scheduleDay" class="pd-input" type="date" />
+          </div>
+        </div>
+        <div id="scheduleHint" class="feedback-line" role="status" aria-live="polite"></div>
+        <div class="capture-footer">
+          <button id="scheduleBtn" type="submit" class="pd-btn pd-btn--primary">Add to PickDone</button>
+        </div>
+      </form>
+      <div id="scheduleFeedback" class="feedback-line" role="status" aria-live="polite"></div>
+    </section>
+
     <section class="pd-card queue-card" aria-label="Offline capture queue">
       <div class="section-header">
         <div class="queue-meta">

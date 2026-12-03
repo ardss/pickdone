@@ -387,6 +387,37 @@ function createDoorHttpError (status, body = null, opts = {}) {
 }
 
 /**
+ * Interpret a GET /handoff response for the "PickDone: Show Task Handoff" command.
+ *
+ * Work episodes are DEFAULT-OFF in the desktop app, so the door legitimately answers a
+ * handoff whose episode list is empty (either the feature is off, or the task simply has
+ * no episodes yet). That is not an error to throw on — it is an honest empty state. The
+ * command must show a clear message instead of opening an empty document.
+ * @param {{text?: string, json?: {episodes?: Array<object>}}|null|undefined} h
+ * @param {string|number} [taskId]
+ * @returns {{ok: true, text: string} | {ok: false, message: string}}
+ */
+function interpretHandoff (h, taskId = '') {
+  const id = String(taskId || '')
+  if (!h || typeof h !== 'object' || typeof h.text !== 'string') {
+    return {
+      ok: false,
+      message: 'PickDone: handoff unavailable for task ' + id +
+        ' — the desktop answered nothing useful. Make sure PickDone is running, unlocked, and the Capture door is enabled (Settings -> Capture).'
+    }
+  }
+  const episodes = h.json && Array.isArray(h.json.episodes) ? h.json.episodes : []
+  if (episodes.length === 0) {
+    return {
+      ok: false,
+      message: 'PickDone: no work episodes recorded for task ' + id +
+        '. Work episodes are OFF by default in the PickDone desktop app — enable Work Episodes in PickDone settings, record an episode for this task, then run Show Task Handoff again.'
+    }
+  }
+  return { ok: true, text: h.text }
+}
+
+/**
  * Build the ordered list of loopback ports to probe for a PickDone capture door.
  * Always validates loopback first (fail-closed).
  * @param {string} configuredEndpoint
@@ -621,6 +652,7 @@ module.exports = {
   DoorRequestError,
   mapDoorHttpError,
   createDoorHttpError,
+  interpretHandoff,
   buildProbeCandidates,
   probeDoorEndpoint,
   performDoorRequest

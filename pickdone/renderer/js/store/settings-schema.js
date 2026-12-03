@@ -37,9 +37,15 @@ export const DEFAULT_SETTINGS = {
   // what the App runs with — a stale false there would contradict the visible entry).
   showProjectsModule: true, // projects module (own switch alone since graduation; no developerMode requirement)
   showDepsModule: false, // dependency view (two-layer gate: developerMode && this; today deps mode + project deps tab)
-  // Work continuity stays a developer-only preview until its drawer UX is approved.
+  // [pd20 work-episode graduation 2026-12-03] the continue-work feature shipped its settings-page
+  // switch (developer section, same two-layer gate as the other experimental modules:
+  // developerMode && this). The key collapsed from the legacy object shape {enabled:boolean} to a
+  // plain boolean so it can join the shared manifest's boolean family (CLI `settings set` +
+  // sanitize typing); load() and sanitizeSettingsPatch collapse historical {enabled:x} blobs.
+  // Default stays OFF — no UX-approval evidence exists (the previous schema comment explicitly
+  // kept it "a developer-only preview until its drawer UX is approved").
   // Do not delete or rewrite existing episodes/sources when hiding the UI.
-  workEpisode: { enabled: false },
+  workEpisode: false,
   calendarBackground: 'list', // list|theme|system
   enableSecurityLock: false,
   securityLockPassword: '',
@@ -227,6 +233,14 @@ export function sanitizeSettingsPatch (patch, current) {
       continue
     }
     if (v === undefined) continue
+    // [pd20 graduation 2026-12-03] legacy shape compat: workEpisode used to be the object
+    // {enabled:boolean}. Inbound patches (LAN sync / CLI blob restore / backup restore) carrying
+    // the old shape collapse to the plain boolean the key declares now, instead of being dropped
+    // as a type mismatch; anything else object-shaped still falls through to the normal gates.
+    if (k === 'workEpisode' && v && typeof v === 'object' && !Array.isArray(v) && typeof v.enabled === 'boolean') {
+      out[k] = v.enabled
+      continue
+    }
     if (typeof def === 'number' && typeof v === 'string') {
       // CLI legacy numeric-string shape: coerce exactly like coerceNumericSettings, drop non-numeric strings
       const n = Number(v)

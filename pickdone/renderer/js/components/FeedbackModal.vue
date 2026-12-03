@@ -1,7 +1,7 @@
 <template>
 
   <!-- Modal visibility is driven by the parent's v-if; this transition is not actually animated -->
-  <!-- [F3-UX] the fb-* form controls below are styled in the scoped block at the bottom of this file -->
+  <!-- [F3-UX] the fb-* form controls below are styled in the style block at the bottom of this file -->
 
   <transition name="fade">
     <div class="modal-container" @click.self="close">
@@ -25,17 +25,17 @@
             <input v-model="contact" class="fb-contact" maxlength="60"
                    :placeholder="$t('feedback.contactPh')" :aria-label="$t('feedback.contactLabel')"/>
 
-            <!-- D14-A2: the renderer has no access to the diagnostic log file (it lives in the main
-                 process and logger.js exposes no tail reader), so the checkbox used to attach
-                 NOTHING while claiming to. Honest minimal fix: disable it and say so — the flag
-                 still travels with the payload for when the submit channel lands. -->
-            <label class="fb-attach" :title="$t('feedback.attachLogPending')">
-              <input type="checkbox" v-model="attachLog" disabled/>
+            <!-- [pd 2026-12-03] the checkbox is ENABLED and honoured: ticking it appends the
+                 safe-by-construction diagnostic block (app version / OS / locale / experimental
+                 flags / the logger's retained last-30 renderer error strings, scrubbed of
+                 paths/usernames/tokens by feedbackIssueUrl.js). No log FILE is ever read. -->
+            <label class="fb-attach" :title="$t('feedback.attachLog')">
+              <input type="checkbox" v-model="attachLog"/>
               <span>{{ $t('feedback.attachLog') }}</span>
             </label>
-            <!-- D14-A1: honesty about staging — feedback is stored on THIS device only (no submit
-                 channel exists by design); surface the local queue instead of faking an upload -->
-            <div class="fb-pending" v-if="pendingCount">{{ $t('feedback.pendingNote', { n: pendingCount }) }}</div>
+            <!-- [pd 2026-12-03] there is no backend: submit opens a PRE-FILLED GitHub issue page
+                 (github.com/ardss/pickdone) for the user to review and send. Say so up front. -->
+            <div class="fb-note">{{ $t('feedback.githubNote') }}</div>
           </div>
           <div class="modal__footer">
             <button class="mini" @click="close">{{ $t('feedback.cancel') }}</button>
@@ -49,20 +49,26 @@
 
 <script lang="ts">
 /**
- * User feedback modal -- type / description / contact / optional diagnostic log attachment
- * D14-A1 (2026-10-02, product-decision skip): the submit channel remains UNWIRED by design —
- * there is no backend and none is being invented here; the finding's "register the upload
- * integration" item is recorded as a product decision to skip. What changed is honesty only:
- * the success toast no longer claims "submitted", it says the feedback is staged on this
- * device, the modal shows the local queue size, and overwriting the oldest staged entry when
- * the cap is hit now warns instead of dropping silently.
- * When a backend IS integrated later, replace the staging logic in submit() only.
+ * User feedback modal — type / description / contact / optional safe diagnostics.
+ * [pd 2026-12-03] The dead local-only staging path (a localStorage queue no backend ever
+ * consumed) is REPLACED by a pre-filled GitHub issue flow: submit() builds the issue title/body
+ * via components/feedbackIssueUrl.js (pure, scrubbing, unit-pinned) and opens it with the
+ * existing window.todoAPI.openExternal(). Safety contract:
+ *  - only what the user typed + the optional diagnostic block leaves the app; the builder never
+ *    reads tasks, DB paths, usernames, device ids or tokens, and scrubs path/token-like runs;
+ *  - "attach diagnostics" is honoured (the logger keeps the last <=30 renderer error strings in
+ *    memory); the draft survives a failed open (localStorage['feedbackDraft']) so text is lost
+ *    only when the user discards it.
  */
 import { appVersion } from '../utils/core.js'
 import dialogA11y from '../utils/dialogA11y.js'
+import { buildFeedbackIssueUrl } from './feedbackIssueUrl.js'
+import { recentErrors } from '../utils/logger.js'
 
-/** P3-9 (maint/dw 2026-09-23): max locally-staged feedback entries (see submit()). */
-const PENDING_CAP = 20
+const DRAFT_KEY = 'feedbackDraft'
+
+/** Experimental settings keys surfaced in the diagnostic block (identifiers, not copy). */
+const FLAG_KEYS = ['developerMode', 'showTodayXModule', 'showHabitModule', 'showDepsModule', 'showProjectsModule', 'workEpisode']
 
 export default {
   name: 'FeedbackModal',
@@ -72,13 +78,10 @@ export default {
       type: 'bug',
       desc: '',
       contact: '',
-      // [P2 fix] this used to be `true`: the disabled-but-CHECKED box claimed a diagnostic log
-      // was being attached. Reality: the renderer cannot read the log (D14-A2 above) and the
-      // payload only stages the boolean locally — nothing attaches. Render the truth: unchecked
-      // + disabled, with the tooltip explaining why.
+      // [pd 2026-12-03] attach diagnostics is a real, honoured option now — default OFF so the
+      // user opt-in is explicit (the old build shipped a disabled-but-checked lie).
       attachLog: false,
-      submitting: false,
-      pendingCount: 0
+      submitting: false
     }
   },
   computed: {
@@ -91,15 +94,31 @@ export default {
       ]
     }
   },
+  watch: {
+    // Draft persistence: text must survive a failed open (and an accidental close).
+    type () { this.saveDraft() },
+    desc () { this.saveDraft() },
+    contact () { this.saveDraft() }
+  },
   mounted () {
-    // D14-A1: surface the locally-staged queue size while the modal is open
+    // Restore the local draft (if any) so a previously typed text is not lost.
     try {
-      const parsed = JSON.parse(localStorage.getItem('feedbackPending') || '[]')
-      this.pendingCount = Array.isArray(parsed) ? parsed.length : 0
-    } catch (e) { this.pendingCount = 0 }
+      const parsed = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null')
+      if (parsed && typeof parsed === 'object') {
+        if (typeof parsed.type === 'string' && parsed.type) this.type = parsed.type
+        if (typeof parsed.desc === 'string') this.desc = parsed.desc.slice(0, 500)
+        if (typeof parsed.contact === 'string') this.contact = parsed.contact.slice(0, 60)
+      }
+    } catch (e) { /* corrupt draft -> start fresh */ }
   },
   methods: {
     close () { this.$store.commit('ui/closeFeedback') },
+    saveDraft () {
+      try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ type: this.type, desc: this.desc, contact: this.contact })) } catch (e) { /* storage blocked */ }
+    },
+    clearDraft () {
+      try { localStorage.removeItem(DRAFT_KEY) } catch (e) { /* storage blocked */ }
+    },
     // D14-A11: Arrow Left/Right/Up/Down roving across the type radios (radio-group contract)
     // [W57 F1] the roving tabindex moves with the selection (:tabindex="type===t.key ? 0 : -1"),
     // so changing only the selection left DOM focus on the OLD button (tabindex=-1): screen
@@ -120,47 +139,55 @@ export default {
       const el = radios && radios[ni]
       if (el && typeof el.focus === 'function') el.focus()
     },
+    /** Safe-by-construction diagnostic summary (see feedbackIssueUrl.js for the scrubbing). */
+    diagnosticPayload () {
+      const s = this.$store.state.settings || {}
+      return {
+        appVersion: appVersion(),
+        platform: navigator.platform || '',
+        locale: this.$i18n && this.$i18n.locale ? this.$i18n.locale : '',
+        flags: FLAG_KEYS.filter(k => s[k] === true),
+        recentErrors: recentErrors(),
+        labels: {
+          contact: this.$t('feedback.contactLabel'),
+          diagnostics: this.$t('feedback.diagTitle'),
+          version: this.$t('feedback.diagVersion'),
+          platform: this.$t('feedback.diagPlatform'),
+          locale: this.$t('feedback.diagLocale'),
+          flags: this.$t('feedback.diagFlags'),
+          flagsNone: this.$t('feedback.diagFlagsNone'),
+          errors: this.$t('feedback.diagErrors'),
+          errorsNone: this.$t('feedback.diagErrorsNone')
+        }
+      }
+    },
     async submit () {
       if (!this.desc.trim()) { this.$message.warning(this.$t('feedback.needDesc')); return }
       this.submitting = true
       try {
-        // [Placeholder] Feedback submit channel: replace this when the backend is integrated later
-        // Expected payload: { type, desc, contact, attachLog, appVersion, locale, ts }
-        const payload = {
-          type: this.type,
-          desc: this.desc.trim(),
-          contact: this.contact.trim(),
+        const url = buildFeedbackIssueUrl({
+          typeLabel: this.types.find(t => t.key === this.type)?.label || '',
+          desc: this.desc,
+          contact: this.contact,
           attachLog: this.attachLog,
-          appVersion: appVersion(),
-          locale: this.$i18n ? this.$i18n.locale : 'zh-CN',
-          ts: Date.now()
-        }
-        // Stage locally (can be batch-uploaded later); corrupted data falls back to an empty array so push can't throw and lose user feedback
-        // P3-9 (maint/dw 2026-09-23): the staging array used to grow without bound — cap it at
-        // PENDING_CAP, dropping the OLDEST entry first (newest feedback is the most actionable).
-        // D14-A1: the drop is no longer silent — the user is told their oldest entry was overwritten.
-        let arr = []
-        try {
-          const parsed = JSON.parse(localStorage.getItem('feedbackPending') || '[]')
-          if (Array.isArray(parsed)) arr = parsed
-        } catch (e) { /* corrupt -> start fresh */ }
-        arr.push(payload)
-        let dropped = 0
-        while (arr.length > PENDING_CAP) { arr.shift(); dropped++ }
-        localStorage.setItem('feedbackPending', JSON.stringify(arr))
-        this.pendingCount = arr.length
-        // D14-A1: honest copy — feedback is saved on THIS device, nothing was uploaded
-        this.$message.success(this.$t('feedback.submittedLocal'))
-        if (dropped > 0) this.$message.warning(this.$t('feedback.pendingDropped', { n: dropped }))
+          ...this.diagnosticPayload()
+        })
+        if (!window.todoAPI || typeof window.todoAPI.openExternal !== 'function') throw new Error('no openExternal bridge')
+        // D10 IPC contract: the channel either resolves true, resolves {ok:false,error} (shell
+        // refused) or rejects (locked / unsafe scheme) — all three mean "not opened".
+        const opened = await window.todoAPI.openExternal(url)
+        if (opened && typeof opened === 'object' && opened.ok === false) throw new Error(opened.error || 'open rejected')
+        // Success: the issue page opened — clear the draft (the user has the text on GitHub now).
+        this.clearDraft()
+        this.$message.success(this.$t('feedback.openedGitHub'))
         this.desc = ''
         this.contact = ''
+        this.attachLog = false
         this.close()
       } catch (e) {
+        // Failure: the draft stays (watchers keep persisting it) — the user's text is NOT lost.
         this.$message.error(this.$t('feedback.submitFailed'))
       } finally {
-        // [F4] the flag must reset on the failure path too — a rejected submit used to leave
-        // submitting=true and the button disabled forever (the success path closes the modal,
-        // so only failures were stuck).
         this.submitting = false
       }
     }
@@ -191,7 +218,7 @@ export default {
 .fb-desc:focus, .fb-contact:focus { border-color: var(--brand); outline: none; }
 .fb-desc-count { text-align: right; margin: 4px 0 10px; font-size: var(--fs-xs); color: var(--text-3); }
 .fb-contact { margin-bottom: 12px; }
-.fb-attach { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-2); cursor: not-allowed; }
+.fb-attach { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-2); cursor: pointer; }
 .fb-attach input { accent-color: var(--brand); }
-.fb-pending { margin-top: 10px; font-size: var(--fs-xs); color: var(--text-3); }
+.fb-note { margin-top: 10px; font-size: var(--fs-xs); color: var(--text-3); }
 </style>

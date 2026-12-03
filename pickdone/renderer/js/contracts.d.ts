@@ -196,6 +196,19 @@ interface Window {
     revoke: (deviceId: string) => Promise<any>
     port: () => Promise<any>
   }
+  /** Self-hosted relay sync (Sync v2): main-window-gated, sanitized; exposed in src/preload/index.js,
+   *  channels in src/main/sync/relay-ipc.js. status() is adapter.status(): {enabled, polling, account,
+   *  baseUrl, hasRootKey, hasEnrollment, hasDeviceSecret, registered, cursor, lastRoundAt, lastError,
+   *  lastResult, loopbackOnly, remoteAllowed, ...} — booleans only, never secret values. configure
+   *  persists config (token encrypted at rest via the OS keyring when available); setEnabled(true)
+   *  turns the transport on LIVE from the saved config (no restart). */
+  syncRelayAPI: {
+    status: () => Promise<any>
+    configure: (payload: { endpoint: string, account: string, token?: string }) => Promise<any>
+    setEnabled: (enabled: boolean) => Promise<any>
+    syncNow: () => Promise<any>
+    forget: () => Promise<any>
+  }
   /** Command bus (renderer/js/utils/commandBus.js): validated/stamped mutation writes via commands:commit */
   commands: {
     commit: (entity: string, verb: string, payload?: any, opts?: any) => Promise<any>

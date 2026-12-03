@@ -46,6 +46,8 @@ export default {
       "sProjectsTip": "Show the Projects entry in the sidebar; mark a category as a project via Manage categories",
       "sTodayX": "Today Lab (experimental — not recommended for daily use)",
       "sDeps": "Dependency view (experimental — task dependency graph)",
+      "sWork": "Work episodes (experimental — continue-work records)",
+      "sWorkTip": "Show the continue-work blocks in the task edit panel and the project overview; each round records its goal, outcome and next step",
       "createdMsg": "Created",
       "calendarWidgetOpenedMsg": "Calendar widget opened",
       "selectedPrefix": "Selected: ",

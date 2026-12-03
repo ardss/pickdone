@@ -78,6 +78,10 @@ fs.copyFileSync(path.join(appRoot, 'browser-dev', 'todo-browser-shim.js'),
 const htmlPath = path.join(demoDir, 'index.html')
 let html = fs.readFileSync(htmlPath, 'utf8')
 html = html.replace('<title>拾事</title>', '<title>拾事 PickDone — 在线演示(虚拟数据)</title>')
+// The demo is an interactive mock: keep it out of search indexes (mirrored in the site copy).
+if (!/<meta name="robots"[^>]*noindex/.test(html)) {
+  html = html.replace('</title>', '</title>\n  <meta name="robots" content="noindex, nofollow">\n  <meta name="description" content="拾事 PickDone 交互式在线演示：加载虚拟数据的完整应用界面，无需安装即可体验任务、日程、番茄专注与统计复盘。">')
+}
 // Demo HTML injects small inline seed/badge scripts; allow inline scripts in the demo copy only.
 html = html.replace(/script-src\s+'self'\s+app:\/\/app/g, "script-src 'self' 'unsafe-inline'")
 if (!html.includes('PICKDONE-DEMO-INJECT')) {

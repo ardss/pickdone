@@ -63,6 +63,10 @@ export default {
   'statsJ.CalendarView.yearN': '{y}',
   'statsJ.CalendarView.monthN': '{m}',
   'statsJ.CalendarView.dayN': '{n}',
+  'statsJ.CalendarView.holidayOff': 'Off',
+  'statsJ.CalendarView.holidayWork': 'Work',
+  'statsJ.CalendarView.holidayOffTip': 'Statutory holiday',
+  'statsJ.CalendarView.holidayWorkTip': 'Make-up workday',
   'statsJ.CalendarView.untitled': '(Untitled)',
 
   'statsJ.SideNav.filterSection': 'Filters',

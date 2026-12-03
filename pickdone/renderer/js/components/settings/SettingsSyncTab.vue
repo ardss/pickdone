@@ -170,9 +170,16 @@
       :rel-time="relTime"
       :feed-icon="feedIcon"
       :feed-line="feedLine"
+      :relay-status="relayStatus"
+      :relay-busy="relayBusy"
       @restore-conflict="askRestoreConflict"
       @toggle-local-only="onToggleLocalOnly"
       @copy="copyText"
+      @relay-docs="openRelayDocs"
+      @relay-save="saveRelayConfig"
+      @relay-toggle="toggleRelay"
+      @relay-sync="relaySyncNow"
+      @relay-forget="askRelayForget"
     />
 
     <SyncAddDeviceWizard
@@ -252,6 +259,7 @@ import { qrToSvg } from '../../utils/qrSvg.js'
 import SyncAddDeviceWizard from './SyncAddDeviceWizard.vue'
 import SyncAdvancedDrawer from './SyncAdvancedDrawer.vue'
 import { syncCrossPlatformMethods } from './syncCrossPlatformMethods.js'
+import { syncRelayMethods } from './syncRelayMethods.js'
 
 const dbCallLoose = (op: string, params?: unknown) => (window.todoAPI.dbCall as unknown as (o: string, p?: unknown) => Promise<unknown>)(op, params)
 const syncPairRespond = (opts: { accept: boolean }) => dbCallLoose('syncPairRespond', opts)
@@ -306,7 +314,11 @@ export default {
       pairScope: 'WRITE',
       crossPairing: null, // snapshot { challengeId, code, deviceId, endpoint, expiresAt, scope }
       crossPairSecondsLeft: 0,
-      crossPairingExpired: false
+      crossPairingExpired: false,
+
+      // Self-hosted relay sync (Sync v2): sanitized adapter.status() snapshot + op-in-flight flag
+      relayStatus: null,
+      relayBusy: false
     }
   },
   computed: {
@@ -389,6 +401,7 @@ export default {
   },
   methods: {
     ...syncCrossPlatformMethods,
+    ...syncRelayMethods,
     async forgetDeadPeer (p) {
       if (!p || !p.deviceId || this.busy) return
       this.busy = true
@@ -488,6 +501,7 @@ export default {
     },
     async refresh () {
       await this.refreshCross()
+      this.refreshRelay()
       try {
         const s = await getSyncSettings()
         this.enabled = !!s.enabled

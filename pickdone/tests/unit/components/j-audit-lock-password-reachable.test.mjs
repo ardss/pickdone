@@ -31,7 +31,7 @@ test('lock password row is reachable while the lock is OFF (not v-if-gated behin
 })
 
 test('"Lock now" only renders while the lock is enabled', () => {
-  assert.match(modal, /<button v-if="st\.enableSecurityLock" class="mini" @click="setLockTest">/)
+  assert.match(modal, /<button\s+v-if="st\.enableSecurityLock"\s+(?:type="button"\s+)?class="mini"\s+@click="setLockTest">/)
 })
 
 test('hint (lockNeedsPassword) shows only until a password is stored', () => {

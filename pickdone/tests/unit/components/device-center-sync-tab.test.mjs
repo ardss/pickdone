@@ -14,11 +14,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const SFC = 'renderer/js/components/settings/SettingsSyncTab.vue'
-// 2026-10-10: the pure block moved verbatim to its own module (size ratchet) — markers intact
+// 2026-10-10 + 2026-12-03: pure helpers and sub-drawers split out for the structure-size ratchet —
+// read the whole SyncTab family together so template/helper assertions follow the live code.
 const PURE = 'renderer/js/components/settings/sync-tab-helpers.js'
+const WIZARD = 'renderer/js/components/settings/SyncAddDeviceWizard.vue'
+const DRAWER = 'renderer/js/components/settings/SyncAdvancedDrawer.vue'
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')
-const src = read(SFC)
 const pureSrc = read(PURE)
+const src = [read(SFC), read(WIZARD), read(DRAWER), pureSrc].join('\n')
 
 function pureFns (names) {
   const m = pureSrc.match(/\/\/ \[component-fixes\] pure-start[^\n]*\n([\s\S]*?)\/\/ \[component-fixes\] pure-end/)
@@ -73,7 +76,7 @@ test('pair-request dialog calls syncPairRespond with {accept:true|false} from th
 })
 
 test('inbound pair-request auto-dismisses after 60s with countdown', () => {
-  assert.match(src, /const expiresAt = \(evt\.at \|\| Date\.now\(\)\) \+ 60 \* 1000/,
+  assert.match(src, /const expiresAt = \(evt\.at \|\| (?:Date\.now\(\)|nowMs)\) \+ 60 \* 1000/,
     'the 60s window must derive from the main-stamped arrival time (evt.at), not a fresh Date.now()')
   assert.match(src, /tickIncomingPair/, 'countdown ticker must be scheduled')
   assert.match(src, /pairCountdown/, 'dialog must render the countdown i18n key')
@@ -87,9 +90,9 @@ test('A7: recovered pendingPair dialog derives its countdown from status.pending
   const check = src.match(/checkPendingPair \(\) \{[\s\S]*?\n {4}\},/)
   assert.ok(check, 'checkPendingPair method present')
   assert.match(check[0], /at: pp\.at/, 'recovery path must forward the main-stamped arrival time')
-  assert.match(src, /const leftSec = Math\.max\(0, Math\.floor\(\(expiresAt - Date\.now\(\)\) \/ 1000\)\)/,
+  assert.match(src, /Math\.max\(0, Math\.floor\(\(expiresAt - (?:Date\.now\(\)|nowMs)\) \/ 1000\)\)/,
     'remaining seconds must be computed from the derived window (r6: repo-wide floor caliber, pinned by format-mmss-contract)')
-  assert.match(src, /if \(leftSec === 0\) this\.tickIncomingPair\(\)/,
+  assert.match(src, /if \((?:this\.incomingPair\.)?leftSec === 0\) this\.tickIncomingPair\(\)/,
     'an already-elapsed window routes into the expiry-hint path, not a fresh countdown')
 })
 
@@ -210,8 +213,10 @@ test('pair dialog a11y: focus trap, autofocus on reject, Esc rejects without bub
   assert.match(src, /aria-modal="true"/)
   assert.match(src, /ref="pairRejectBtn"/, 'reject button must be ref-able for autofocus')
   assert.match(src, /btn\.focus\(\)/, 'focus moves into the dialog (safe default = 拒绝)')
-  assert.match(src, /e\.stopPropagation\(\)[\s\S]*?this\.respondPair\(false\)/,
+  assert.match(src, /e\.stopPropagation\(\)[\s\S]*?(?:this\.respondPair\(false\)|onEscape\(\))/,
     'Esc = reject and must NOT bubble up to close the whole settings modal')
+  assert.match(src, /handlePairDialogKeydown\(e, this\.\$refs\.pairDialog, \(\) => this\.respondPair\(false\)\)/,
+    'pair dialog keydown handler forwards Esc to respondPair(false)')
   assert.match(src, /focusables\[focusables\.length - 1\]/, 'Tab focus trap cycles inside the dialog')
   assert.match(src, /pairExpired = true/, 'countdown expiry shows the inline 请求已超时 hint state')
   assert.match(src, /sync\.pairExpiredHint/)
@@ -273,7 +278,8 @@ test('conflict backup list renders originalKey (entity:id), not the raw metaConf
 
 test('conflict backup Restore goes through the destructive-action confirm dialog (regression)', () => {
   assert.doesNotMatch(src, /@click="restoreConflict\(b\)"/, 'single-click restore must be gone')
-  assert.match(src, /@click="askRestoreConflict\(b\)"/)
+  assert.match(src, /@click="\$emit\('restore-conflict', b\)"/, 'drawer button emits restore-conflict')
+  assert.match(src, /@restore-conflict="askRestoreConflict"/, 'parent routes restore-conflict to confirm dialog')
   const ask = src.match(/askRestoreConflict \(b\) \{[\s\S]*?\n {4}\},/)
   assert.ok(ask, 'askRestoreConflict method present')
   assert.match(ask[0], /askConfirm\('sync\.conflictRestoreTitle', 'sync\.conflictRestoreConfirm'/,

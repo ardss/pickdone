@@ -53,7 +53,7 @@ export const syncCrossPlatformMethods = {
     this.$nextTick(() => { if (prev && typeof prev.focus === 'function') try { prev.focus() } catch {} })
   },
   openWebCompanion () {
-    const url = 'https://app.pickdone.app'
+    const url = 'https://pickdone.app/app/'
     if (window.todoAPI && typeof window.todoAPI.openExternal === 'function') window.todoAPI.openExternal(url)
     else window.open(url, '_blank', 'noopener')
   },

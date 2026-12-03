@@ -62,7 +62,7 @@ test('D22: persists leave no .dtmp residue (tmp -> fsync -> rename semantics)', 
 
 test('D22: source anchor — persist goes through writeFileDurable, not a bare writeFileSync', () => {
   const src = fs.readFileSync(new URL('../../../server/sync-relay.mjs', import.meta.url), 'utf8')
-  assert.ok(src.includes("import { writeFileDurable } from '../src/main/durable-fs.js'"), 'durable write helper imported')
+  assert.ok(src.includes("requireCjs('../src/main/durable-fs.js')") || src.includes("import { writeFileDurable } from '../src/main/durable-fs.js'"), 'durable write helper imported')
   assert.ok(src.includes('writeFileDurable(file,'), 'persist routes through writeFileDurable')
   assert.ok(!src.includes('writeFileSync(file,'), 'red before the fix: bare writeFileSync on relay-state.json')
   assert.ok(/catch \(err\)[\s\S]*?renameSync\(file, bad\)/.test(src), 'corrupt load is quarantined via rename to .bad')

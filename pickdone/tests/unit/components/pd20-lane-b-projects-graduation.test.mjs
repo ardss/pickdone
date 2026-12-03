@@ -72,13 +72,16 @@ test('i18n: graduated label + tip exist in both locales (no experimental wording
 
 test('work-handoff preview stays wired but is hidden until explicit developer opt-in', () => {
   const ep = read('renderer/js/components/EditPanel.vue')
-  assert.match(ep, /<ep-work\b[^>]*v-if="\$store\.state\.settings\.developerMode === true && \(\$store\.state\.settings\.workEpisode \|\| \{\}\)\.enabled"/,
+  // pd20 graduation (2026-12-03): workEpisode collapsed to a plain boolean — the two-layer gate
+  // now reads `developerMode === true && workEpisode === true` (same shape as the other
+  // experimental modules).
+  assert.match(ep, /<ep-work\b[^>]*v-if="\$store\.state\.settings\.developerMode === true && \$store\.state\.settings\.workEpisode === true"/,
     'the task-level work-history entry requires both developer mode and explicit opt-in')
   const project = read('renderer/js/views/ProjectView.vue')
-  assert.ok(project.includes('<project-handoff v-if="settings.developerMode === true && (settings.workEpisode || {}).enabled"'),
+  assert.ok(project.includes('<project-handoff v-if="settings.developerMode === true && settings.workEpisode === true"'),
     'project-level work handoff should not leak into daily users without explicit preview mode')
   const schema = read('renderer/js/store/settings-schema.js')
-  assert.ok(schema.includes('workEpisode: { enabled: false }'),
+  assert.ok(schema.includes('workEpisode: false'),
     'work episodes must be default-off pending user UX acceptance')
 })
 

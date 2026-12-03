@@ -7,6 +7,9 @@
       <button class="ds-day" :class="{sel:d.isSel, today:d.isToday, dim:d.dim}" :aria-current="d.isSel ? 'date' : null" @click="pickDay(d.ts)">
         <span class="ds-num">{{ d.n }}<i v-if="d.isToday" class="ds-today-dot"></i></span>
         <span class="ds-wd">{{ d.wd }}</span>
+        <!-- Statutory-holiday micro marker (off/work): weekday-sized glyph, whitened on the
+             selected state (styles at the bottom of this file) -->
+        <i v-if="d.hol" class="ds-hol" :class="'ds-hol--' + d.hol.kind" :title="d.hol.tip" aria-hidden="true">{{ d.hol.text }}</i>
       </button>
     </template>
     <button class="ds-arrow" :title="$t('statsD.DayDateStrip.nextDay')" :aria-label="$t('statsD.DayDateStrip.nextDay')" @click="shift(1)">›</button>
@@ -62,10 +65,11 @@
  * 📅 Click to open the calendar popover: days with tasks show a green dot
  */
 import { dayjs, FMT } from '../utils/core.js'
-import { dayShift } from '../utils/todayBounds.js'
+import { dayShift, dayStart } from '../utils/todayBounds.js'
 import store from '../store/index.js'
 import { calGridOffset, weekHeaderOrder } from '../utils/weekGrid.js'
 import { roleButtonActivate } from '../utils/roleButtonKey.js' // [A9] Space+Enter button activation
+import { holidayMarkerFor } from '../views/calendarOptions.js' // pure holiday-badge resolver (unit-tested)
 
 // [component-fixes] pure-start — calGridOffset/weekHeaderOrder moved 2026-09-23 to utils/weekGrid.js
 // (single source shared with CalendarView/FilterView/chartModels; the component imports them above).
@@ -116,13 +120,23 @@ export default {
       return Array.from({ length: 7 }, (_, i) => {
         const ts = dayShift(start, i)
         const dd = dayjs(ts)
+        // Statutory-holiday micro marker: holidayList is injected once at boot (static table);
+        // same resolver as the calendar month-grid badge
+        const hol = holidayMarkerFor(dd.format(FMT.date), this.$store.state.todo.holidayList)
         // Cross-month/cross-year weeks: mark newMonth when the cell's month differs from the previous one (renders a seam), mark dim when not in the selected month (faded)
         const prev = i > 0 ? dayjs(dayShift(start, i - 1)) : null
         return {
           ts, n: dd.date(), wd: this.$t('statsD.DayDateStrip.wd' + order[i]),
           isSel: ts === base, isToday: ts === this.today0,
           newMonth: prev && dd.month() !== prev.month(),
-          dim: dd.month() !== d.month()
+          dim: dd.month() !== d.month(),
+          hol: hol
+            ? {
+                kind: hol.kind,
+                text: this.$t(hol.kind === 'off' ? 'statsD.DayDateStrip.holidayOff' : 'statsD.DayDateStrip.holidayWork'),
+                tip: this.$t(hol.kind === 'off' ? 'statsD.DayDateStrip.holidayOffTip' : 'statsD.DayDateStrip.holidayWorkTip')
+              }
+            : null
         }
       })
     },
@@ -164,7 +178,7 @@ export default {
     /* [D17-DOM4] ARIA button pattern on the date label: Space joins Enter as activation keys (same .prevent, no .stop, as before) */
     onLabelKey: roleButtonActivate(function () { this.showCal = !this.showCal }),
     calCell (d, inMonth) {
-      const ts = d.startOf('day').valueOf()
+      const ts = dayStart(+d)
       return {
         key: ts, n: d.date(), inMonth,
         isToday: ts === this.today0,
@@ -227,6 +241,13 @@ export default {
 .ds-wd { font-size: var(--fs-2xs); line-height: 1; color: var(--text-3); }
 .ds-day.sel .ds-wd { color: rgba(255, 255, 255, .9); }
 .ds-today-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--brand); margin-left: 3px; }
+/* Statutory-holiday micro marker (off/work): plain colored glyph at weekday size, no
+   background — one notch weaker than the month-grid badge. Existing tokens only (root-level
+   dark mappings in theme-dark.css); on the selected (brand) state both whiten together. */
+.ds-hol { font-style: normal; font-size: var(--fs-2xs); line-height: 1; margin-left: 2px; }
+.ds-hol--off { color: var(--danger); }
+.ds-hol--work { color: var(--text-3); }
+.ds-day.sel .ds-hol--off, .ds-day.sel .ds-hol--work { color: rgba(255, 255, 255, .9); }
 .ds-day.today:not(.sel) { color: var(--brand); font-weight: 600; }
 .ds-day.today:not(.sel) .ds-wd { color: var(--brand); }
 .ds-day.sel .ds-today-dot { background: #fff; }

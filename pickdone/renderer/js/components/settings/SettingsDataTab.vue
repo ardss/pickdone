@@ -425,7 +425,7 @@ export default {
         ok === false ? this.$message.error(this.$t('statsE.SettingsModal.backupFail')) : this.$message.success(this.$t('statsE.SettingsModal.autoBackupWrittenMsg'))
       } finally { this.backingUp = false }
     },
-    async exportXlsx () {
+    async exportXlsx () { // viewing-only Excel export (CSV round-trip tracked as a legacy item)
       if (this.exporting) return
       this.exporting = true
       try {

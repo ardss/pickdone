@@ -1,6 +1,9 @@
 /* global chrome */
 import { DEFAULT_CAPTURE_ENDPOINT, validateCaptureEndpoint } from './shared/endpoint-contract.js'
 import { probeDoor } from './shared/door-probe.js'
+import { detectSite } from './shared/site-detect.js'
+import { suggestSchedule } from './shared/suggest-schedule.js'
+import { extractPageDuration } from './shared/page-duration.js'
 
 const THEME_STORAGE_KEY = 'pdPopupTheme'
 
@@ -28,10 +31,22 @@ const summaryEl = document.getElementById('summary')
 const entriesEl = document.getElementById('entries')
 const flushBtn = document.getElementById('flush')
 
+// Site-aware "Add to schedule" block (recognized video/note pages only)
+const scheduleCard = document.getElementById('scheduleCard')
+const scheduleSiteEl = document.getElementById('scheduleSite')
+const scheduleForm = document.getElementById('scheduleForm')
+const scheduleTitleInput = document.getElementById('scheduleTitle')
+const scheduleMinutesInput = document.getElementById('scheduleMinutes')
+const scheduleDayInput = document.getElementById('scheduleDay')
+const scheduleHint = document.getElementById('scheduleHint')
+const scheduleBtn = document.getElementById('scheduleBtn')
+const scheduleFeedback = document.getElementById('scheduleFeedback')
+
 let activeTabUrl = ''
 let latestProbe = null
 let pendingCount = 0
 let failedCount = 0
+let scheduleContext = null // { site, kind } of the recognized video/note tab, or null
 
 function isSystemDark () {
   return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -171,6 +186,7 @@ async function loadActiveTab () {
       captureUrlPreview.title = rawUrl
       captureUrlPreview.className = 'url-chip'
       captureBtn.disabled = false
+      await updateScheduleBlock(tab)
     } else {
       activeTabUrl = ''
       captureTitleInput.value = ''
@@ -178,12 +194,95 @@ async function loadActiveTab () {
       captureUrlPreview.title = rawUrl
       captureUrlPreview.className = 'url-chip unsupported'
       captureBtn.disabled = true
+      hideScheduleBlock()
     }
   } catch {
     activeTabUrl = ''
     captureUrlPreview.textContent = 'Unable to read active tab URL.'
     captureUrlPreview.className = 'url-chip unsupported'
     captureBtn.disabled = true
+    hideScheduleBlock()
+  }
+}
+
+function hideScheduleBlock () {
+  scheduleContext = null
+  scheduleCard.hidden = true
+}
+
+/**
+ * Show the compact "Add to schedule" block when the active tab is a recognized
+ * video/note page. Prefills day (20:00 local rule) and, when the page exposes a
+ * duration, the minutes estimate read via chrome.scripting in the MAIN world.
+ */
+async function updateScheduleBlock (tab) {
+  const detect = detectSite(activeTabUrl)
+  if (!detect || (detect.kind !== 'video' && detect.kind !== 'note')) {
+    hideScheduleBlock()
+    return
+  }
+  scheduleContext = { site: detect.site, kind: detect.kind }
+  scheduleCard.hidden = false
+  scheduleSiteEl.textContent = detect.site
+  scheduleTitleInput.value = (tab?.title || '').trim() || detect.canonicalUri
+  const initial = suggestSchedule({
+    site: detect.site,
+    kind: detect.kind,
+    durationSeconds: null,
+    now: new Date()
+  })
+  scheduleDayInput.value = initial.suggestedDay
+  scheduleMinutesInput.value = ''
+  setFeedback(scheduleHint, initial.reason, '')
+  // Best-effort duration probe. activeTab grants the scripting right on this tab; any
+  // failure (restricted page, reader-mode, ...) just leaves minutes empty for the user.
+  try {
+    const results = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      world: 'MAIN',
+      func: extractPageDuration
+    })
+    const seconds = results && results[0] ? results[0].result : null
+    if (
+      scheduleContext &&
+      Number.isFinite(seconds) &&
+      seconds > 0 &&
+      !scheduleMinutesInput.value
+    ) {
+      const withEstimate = suggestSchedule({
+        site: detect.site,
+        kind: detect.kind,
+        durationSeconds: seconds,
+        now: new Date()
+      })
+      scheduleMinutesInput.value = withEstimate.suggestedMinutes != null
+        ? String(withEstimate.suggestedMinutes)
+        : ''
+      setFeedback(scheduleHint, withEstimate.reason, 'ok')
+    }
+  } catch {
+    // No duration available: keep the manual "type minutes" hint as-is.
+  }
+}
+
+/**
+ * Shared delivery feedback ladder for both capture forms (identical queue/offline
+ * semantics; only the success text differs).
+ */
+function handleDeliveryFeedback (res, feedbackEl, successText) {
+  if (res?.error) {
+    setFeedback(feedbackEl, res.error, 'danger')
+  } else if (res?.delivered) {
+    setFeedback(feedbackEl, successText, 'ok')
+  } else if (res?.locked || res?.lastStatus === 423) {
+    setFeedback(feedbackEl, 'PickDone is locked — saved to queue and will sync once unlocked.', 'warn')
+  } else if (res?.lastStatus === 503) {
+    setFeedback(feedbackEl, 'Capture endpoint is disabled — queued locally. Enable it in Settings -> Capture.', 'warn')
+  } else if (res?.lastStatus === 401) {
+    setFeedback(feedbackEl, 'Access key rejected (401) — queued locally. Check your key below.', 'danger')
+    settingsPanel.open = true
+  } else {
+    setFeedback(feedbackEl, 'Desktop offline — queued locally and will retry automatically.', 'warn')
   }
 }
 
@@ -252,26 +351,41 @@ captureForm.addEventListener('submit', async (e) => {
     })
     await refreshQueue()
     await renderConnState()
-    if (res?.error) {
-      setFeedback(captureFeedback, res.error, 'danger')
-    } else if (res?.delivered) {
-      captureNoteInput.value = ''
-      setFeedback(captureFeedback, 'Captured to PickDone.', 'ok')
-    } else if (res?.locked || res?.lastStatus === 423) {
-      setFeedback(captureFeedback, 'PickDone is locked — saved to queue and will sync once unlocked.', 'warn')
-    } else if (res?.lastStatus === 503) {
-      setFeedback(captureFeedback, 'Capture endpoint is disabled — queued locally. Enable it in Settings -> Capture.', 'warn')
-    } else if (res?.lastStatus === 401) {
-      setFeedback(captureFeedback, 'Access key rejected (401) — queued locally. Check your key below.', 'danger')
-      settingsPanel.open = true
-    } else {
-      setFeedback(captureFeedback, 'Desktop offline — queued locally and will retry automatically.', 'warn')
-    }
+    handleDeliveryFeedback(res, captureFeedback, 'Captured to PickDone.')
+    if (res?.delivered) captureNoteInput.value = ''
   } catch {
     setFeedback(captureFeedback, 'Failed to queue capture. Try again.', 'danger')
   } finally {
     captureBtn.disabled = !activeTabUrl
     captureBtn.textContent = 'Capture to PickDone'
+  }
+})
+
+// "Add to schedule": sends title + minutes + day; the service worker appends the stable
+// schedule note to the capture because the desktop door has no dedicated due/estimate
+// fields yet (see sw.js captureScheduledPage).
+scheduleForm.addEventListener('submit', async (e) => {
+  e.preventDefault()
+  if (!activeTabUrl || !scheduleContext) return
+  scheduleBtn.disabled = true
+  scheduleBtn.textContent = 'Adding...'
+  setFeedback(scheduleFeedback, '')
+  try {
+    const res = await chrome.runtime.sendMessage({
+      type: 'pd-capture-schedule',
+      url: activeTabUrl,
+      title: scheduleTitleInput.value.trim(),
+      minutes: scheduleMinutesInput.value.trim(),
+      day: scheduleDayInput.value
+    })
+    await refreshQueue()
+    await renderConnState()
+    handleDeliveryFeedback(res, scheduleFeedback, 'Added to schedule in PickDone.')
+  } catch {
+    setFeedback(scheduleFeedback, 'Failed to queue schedule. Try again.', 'danger')
+  } finally {
+    scheduleBtn.disabled = false
+    scheduleBtn.textContent = 'Add to PickDone'
   }
 })
 

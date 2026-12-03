@@ -234,6 +234,14 @@ html[data-theme="dark"] .day-expand-btn:hover { background: var(--gray-bg, #2226
 .todo-week { display: block; font-size: var(--fs-2xs); color: var(--text-3); line-height: 1.2; }
 .todo-lunar { font-size: var(--fs-2xs); color: var(--text-3); margin-left: 3px; }
 .todo-lunar.todo-festival { color: #f56c6c; }
+/* Statutory-holiday badge (off/work, always shown — no setting): off = danger-soft background
+   with danger text (holiday red), work = neutral gray. Existing tokens only (--danger-soft and
+   --gray-bg both carry root-level dark mappings in theme-dark.css), no new hardcoded colors.
+   Inline after the day number; the cell's top-right corner stays free for the hover-only
+   create/expand buttons. */
+.todo-holiday { margin-left: 3px; padding: 0 3px; font-size: var(--fs-2xs); line-height: 1.4; font-style: normal; border-radius: var(--radius-sm); flex-shrink: 0; }
+.todo-holiday--off { color: var(--danger); background: var(--danger-soft); }
+.todo-holiday--work { color: var(--text-3); background: var(--gray-bg); }
 .todo-done-strike .fc-event-title { text-decoration: line-through; }
 /* 日历单击选中待建态：虚线品牌色描边 */
 /* 顶部开关胶囊化：替代裸 checkbox */

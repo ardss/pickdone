@@ -62,6 +62,10 @@ export default {
   'statsJ.CalendarView.yearN': '{y}年',
   'statsJ.CalendarView.monthN': '{m}月',
   'statsJ.CalendarView.dayN': '{n}日',
+  'statsJ.CalendarView.holidayOff': '休',
+  'statsJ.CalendarView.holidayWork': '班',
+  'statsJ.CalendarView.holidayOffTip': '法定节假日',
+  'statsJ.CalendarView.holidayWorkTip': '调休上班',
   'statsJ.CalendarView.untitled': '（无标题）',
 
   'statsJ.SideNav.filterSection': '过滤器',

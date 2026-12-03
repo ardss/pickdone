@@ -44,7 +44,7 @@ chrome.alarms?.onAlarm.addListener((alarm) => {
 
 // Unified capture path: normalize -> fingerprint -> enqueue -> flush.
 // Both the popup quick-capture form and the context menu (plus test messages) land here.
-async function capturePageUrl (rawUrl, title = '', selection = '', note = '') {
+async function capturePageUrl (rawUrl, title = '', selection = '', note = '', schedule = null) {
   const parsed = new URL(rawUrl);
   if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Only http:// and https:// pages can be captured');
   const { canonicalUri } = normalizeUrl(rawUrl);
@@ -57,13 +57,15 @@ async function capturePageUrl (rawUrl, title = '', selection = '', note = '') {
   const sourceTitle = cleanTitle.slice(0, 500);
 
   // Server contract (capture-endpoint/server):
-  // { content, dedupeFingerprint?, sourceUrl?, sourceTitle? }
+  // { content, dedupeFingerprint?, sourceUrl?, sourceTitle?, dueDay?, estimateMinutes? }
   const entry = await queue.enqueue({
     payload: {
       content,
       dedupeFingerprint: fp,
       sourceUrl: canonicalUri,
       ...(sourceTitle ? { sourceTitle } : {}),
+      ...(schedule?.dueDay ? { dueDay: schedule.dueDay } : {}),
+      ...(schedule?.estimateMinutes != null ? { estimateMinutes: schedule.estimateMinutes } : {}),
     },
     canonicalUri,
     fingerprint: fp,
@@ -93,6 +95,28 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   }
 });
 
+// "Add to schedule" (site-aware capture): sends native dueDay (YYYY-MM-DD) and optional
+// estimateMinutes to the desktop Capture Door so the task lands directly on that day's
+// schedule with planned Pomodoro workload units.
+function parseScheduleMinutes (raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) return null; // minutes optional: no duration known -> user skipped the field
+  const n = Number(s);
+  if (!Number.isInteger(n) || n <= 0 || n > 1440) {
+    throw new Error('Minutes must be a whole number between 1 and 1440 (or empty)');
+  }
+  return n;
+}
+
+async function captureScheduledPage ({ url, title, minutes, day } = {}) {
+  const cleanTitle = String(title || '').trim();
+  if (!cleanTitle) throw new Error('A title is required to add to the schedule');
+  const cleanDay = String(day || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDay)) throw new Error('Pick a schedule day (YYYY-MM-DD)');
+  const mins = parseScheduleMinutes(minutes);
+  return capturePageUrl(url, cleanTitle, '', '', { dueDay: cleanDay, estimateMinutes: mins });
+}
+
 chrome.runtime.onStartup.addListener(() => {
   queue.flush().catch(() => {}); // drain entries queued while PickDone was closed
 });
@@ -100,6 +124,12 @@ chrome.runtime.onStartup.addListener(() => {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === 'pd-capture-page') {
     capturePageUrl(msg.url, msg.title || '', msg.selection || '', msg.note || '')
+      .then(sendResponse)
+      .catch((e) => sendResponse({ error: String(e?.message || e) }));
+    return true;
+  }
+  if (msg?.type === 'pd-capture-schedule') {
+    captureScheduledPage(msg)
       .then(sendResponse)
       .catch((e) => sendResponse({ error: String(e?.message || e) }));
     return true;

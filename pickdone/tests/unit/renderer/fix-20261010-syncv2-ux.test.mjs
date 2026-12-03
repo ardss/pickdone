@@ -17,7 +17,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const SFC = 'renderer/js/components/settings/SettingsSyncTab.vue'
-const src = fs.readFileSync(path.join(ROOT, SFC), 'utf8')
+const WIZARD = 'renderer/js/components/settings/SyncAddDeviceWizard.vue'
+const src = fs.readFileSync(path.join(ROOT, SFC), 'utf8') + '\n' + fs.readFileSync(path.join(ROOT, WIZARD), 'utf8')
 
 const method = (name) => {
   const m = src.match(new RegExp(`${name} \\([^)]*\\) \\{[\\s\\S]*?\\n {4}\\},`))

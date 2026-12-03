@@ -114,7 +114,7 @@ test('r5[3]: TodayXView consumes remainingSecOfState; grep-equivalence guard —
 })
 
 test('r5[4]: the four syncEvent types each have a renderer branch, i18n keys, and stay inside the emit-side Types doc', () => {
-  const tab = read('renderer/js/components/settings/SettingsSyncTab.vue')
+  const tab = read('renderer/js/components/settings/SettingsSyncTab.vue') + '\n' + read('renderer/js/components/settings/sync-tab-helpers.js')
   for (const t of ['peer-unauthorized', 'peer-unpaired', 'snapshot-sync', 'server-error']) {
     assert.ok(tab.includes(`evt.type === '${t}'`), `${t} has a SettingsSyncTab branch`)
   }
@@ -125,11 +125,11 @@ test('r5[4]: the four syncEvent types each have a renderer branch, i18n keys, an
     }
   }
   // Set-equivalence gate (r3/r4 style): every syncEvent type the renderer consumes via
-  // `evt.type === '...'` (SettingsSyncTab + main.js) must be listed in the emit-side Types doc.
+  // `evt.type === '...'` (SettingsSyncTab + helpers + main.js) must be listed in the emit-side Types doc.
   const boot = read('src/main/lan-sync-bootstrap.js')
   const typesDoc = boot.slice(boot.indexOf('Types:'), boot.indexOf('function emitSyncEvent'))
   const consumed = new Set()
-  for (const f of ['renderer/js/components/settings/SettingsSyncTab.vue', 'renderer/js/main.js']) {
+  for (const f of ['renderer/js/components/settings/SettingsSyncTab.vue', 'renderer/js/components/settings/sync-tab-helpers.js', 'renderer/js/main.js']) {
     for (const m of read(f).matchAll(/evt\.type === '([a-z-]+)'/g)) consumed.add(m[1])
   }
   assert.ok(consumed.size >= 12, 'sanity: we actually collected the consumer set (got ' + consumed.size + ')')

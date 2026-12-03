@@ -89,7 +89,10 @@ test('SFC wiring: card dot + status line + unpair gating go through the structur
 })
 
 test('flush quarantine stays READ-ONLY: no resolve/retry/apply action in the quarantine section', () => {
-  const q = src.slice(src.indexOf('v-if="quarantineOpen"'), src.indexOf('Outbound pairing'))
+  const drawer = read('renderer/js/components/settings/SyncAdvancedDrawer.vue')
+  const start = drawer.indexOf('v-if="quarantineOpen"')
+  const end = drawer.indexOf('<div class="sync-sub-block">', start)
+  const q = start > -1 && end > start ? drawer.slice(start, end) : ''
   assert.ok(q.length > 0, 'quarantine section found in template')
   assert.doesNotMatch(q, /@click/, 'quarantine rows must not offer any action button (backend exposes no op)')
   assert.match(q, /quarantineHint/, 'quarantine hint must state the read-only nature')

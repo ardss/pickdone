@@ -2,9 +2,10 @@
  * [pd20 S3] EditPanel '继续工作' (Continue-work / work-episode) folded section — RED-first pins.
  *
  * User-visible contract:
- *  - The section is gated by the INDEPENDENT settings switch workEpisode.enabled (experiment
- *    boundary: default OFF, never exposed to daily users). Switch OFF (default) → the panel
- *    renders exactly as today: no section, and zero extra dbCall('queryEpisodesByTask').
+ *  - The section is gated by the INDEPENDENT settings switch workEpisode (plain boolean since
+ *    the 2026-12-03 graduation; experiment boundary: default OFF, never exposed to daily users).
+ *    Switch OFF (default) → the panel renders exactly as today: no section, and zero extra
+ *    dbCall('queryEpisodesByTask').
  *  - Switch ON → the section shows the four blocks (现状 / 工作历程 / 关联资源 / 继续工作) and its
  *    data arrives via globalThis.window.todoAPI.dbCall('queryEpisodesByTask', taskId).
  *  - Clicking '复制 Handoff' writes buildHandoff's output (the S2 pure function, injected here as
@@ -268,7 +269,7 @@ function mountPanel ({ settings = {}, episodes = EPISODES, sources = [], commitI
     const { reactive, nextTick } = Vue
     const state = reactive({
       settings: { developerMode: true, ...settings },
-      todo: { todoList: [{ taskId: 42, title: '写周报', subtasks: '[]', image: '[]', files: '[]', updateTime: 1, deleted: 0 }], recycleList: [], todayTimestamp: 1700000000000 },
+      todo: { todoList: [{ taskId: 42, title: 'Weekly report', subtasks: '[]', image: '[]', files: '[]', updateTime: 1, deleted: 0 }], recycleList: [], todayTimestamp: 1700000000000 },
       ui: { rightSidebarTodoEdit: { visible: false, taskId: 42, collapsed: false } }
     })
     const store = {
@@ -329,15 +330,15 @@ function mountPanel ({ settings = {}, episodes = EPISODES, sources = [], commitI
 
 test('S3 OFF (default): switch off renders the panel exactly as today — no 继续工作 section, zero queryEpisodesByTask dbCall', async () => {
   const h = await mountPanel({ settings: {} })
-  assert.equal(h.section(), null, 'the work-episode section must not render when workEpisode.enabled is unset (default off)')
+  assert.equal(h.section(), null, 'the work-episode section must not render when workEpisode is unset/false (default off)')
   assert.equal(h.dbCalls.filter(c => c.op === 'queryEpisodesByTask').length, 0, 'switch off must not issue any queryEpisodesByTask dbCall')
   // and the rest of the panel is still there (renders as today)
   assert.ok(h.root.querySelector('.ep-title'), 'the edit panel itself still renders')
 })
 
 test('S3 ON: the section renders the four blocks (现状/工作历程/关联资源/继续工作) and reads via dbCall(queryEpisodesByTask, taskId)', async () => {
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } } })
-  assert.ok(h.section(), 'the work-episode section renders when workEpisode.enabled is on')
+  const h = await mountPanel({ settings: { workEpisode: true } })
+  assert.ok(h.section(), 'the work-episode section renders when workEpisode is on')
   const call = h.dbCalls.find(c => c.op === 'queryEpisodesByTask')
   assert.ok(call, 'section data is read via dbCall("queryEpisodesByTask")')
   assert.equal(call.params, 42, 'the query carries the open task id')
@@ -349,20 +350,20 @@ test('S3 ON: the section renders the four blocks (现状/工作历程/关联资�
 })
 
 test('S3 ON: clicking 复制 Handoff writes buildHandoff(payload) to the clipboard', async () => {
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } } })
+  const h = await mountPanel({ settings: { workEpisode: true } })
   const btn = h.copyBtn()
   assert.ok(btn, 'the copy-Handoff button renders in the handoff block')
   btn.click()
   await h.flushAsync()
   assert.equal(h.clipboardWrites.length, 1, 'one clipboard write')
-  assert.equal(h.clipboardWrites[0], 'HANDOFF:写周报:2', 'clipboard content === buildHandoff output (S2 pure function, mocked)')
+  assert.equal(h.clipboardWrites[0], 'HANDOFF:Weekly report:2', 'clipboard content === buildHandoff output (S2 pure function, mocked)')
   assert.equal(h.handoffCalls.length, 1, 'buildHandoff called once with the assembled payload')
 })
 
 // ---- pd20 write path: the section's ONLY mutation door is the command-bus facade ----
 
 test('pd20 write: filling the episode form and saving commits episode.put with the taskId and the round-trip note, then shows the persisted state line', async () => {
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } }, episodes: [] })
+  const h = await mountPanel({ settings: { workEpisode: true }, episodes: [] })
   await h.typeInto('[data-input="new-goal"]', 'Finish the draft')
   await h.typeInto('[data-input="outcome"]', 'Outline done')
   await h.typeInto('[data-input="next-action"]', 'Send to review')
@@ -383,7 +384,7 @@ test('pd20 write: filling the episode form and saving commits episode.put with t
 })
 
 test('pd20 write: plain goal-only save keeps the note plain (CLI-written notes stay legible)', async () => {
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } }, episodes: [] })
+  const h = await mountPanel({ settings: { workEpisode: true }, episodes: [] })
   await h.typeInto('[data-input="new-goal"]', 'Just a goal')
   await h.click('.ep-work-save-episode')
   const ep = h.commitCalls.find(c => c.entity === 'episode' && c.verb === 'put')
@@ -391,7 +392,7 @@ test('pd20 write: plain goal-only save keeps the note plain (CLI-written notes s
 })
 
 test('pd20 edit: clicking a history row fills the form, and saving commits episode.put with the SAME id and preserved startedAt', async () => {
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } } })
+  const h = await mountPanel({ settings: { workEpisode: true } })
   const row = h.root.querySelector('[data-episode-id="1"]')
   assert.ok(row, 'the history row renders with its episode id')
   await h.click('[data-episode-id="1"] .ep-work-edit')
@@ -406,7 +407,7 @@ test('pd20 edit: clicking a history row fills the form, and saving commits episo
 })
 
 test('pd20 delete: the row delete button commits episode.removeIds with the tombstone id', async () => {
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } } })
+  const h = await mountPanel({ settings: { workEpisode: true } })
   await h.click('[data-episode-id="2"] .ep-work-del')
   const rm = h.commitCalls.find(c => c.entity === 'episode' && c.verb === 'removeIds')
   assert.ok(rm, 'episode.removeIds committed through the bus facade')
@@ -414,7 +415,7 @@ test('pd20 delete: the row delete button commits episode.removeIds with the tomb
 })
 
 test('pd20 source: binding commits source.put FIRST then tasksource.put with the minted refId (no optimistic state line)', async () => {
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } }, episodes: [] })
+  const h = await mountPanel({ settings: { workEpisode: true }, episodes: [] })
   await h.typeInto('[data-input="provider"]', 'github')
   await h.typeInto('[data-input="external-id"]', 'org/repo#123')
   await h.typeInto('[data-input="source-title"]', 'The PR')
@@ -433,7 +434,7 @@ test('pd20 source: binding commits source.put FIRST then tasksource.put with the
 
 test('pd20 source: unlink commits tasksource.remove with the linkId; delete commits source.removeByIds with the refId', async () => {
   const sources = [{ linkId: 7, sourceRefId: 3, providerId: 'manual', externalId: 'x', level: 'L0', canonicalUri: 'manual://x', title: 'X' }]
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } }, episodes: [], sources })
+  const h = await mountPanel({ settings: { workEpisode: true }, episodes: [], sources })
   await h.click('.ep-work-unbind')
   assert.ok(h.commitCalls.some(c => c.entity === 'tasksource' && c.verb === 'remove' && String(c.payload) === String([7])),
     'unlink tombstones the link row by linkId')
@@ -443,7 +444,7 @@ test('pd20 source: unlink commits tasksource.remove with the linkId; delete comm
 })
 
 test('pd20 failure: a rejected commit surfaces the failure state line and does NOT reset the form', async () => {
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } }, episodes: [],
+  const h = await mountPanel({ settings: { workEpisode: true }, episodes: [],
     commitImpl: () => Promise.reject(new Error('db locked')) })
   await h.typeInto('[data-input="new-goal"]', 'Will fail')
   await h.click('.ep-work-save-episode')
@@ -459,10 +460,10 @@ test('pd20 failure: a rejected commit surfaces the failure state line and does N
 test('pd20 preview defaults OFF, while Copy-Handoff JSON remains available after opt-in', async () => {
   // default-on: the declared setting flips the old silent default (undeclared key → undefined → OFF)
   const { DEFAULT_SETTINGS } = require('../../../renderer/js/store/settings-schema.js')
-  assert.equal(DEFAULT_SETTINGS.workEpisode && DEFAULT_SETTINGS.workEpisode.enabled, false,
-    'DEFAULT_SETTINGS.workEpisode.enabled must be false (preview hidden by default)')
+  assert.equal(DEFAULT_SETTINGS.workEpisode, false,
+    'DEFAULT_SETTINGS.workEpisode must be false (preview hidden by default)')
   // JSON export: the second copy button writes buildHandoff's .json (previously built and dropped)
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } } })
+  const h = await mountPanel({ settings: { workEpisode: true } })
   assert.ok(h.root.querySelector('.ep-work-copy-json'), 'the JSON copy button renders alongside the markdown one')
   await h.click('.ep-work-copy-json')
   await h.flushAsync()

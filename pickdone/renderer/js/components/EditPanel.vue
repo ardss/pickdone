@@ -76,7 +76,7 @@
       <div v-if="devMode" class="ep-cat-wrap">
         <ep-dependencies ref="depBlock" :task="e" @patch="patchPreds"/>
       </div>
-      <ep-work ref="workBlock" v-if="$store.state.settings.developerMode === true && ($store.state.settings.workEpisode || {}).enabled" :task-id="(e && e.taskId) || 0" :task-title="(e && e.title) || ''"/>
+      <ep-work ref="workBlock" v-if="$store.state.settings.developerMode === true && $store.state.settings.workEpisode === true" :task-id="(e && e.taskId) || 0" :task-title="(e && e.title) || ''"/>
 
       <ep-tags :tags="taskTags" @add="addTag" @remove="removeTag"/>
 
