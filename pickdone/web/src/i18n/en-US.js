@@ -147,5 +147,9 @@ export default {
   dataClearWarning: 'Warning: clearing browser site data permanently erases local tasks and pairing credentials. Export a JSON backup first.',
   taskNotFound: 'Task not found (deleted or not synced yet):',
   todayOverview: 'Finish what matters today.',
-  progress: 'Today’s progress'
+  progress: 'Today’s progress',
+  habitsTitle: 'Today’s Habits',
+  habitsDoneSummary: 'checked in',
+  habitsCheckIn: 'Check in',
+  habitsChecked: 'Done'
 }

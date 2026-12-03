@@ -55,32 +55,33 @@
           <span class="sync-type-pill">{{ $t('sync.thisDevice') }}</span>
         </div>
 
-        <!-- Paired Phone / Web devices -->
+        <!-- Paired Phone / Web devices. 2026-12-04: alias rename uses the standard name↔input swap
+             (v-if/v-else — the old name span used to stay visible beside the pre-filled input while
+             editing); the per-device READ/WRITE scope dropdown is removed (pairing is always WRITE);
+             the type pill shows the real phone/web kind instead of a blanket "Phone / Web". -->
         <div v-for="d in liveCrossDevices" :key="'cp:' + d.deviceId" class="sync-device-card" :data-device-id="d.deviceId">
-          <span class="sync-dot" :class="crossDeviceFresh(d) ? 'sync-dot--ok' : 'sync-dot--off'" :aria-label="$t('sync.deviceTypePhone')"></span>
-          <span class="sync-device-icon" aria-hidden="true">📱</span>
+          <span class="sync-dot" :class="crossDeviceFresh(d) ? 'sync-dot--ok' : 'sync-dot--off'" :aria-label="dotTipForCross(d)"></span>
+          <span class="sync-device-icon" aria-hidden="true">{{ crossDeviceKind(d) === 'web' ? '🌐' : '📱' }}</span>
           <div class="sync-device-info">
             <div class="sync-device-title-row">
-              <span class="sync-device-name">{{ d.label || d.deviceId }}</span>
-              <button class="mini sync-alias-btn" v-if="aliasEditingId !== 'cp:' + d.deviceId"
-                      :aria-label="$t('sync.aliasEdit')" :title="$t('sync.aliasEdit')"
-                      :disabled="busy" @click="startCrossAlias(d)"><app-icon name="edit" :size="11"/></button>
+              <template v-if="aliasEditingId !== 'cp:' + d.deviceId">
+                <span class="sync-device-name">{{ d.label || d.deviceId }}</span>
+                <button class="mini sync-alias-btn"
+                        :aria-label="$t('sync.aliasEdit')" :title="$t('sync.aliasEdit')"
+                        :disabled="busy" @click="startCrossAlias(d)"><app-icon name="edit" :size="11"/></button>
+              </template>
               <el-input v-else size="small" class="ctl-sm sync-alias-input"
                         maxlength="40" v-model="aliasDraft" :placeholder="$t('sync.aliasPh')"
-                        :aria-label="$t('sync.aliasEdit')" @keydown.enter="e => { if (e.isComposing || e.keyCode === 229) return; saveCrossAlias(d) }" @blur="saveCrossAlias(d)"/>
-              <span class="sync-type-pill">{{ $t('sync.deviceTypePhone') }}</span>
+                        :aria-label="$t('sync.aliasEdit')"
+                        @keydown.enter="e => { if (e.isComposing || e.keyCode === 229) return; saveCrossAlias(d) }"
+                        @keydown.esc.prevent="cancelAlias" @blur="saveCrossAlias(d)"/>
+              <span class="sync-type-pill">{{ crossDeviceTypeLabel(d) }}</span>
             </div>
             <span class="tip sync-device-meta">
               {{ d.lastSeenAt ? $t('sync.lastSyncedAt', { time: relTime(d.lastSeenAt) }) : (d.pairedAt ? $t('sync.waitingFirstSync') : $t('sync.waitingFirstSync')) }}
             </span>
           </div>
           <div class="sync-device-actions">
-            <el-select size="small" class="ctl-sm" :model-value="d.scope" :disabled="busy"
-                       :aria-label="$t('crossPlatform.pairScopeLabel')"
-                       @change="s => changeCrossScope(d.deviceId, s)">
-              <el-option value="WRITE" :label="$t('crossPlatform.scopeWriteShort')"/>
-              <el-option value="READ" :label="$t('crossPlatform.pairScopeRead')"/>
-            </el-select>
             <button type="button" class="mini sync-unpair-btn" :disabled="busy" @click="askRevokeCross(d)">
               {{ $t('sync.unpairBtn') }}
             </button>
@@ -93,13 +94,19 @@
           <span class="sync-device-icon" aria-hidden="true">💻</span>
           <div class="sync-device-info">
             <div class="sync-device-title-row">
-              <span class="sync-device-name">{{ peerDisplayName(p) }}</span>
-              <button class="mini sync-alias-btn" v-if="aliasEditingId !== p.deviceId"
-                      :aria-label="$t('sync.aliasEdit')" :title="$t('sync.aliasEdit')"
-                      :disabled="busy" @click="startAlias(p)">✎</button>
-              <el-input v-if="aliasEditingId === p.deviceId" size="small" class="ctl-sm sync-alias-input"
+              <!-- 2026-12-04: standard name↔input swap (same pattern as SnCategoryItem/HabitView) —
+                   the old name span stayed visible beside the pre-filled input while editing -->
+              <template v-if="aliasEditingId !== p.deviceId">
+                <span class="sync-device-name">{{ peerDisplayName(p) }}</span>
+                <button class="mini sync-alias-btn"
+                        :aria-label="$t('sync.aliasEdit')" :title="$t('sync.aliasEdit')"
+                        :disabled="busy" @click="startAlias(p)">✎</button>
+              </template>
+              <el-input v-else size="small" class="ctl-sm sync-alias-input"
                         maxlength="40" v-model="aliasDraft" :placeholder="$t('sync.aliasPh')"
-                        :aria-label="$t('sync.aliasEdit')" @keydown.enter="e => { if (e.isComposing || e.keyCode === 229) return; saveAlias(p) }" @blur="saveAlias(p)"/>
+                        :aria-label="$t('sync.aliasEdit')"
+                        @keydown.enter="e => { if (e.isComposing || e.keyCode === 229) return; saveAlias(p) }"
+                        @keydown.esc.prevent="cancelAlias" @blur="saveAlias(p)"/>
               <span class="sync-type-pill">{{ $t('sync.deviceTypePc') }}</span>
               <span class="sync-pending" v-if="pendingBadge(p)">{{ pendingBadge(p) }}</span>
             </div>
@@ -150,6 +157,23 @@
       </div>
     </div>
 
+    <!-- Browser & editor extensions (2026-12-04: the standalone Capture tab merged into the
+         Connections tab as this second section, below the devices list). The same access key
+         serves BOTH the PickDone browser extension and the VS Code extension; drag-drop into
+         the window needs no setup. The primary button runs the one-click loopback handshake
+         (extensionConnect:connect -> /connect?n=... in the default browser); the manual
+         key/endpoint fields below stay as the fallback. -->
+    <div class="form" ref="extensionsSection">
+      <div class="form-label">{{ $t('sync.extensionsSection') }}</div>
+      <div class="form-item form-item--bare">
+        <div class="sync-ext-lead">
+          <span class="tip">{{ $t('sync.extensionsLead') }}</span>
+          <button type="button" class="primary mini" @click="connectBrowserExtension">{{ $t('sync.connectExtensionBtn') }}</button>
+        </div>
+      </div>
+      <settings-capture-tab/>
+    </div>
+
     <SyncAdvancedDrawer
       :master-enabled="masterEnabled"
       :enabled="enabled"
@@ -197,7 +221,6 @@
       :lan-address-choices="lanAddressChoices"
       v-model:selected-lan-ip="selectedLanIp"
       v-model:pair-label="pairLabel"
-      v-model:pair-scope="pairScope"
       :discovered="discovered"
       v-model:connect-host="connectHost"
       :pairing-code="pairingCode"
@@ -210,7 +233,7 @@
       @back="backToWizardPick"
       @start-mobile="startMobileWizard"
       @start-pc="startPcWizard"
-      @open-capture="openCaptureFromWizard"
+      @open-extensions="openExtensionsFromWizard"
       @open-web="openWebCompanion"
       @enable-lan="enableLanForWizard"
       @issue-pairing="issueCrossPairing"
@@ -250,22 +273,24 @@
 </template>
 
 <script lang="ts">
-/** Unified Sync & Devices settings tab: combines Phone/Web Companion bridge (window.crossPlatformAPI)
- *  and Desktop-to-Desktop LAN sync (lanSync) behind ONE master switch, ONE + Add device wizard,
- *  and ONE connected-devices list. All existing LAN sync contracts & event handlers stay intact. */
-import { getSyncSettings, getSyncStatus, setSyncEnabled, getPairingCode, setSyncDeviceName, pairWithCode } from '../../utils/lanSync.js'
+/** Unified Connections settings tab: combines Phone/Web Companion bridge (window.crossPlatformAPI),
+ *  Desktop-to-Desktop LAN sync (lanSync), and the browser/editor extensions section (the former
+ *  Capture tab, merged 2026-12-04) behind ONE master switch, ONE + Add device wizard, and ONE
+ *  connected-devices list. All existing LAN sync contracts & event handlers stay intact. */
+import { getSyncSettings, getSyncStatus, setSyncEnabled, getPairingCode, setSyncDeviceName } from '../../utils/lanSync.js'
 import { PAIRING_CODE_TTL_MS } from '../../../../shared/pairing-ttl.mjs'
 import { qrToSvg } from '../../utils/qrSvg.js'
 import SyncAddDeviceWizard from './SyncAddDeviceWizard.vue'
 import SyncAdvancedDrawer from './SyncAdvancedDrawer.vue'
+import SettingsCaptureTab from './SettingsCaptureTab.vue'
 import { syncCrossPlatformMethods } from './syncCrossPlatformMethods.js'
+import { syncLanPairMethods } from './syncLanPairMethods.js' // 2026-12-04 size split: LAN pairing flows
 import { syncRelayMethods } from './syncRelayMethods.js'
 
 const dbCallLoose = (op: string, params?: unknown) => (window.todoAPI.dbCall as unknown as (o: string, p?: unknown) => Promise<unknown>)(op, params)
 const syncPairRespond = (opts: { accept: boolean }) => dbCallLoose('syncPairRespond', opts)
-const syncPairRequest = (host, port) => dbCallLoose('syncPairRequest', { host, port })
 
-import { buildIncomingPairState, handlePairDialogKeydown, mapSyncFeedEvent, peerDotClass, peerPendingKind, capFeed, feedIcon, parseConnectAddress, pairFailureKey, relTimeParts, securityVisible, peerFlushStalled, peerDisplayName, peerStatusInfo } from './sync-tab-helpers.js'
+import { buildIncomingPairState, handlePairDialogKeydown, mapSyncFeedEvent, peerDotClass, peerPendingKind, capFeed, feedIcon, relTimeParts, securityVisible, peerFlushStalled, peerDisplayName, peerStatusInfo } from './sync-tab-helpers.js'
 
 /** W16 (2026-10-28): sync version-gate structured codes → i18n copy. */
 const SYNC_GATE_NOTICE_KEYS: Record<string, string> = {
@@ -276,8 +301,8 @@ const SYNC_GATE_NOTICE_KEYS: Record<string, string> = {
 
 export default {
   name: 'SettingsSyncTab',
-  components: { SyncAddDeviceWizard, SyncAdvancedDrawer },
-  emits: ['open-updates', 'open-capture'],
+  components: { SyncAddDeviceWizard, SyncAdvancedDrawer, SettingsCaptureTab },
+  emits: ['open-updates'],
   data () {
     return {
       // Desktop LAN state
@@ -311,6 +336,9 @@ export default {
       wizardKind: 'phone', // 'phone' | 'web'
       wizardPairedSuccess: false,
       pairLabel: '',
+      // 2026-12-04: the READ/WRITE scope option was removed from the product — pairing is
+      // ALWAYS WRITE. The field stays (the IPC contract still takes a scope argument) but
+      // nothing in the UI can flip it anymore.
       pairScope: 'WRITE',
       crossPairing: null, // snapshot { challengeId, code, deviceId, endpoint, expiresAt, scope }
       crossPairSecondsLeft: 0,
@@ -401,6 +429,7 @@ export default {
   },
   methods: {
     ...syncCrossPlatformMethods,
+    ...syncLanPairMethods,
     ...syncRelayMethods,
     async forgetDeadPeer (p) {
       if (!p || !p.deviceId || this.busy) return
@@ -445,16 +474,29 @@ export default {
       if (!p || !p.deviceId) return
       this.aliasEditingId = p.deviceId
       this.aliasDraft = p.alias || ''
+      this.focusAliasInput()
     },
     async saveAlias (p) {
       if (!p || this.aliasEditingId !== p.deviceId) return
       this.aliasEditingId = null
       const alias = String(this.aliasDraft || '').trim()
+      // 2026-12-04 alias-rename fix (standard edit pattern): an EMPTY input CANCELS the edit —
+      // it must not wipe the alias back to the raw device id; an unchanged draft is a silent no-op.
+      if (!alias || alias === String(p.alias || '')) return
       try {
         await dbCallLoose('syncSetPeerAlias', { deviceId: p.deviceId, alias })
         this.$message.success(this.$t('sync.aliasSaved'))
         this.refresh()
       } catch (e) { this.$message.error(this.$t('sync.aliasSaveFail')) }
+    },
+    /* Esc in the inline alias input: discard the draft (blur then early-returns in save*) */
+    cancelAlias () { this.aliasEditingId = null },
+    /* Select-all on open: focus + select the freshly mounted inline alias input */
+    focusAliasInput () {
+      this.$nextTick(() => {
+        const input = this.$el && this.$el.querySelector('.sync-alias-input input')
+        if (input) { input.focus(); if (typeof input.select === 'function') input.select() }
+      })
     },
     feedIcon (k) { return feedIcon(k) },
     isUnpairedByRemote (p) { return this.peerStatusInfo(p).labelKey === 'sync.unpairedByRemote' },
@@ -603,53 +645,8 @@ export default {
       } catch (e) { this.$message.error(this.$t('sync.pairFailMsg')) }
       if (req) this.refresh()
     },
-    pairDiscovered (d) {
-      if (!d || !d.host || this.busy || this.connecting) return
-      this.busy = true
-      this.connecting = true
-      syncPairRequest(d.host, d.port).then(() => {
-        this.$message.success(this.$t('sync.pairOkMsg'))
-        if (this.wizardStep === 'pc') this.closeAddWizard()
-      }).catch(e => {
-        const key = pairFailureKey(e)
-        this.$message.error(this.$t(key || 'sync.pairFailGenericMsg'))
-      }).finally(() => { this.busy = false; this.connecting = false; this.refresh() })
-    },
-    async connectPeer () {
-      const parsed = parseConnectAddress(this.connectHost)
-      if (this.busy || this.connecting) return
-      if (!parsed || !parsed.host) { this.$message.warning(this.$t('sync.connectInvalidAddress')); return }
-      this.busy = true
-      this.connecting = true
-      try {
-        syncPairRequest(parsed.host, parsed.port).then(() => {
-          this.$message.success(this.$t('sync.pairOkMsg'))
-          this.connectHost = ''
-          if (this.wizardStep === 'pc') this.closeAddWizard()
-        }).catch(e => {
-          const key = pairFailureKey(e)
-          this.$message.error(this.$t(key || 'sync.pairFailGenericMsg'))
-        }).finally(() => { this.busy = false; this.connecting = false; this.refresh() })
-      } catch (e) { this.busy = false; this.connecting = false }
-    },
-    async submitPairing () {
-      if (this.busy || this.connecting) return
-      this.busy = true
-      const fallbackTarget = (this.manualPairTargets[0] && this.manualPairTargets[0].deviceId) || (this.peers[0] && this.peers[0].deviceId)
-      pairWithCode(this.pairDraft, this.pairTarget || fallbackTarget).then(async () => {
-        this.$message.success(this.$t('sync.pairOkMsg'))
-        this.pairDraft = ''
-        try {
-          this.status = await getSyncStatus()
-        } catch (e) {
-          console.warn('[sync] post-pair status refresh failed (non-fatal):', e)
-        }
-        if (this.wizardStep === 'pc') this.closeAddWizard()
-      }).catch(e => {
-        const key = pairFailureKey(e)
-        this.$message.error(this.$t(key || 'sync.pairFailMsg'))
-      }).finally(() => { this.busy = false })
-    },
+    // pairDiscovered / connectPeer / submitPairing moved to syncLanPairMethods.js (2026-12-04
+    // size split — identical `this` bindings via the methods mixin convention).
     askConfirm (titleKey, textKey, params, onOk) {
       this.confirmBox = { titleKey, textKey, params: params || {}, onOk }
       if (typeof document !== 'undefined') this._confirmPrevFocus = document.activeElement

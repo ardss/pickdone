@@ -8,7 +8,9 @@
         <button type="button" class="sync-wizard-close" :aria-label="$t('sync.wizardClose')" @click="$emit('close')">×</button>
       </div>
 
-      <!-- Step 1: Pick device type -->
+      <!-- Step 1: Pick device type. 2026-12-04: the browser/editor extensions are NOT a device
+           type — the former 4th tile is now a plain text link below the tiles that closes the
+           wizard and scrolls to the extensions section of the Connections tab. -->
       <template v-if="wizardStep === 'pick'">
         <p class="tip sync-wizard-lead">{{ $t('sync.wizardPickPrompt') }}</p>
         <div class="sync-wizard-grid">
@@ -33,12 +35,10 @@
               <span class="tip">{{ $t('sync.wizardPcDesc') }}</span>
             </span>
           </button>
-          <button type="button" class="sync-wizard-tile" @click="$emit('open-capture')">
-            <span class="sync-wizard-tile__icon" aria-hidden="true">🧩</span>
-            <span class="sync-wizard-tile__body">
-              <strong>{{ $t('sync.wizardExtTitle') }}</strong>
-              <span class="tip">{{ $t('sync.wizardExtDesc') }}</span>
-            </span>
+        </div>
+        <div class="sync-wizard-ext-link">
+          <button type="button" class="sync-wizard-ext-link__btn" @click="$emit('open-extensions')">
+            {{ $t('sync.wizardExtLink') }}
           </button>
         </div>
       </template>
@@ -60,15 +60,12 @@
                         :aria-label="$t('crossPlatform.pairDeviceIdLabel')"
                         @update:model-value="v => $emit('update:pairLabel', v)" @change="$emit('issue-pairing')"/>
             </div>
-            <div class="sync-wizard-field">
-              <span class="form-item__label">{{ $t('crossPlatform.pairScopeLabel') }}</span>
-              <el-select size="small" class="ctl-lg" :model-value="pairScope" :aria-label="$t('crossPlatform.pairScopeLabel')"
-                         @update:model-value="v => $emit('update:pairScope', v)" @change="$emit('issue-pairing')">
-                <el-option value="WRITE" :label="$t('crossPlatform.pairScopeWrite')"/>
-                <el-option value="READ" :label="$t('crossPlatform.pairScopeRead')"/>
-              </el-select>
-            </div>
           </div>
+          <!-- 2026-12-04: the READ/WRITE scope selector is gone from the product (pairing is
+               always WRITE). Instead one plain sentence about what pairing does to data —
+               accurate per shared/cross-platform LWW semantics: the newer change wins and
+               deletions propagate as tombstones. -->
+          <p class="tip sync-wizard-data-note">{{ $t('sync.pairDataNote') }}</p>
 
           <div v-if="wizardKind === 'web'" class="sync-wizard-web-hint">
             <span>{{ $t('sync.webOpenHint') }}</span>
@@ -233,7 +230,6 @@ export default {
     lanAddressChoices: { type: Array as () => string[], default: () => [] },
     selectedLanIp: { type: String, default: '' },
     pairLabel: { type: String, default: '' },
-    pairScope: { type: String, default: 'WRITE' },
     discovered: { type: Array as () => Array<Record<string, any>>, default: () => [] },
     connectHost: { type: String, default: '' },
     pairingCode: { type: String, default: '' },
@@ -244,9 +240,9 @@ export default {
     pairDraftOk: { type: Boolean, default: false }
   },
   emits: [
-    'close', 'back', 'start-mobile', 'start-pc', 'open-capture', 'open-web',
+    'close', 'back', 'start-mobile', 'start-pc', 'open-extensions', 'open-web',
     'enable-lan', 'issue-pairing', 'copy', 'pair-discovered', 'connect-peer',
-    'show-pairing', 'submit-pairing', 'update:pairLabel', 'update:pairScope',
+    'show-pairing', 'submit-pairing', 'update:pairLabel',
     'update:selectedLanIp', 'update:connectHost', 'update:pairTarget', 'update:pairDraft'
   ],
   data () {

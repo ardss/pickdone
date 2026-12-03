@@ -93,10 +93,14 @@ export const SETTINGS_MANIFEST = {
     // the CLI's settingsEffective reports the App-run default, so a stale false here would
     // contradict the visible Project entry on a fresh install.
     developerMode: false, showTodayXModule: false, showHabitModule: false, showProjectsModule: true,
-    showDepsModule: false,
-    // pd20 work-episode graduation (2026-12-03): mirrors renderer DEFAULT_SETTINGS.workEpisode
-    // (plain boolean since the object→boolean collapse; default OFF, developer-section switch).
-    workEpisode: false,
+    // pd20 promotion (2026-12-04): showDepsModule graduated — mirrors renderer DEFAULT_SETTINGS
+    // (default ON, own switch alone; no developerMode requirement), same lockstep convention as
+    // the showProjectsModule graduation above.
+    showDepsModule: true,
+    // pd20 work-episode graduation (2026-12-03) + promotion (2026-12-04): mirrors renderer
+    // DEFAULT_SETTINGS.workEpisode (plain boolean since the object→boolean collapse; now default
+    // ON and rides its own switch alone — no developerMode requirement).
+    workEpisode: true,
     isShowSubTask: true, isCalendarDimUncompleted: true, isShowCalendarPrivacyMode: false,
     enableSecurityLock: false, autoBackupEnabled: true,
     isShowCalendarCompleted: false, sidebarCollapsed: false, catFold: false, showTagPanel: true,

@@ -79,7 +79,8 @@ export function useSyncFlow (ctx) {
     const raw = {
       todos: await repo.value.rawAll('todos'),
       categories: await repo.value.rawAll('categories'),
-      work_episodes: await repo.value.rawAll('work_episodes')
+      work_episodes: await repo.value.rawAll('work_episodes'),
+      habits: await repo.value.rawAll('habits')
     }
     const { changes, conflicts } = mergePull(raw, result.entities)
     for (const change of changes) await repo.value.applyPulled(change.entity, change.row)
@@ -93,7 +94,8 @@ export function useSyncFlow (ctx) {
     const raw = {
       todos: await repo.value.rawAll('todos'),
       categories: await repo.value.rawAll('categories'),
-      work_episodes: await repo.value.rawAll('work_episodes')
+      work_episodes: await repo.value.rawAll('work_episodes'),
+      habits: await repo.value.rawAll('habits')
     }
     const { ops } = planPush(raw)
     if (!ops.length) return []
@@ -207,7 +209,7 @@ export function useSyncFlow (ctx) {
   }
 
   function buildConflictPushOps (plan) {
-    const raw = { todos: [], categories: [], work_episodes: [] }
+    const raw = { todos: [], categories: [], work_episodes: [], habits: [] }
     for (const item of plan.push) raw[item.entity] = (raw[item.entity] || []).concat(item.row)
     return planPush(raw).ops
   }

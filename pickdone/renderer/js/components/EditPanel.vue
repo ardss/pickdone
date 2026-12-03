@@ -72,11 +72,11 @@
         </el-select>
       </div>
 
-      <!-- Task dependencies (experimental; gated by devMode = developerMode && showDepsModule): predecessor multi-select, FS semantics -- task becomes ready only when all predecessors are done -->
+      <!-- Task dependencies (gated by devMode = showDepsModule alone since the pd20 promotion): predecessor multi-select, FS semantics -- task becomes ready only when all predecessors are done -->
       <div v-if="devMode" class="ep-cat-wrap">
         <ep-dependencies ref="depBlock" :task="e" @patch="patchPreds"/>
       </div>
-      <ep-work ref="workBlock" v-if="$store.state.settings.developerMode === true && $store.state.settings.workEpisode === true" :task-id="(e && e.taskId) || 0" :task-title="(e && e.title) || ''"/>
+      <ep-work ref="workBlock" v-if="$store.state.settings.workEpisode === true" :task-id="(e && e.taskId) || 0" :task-title="(e && e.title) || ''"/>
 
       <ep-tags :tags="taskTags" @add="addTag" @remove="removeTag"/>
 
@@ -255,8 +255,9 @@ export default {
   },
   computed: {
     task () { return this.$store.state.todo.todoList.find(t => t.taskId === (this.e && this.e.taskId)) || null },
-    // Deps surface gate, same two-layer doctrine as the today deps view (TodayView seg button): the developer-mode master switch AND the module's own switch must both be on
-    devMode () { const s = this.$store.state.settings; return !!s.developerMode && !!s.showDepsModule },
+    // Deps surface gate, same single-switch doctrine as the today deps view (TodayView seg button):
+    // the module's own switch alone since the pd20 promotion (no developerMode requirement)
+    devMode () { const s = this.$store.state.settings; return !!s.showDepsModule },
     /* Pomodoro estimate/actual (ported from the refactor branch): the estimate is stored in tomatoEstimate, the actual is accumulated by attributing pomodoro records */
     /* U8: lazy read-through (see TodoItem.tomatoEstimateN) — memoized per-id getMeta on first open. */
     tomatoEstimateN () { ensureEstimate(this.e && this.e.taskId); return getEstimate(this.e && this.e.taskId) },

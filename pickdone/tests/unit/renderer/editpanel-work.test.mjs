@@ -3,8 +3,8 @@
  *
  * User-visible contract:
  *  - The section is gated by the INDEPENDENT settings switch workEpisode (plain boolean since
- *    the 2026-12-03 graduation; experiment boundary: default OFF, never exposed to daily users).
- *    Switch OFF (default) → the panel renders exactly as today: no section, and zero extra
+ *    the 2026-12-03 graduation; promoted 2026-12-04: default ON, no developerMode requirement).
+ *    Switch OFF → the panel renders exactly as before: no section, and zero extra
  *    dbCall('queryEpisodesByTask').
  *  - Switch ON → the section shows the four blocks (现状 / 工作历程 / 关联资源 / 继续工作) and its
  *    data arrives via globalThis.window.todoAPI.dbCall('queryEpisodesByTask', taskId).
@@ -328,9 +328,9 @@ function mountPanel ({ settings = {}, episodes = EPISODES, sources = [], commitI
   })()
 }
 
-test('S3 OFF (default): switch off renders the panel exactly as today — no 继续工作 section, zero queryEpisodesByTask dbCall', async () => {
+test('S3 OFF: switch off renders the panel exactly as before — no 继续工作 section, zero queryEpisodesByTask dbCall', async () => {
   const h = await mountPanel({ settings: {} })
-  assert.equal(h.section(), null, 'the work-episode section must not render when workEpisode is unset/false (default off)')
+  assert.equal(h.section(), null, 'the work-episode section must not render when workEpisode is unset/false (explicit opt-out honored)')
   assert.equal(h.dbCalls.filter(c => c.op === 'queryEpisodesByTask').length, 0, 'switch off must not issue any queryEpisodesByTask dbCall')
   // and the rest of the panel is still there (renders as today)
   assert.ok(h.root.querySelector('.ep-title'), 'the edit panel itself still renders')
@@ -457,11 +457,11 @@ test('pd20 failure: a rejected commit surfaces the failure state line and does N
     'the form is NOT reset on failure (the user keeps their input)')
 })
 
-test('pd20 preview defaults OFF, while Copy-Handoff JSON remains available after opt-in', async () => {
-  // default-on: the declared setting flips the old silent default (undeclared key → undefined → OFF)
+test('pd20: Copy-Handoff JSON remains available (workEpisode now defaults ON after the promotion)', async () => {
+  // pd20 promotion (2026-12-04): the declared setting defaults ON (previously OFF-by-default)
   const { DEFAULT_SETTINGS } = require('../../../renderer/js/store/settings-schema.js')
-  assert.equal(DEFAULT_SETTINGS.workEpisode, false,
-    'DEFAULT_SETTINGS.workEpisode must be false (preview hidden by default)')
+  assert.equal(DEFAULT_SETTINGS.workEpisode, true,
+    'DEFAULT_SETTINGS.workEpisode must be true (promoted 2026-12-04)')
   // JSON export: the second copy button writes buildHandoff's .json (previously built and dropped)
   const h = await mountPanel({ settings: { workEpisode: true } })
   assert.ok(h.root.querySelector('.ep-work-copy-json'), 'the JSON copy button renders alongside the markdown one')

@@ -173,5 +173,11 @@ export default {
   settingsDeviceName: '本机显示名（交接识别）',
   settingsDeviceSave: '保存名称',
   settingsDeviceSaved: '本机显示名已保存。',
-  settingsPairingEntry: '配对管理…'
+  settingsPairingEntry: '配对管理…',
+
+  // Habits card on Today screen
+  habitsTitle: '今日习惯',
+  habitsDoneSummary: '已打卡',
+  habitsCheckIn: '打卡',
+  habitsChecked: '已打卡'
 }

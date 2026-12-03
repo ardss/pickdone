@@ -32,7 +32,7 @@ import { wouldCycle } from '../../utils/deps.js'
  * (experimental feature). Reads the todo store directly for names/candidates and
  * emits the merged/filtered predecessors JSON; EditPanel applies it to the task
  * snapshot through the unified save pipeline. Rendered only under the devMode
- * gate owned by the parent (developerMode && showDepsModule).
+ * gate owned by the parent (showDepsModule alone since the pd20 promotion).
  */
 export default {
   name: 'EpDependencies',

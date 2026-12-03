@@ -14,14 +14,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const SFC = 'renderer/js/components/settings/SettingsSyncTab.vue'
-// 2026-10-10 + 2026-12-03: pure helpers and sub-drawers split out for the structure-size ratchet —
-// read the whole SyncTab family together so template/helper assertions follow the live code.
+// 2026-10-10 + 2026-12-03 + 2026-12-04: pure helpers, sub-drawers and the LAN pairing flows
+// split out for the structure-size ratchet — read the whole SyncTab family together so
+// template/helper assertions follow the live code.
 const PURE = 'renderer/js/components/settings/sync-tab-helpers.js'
 const WIZARD = 'renderer/js/components/settings/SyncAddDeviceWizard.vue'
 const DRAWER = 'renderer/js/components/settings/SyncAdvancedDrawer.vue'
+const LAN_PAIR = 'renderer/js/components/settings/syncLanPairMethods.js'
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')
 const pureSrc = read(PURE)
-const src = [read(SFC), read(WIZARD), read(DRAWER), pureSrc].join('\n')
+const src = [read(SFC), read(WIZARD), read(DRAWER), read(LAN_PAIR), pureSrc].join('\n')
 
 function pureFns (names) {
   const m = pureSrc.match(/\/\/ \[component-fixes\] pure-start[^\n]*\n([\s\S]*?)\/\/ \[component-fixes\] pure-end/)
@@ -260,7 +262,9 @@ test('outbound pairing uses syncPairRequest and keeps manual code pairing as col
 /* ---------- submitPairing: failure reason is mapped, not swallowed ---------- */
 
 test('submitPairing maps the failure through pairFailureKey instead of a blanket generic toast (regression)', () => {
-  const submit = src.match(/async submitPairing \(\) \{[\s\S]*?\n {4}\},/)
+  // 2026-12-04: submitPairing moved verbatim into the syncLanPairMethods mixin (size ratchet),
+  // where methods sit at the module-object 2-space indent — match that closing shape.
+  const submit = src.match(/async submitPairing \(\) \{[\s\S]*?\n {2}\}/)
   assert.ok(submit, 'submitPairing method present')
   // Without the fix the chain ended `.catch(() => ...pairFailMsg)` — reason discarded.
   assert.doesNotMatch(submit[0], /catch\(\(\) =>/, 'must not discard the error object')

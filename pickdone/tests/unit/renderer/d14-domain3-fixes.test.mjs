@@ -104,7 +104,7 @@ test('A2 (rewired 2026-12-03): attach-logs checkbox is ENABLED and honoured via 
   assert.match(en, /"attachLog": "Attach diagnostics/, 'en copy describes what is actually included')
   for (const f of ['renderer/js/i18n/zh-CN.js', 'renderer/js/i18n/en-US.js']) {
     const loc = read(f)
-    for (const key of ['diagTitle', 'diagVersion', 'diagPlatform', 'diagLocale', 'diagFlags', 'diagFlagsNone', 'diagErrors', 'diagErrorsNone']) {
+    for (const key of ['diagTitle', 'diagVersion', 'diagPlatform', 'diagLocale', 'diagFlags', 'diagFlagsNone', 'diagFeatureFlags', 'diagFeatureFlagsNone', 'diagErrors', 'diagErrorsNone']) {
       assert.match(loc, new RegExp('"' + key + '":'), `${key} exists in ${path.basename(f)}`)
     }
   }

@@ -7,7 +7,8 @@ const schema = [
   'CREATE TABLE IF NOT EXISTS todos (id TEXT PRIMARY KEY, content TEXT, description TEXT, categoryId INTEGER NOT NULL DEFAULT 0, complete INTEGER NOT NULL DEFAULT 0, completedAt INTEGER NOT NULL DEFAULT 0, scheduledDay INTEGER NOT NULL DEFAULT 0, createdAt INTEGER NOT NULL DEFAULT 0, updatedAt INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, deletedAt INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 0, syncAuthor TEXT, handoffTo TEXT, handoffFrom TEXT, handoffNote TEXT, handoffAckedAt INTEGER NOT NULL DEFAULT 0, priority INTEGER NOT NULL DEFAULT 0, estimate INTEGER NOT NULL DEFAULT 0, projectId TEXT, subtasks TEXT, reminders TEXT, extras TEXT)',
   'CREATE TABLE IF NOT EXISTS categories (id INTEGER PRIMARY KEY, name TEXT, color TEXT, isFolder INTEGER DEFAULT 0, parentId INTEGER DEFAULT 0, createdAt INTEGER, updatedAt INTEGER NOT NULL DEFAULT 0, deleted INTEGER DEFAULT 0, deletedAt INTEGER NOT NULL DEFAULT 0)',
   'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)',
-  'CREATE TABLE IF NOT EXISTS work_episodes (id TEXT PRIMARY KEY, taskId TEXT NOT NULL, startedAt INTEGER NOT NULL DEFAULT 0, endedAt INTEGER NOT NULL DEFAULT 0, note TEXT, actorType TEXT, role TEXT, deleted INTEGER NOT NULL DEFAULT 0, deletedAt INTEGER NOT NULL DEFAULT 0, updatedAt INTEGER NOT NULL DEFAULT 0)'
+  'CREATE TABLE IF NOT EXISTS work_episodes (id TEXT PRIMARY KEY, taskId TEXT NOT NULL, startedAt INTEGER NOT NULL DEFAULT 0, endedAt INTEGER NOT NULL DEFAULT 0, note TEXT, actorType TEXT, role TEXT, deleted INTEGER NOT NULL DEFAULT 0, deletedAt INTEGER NOT NULL DEFAULT 0, updatedAt INTEGER NOT NULL DEFAULT 0)',
+  'CREATE TABLE IF NOT EXISTS habits (id TEXT PRIMARY KEY, name TEXT, color TEXT, createdAt INTEGER NOT NULL DEFAULT 0, frequency TEXT, records TEXT, recordsAt TEXT, uncheckedAt TEXT, deleted INTEGER NOT NULL DEFAULT 0, deletedAt INTEGER NOT NULL DEFAULT 0, updatedAt INTEGER NOT NULL DEFAULT 0, extras TEXT)'
 ]
 
 // Idempotent probe-add migration: ensures existing installs gain v13 + rich task columns without data loss.
@@ -124,13 +125,67 @@ function hydrateTodoRow(rawRow) {
 
 const TODO_UPSERT_SQL = `INSERT OR REPLACE INTO todos (${TODO_SQLITE_COLUMNS.join(',')}) VALUES (${TODO_SQLITE_COLUMNS.map(() => '?').join(',')})`
 
+const HABIT_SQLITE_COLUMNS = [
+  'id', 'name', 'color', 'createdAt', 'frequency', 'records',
+  'recordsAt', 'uncheckedAt', 'deleted', 'deletedAt', 'updatedAt', 'extras'
+]
+const HABIT_SQLITE_COLUMN_SET = new Set(HABIT_SQLITE_COLUMNS)
+const HABIT_UPSERT_SQL = `INSERT OR REPLACE INTO habits (${HABIT_SQLITE_COLUMNS.join(',')}) VALUES (${HABIT_SQLITE_COLUMNS.map(() => '?').join(',')})`
+
+function extractHabitExtras(row) {
+  const extras = {}
+  let hasExtra = false
+  for (const key of Object.keys(row)) {
+    if (!HABIT_SQLITE_COLUMN_SET.has(key) && row[key] !== undefined) {
+      extras[key] = row[key]
+      hasExtra = true
+    }
+  }
+  return hasExtra ? JSON.stringify(extras) : null
+}
+
+function habitToSqliteParams(row) {
+  return [
+    String(row.id),
+    row.name ?? '',
+    row.color ?? '#0f9d8f',
+    Number(row.createdAt || row.updatedAt || 0),
+    serializeJsonField(row.frequency || { type: 'daily' }),
+    serializeJsonField(row.records || {}),
+    serializeJsonField(row.recordsAt || {}),
+    serializeJsonField(row.uncheckedAt || {}),
+    row.deleted ? 1 : 0,
+    Number(row.deletedAt || 0),
+    Number(row.updatedAt || 0),
+    extractHabitExtras(row)
+  ]
+}
+
+function hydrateHabitRow(rawRow) {
+  if (!rawRow || typeof rawRow !== 'object') return rawRow
+  const extras = parseJsonField(rawRow.extras)
+  const out = { ...(extras && typeof extras === 'object' ? extras : {}), ...rawRow }
+  delete out.extras
+  const freq = parseJsonField(out.frequency)
+  out.frequency = (freq && typeof freq === 'object') ? freq : { type: 'daily' }
+  const rec = parseJsonField(out.records)
+  out.records = (rec && typeof rec === 'object' && !Array.isArray(rec)) ? rec : {}
+  const recAt = parseJsonField(out.recordsAt)
+  out.recordsAt = (recAt && typeof recAt === 'object' && !Array.isArray(recAt)) ? recAt : {}
+  const unAt = parseJsonField(out.uncheckedAt)
+  out.uncheckedAt = (unAt && typeof unAt === 'object' && !Array.isArray(unAt)) ? unAt : {}
+  return out
+}
+
 function browserStore() {
   const open = new Promise((resolve, reject) => {
-    const request = indexedDB.open('pickdone-mobile-v1', 1)
+    const request = indexedDB.open('pickdone-mobile-v1', 2)
     request.onupgradeneeded = () => {
       const db = request.result
-      for (const name of ['todos', 'categories', 'meta', 'work_episodes']) {
-        db.createObjectStore(name, { keyPath: name === 'meta' ? 'key' : 'id' })
+      for (const name of ['todos', 'categories', 'meta', 'work_episodes', 'habits']) {
+        if (!db.objectStoreNames.contains(name)) {
+          db.createObjectStore(name, { keyPath: name === 'meta' ? 'key' : 'id' })
+        }
       }
     }
     request.onsuccess = () => resolve(request.result)
@@ -178,6 +233,9 @@ export async function openRepository() {
       : await browser.all(name)
     if (name === 'todos') {
       return rows.map(row => native ? hydrateTodoRow(row) : (row?.scheduledDay ? { ...row, scheduledDay: epochMsToScheduledDay(row.scheduledDay) } : row))
+    }
+    if (name === 'habits') {
+      return rows.map(row => hydrateHabitRow(row))
     }
     return rows
   }
@@ -238,9 +296,10 @@ export async function openRepository() {
       return normalized.filter(p => !p.deleted && !p.archived)
     },
     async episodes() { return live(await all('work_episodes')) },
+    async habits() { return live(await all('habits')) },
     // Sync doors: raw rows INCLUDING tombstones in, tombstone-preserving stamp-verbatim writes out.
     async rawAll(entity) {
-      if (!['todos', 'categories', 'work_episodes'].includes(entity)) throw new Error('Unknown entity: ' + entity)
+      if (!['todos', 'categories', 'work_episodes', 'habits'].includes(entity)) throw new Error('Unknown entity: ' + entity)
       return all(entity)
     },
     async applyPulled(entity, row) {
@@ -269,7 +328,29 @@ export async function openRepository() {
         else await putBrowser('work_episodes', row)
         return
       }
+      if (entity === 'habits') {
+        const normalized = hydrateHabitRow(row)
+        if (native) await run(HABIT_UPSERT_SQL, habitToSqliteParams(normalized))
+        else await putBrowser('habits', normalized)
+        return
+      }
       throw new Error('Unknown entity: ' + entity)
+    },
+    async saveHabit(input) {
+      if (!input || !input.id) throw new Error('Habit id is required')
+      const previous = (await all('habits')).find(row => String(row.id) === String(input.id))
+      const now = Math.max(Number(input.updatedAt) || 0, nextStamp(previous))
+      const row = hydrateHabitRow({
+        ...previous,
+        ...input,
+        id: String(input.id),
+        deleted: input.deleted ? 1 : 0,
+        deletedAt: input.deleted ? Number(input.deletedAt || now) : 0,
+        updatedAt: now
+      })
+      if (native) await run(HABIT_UPSERT_SQL, habitToSqliteParams(row))
+      else await putBrowser('habits', row)
+      return row
     },
     async saveTask(input) {
       const previous = input.id ? (await all('todos')).find(row => row.id === input.id) : undefined

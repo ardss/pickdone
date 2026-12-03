@@ -104,6 +104,11 @@
         </svg>
       </summary>
       <div class="settings-body">
+        <!-- One-click connect hint: shown while no key is stored. The pairing itself runs
+             in the PickDone DESKTOP app ("One-click connect browser extension"), which
+             opens its local /connect page; that page hands endpoint+key to this
+             extension by its fixed id. -->
+        <p id="connectHint" class="feedback-line connect-hint" hidden></p>
         <div class="field">
           <label for="apiKey">Access key (loopback)</label>
           <div class="input-group">

@@ -110,6 +110,10 @@ function commitIdentityFixture (name) {
   fs.mkdirSync(path.join(root, 'cli'))
   fs.copyFileSync(path.join(CLI, 'check-commit-identity.js'), path.join(root, 'cli', 'check-commit-identity.js'))
   execSync('git init -q && git add -A', { cwd: root, env: GIT_SAFE_ENV, stdio: 'ignore' })
+  // hermetic identity: a LOCAL noreply config so the gate's config pre-check never inherits
+  // the machine's GLOBAL git user.email (a personal global email would fail these fixtures
+  // before the history checks the tests actually pin). Commit identities come from envs.
+  execSync('git config user.email 92158419+ardss@users.noreply.github.com && git config user.name t', { cwd: root, env: GIT_SAFE_ENV, stdio: 'ignore' })
   return root
 }
 

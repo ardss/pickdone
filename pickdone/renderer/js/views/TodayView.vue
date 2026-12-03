@@ -11,7 +11,7 @@
               <button :class="{on: viewMode==='list'}" :title="$t('statsE.TodayView.listView')" :aria-label="$t('statsE.TodayView.listView')" :aria-pressed="viewMode==='list' ? 'true' : 'false'" @click="viewMode='list'"><pd-app-icon name="list" :size="14"/></button>
               <button :class="{on: viewMode==='matrix'}" :title="$t('statsE.TodayView.matrixView')" :aria-label="$t('statsE.TodayView.matrixView')" :aria-pressed="viewMode==='matrix' ? 'true' : 'false'" @click="viewMode='matrix'"><pd-app-icon name="matrix" :size="14"/></button>
               <button :class="{on: viewMode==='deck'}" :title="$t('statsE.TodayView.deckView')" :aria-label="$t('statsE.TodayView.deckView')" :aria-pressed="viewMode==='deck' ? 'true' : 'false'" @click="viewMode='deck'"><pd-app-icon name="copy" :size="14"/></button>
-              <button v-if="settings.developerMode && settings.showDepsModule" :class="{on: viewMode==='deps'}" :title="$t('statsE.TodayView.depsView')" :aria-label="$t('statsE.TodayView.depsView')" :aria-pressed="viewMode==='deps' ? 'true' : 'false'" @click="viewMode='deps'"><pd-app-icon name="link" :size="14"/></button>
+              <button v-if="settings.showDepsModule" :class="{on: viewMode==='deps'}" :title="$t('statsE.TodayView.depsView')" :aria-label="$t('statsE.TodayView.depsView')" :aria-pressed="viewMode==='deps' ? 'true' : 'false'" @click="viewMode='deps'"><pd-app-icon name="link" :size="14"/></button>
             </div>
             <!-- Project filter (today-page project association): compact dropdown in the same TodoBox dropdown-select language,
                  mounted at the right end of the date strip so the existing toolbar structure stays untouched.
@@ -49,7 +49,7 @@
           <span v-if="workloadSummary.unestimated > 0" class="twb-unest">{{ $t('loadR.bandUnestimated', { n: workloadSummary.unestimated }) }}</span>
         </div>
         <!-- The timeline is shared by all three today-page views: planning context stays coherent across list/matrix/deck (finalized by user 2026-08-31) -->
-        <div v-if="viewMode==='deps' && settings.developerMode && settings.showDepsModule" class="today-list"><pd-dep-view/></div>
+        <div v-if="viewMode==='deps' && settings.showDepsModule" class="today-list"><pd-dep-view/></div>
         <!-- [W8] an empty matrix must not render four empty drop quadrants (they read as broken
              UI and invite drags that have nothing to drop): same empty-state + create entry as
              the list view; MatrixGrid only mounts when there is something to quadrant -->
@@ -88,7 +88,7 @@ import { ddMenuKey } from '../utils/dd-menu.js' // [W8] shared dd-menu listbox k
 // [navgate-fix] pure-start (extracted by tests/unit-navgate-fix-ui.test.mjs)
 /** Restore the persisted today view mode: unknown/missing values fall back (matrix deep link
  *  honored), and a residual 'deps' preference must not resurrect a gated-off view — with
- *  developerMode/showDepsModule off the segment button is hidden, which would leave the
+ *  showDepsModule off the segment button is hidden, which would leave the
  *  switch without any active state, so 'deps' falls back to 'list' */
 function pickViewMode (saved, wantsMatrix, depsAllowed) {
   const mode = ['list', 'matrix', 'deck', 'deps'].includes(saved) ? saved : (wantsMatrix ? 'matrix' : 'list')
@@ -104,7 +104,7 @@ export default {
     let saved = null
     try { saved = localStorage.getItem('todayViewMode') } catch {}
     const s = this.$store.state.settings
-    const mode = pickViewMode(saved, !!this.$route.query.matrix, !!(s.developerMode && s.showDepsModule))
+    const mode = pickViewMode(saved, !!this.$route.query.matrix, !!s.showDepsModule)
     // projFilter: project categoryId the today list is filtered by (0 = All); openDd: which toolbar dropdown is open
     return { viewMode: mode, projFilter: 0, openDd: null }
   },

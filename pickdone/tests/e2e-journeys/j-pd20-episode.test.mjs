@@ -5,8 +5,9 @@
  *
  *   Session A (fresh isolated userData):
  *   T1 boot: dedicated spawnApp instance, en-US locale, onboarding dismissed (real store).
- *   T2 gate: the workEpisode section is hidden by default (plain boolean key since the 2026-12-03 graduation; historical synced {enabled:true} blobs collapse to true) until developerMode is explicitly ON.
- *      on the real EditPanel of a UI-created task.
+ *   T2 gate: the workEpisode section is VISIBLE by default (pd20 promotion 2026-12-04: the
+ *      plain boolean defaults ON and rides its own switch alone — no developerMode required);
+ *      an explicit workEpisode:false keeps it hidden (a stored preference is never overridden).
  *   T3 episode CRUD through the REAL form (EditPanelWork): type goal/outcome/nextAction →
  *      click Save → the persisted state line shows only after the commit resolves → dbCall
  *      read-back carries the round-trip note → history row renders the goal. Then UI EDIT
@@ -175,25 +176,26 @@ test('T1 boot: dedicated isolated instance, en-US, onboarding dismissed', async 
   await boot()
 })
 
-test('T2 gate: continue-work hidden by default; opt-in still requires developerMode', async () => {
+test('T2 gate: continue-work visible by default (promoted); an explicit false keeps it hidden', async () => {
   const name = 'pd20 T2 gate journey ' + Math.random().toString(36).slice(2, 6)
   await quickAdd(name)
   await openEditPanel(name)
+  // pd20 promotion (2026-12-04): workEpisode defaults ON and rides its own switch alone —
+  // a fresh profile sees the section with developerMode never enabled.
+  const def = await evalJson(ctx, `(() => { const s = ${storeQ}; return s && s.state && s.state.settings ? s.state.settings.workEpisode : null })()`)
+  assert.equal(def, true, 'fresh profiles must boot with workEpisode ON (promoted default)')
+  assert.ok(await untilJson(`!!document.querySelector('${section('')}')`, 8, 500),
+    'work-episode section must be visible for fresh profiles without developer mode')
+  // an explicit opt-out wins over the default (a persisted false is never force-overridden)
+  const off = await evalJson(ctx, `(async () => { const s = ${storeQ}; return s.dispatch('settings/update', { workEpisode: false }) })()`)
+  assert.ok(off && off.ok !== false, 'workEpisode opt-out failed')
   assert.ok(await untilJson(`!document.querySelector('${section('')}')`, 8, 500),
-    'work-episode section must be hidden for fresh profiles')
+    'an explicit workEpisode:false must hide the section')
+  // opt back in for the rest of the journey
   const on = await evalJson(ctx, `(async () => { const s = ${storeQ}; return s.dispatch('settings/update', { workEpisode: true }) })()`)
   assert.ok(on && on.ok !== false, 'workEpisode opt-in failed')
-  assert.ok(await untilJson(`!document.querySelector('${section('')}')`, 8, 500),
-    'workEpisode:true must not expose unapproved UI without developerMode')
-  const dev = await evalJson(ctx, `(async () => { const s = ${storeQ}; return s.dispatch('settings/update', { developerMode: true }) })()`)
-  assert.ok(dev && dev.ok !== false, 'developer opt-in failed')
   assert.ok(await untilJson(`!!document.querySelector('${section('')}')`, 8, 500),
     'explicit opt-in did not reveal work episodes')
-  const off = await evalJson(ctx, `(async () => { const s = ${storeQ}; return s.dispatch('settings/update', { developerMode: false }) })()`)
-  assert.ok(off && off.ok !== false, 'developer opt-out failed')
-  assert.ok(await untilJson(`!document.querySelector('${section('')}')`, 8, 500),
-    'developer opt-out should hide work UI even with saved workEpisode:true')
-  await evalJson(ctx, `(async () => { const s = ${storeQ}; return s.dispatch('settings/update', { developerMode: true }) })()`)
 })
 
 test('T3 episode CRUD through the REAL form: create → state line → read-back → edit keeps id/startedAt → delete', async () => {

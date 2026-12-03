@@ -1,5 +1,6 @@
-// "Show Task Handoff" empty/off branch: Work episodes are DEFAULT-OFF in the desktop
-// app, so GET /handoff legitimately answers with an empty episode list. The command must
+// "Show Task Handoff" empty branch: Work episodes are ON by default in the desktop app
+// (pd20 promotion), so GET /handoff legitimately answers with an empty episode list when the
+// task simply has none recorded yet (or the user switched the feature off). The command must
 // fail honestly with a clear message (interpretHandoff -> ok:false) instead of opening an
 // empty document or throwing.
 import { describe, it } from 'node:test'
@@ -9,8 +10,8 @@ import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const { interpretHandoff } = require('../lib.js')
 
-describe('interpretHandoff — empty/off WorkEpisode branch', () => {
-  it('reports an honest empty state when the desktop answers zero episodes (feature off or none recorded)', () => {
+describe('interpretHandoff — empty WorkEpisode branch', () => {
+  it('reports an honest empty state when the desktop answers zero episodes (none recorded or feature switched off)', () => {
     const h = {
       text: '# Handoff\nTask: my task [cap-123]\nEpisodes: no episodes recorded.',
       json: { task: { id: 'cap-123', title: 'my task' }, episodes: [], sources: [] }
@@ -19,8 +20,8 @@ describe('interpretHandoff — empty/off WorkEpisode branch', () => {
     assert.equal(r.ok, false)
     assert.match(r.message, /no work episodes recorded/i)
     assert.match(r.message, /cap-123/)
-    assert.match(r.message, /off by default/i)
-    assert.match(r.message, /enable work episodes/i)
+    assert.match(r.message, /on by default/i)
+    assert.match(r.message, /record an episode/i)
   })
 
   it('treats a response without json.episodes as empty (older desktop shapes never pass silently)', () => {

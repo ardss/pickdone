@@ -5,6 +5,7 @@
 
 import { ENTITY_OUT, ENTITY_IN } from './dto-mapping.js'
 import { buildConflictResolution } from '../../../shared/cross-platform/client-sdk.mjs'
+import { mergeHabitRow } from '../../../shared/habits/records-merge.mjs'
 
 export const VERDICTS = Object.freeze({
   APPLIED: 'applied',
@@ -36,7 +37,7 @@ export function inboundVerdict(local, incoming) {
  *          skipped: n} — the caller persists `changes` and refreshes; nothing is mutated here.
  * Entities map store names: todos->tasks, categories->projects, work_episodes->episodes.
  */
-export const ENTITY_TO_STORE = { todos: 'tasks', categories: 'projects', work_episodes: 'episodes' }
+export const ENTITY_TO_STORE = { todos: 'tasks', categories: 'projects', work_episodes: 'episodes', habits: 'habits' }
 
 export function mergePull(localByStore, entities, { decode = ENTITY_IN } = {}) {
   const changes = []
@@ -52,6 +53,18 @@ export function mergePull(localByStore, entities, { decode = ENTITY_IN } = {}) {
       let incoming
       try { incoming = decodeRow(dto) } catch { skipped += 1; continue }
       const local = byId.get(String(incoming.id))
+      if (entity === 'habits') {
+        const merged = mergeHabitRow(local, incoming)
+        if (merged.apply) {
+          changes.push({ store, row: merged.row })
+          if (merged.verdict === VERDICTS.CONFLICT_TOMBSTONE_WINS || merged.verdict === VERDICTS.CONFLICT_EDIT_WINS) {
+            conflicts.push({ store, id: incoming.id, verdict: merged.verdict, local, incoming: merged.row })
+          }
+        } else {
+          skipped += 1
+        }
+        continue
+      }
       const verdict = inboundVerdict(local, incoming)
       if (verdict === VERDICTS.APPLIED || verdict === VERDICTS.CONFLICT_TOMBSTONE_WINS || verdict === VERDICTS.CONFLICT_EDIT_WINS) {
         changes.push({ store, row: incoming })
@@ -71,7 +84,7 @@ export function mergePull(localByStore, entities, { decode = ENTITY_IN } = {}) {
  * Returns {ops} or {ops: []} when there is nothing to send.
  */
 export function planPush(localByStore, { encode = ENTITY_OUT, maxRowsPerOp = 500, maxOpsPerPush = 500 } = {}) {
-  const STORE_TO_ENTITY = { tasks: 'todos', projects: 'categories', episodes: 'work_episodes' }
+  const STORE_TO_ENTITY = { tasks: 'todos', projects: 'categories', episodes: 'work_episodes', habits: 'habits' }
   const ops = []
   for (const [store, entity] of Object.entries(STORE_TO_ENTITY)) {
     const encodeRow = encode[entity]
@@ -100,7 +113,7 @@ export function summarizePushResults(results) {
   return { counts, conflicts }
 }
 
-const STORE_TO_ENTITY_MAP = { tasks: 'todos', projects: 'categories', episodes: 'work_episodes' }
+const STORE_TO_ENTITY_MAP = { tasks: 'todos', projects: 'categories', episodes: 'work_episodes', habits: 'habits' }
 
 function normalizeResolvedRow(store, row, { isCopy, conflict, nextProjectId }) {
   const out = { ...row }
@@ -136,6 +149,15 @@ function normalizeResolvedRow(store, row, { isCopy, conflict, nextProjectId }) {
       out.id = String(out.id)
       out.taskId = String(conflict.local?.taskId || '')
       out.note = `${conflict.local?.note || out.note || ''} (copy)`.trim()
+      out.deleted = 0
+      out.deletedAt = 0
+    }
+    return out
+  }
+  if (store === 'habits') {
+    out.id = String(out.id ?? conflict.id)
+    if (isCopy) {
+      out.name = `${conflict.local?.name || out.name || 'Habit'} (copy)`.trim()
       out.deleted = 0
       out.deletedAt = 0
     }

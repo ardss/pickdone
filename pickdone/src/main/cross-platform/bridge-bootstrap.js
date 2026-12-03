@@ -357,9 +357,26 @@ function getStatus (dbCall) {
   return st
 }
 
-function bootExternalDoors ({ isLocked, broadcastTodosChanged, scheduler, dbApi, extWatch, dbm, log }) {
-  const onMutate = () => {
+function bootExternalDoors ({ isLocked, broadcastTodosChanged, broadcastHabitsChanged, scheduler, dbApi, extWatch, dbm, log }) {
+  const onMutate = (_reason, meta) => {
     try { broadcastTodosChanged() } catch { /* best-effort */ }
+    if (typeof broadcastHabitsChanged === 'function' && meta && Array.isArray(meta.entities) && meta.entities.includes('habits')) {
+      try {
+        const raw = dbm.call('getMeta', 'db.habitsState')
+        const doc = typeof raw === 'string' ? JSON.parse(raw) : null
+        if (doc && typeof doc === 'object' && Array.isArray(doc.habits)) {
+          broadcastHabitsChanged({
+            fields: {
+              habits: doc.habits,
+              moments: doc.moments,
+              deleted: doc.deleted,
+              deletedMoments: doc.deletedMoments
+            },
+            savedAt: doc.savedAt
+          })
+        }
+      } catch { /* best-effort habits live-refresh */ }
+    }
     try { scheduler.reloadAll(dbApi()) } catch { /* best-effort */ }
     try { extWatch.resyncExternalWatch() } catch { /* best-effort */ }
   }

@@ -408,12 +408,14 @@ export default {
     },
     addHabit (s, { name, frequency }) {
       // Millisecond-precision Date.now() alone can collide (rapid double-add), breaking delete/check-in by id
-      const id = Date.now() + '-' + Math.random().toString(36).slice(2, 7)
+      const now = Date.now()
+      const id = now + '-' + Math.random().toString(36).slice(2, 7)
       s.habits.push({
         id,
         name,
         color: PALETTE[s.habits.length % PALETTE.length],
-        createdAt: Date.now(),
+        createdAt: now,
+        updatedAt: now,
         frequency: frequency || { type: 'daily' },
         records: {},
         uncheckedAt: {},
@@ -425,7 +427,8 @@ export default {
       persist(s)
     },
     renameHabit (s, { id, name }) {
-      const h = s.habits.find(x => x.id === id); if (h) h.name = name
+      const h = s.habits.find(x => x.id === id)
+      if (h) { h.name = name; h.updatedAt = Date.now() }
       persist(s)
     },
     delHabit (s, id) {
@@ -437,6 +440,7 @@ export default {
     },
     toggleCheck (s, { id, day }) {
       const h = s.habits.find(x => x.id === id); if (!h) return
+      const now = Date.now()
       if (h.records[day]) {
         delete h.records[day]
         // [W8 fix] un-check tombstone: the union-max inbound merge would otherwise resurrect this
@@ -445,16 +449,17 @@ export default {
         // WHEN the un-check happened so the inbound filter (filterUncheckedDays) can arbitrate
         // against the peer's blob stamp, and a later re-check clears it (see below).
         if (!h.uncheckedAt || typeof h.uncheckedAt !== 'object') h.uncheckedAt = {}
-        h.uncheckedAt[day] = Date.now()
+        h.uncheckedAt[day] = now
       } else {
         h.records[day] = true
         // [W8 fix] check-in stamp: the per-day write time the tombstone arbitration compares
         // against (filterUncheckedDays); a re-check clears the tombstone — the day's un-check is
         // superseded by a newer check-in
         if (!h.recordsAt || typeof h.recordsAt !== 'object') h.recordsAt = {}
-        h.recordsAt[day] = Date.now()
+        h.recordsAt[day] = now
         if (h.uncheckedAt && typeof h.uncheckedAt === 'object') delete h.uncheckedAt[day]
       }
+      h.updatedAt = now
       persist(s)
     },
     /** [A6 fix] set a specific day to an explicit value (not a toggle): the check-in Undo must
@@ -462,18 +467,20 @@ export default {
      *  click or an interleaved action would corrupt the day's state). */
     setCheck (s, { id, day, on }) {
       const h = s.habits.find(x => x.id === id); if (!h) return
+      const now = Date.now()
       // [W8 fix] tombstone/stamp parity with toggleCheck: un-check records the tombstone,
       // check stamps recordsAt and clears it
       if (on) {
         h.records[day] = true
         if (!h.recordsAt || typeof h.recordsAt !== 'object') h.recordsAt = {}
-        h.recordsAt[day] = Date.now()
+        h.recordsAt[day] = now
         if (h.uncheckedAt && typeof h.uncheckedAt === 'object') delete h.uncheckedAt[day]
       } else {
         delete h.records[day]
         if (!h.uncheckedAt || typeof h.uncheckedAt !== 'object') h.uncheckedAt = {}
-        h.uncheckedAt[day] = Date.now()
+        h.uncheckedAt[day] = now
       }
+      h.updatedAt = now
       persist(s)
     },
     addMoment (s, { name, date, kind }) {
@@ -501,7 +508,7 @@ export default {
     reviveHabit (s, { habit } = {}) {
       if (!habit || habit.id == null) return
       // W38-F1: stamp maps deep-copied too (filterUncheckedDays reads recordsAt/uncheckedAt — missing maps read as stamp 0, so a tombstone would silently eat the revived check-ins).
-      const entry = { ...habit, records: { ...(habit.records || {}) }, recordsAt: { ...(habit.recordsAt || {}) }, uncheckedAt: { ...(habit.uncheckedAt || {}) } }
+      const entry = { ...habit, updatedAt: Date.now(), records: { ...(habit.records || {}) }, recordsAt: { ...(habit.recordsAt || {}) }, uncheckedAt: { ...(habit.uncheckedAt || {}) } }
       normalizeHabitRecords([entry])
       if (!s.habits.some(x => x && x.id === habit.id)) s.habits.push(entry)
       s.deleted = (s.deleted || []).filter(t => t.id !== habit.id)

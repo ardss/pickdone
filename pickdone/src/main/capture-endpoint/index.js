@@ -25,6 +25,10 @@
 
 const db = require('../db')
 const { startCaptureServer } = require('./server')
+const { CAPTURE_HOST, CAPTURE_PATH } = require('./contract.cjs')
+const doorFile = require('../extension-bridge/door-file')
+
+const META_PORT_KEY = '_captureEndpointPort'
 
 const META_ENABLED_KEY = '_captureEndpointEnabled'
 const META_SECRET_KEY = '_captureEndpointSecret'
@@ -110,9 +114,72 @@ function readDoorQuery (op, arg) {
 }
 
 let activeHandle = null
+let injectedSafeStorage = undefined // memoized from the last start() for door-info reads
+
+/**
+ * The live door state, decrypted — the single source the door-file writer and the
+ * extensionConnect IPC handlers use. Returns { enabled, endpoint, port, key } or null
+ * when the db is closed / the handle never bound (fail-closed: no endpoint, no file).
+ */
+function currentDoorInfo () {
+  const safeStorage = resolveSafeStorage(injectedSafeStorage)
+  const enabled = readMeta(META_ENABLED_KEY) === '1'
+  const key = decryptSecretValue(readMeta(META_SECRET_KEY), safeStorage)
+  const port = Number(readMeta(META_PORT_KEY)) || (activeHandle && activeHandle.actualPort) || null
+  if (!enabled || !key || !Number.isInteger(port) || port < 1) return null
+  return { enabled: true, endpoint: 'http://' + CAPTURE_HOST + ':' + port + CAPTURE_PATH, port, key }
+}
+
+/** Mirror the door state into the companion door file (write when enabled+live, remove
+ *  when explicitly disabled). A CLOSED db is a boot/recovery transient, NOT a disable —
+ *  removing the file then could wipe a healthy companion setup mid-boot, so the sync is
+ *  skipped (the ready-handler / bus hook re-syncs once the db is open). Best-effort: a
+ *  file error never breaks the door itself. */
+function syncDoorFileNow () {
+  try {
+    if (!db.isOpen()) return { ok: true, skipped: true, reason: 'db closed' }
+    const target = doorFile.doorFilePath({})
+    const info = currentDoorInfo()
+    if (!info) {
+      const removed = doorFile.removeDoorFile(target)
+      return { ok: true, wrote: false, removed: !!removed, path: target }
+    }
+    try {
+      doorFile.writeDoorFile(target, { endpoint: info.endpoint, port: info.port, key: info.key })
+      return { ok: true, wrote: true, removed: false, path: target }
+    } catch (e) {
+      return { ok: false, error: String(e && e.message || e), path: target }
+    }
+  } catch (e) {
+    return { ok: false, error: String(e && e.message || e) }
+  }
+}
+
+/**
+ * One-click connect support: mint a one-time /connect nonce on the live door handle.
+ * Returns the nonce string, or null when no door handle is bound (fail-closed — the
+ * IPC layer turns that into an actionable error).
+ */
+function mintConnectNonce () {
+  try { return activeHandle && typeof activeHandle.mintConnectNonce === 'function' ? activeHandle.mintConnectNonce() : null } catch { return null }
+}
+
+/**
+ * extensionConnect:status payload: the door's loopback endpoint state (NEVER the key)
+ * plus the last successful key-handshake timestamp from the live server handle.
+ */
+function connectStatus () {
+  const info = currentDoorInfo()
+  const door = info
+    ? { enabled: true, endpoint: info.endpoint, port: info.port }
+    : { enabled: false, endpoint: null, port: null }
+  const lastAuthAt = activeHandle && Number.isFinite(activeHandle.lastAuthAt) ? activeHandle.lastAuthAt : 0
+  return { door, lastAuthAt }
+}
 
 function start (opts = {}) {
   const safeStorage = resolveSafeStorage(opts.safeStorage)
+  injectedSafeStorage = opts.safeStorage
   // memoize the migration per raw value so per-request getSecret calls don't rewrite meta
   let migratedRaw = null
   const migrate = () => {
@@ -122,6 +189,16 @@ function start (opts = {}) {
     migrateSecret({ read: () => raw, write: v => writeMeta(META_SECRET_KEY, v), safeStorage })
   }
   migrate() // encrypt anything plaintext left over from an earlier session
+  // Companion door file: keep it in step with the door state. The bus hook fires on the
+  // settings tab's meta.put commits (enable / disable / regenerate) — no polling anywhere.
+  try {
+    require('../command-bus').onCommit('capture-door-file', ({ entity, verb, payload }) => {
+      if (entity !== 'meta' || verb !== 'put' || !Array.isArray(payload) || !payload.length) return
+      const key = payload[0]
+      if (key !== META_ENABLED_KEY && key !== META_SECRET_KEY) return
+      syncDoorFileNow()
+    })
+  } catch { /* bus not available (unit stubs): lifecycle sync below still runs */ }
   const handle = startCaptureServer(Object.assign({
     // THE ingest door's write side: every capture becomes a todo + sourceRef + link through
     // the SAME command bus every other writer uses.
@@ -138,12 +215,16 @@ function start (opts = {}) {
       migrate() // also covers a key the settings tab minted after boot
       return decryptSecretValue(readMeta(META_SECRET_KEY), safeStorage)
     },
-    isEnabled: () => readMeta(META_ENABLED_KEY) === '1'
+    isEnabled: () => readMeta(META_ENABLED_KEY) === '1',
+    appVersion: (() => { try { return require('electron').app ? require('electron').app.getVersion() : '' } catch { return '' } })()
   }, opts))
   if (handle && handle.ready && typeof handle.ready.then === 'function') {
     handle.ready.then(boundPort => {
-      if (Number.isInteger(boundPort) && boundPort > 0) writeMeta('_captureEndpointPort', String(boundPort))
+      if (Number.isInteger(boundPort) && boundPort > 0) writeMeta(META_PORT_KEY, String(boundPort))
+      syncDoorFileNow() // publish (or clear) the door file with the ACTUAL bound port
     }).catch(() => {})
+  } else {
+    syncDoorFileNow() // injected handle without a ready promise (tests)
   }
   activeHandle = handle
   return handle
@@ -153,6 +234,7 @@ async function stop () {
   if (!activeHandle) return
   const h = activeHandle
   activeHandle = null
+  try { doorFile.removeDoorFile(doorFile.doorFilePath({})) } catch { /* best-effort: companion file cleanup */ }
   try {
     if (typeof h.close === 'function') await h.close()
     else if (h.server && typeof h.server.close === 'function') await new Promise(r => h.server.close(r))
@@ -162,8 +244,13 @@ async function stop () {
 module.exports = {
   start,
   stop,
+  currentDoorInfo,
+  syncDoorFileNow,
+  mintConnectNonce,
+  connectStatus,
   META_ENABLED_KEY,
   META_SECRET_KEY,
+  META_PORT_KEY,
   SECRET_ENC_PREFIX,
   resolveSafeStorage,
   encryptSecretValue,

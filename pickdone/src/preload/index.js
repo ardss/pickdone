@@ -307,6 +307,16 @@ contextBridge.exposeInMainWorld('crossPlatformAPI', {
   port: () => invoke('crossplatform:port')
 })
 
+// ---- One-click extension connect (2026-12-04, loopback handshake) ----
+// Settings-surface only, main-window-gated like crossplatform:* (channels live in
+// src/main/handlers/extension-connect.js). Responses carry NO secrets: connect returns the
+// nonce-gated loopback /connect URL for the default browser; status reports the door's
+// enabled flag + endpoint and the last handshake timestamp — never the access key.
+contextBridge.exposeInMainWorld('extensionConnectAPI', {
+  connect: () => invoke('extensionConnect:connect'),
+  status: () => invoke('extensionConnect:status')
+})
+
 // ---- Self-hosted relay sync (Sync v2, 2026-12-03) ----
 // Settings-surface only, main-window-gated like crossplatform:* (channels live in
 // src/main/sync/relay-ipc.js); responses are sanitized — status reports has* booleans,

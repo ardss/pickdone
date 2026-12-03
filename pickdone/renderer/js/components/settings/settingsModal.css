@@ -81,7 +81,11 @@
 .form-item--bare .form-item__label { display: none; }
 .form-item--bare .form-item__control { margin-left: 0; justify-content: flex-start; max-width: 100%; }
 /* Left vertical navigation rail: override Element Plus default right-aligned is-left tabs
-   and clear the legacy horizontal 44px nav height that clipped tab labels. */
+   and clear the legacy horizontal 44px nav height that clipped tab labels.
+   2026-12-04 spacing rework: the column narrows to 136px (zh labels are ~65px wide; the longest
+   en label "Feedback & About" still fits on one line at 13px), item pitch tightens to 34px
+   (32px height + 1px margins), and the highlight pill hugs the label (fit-content width)
+   instead of spanning a mostly empty column. */
 .modal--settings .setting_tabs .el-tabs__header.is-left {
   width: 100%;
   margin-right: 0 !important;
@@ -100,9 +104,11 @@
 }
 .modal--settings .setting_tabs .el-tabs__item,
 .modal--settings .setting_tabs.el-tabs--left .el-tabs__item.is-left {
-  height: 36px !important;
-  line-height: 36px !important;
-  padding: 0 12px !important;
+  width: fit-content;
+  max-width: 100%;
+  height: 32px !important;
+  line-height: 32px !important;
+  padding: 0 10px !important;
   margin: 1px 0;
   border-radius: var(--radius-md);
   text-align: left !important;
@@ -116,6 +122,10 @@
 .modal--settings .setting_tabs .el-tabs__item:hover {
   background: var(--hover-bg);
   color: var(--text-1);
+}
+.modal--settings .setting_tabs .el-tabs__item.is-focus:not(:active) {
+  /* Element Plus draws an inset ring around a clicked tab; the active pill already says where we are. */
+  box-shadow: none;
 }
 .modal--settings .setting_tabs .el-tabs__item.is-active {
   background: var(--brand-light);
@@ -231,9 +241,9 @@ html[data-theme="dark"] .tab-panel .form-label { color: var(--brand-bright, #35c
   position: static;
   flex-direction: column;
   align-items: stretch;
-  width: 184px;
+  width: 136px;
   flex-shrink: 0;
-  padding: var(--space-3) var(--space-2);
+  padding: var(--space-3) 4px;
   height: auto;
   border-right: 1px solid var(--line);
   border-bottom: 0;
@@ -265,28 +275,36 @@ html[data-theme="dark"] .tab-panel .form-label { color: var(--brand-bright, #35c
 .upd-version { font-size: var(--fs-sm); color: var(--text-2); }
 .upd-hint { margin-left: var(--space-2, 8px); font-size: var(--fs-sm); color: var(--text-3); }
 .sc-kbd { font-family: monospace; font-size: var(--fs-sm); letter-spacing: 1px; }
-/* Sticky search bar at the top of the settings body so scrolling content never slides under the close button */
+/* Sticky search bar at the top of the settings body so scrolling content never slides under the close button.
+   Container-as-box convention (same as the SideNav sidebar search): the OUTER row stays sticky and
+   reserves the right padding that clears the modal close button; the INNER __box is the one bordered
+   field holding icon + input + clear, with a focus-within border like the sidebar. */
 .settings-search {
   position: sticky;
   top: 0;
   z-index: 4;
-  display: flex; align-items: center; gap: 8px;
+  display: flex; align-items: center;
   margin: 0;
   padding: 12px 48px 10px var(--space-4, 16px);
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
-.settings-search .settings-search__input {
-  padding: 5px 10px;
+.settings-search__box {
+  flex: 1;
+  display: flex; align-items: center; gap: 6px;
+  height: 30px;
+  padding: 0 8px 0 10px;
   background: var(--gray-bg);
   border: 1px solid var(--line);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
+  transition: border-color var(--dur-fast, .15s);
 }
-.settings-search .settings-search__input:focus { border-color: var(--brand); }
+.settings-search__box:focus-within { border-color: var(--brand); }
 .settings-search .app-icon { color: var(--text-3); flex-shrink: 0; }
 .settings-search__input {
-  flex: 1; border: 0; background: none; outline: none;
+  flex: 1; min-width: 0; border: 0; background: none; outline: none;
   color: var(--text-1); font-size: var(--fs-md); line-height: 1.5;
+  padding: 0;
 }
 .settings-search__input::placeholder { color: var(--text-3); }
 .settings-search__clear {

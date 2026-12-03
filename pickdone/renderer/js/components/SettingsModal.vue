@@ -11,13 +11,18 @@
         </div>
 
         <div class="modal__body modal__body--body-no-padding settings-modal-body">
-          <!-- Settings search: filter across tabs (convention aligned with VS Code/TickTick) -->
+          <!-- Settings search: filter across tabs (convention aligned with VS Code/TickTick).
+               Icon + input + clear live INSIDE one bordered box (same container-as-box convention
+               as the sidebar search in SideNav.vue): the icon sits before the placeholder and the
+               container carries the border + focus-within ring. -->
           <div class="settings-search">
-            <app-icon name="search" :size="14"/>
-            <input type="text" class="settings-search__input" :placeholder="$t('statsH.SettingsModal.searchSettings')"
-                   :aria-label="$t('statsH.SettingsModal.searchSettings')" v-model="searchQ" @input="applySearchFilter"
-                   @keydown.esc.stop.prevent="onSearchEsc"/>
-            <button v-if="searchQ" type="button" class="settings-search__clear close-x close-x--sm" :aria-label="$t('statsE.SettingsModal.clearSearch')" @click="clearSearch"></button>
+            <div class="settings-search__box">
+              <app-icon name="search" :size="14"/>
+              <input type="text" class="settings-search__input" :placeholder="$t('statsH.SettingsModal.searchSettings')"
+                     :aria-label="$t('statsH.SettingsModal.searchSettings')" v-model="searchQ" @input="applySearchFilter"
+                     @keydown.esc.stop.prevent="onSearchEsc"/>
+              <button v-if="searchQ" type="button" class="settings-search__clear close-x close-x--sm" :aria-label="$t('statsE.SettingsModal.clearSearch')" @click="clearSearch"></button>
+            </div>
           </div>
           <div v-if="searchEmpty" class="settings-search-empty">{{ $t('statsH.SettingsModal.searchEmpty') }}</div>
 
@@ -175,6 +180,24 @@
                 </div>
                 <div class="form-item__control"><el-switch :model-value="st.showProjectsModule === true" @change="v=>set({showProjectsModule:v})"/></div></div>
             </div>
+            <!-- Features (2026-12-04 regroup): dependency view + work episodes are ordinary
+                 visible switches now (owner decision); only Today Lab + Habit stay behind
+                 developer mode -->
+            <div class="form">
+              <div class="form-label">{{ $t('statsE.SettingsModal.featuresSection') }}</div>
+              <div class="form-item">
+                <div class="form-item__meta">
+                  <span class="form-item__label">{{ $t('statsE.SettingsModal.sDeps') }}</span>
+                  <span class="tip">{{ $t('statsE.SettingsModal.sDepsTip') }}</span>
+                </div>
+                <div class="form-item__control"><el-switch :model-value="st.showDepsModule === true" @change="v=>set({showDepsModule:v})"/></div></div>
+              <div class="form-item">
+                <div class="form-item__meta">
+                  <span class="form-item__label">{{ $t('statsE.SettingsModal.sWork') }}</span>
+                  <span class="tip">{{ $t('statsE.SettingsModal.sWorkTip') }}</span>
+                </div>
+                <div class="form-item__control"><el-switch :model-value="st.workEpisode === true" @change="v=>set({workEpisode:v})"/></div></div>
+            </div>
             <div class="form">
               <div class="form-label">{{ $t('statsE.SettingsModal.devSection') }}</div>
               <div class="form-item">
@@ -185,16 +208,10 @@
                 <div class="form-item__control"><el-switch :model-value="st.developerMode === true" @change="v=>set({developerMode:v})"/></div></div>
               <div v-show="st.developerMode === true">
                 <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.sTodayX') }}</span><div class="form-item__control"><el-switch :model-value="st.showTodayXModule === true" @change="v=>set({showTodayXModule:v})"/></div></div>
-                <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.habitExperimentalLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.showHabitModule !== false" @change="v=>set({showHabitModule:v})"/></div></div>
-                <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.sDeps') }}</span><div class="form-item__control"><el-switch :model-value="st.showDepsModule === true" @change="v=>set({showDepsModule:v})"/></div></div>
-                <!-- pd20 work-episode graduation: the continue-work blocks (EditPanel section +
-                     project overview handoff) ride their own two-layer gate, same as sDeps -->
-                <div class="form-item">
-                  <div class="form-item__meta">
-                    <span class="form-item__label">{{ $t('statsE.SettingsModal.sWork') }}</span>
-                    <span class="tip">{{ $t('statsE.SettingsModal.sWorkTip') }}</span>
-                  </div>
-                  <div class="form-item__control"><el-switch :model-value="st.workEpisode === true" @change="v=>set({workEpisode:v})"/></div></div>
+                <!-- 2026-12-04 truthiness fix: schema default is false, so the switch must read
+                     `=== true` like its siblings — `!== false` showed ON while the sidebar entry
+                     was still hidden -->
+                <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.habitExperimentalLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.showHabitModule === true" @change="v=>set({showHabitModule:v})"/></div></div>
               </div>
             </div>
           </div>
@@ -317,14 +334,15 @@
             </div>
           </div>
 
-          <!-- AI & CLI integration tab -->
+          <!-- AI assistant tab (label renamed 2026-12-04 — it never contained CLI settings; key unchanged for persisted tab identity) -->
           <settings-ai-tab v-if="tab==='ai' || searching" v-show="searching || tab==='ai'"/>
 
-          <!-- Unified Sync & Devices hub: Phone/Web Companion + Desktop-to-Desktop LAN in ONE view -->
+          <!-- Unified Connections hub (renamed from "Sync & Devices"; 2026-12-04): Phone/Web Companion +
+               Desktop-to-Desktop LAN + the browser/editor extensions section (the former Capture tab)
+               in ONE view. Legacy 'cross' AND 'capture' tab keys remap to 'sync' (see resolveLegacyTab). -->
           <div v-if="tab==='sync' || tab==='cross' || searching" v-show="searching || tab==='sync' || tab==='cross'" class="sync-hub-wrap">
-            <settings-sync-tab v-if="tab==='sync' || searching" v-show="searching || tab==='sync' || tab==='cross'" @open-updates="tab='about'" @open-capture="tab='capture'"/>
+            <settings-sync-tab v-if="tab==='sync' || searching" v-show="searching || tab==='sync' || tab==='cross'" @open-updates="tab='about'"/>
           </div>
-          <settings-capture-tab v-show="searching || tab==='capture'"/>
           <!-- Data management tab (child component); the DOM order matches the tab order: tomato → sync → data → about -->
           <settings-data-tab v-show="searching || tab==='data'"/>
           <!-- About / feedback (kept last in the DOM to match the visual tab order: ...tomato → data → about) -->
@@ -400,19 +418,22 @@ import { SUPPORTED, getLocale, setLocale } from '../i18n/index.js'
 import SettingsShortcutsTab from './settings/SettingsShortcutsTab.vue'
 import SettingsDataTab from './settings/SettingsDataTab.vue'
 import SettingsSyncTab from './settings/SettingsSyncTab.vue'
-import SettingsCaptureTab from './settings/SettingsCaptureTab.vue'
 import SettingsAiTab from './settings/SettingsAiTab.vue'
 import { filterSettingsPanels } from './settings/settingsSearch.js'
 import { resolveBuildFingerprint } from './settings/buildInfo.js' // structure-size ratchet: vite-define fingerprint resolver
 
+/** Legacy settings-tab keys that must land on the Connections tab: 'cross' (the old cross-platform
+ *  tab merged into sync) and 'capture' (the standalone Capture tab merged into sync, 2026-12-04). */
+const LEGACY_SYNC_TAB_KEYS = ['cross', 'capture']
+
 export default {
   name: 'SettingsModal',
   mixins: [dialogA11y, floatToggle],
-  components: { SettingsShortcutsTab, SettingsDataTab, SettingsSyncTab, SettingsCaptureTab, SettingsAiTab },
+  components: { SettingsShortcutsTab, SettingsDataTab, SettingsSyncTab, SettingsAiTab },
   data () {
     const initialTab = restoreSettingsTab()
     return {
-      tab: initialTab === 'cross' ? 'sync' : initialTab, // unified Sync & Devices hub (legacy 'cross' maps straight in)
+      tab: LEGACY_SYNC_TAB_KEYS.indexOf(initialTab) >= 0 ? 'sync' : initialTab, // legacy 'cross'/'capture' keys land on the Connections hub
       searchQ: '',
       searching: false,
       searchEmpty: false,
@@ -431,10 +452,10 @@ export default {
     // The tomato-tab re-read of the float's real visibility lives in floatToggleMixin's own watcher.
     tab (v) { try { localStorage.setItem('settingsTab', v) } catch (e) { /* ignored */ } },
     // Allow external callers (e.g. inbound LAN pair-request toast or SideNav sync button) to
-    // switch directly to Sync/Capture even when SettingsModal is ALREADY open on another tab.
+    // switch directly to Connections even when SettingsModal is ALREADY open on another tab.
     '$store.state.ui.settingsModalTargetTab' (target) {
       if (!target) return
-      const resolvedTarget = target === 'cross' ? 'sync' : target
+      const resolvedTarget = this.resolveLegacyTab(target)
       if (this.tabs.some(t => t[0] === resolvedTarget)) {
         this.searchQ = ''
         this.tab = resolvedTarget
@@ -458,7 +479,10 @@ export default {
       const u = this.$store.state.auth.user || {}
       return u.userNameDefault ? this.$t('statsA.core.offlineUser') : (u.userName || '')
     },
-    tabs () { return [['general', this.$t('statsE.SettingsModal.generalTab')], ['appearance', this.$t('statsH.SettingsModal.tabAppearance')], ['calendar', this.$t('statsH.SettingsModal.tabCalendar')], ['shortcuts', this.$t('statsH.SettingsModal.tabShortcuts')], ['tomato', this.$t('statsH.SettingsModal.tabTomato')], ['ai', this.$t('aiSettings.tab')], ['sync', this.$t('sync.tab')], ['capture', this.$t('statsH.SettingsModal.tabCapture')], ['data', this.$t('statsH.SettingsModal.tabData')], ['about', this.$t('statsE.SettingsModal.aboutTab')]] },
+    // 2026-12-04: the standalone Capture tab is GONE — its content renders as the extensions
+    // section inside the Connections (sync) tab; the 'capture' key stays reachable only as a
+    // legacy remap (resolveLegacyTab). Tab identity keys are persisted, so keys never rename.
+    tabs () { return [['general', this.$t('statsE.SettingsModal.generalTab')], ['appearance', this.$t('statsH.SettingsModal.tabAppearance')], ['calendar', this.$t('statsH.SettingsModal.tabCalendar')], ['shortcuts', this.$t('statsH.SettingsModal.tabShortcuts')], ['tomato', this.$t('statsH.SettingsModal.tabTomato')], ['ai', this.$t('aiSettings.tab')], ['sync', this.$t('sync.tab')], ['data', this.$t('statsH.SettingsModal.tabData')], ['about', this.$t('statsE.SettingsModal.aboutTab')]] },
     localDescLines: {
       get () { return this.st.todoDescriptionDisplayLineNumber },
       set (v) { this.set({ todoDescriptionDisplayLineNumber: v }) }
@@ -475,6 +499,9 @@ export default {
     document.removeEventListener('click', this.maskClickHide)
   },
   methods: {
+    /* Legacy tab-key remap: 'cross' and 'capture' both land on the Connections ('sync') tab.
+       Kept as a method so the watch, mounted() and data() share ONE definition. */
+    resolveLegacyTab (t) { return LEGACY_SYNC_TAB_KEYS.indexOf(t) >= 0 ? 'sync' : t },
     /* Replay onboarding — settings/settingsMisc.js (structure-size ratchet) */
     replayOnboarding () { return replayOnboarding(this) },
     /* Settings search: filters setting rows across all tabs (aligned with the VS Code/TickTick settings-search convention).
@@ -679,9 +706,10 @@ export default {
   },
   mounted () {
     // [W8] one-shot tab target (ui/openSettingsAt): honor it over the remembered last tab, then
-    // clear it. No target = keep the last-visited memory exactly as before.
+    // clear it. No target = keep the last-visited memory exactly as before. Legacy 'cross'/
+    // 'capture' targets remap onto the Connections hub.
     const target = this.$store.state.ui.settingsModalTargetTab
-    const resolvedTarget = target === 'cross' ? 'sync' : target
+    const resolvedTarget = this.resolveLegacyTab(target)
     if (resolvedTarget && this.tabs.some(t => t[0] === resolvedTarget)) this.tab = resolvedTarget
     if (target) this.$store.commit('ui/consumeSettingsTargetTab')
     this.bindMaskOnce()

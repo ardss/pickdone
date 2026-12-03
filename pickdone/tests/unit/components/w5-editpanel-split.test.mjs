@@ -71,9 +71,9 @@ test('split: the attachmentUrlPresent pure block + its consumer stay in the edit
   assert.match(read(PARENT), /attachments\.removeFileWithUndo\(this, arrName, idx\)/)
 })
 
-test('split: parent still gates the deps block on the two-condition devMode and composes the children', () => {
+test('split: parent still gates the deps block on the single-switch devMode and composes the children', () => {
   const src = read(PARENT)
-  assert.match(src, /devMode \(\) \{ const s = this\.\$store\.state\.settings; return !!s\.developerMode && !!s\.showDepsModule \}/)
+  assert.match(src, /devMode \(\) \{ const s = this\.\$store\.state\.settings; return !!s\.showDepsModule \}/)
   assert.ok(src.includes('<div v-if="devMode" class="ep-cat-wrap">'), 'deps block keyed on devMode')
   for (const tag of ['<ep-reminders', '<ep-subtasks', '<ep-attachments', '<ep-dependencies']) {
     assert.ok(src.includes(tag), `parent template missing ${tag}`)

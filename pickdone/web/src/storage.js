@@ -1,6 +1,7 @@
 const DB_NAME = 'pickdone-web-v1'
-const DB_VERSION = 2
-const STORES = ['tasks', 'projects', 'episodes']
+const DB_VERSION = 3
+const STORES = ['tasks', 'projects', 'episodes', 'habits']
+const REQUIRED_BACKUP_STORES = ['tasks', 'projects', 'episodes']
 const OUTBOX_STORE = 'outbox'
 let connection
 
@@ -42,8 +43,8 @@ async function transaction(names, mode, action) {
 export async function readAll() {
   const db = await openDatabase()
   const tx = db.transaction(STORES, 'readonly')
-  const [tasks, projects, episodes] = await Promise.all(STORES.map(name => requestResult(tx.objectStore(name).getAll())))
-  return { tasks, projects, episodes }
+  const [tasks, projects, episodes, habits] = await Promise.all(STORES.map(name => requestResult(tx.objectStore(name).getAll())))
+  return { tasks, projects, episodes, habits }
 }
 export async function putRow(store, row) {
   if (!STORES.includes(store)) throw new Error('Unknown collection')
@@ -78,7 +79,7 @@ export async function writeLocal(store, row, kind = 'upsert') {
   const db = await openDatabase()
   return new Promise((resolve, reject) => {
     const tx = db.transaction([store, OUTBOX_STORE], 'readwrite')
-    let queueRows = []
+    const queueRows = []
     const op = { id: crypto.randomUUID(), store, rowId: String(row.id), kind, ts: Date.now() }
     tx.objectStore(store).put(row)
     const outboxStore = tx.objectStore(OUTBOX_STORE)
@@ -109,7 +110,6 @@ export async function saveOutbox(rows) {
   })
 }
 export async function clearOutbox() {
-  const db = await openDatabase()
   return transaction([OUTBOX_STORE], 'readwrite', tx => tx.objectStore(OUTBOX_STORE).clear())
 }
 export async function replaceAll(data) {
@@ -118,16 +118,22 @@ export async function replaceAll(data) {
     for (const name of STORES) {
       const store = tx.objectStore(name)
       store.clear()
-      for (const row of data[name]) store.put(row)
+      for (const row of data[name] || []) store.put(row)
     }
   })
 }
 export function validateBackup(data) {
   if (!data || data.format !== 'pickdone-web-backup-v1') throw new Error('Unrecognized PickDone Web backup')
-  for (const name of STORES) {
+  for (const name of REQUIRED_BACKUP_STORES) {
     if (!Array.isArray(data[name])) throw new Error('Backup is missing ' + name)
     for (const row of data[name]) {
       if (!row || (typeof row.id !== 'string' && typeof row.id !== 'number')) throw new Error('Invalid ' + name + ' ID')
+    }
+  }
+  if (data.habits !== undefined) {
+    if (!Array.isArray(data.habits)) throw new Error('Invalid habits collection')
+    for (const row of data.habits) {
+      if (!row || typeof row.id !== 'string') throw new Error('Invalid habits ID')
     }
   }
   if (data.tasks.some(row => typeof row.id !== 'string' || typeof row.content !== 'string')) throw new Error('Invalid task row')
@@ -209,6 +215,7 @@ export function desktopSnapshot(rows) {
     todos: rows.tasks.map(row => ({ ...row })),
     categories: rows.projects.map(row => ({ ...row })),
     work_episodes: rows.episodes.map(row => ({ ...row })),
+    habits: (rows.habits || []).map(row => ({ ...row })),
     meta: rows.projects.filter(row => !row.deleted).map(row => ({ key: 'projectCategoryFlag:' + row.id, value: '1' }))
   }
 }

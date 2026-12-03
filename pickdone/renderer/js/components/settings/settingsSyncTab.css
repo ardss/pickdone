@@ -1,6 +1,15 @@
 .sync-free-tip { color: var(--text-3); font-weight: 400; font-size: var(--fs-sm, 12px); margin-left: 10px; }
 .sync-section-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px; }
 .sync-devices-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+/* 2026-12-04: browser & editor extensions section (the former Capture tab, merged into the
+   Connections tab). Lead row = explanatory copy + the primary one-click connect button;
+   the embedded capture field rows follow as the manual fallback. */
+.sync-ext-lead {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  width: 100%;
+}
+.sync-ext-lead .tip { flex: 1 1 260px; min-width: 0; text-align: left; }
+.sync-ext-fields { width: 100%; }
 .sync-status-banner {
   display: flex; align-items: center; gap: 8px; width: 100%;
   padding: 8px 12px; border-radius: 6px;
@@ -92,6 +101,16 @@
 .sync-wizard-close:hover { color: var(--text-1); background: var(--hover-bg); }
 .sync-wizard-lead { margin: 0 0 12px; }
 .sync-wizard-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+/* 2026-12-04: extensions entry under the device tiles — a plain text link, NOT a device tile */
+.sync-wizard-ext-link { display: flex; justify-content: flex-start; margin-top: 10px; }
+.sync-wizard-ext-link__btn {
+  background: none; border: none; cursor: pointer; padding: 2px 0;
+  color: var(--brand); font-size: var(--fs-md); font-weight: 500;
+}
+.sync-wizard-ext-link__btn:hover { text-decoration: underline; }
+/* Plain-language data note under the pairing controls (replaces the removed READ/WRITE scope
+   selector): what pairing does to data, in one sentence */
+.sync-wizard-data-note { margin: 0 0 12px; line-height: 1.55; }
 @media (max-width: 560px) {
   .sync-wizard-grid { grid-template-columns: 1fr; }
 }

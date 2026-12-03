@@ -27,7 +27,7 @@ This extension connects Visual Studio Code to your **local PickDone desktop app*
 - **List Projects** — browse projects (Project V2) and lists and their open tasks.
 - **Link Current File/Commit to Task** — attach the active workspace file (repo-relative path + git commit) to a task as a SourceRef. File contents are never sent — references only.
 - **Capture Current File/Selection/Diagnostics into Task** — capture context as a bounded summary: path, selection lines, problem counts per severity with source names and line numbers, git branch/sha. Diagnostic message text never leaves the editor.
-- **Show Task Handoff** — read a task's work-episode handoff (goals, outcomes, next actions, source freshness) as a Markdown document. If the task has no work episodes — work episodes are **off by default** in the desktop app — the command tells you exactly that instead of opening an empty file.
+- **Show Task Handoff** — read a task's work-episode handoff (goals, outcomes, next actions, source freshness) as a Markdown document. Work episodes are **on by default** in the desktop app (switch: Settings → General → Features); if the task has no episodes recorded yet, the command tells you exactly that instead of opening an empty file.
 - **Open Task in PickDone (deep link)** — open the task in the PickDone web view via `#/todo-list/task/<id>` (copies the link if no web base URL is configured).
 - **Set Access Key / Revoke Access Key** — the key lives only in VS Code SecretStorage; revoking ends every capability on this machine.
 
@@ -70,7 +70,7 @@ PickDone
 - **List Projects** — 浏览项目（Project V2）与列表及其进行中的任务。
 - **Link Current File/Commit to Task** — 把当前工作区文件（仓库相对路径 + git 提交）作为 SourceRef 挂到任务上。从不发送文件内容——只发送引用。
 - **Capture Current File/Selection/Diagnostics into Task** — 以有边界的摘要捕获上下文：路径、选区行号、按严重级别统计的问题数量（含来源名与行号）、git 分支/提交号。诊断消息文本从不离开编辑器。
-- **Show Task Handoff** — 以 Markdown 文档读取任务的工作交接（目标、结果、下一步、来源新鲜度）。若该任务没有工作记录——桌面应用中工作记录（Work Episodes）**默认关闭**——命令会如实提示原因，而不会打开一个空文件。
+- **Show Task Handoff** — 以 Markdown 文档读取任务的工作交接（目标、结果、下一步、来源新鲜度）。桌面应用中工作记录（Work Episodes）**默认开启**（开关位于 设置 → 通用 → 功能）；若该任务还没有工作记录，命令会如实提示原因，而不会打开一个空文件。
 - **Open Task in PickDone (deep link)** — 通过 `#/todo-list/task/<id>` 在 PickDone 网页视图中打开任务（未配置 web 地址时复制链接）。
 - **Set Access Key / Revoke Access Key** — 密钥只保存在 VS Code SecretStorage；撤销即终止本机的全部能力。
 

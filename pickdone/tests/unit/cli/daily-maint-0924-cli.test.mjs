@@ -93,7 +93,7 @@ test('B11: repeatDefaultSettings/onboardingToursSeen are declared blobOnly in th
   // workEpisode is now a first-class boolean setting (typed, settable, default mirrored)
   assert.deepEqual(lib.settingsKnown('workEpisode'), { type: 'boolean' })
   assert.equal(SETTINGS_MANIFEST.boolean.includes('workEpisode'), true)
-  assert.equal(SETTINGS_MANIFEST.defaults.workEpisode, false)
+  assert.equal(SETTINGS_MANIFEST.defaults.workEpisode, true, 'pd20 promotion (2026-12-04): default ON')
   const setR = lib.settingsSet('workEpisode', 'true')
   assert.equal(setR.value, true, 'a boolean workEpisode must be CLI-settable after the graduation')
 })

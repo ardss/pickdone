@@ -17,7 +17,8 @@ function collectIpcHandlers (hctx) {
     () => require('./system')(hctx),
     () => require('../win-bind')(hctx), // T7: five dedicated win-bind:* channels (win-bind/index.js)
     () => require('../cross-platform/bridge-ipc').bridgeIpcHandlers(hctx), // Lane A: crossplatform:* settings channels
-    () => require('../sync/relay-ipc').relayIpcHandlers(hctx) // Relay sync (Sync v2): syncRelay:* settings channels
+    () => require('../sync/relay-ipc').relayIpcHandlers(hctx), // Relay sync (Sync v2): syncRelay:* settings channels
+    () => require('./extension-connect').extensionConnectHandlers(hctx) // One-click extension connect: extensionConnect:* channels
   ]
   const handlers = {}
   for (const build of handlerModules) {

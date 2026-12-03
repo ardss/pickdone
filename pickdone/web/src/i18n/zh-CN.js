@@ -147,5 +147,9 @@ export default {
   dataClearWarning: '注意：清理浏览器站点数据（Cookie 与站点数据）会同时删除本地任务库和配对状态，且无法恢复。请先在“备份与恢复”导出 JSON 备份。',
   taskNotFound: '未找到该任务（可能已删除或尚未同步）：',
   todayOverview: '今天，先完成重要的事。',
-  progress: '今日进度'
+  progress: '今日进度',
+  habitsTitle: '今日习惯',
+  habitsDoneSummary: '已打卡',
+  habitsCheckIn: '打卡',
+  habitsChecked: '已打卡'
 }

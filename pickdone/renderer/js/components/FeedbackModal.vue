@@ -27,8 +27,8 @@
 
             <!-- [pd 2026-12-03] the checkbox is ENABLED and honoured: ticking it appends the
                  safe-by-construction diagnostic block (app version / OS / locale / experimental
-                 flags / the logger's retained last-30 renderer error strings, scrubbed of
-                 paths/usernames/tokens by feedbackIssueUrl.js). No log FILE is ever read. -->
+                 flags + feature switches / the logger's retained last-30 renderer error strings,
+                 scrubbed of paths/usernames/tokens by feedbackIssueUrl.js). No log FILE is ever read. -->
             <label class="fb-attach" :title="$t('feedback.attachLog')">
               <input type="checkbox" v-model="attachLog"/>
               <span>{{ $t('feedback.attachLog') }}</span>
@@ -67,8 +67,12 @@ import { recentErrors } from '../utils/logger.js'
 
 const DRAFT_KEY = 'feedbackDraft'
 
-/** Experimental settings keys surfaced in the diagnostic block (identifiers, not copy). */
-const FLAG_KEYS = ['developerMode', 'showTodayXModule', 'showHabitModule', 'showDepsModule', 'showProjectsModule', 'workEpisode']
+/** Experimental settings keys surfaced in the diagnostic block (identifiers, not copy).
+ *  [pd20 promotion 2026-12-04] the graduated modules (deps view, projects, work episodes) are
+ *  reported as FEATURE switches, not experiments — only developerMode / today-x / habit stay in
+ *  the experimental group (two lists, two i18n captions in the diagnostics block). */
+const EXPERIMENT_FLAG_KEYS = ['developerMode', 'showTodayXModule', 'showHabitModule']
+const FEATURE_FLAG_KEYS = ['showDepsModule', 'showProjectsModule', 'workEpisode']
 
 export default {
   name: 'FeedbackModal',
@@ -146,7 +150,8 @@ export default {
         appVersion: appVersion(),
         platform: navigator.platform || '',
         locale: this.$i18n && this.$i18n.locale ? this.$i18n.locale : '',
-        flags: FLAG_KEYS.filter(k => s[k] === true),
+        flags: EXPERIMENT_FLAG_KEYS.filter(k => s[k] === true),
+        featureFlags: FEATURE_FLAG_KEYS.filter(k => s[k] === true),
         recentErrors: recentErrors(),
         labels: {
           contact: this.$t('feedback.contactLabel'),
@@ -156,6 +161,8 @@ export default {
           locale: this.$t('feedback.diagLocale'),
           flags: this.$t('feedback.diagFlags'),
           flagsNone: this.$t('feedback.diagFlagsNone'),
+          featureFlags: this.$t('feedback.diagFeatureFlags'),
+          featureFlagsNone: this.$t('feedback.diagFeatureFlagsNone'),
           errors: this.$t('feedback.diagErrors'),
           errorsNone: this.$t('feedback.diagErrorsNone')
         }

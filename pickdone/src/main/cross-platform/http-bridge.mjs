@@ -30,8 +30,8 @@ import {
   SCOPE_READ, SCOPE_WRITE, TRUSTED_TOKEN_TTL_MS
 } from '../../../shared/cross-platform/capability-token.mjs'
 import {
-  taskToDto, categoryToDto, episodeToDto, sourceRefToDto, sourceLinkToDto,
-  taskFromDto, categoryFromDto, episodeFromDto, sourceRefFromDto, sourceLinkFromDto
+  taskToDto, categoryToDto, episodeToDto, sourceRefToDto, sourceLinkToDto, habitToDto,
+  taskFromDto, categoryFromDto, episodeFromDto, sourceRefFromDto, sourceLinkFromDto, habitFromDto
 } from '../../../shared/cross-platform/dto.mjs'
 import { applyInboundBatch } from '../../../shared/cross-platform/dto-service.mjs'
 
@@ -42,14 +42,16 @@ const ENTITY_TO_DTO_IN = {
   categories: categoryFromDto,
   work_episodes: episodeFromDto,
   source_refs: sourceRefFromDto,
-  task_source_links: sourceLinkFromDto
+  task_source_links: sourceLinkFromDto,
+  habits: habitFromDto
 }
 const ENTITY_TO_DTO_OUT = {
   todos: taskToDto,
   categories: categoryToDto,
   work_episodes: episodeToDto,
   source_refs: sourceRefToDto,
-  task_source_links: sourceLinkToDto
+  task_source_links: sourceLinkToDto,
+  habits: habitToDto
 }
 const PAIR_ERROR_STATUS = {
   [PAIRING_ERRORS.NO_CHALLENGE]: 404,
@@ -561,6 +563,7 @@ export class CrossPlatformBridge {
         }
       }
       const results = []
+      const mutatedEntities = new Set()
       for (const opEntry of ops) {
         const decode = ENTITY_TO_DTO_IN[opEntry.entity]
         const rows = []
@@ -573,11 +576,14 @@ export class CrossPlatformBridge {
           }
         }
         const outcomes = applyInboundBatch(this.repo, opEntry.entity, rows)
+        if (outcomes.some(o => o && (o.verdict === 'applied' || o.verdict === 'conflict_tombstone_wins' || o.verdict === 'conflict_edit_wins'))) {
+          mutatedEntities.add(opEntry.entity)
+        }
         results.push({ entity: opEntry.entity, outcomes, decodeErrors })
       }
       this.log('bridge', `push applied deviceId=${deviceId} ops=${ops.length}`)
       if (this.onMutate) {
-        try { this.onMutate('crossplatform-push') } catch { /* best-effort UI notify */ }
+        try { this.onMutate('crossplatform-push', { entities: [...mutatedEntities] }) } catch { /* best-effort UI notify */ }
       }
       return { results }
     })

@@ -75,15 +75,44 @@ export const syncCrossPlatformMethods = {
     void this.relTick
     return !!(d && d.lastSeenAt && (Date.now() - Number(d.lastSeenAt)) < 15 * 60 * 1000)
   },
+  /* 2026-12-04 device-type pill: the bridge payload carries no kind field (main contract left
+     untouched), but the wizard stores the preset label ("My Phone" / "Web Browser") as the device
+     label — so the known presets resolve the real kind, and anything else falls back to the
+     generic companion pill. */
+  crossDeviceKind (d) {
+    const label = String((d && d.label) || '').trim()
+    if (label && label === String(this.$t('crossPlatform.pairPresetWeb')).trim()) return 'web'
+    if (label && (label === String(this.$t('crossPlatform.pairPresetPhone')).trim() || label === String(this.$t('crossPlatform.pairPresetTablet')).trim())) return 'phone'
+    // Pairing issued from the CLI or an older build carries the untranslated preset label.
+    const lower = label.toLowerCase()
+    if (lower === 'web' || lower === 'web companion') return 'web'
+    if (lower === 'phone' || lower === 'tablet' || lower === 'mobile') return 'phone'
+    return 'companion'
+  },
+  crossDeviceTypeLabel (d) {
+    const kind = this.crossDeviceKind(d)
+    if (kind === 'web') return this.$t('sync.deviceTypeWeb')
+    if (kind === 'phone') return this.$t('sync.deviceTypePhoneOnly')
+    return this.$t('sync.deviceTypePhone')
+  },
+  dotTipForCross (d) {
+    void this.relTick
+    return this.$t(this.crossDeviceFresh(d) ? 'sync.onlineTip' : 'sync.offlineTip')
+  },
   startCrossAlias (d) {
     if (!d || !d.deviceId) return
     this.aliasEditingId = 'cp:' + d.deviceId
     this.aliasDraft = d.label || ''
+    this.focusAliasInput()
   },
   async saveCrossAlias (d) {
     if (!d || this.aliasEditingId !== 'cp:' + d.deviceId) return
     this.aliasEditingId = null
     const alias = String(this.aliasDraft || '').trim()
+    // 2026-12-04 alias-rename fix (standard edit pattern): an EMPTY input CANCELS the edit —
+    // the old code called setLabel('') and the main process reset the label to the raw device id;
+    // an unchanged draft is a silent no-op too.
+    if (!alias || alias === String(d.label || '')) return
     const api = typeof window !== 'undefined' ? window.crossPlatformAPI : null
     if (!api || typeof api.setLabel !== 'function') return
     try {
@@ -93,9 +122,40 @@ export const syncCrossPlatformMethods = {
       this.$message && this.$message.error(this.$t('sync.aliasSaveFail'))
     }
   },
-  openCaptureFromWizard () {
+  /* 2026-12-04: the wizard's 4th tile no longer pretends the browser extension is a device type —
+     it is a plain link that closes the wizard and scrolls to the extensions section below. */
+  openExtensionsFromWizard () {
     this.closeAddWizard()
-    this.$emit('open-capture')
+    this.$nextTick(() => {
+      const el = this.$refs.extensionsSection
+      if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+  },
+  /* One-click extension connect (2026-12-04, loopback handshake): asks main for a
+     nonce-gated loopback /connect URL (extensionConnect:connect) and opens it in the
+     default browser via todoAPI.openExternal. The handshake page pairs the fixed-id
+     browser extension with the capture door — nothing is registered on the system.
+     Errors surface as messages; the manual key/endpoint fields stay as fallback. */
+  async connectBrowserExtension () {
+    const api = typeof window !== 'undefined' ? window.extensionConnectAPI : null
+    if (!api || typeof api.connect !== 'function') return
+    if (this._extConnBusy) return
+    this._extConnBusy = true
+    try {
+      const r = await api.connect()
+      if (!r || !r.ok) throw new Error(r && r.error ? r.error : 'extension connect failed')
+      if (!r.connectUrl || !window.todoAPI || typeof window.todoAPI.openExternal !== 'function') {
+        throw new Error(r.connectUrl ? 'openExternal unavailable' : 'no connect URL returned')
+      }
+      await window.todoAPI.openExternal(r.connectUrl)
+      this.$message && this.$message.success(this.$t('sync.connectExtensionDone'))
+    } catch (e) {
+      this.$message && this.$message.error(
+        this.$t('sync.connectExtensionFail', { msg: String(e && e.message || e).slice(0, 120) })
+      )
+    } finally {
+      this._extConnBusy = false
+    }
   },
   async startPcWizard () {
     this.wizardStep = 'pc'
@@ -182,19 +242,8 @@ export const syncCrossPlatformMethods = {
       this.busy = false
     }
   },
-  async changeCrossScope (deviceId, scope) {
-    const api = typeof window !== 'undefined' ? window.crossPlatformAPI : null
-    if (!api || typeof api.setScope !== 'function') return
-    this.busy = true
-    try {
-      this.crossStatus = await api.setScope(deviceId, scope)
-      this.$message && this.$message.success(this.$t('sync.scopeUpdated'))
-    } catch (e) {
-      this.$message && this.$message.error(String(e && e.message || e).slice(0, 120))
-    } finally {
-      this.busy = false
-    }
-  },
+  // changeCrossScope was removed (2026-12-04): the per-device READ/WRITE scope UI no longer
+  // exists — pairing is always WRITE. The main-process setScope channel stays for API compat.
   askRevokeCross (d) {
     if (!d || !d.deviceId || this.busy) return
     const name = d.label || d.deviceId

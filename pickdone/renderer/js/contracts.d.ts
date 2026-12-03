@@ -209,6 +209,16 @@ interface Window {
     syncNow: () => Promise<any>
     forget: () => Promise<any>
   }
+  /** One-click extension connect (2026-12-04, loopback handshake): main-window-gated,
+   *  sanitized; exposed in src/preload/index.js, channels in
+   *  src/main/handlers/extension-connect.js. connect() mints a one-time nonce and returns
+   *  { ok, error, connectUrl } where connectUrl is the loopback /connect?n=... handshake
+   *  page to open in the default browser — never the access key. status() reports the
+   *  door's enabled flag + loopback endpoint and lastAuthAt. */
+  extensionConnectAPI: {
+    connect: () => Promise<any>
+    status: () => Promise<any>
+  }
   /** Command bus (renderer/js/utils/commandBus.js): validated/stamped mutation writes via commands:commit */
   commands: {
     commit: (entity: string, verb: string, payload?: any, opts?: any) => Promise<any>

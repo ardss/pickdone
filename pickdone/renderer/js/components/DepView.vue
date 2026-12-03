@@ -121,7 +121,7 @@
   </div>
 </template>
 <script lang="ts">
-/** 依赖层级视图(实验性,developerMode 门控;今日页第四视图)
+/** Dependency hierarchy view (fourth today view; rides the showDepsModule switch alone since the pd20 promotion — no developerMode requirement).
  *  列 = 依赖深度(拓扑分层):第 1 列无前置,第 n 列依赖前面某列;前置永远在左,连线恒向右。
  *  卡片状态:完成=划线置灰 / 可立即做=绿左缘 / 被阻塞=琥珀左缘+"等谁"chips。
  *  交互:单击开编辑、右键任务菜单、勾选完成(解锁联动)、拖 A 到 B 上 = A 成为 B 的前置(成环拒绝)。

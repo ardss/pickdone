@@ -54,6 +54,13 @@ function buildDiagnostics (o, labels) {
   lines.push((labels.locale || 'Locale') + ': ' + oneLine(o.locale || ''))
   const flags = Array.isArray(o.flags) ? o.flags.filter(f => typeof f === 'string' && f.trim() !== '').map(oneLine) : []
   lines.push((labels.flags || 'Experimental flags') + ': ' + (flags.length ? flags.join(', ') : (labels.flagsNone || 'none')))
+  // [pd20 promotion 2026-12-04] graduated modules (deps view / projects / work episodes) report
+  // under their own caption so they are no longer labelled experiments. Rendered only when the
+  // caller supplies the array (older callers without it keep the exact previous output).
+  if (Array.isArray(o.featureFlags)) {
+    const ff = o.featureFlags.filter(f => typeof f === 'string' && f.trim() !== '').map(oneLine)
+    lines.push((labels.featureFlags || 'Feature switches') + ': ' + (ff.length ? ff.join(', ') : (labels.featureFlagsNone || 'none')))
+  }
   const errs = Array.isArray(o.recentErrors) ? o.recentErrors : []
   if (!errs.length) {
     lines.push((labels.errors || 'Recent renderer errors') + ': ' + (labels.errorsNone || 'none recorded'))
@@ -76,9 +83,11 @@ function buildDiagnostics (o, labels) {
  *  - attachLog {boolean} when true, append the diagnostic block
  *  - appVersion/platform/locale {string} safe environment summary
  *  - flags {string[]} experimental settings keys that are ON (identifiers, not copy)
+ *  - featureFlags {string[]} optional graduated feature switches that are ON (own caption; only
+ *    rendered when supplied)
  *  - recentErrors {Array<{ts,msg}|string>} the logger's retained error ring (last entries)
  *  - labels {object} i18n captions: contact, diagnostics, version, platform, locale, flags,
- *    flagsNone, errors, errorsNone
+ *    flagsNone, featureFlags, featureFlagsNone, errors, errorsNone
  * @returns {string} FEEDBACK_ISSUE_BASE?title=...&body=...
  */
 export function buildFeedbackIssueUrl (o) {

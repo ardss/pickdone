@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import { enqueueMutation, coalesced, outboxSummary, QUEUE_STORES } from '../src/sync/outbox.js'
 
 test('QUEUE_STORES covers every local collection', () => {
-  assert.deepEqual([...QUEUE_STORES].sort(), ['episodes', 'projects', 'tasks'])
+  assert.deepEqual([...QUEUE_STORES].sort(), ['episodes', 'habits', 'projects', 'tasks'])
 })
 
 test('enqueue appends a durable mutation entry', () => {

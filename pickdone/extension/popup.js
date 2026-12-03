@@ -17,6 +17,7 @@ const connActionsEl = document.getElementById('connActions')
 const statusBadgeEl = document.getElementById('statusBadge')
 const statusBadgeTextEl = document.getElementById('statusBadgeText')
 const settingsPanel = document.getElementById('settingsPanel')
+const connectHintEl = document.getElementById('connectHint')
 const themeToggleBtn = document.getElementById('themeToggle')
 const themeIconSun = document.getElementById('themeIconSun')
 const themeIconMoon = document.getElementById('themeIconMoon')
@@ -132,6 +133,7 @@ async function renderConnState () {
   const r = await probeDoor(ep, { apiKey })
   latestProbe = r
   updateBadgeFromState()
+  updateConnectHint(apiKey)
 
   connActionsEl.innerHTML = ''
   connActionsEl.hidden = true
@@ -165,6 +167,25 @@ async function renderConnState () {
     }
   }
   return r
+}
+
+/**
+ * One-click connect hint (loopback handshake, 2026-12-04 redesign): while no key is
+ * stored, the connection-settings area points at the DESKTOP button instead of a popup
+ * card — the desktop opens its local /connect page, which pairs this extension by its
+ * fixed id. With a key stored the hint disappears (the manual fields take over).
+ */
+function updateConnectHint (apiKey) {
+  if (apiKey) {
+    connectHintEl.hidden = true
+    connectHintEl.textContent = ''
+    return
+  }
+  const zh = String(navigator.language || '').toLowerCase().startsWith('zh')
+  connectHintEl.textContent = zh
+    ? '在 PickDone 桌面端点「一键连接浏览器扩展」即可自动连接'
+    : 'In the PickDone desktop app, click "One-click connect browser extension" to connect automatically.'
+  connectHintEl.hidden = false
 }
 
 async function loadActiveTab () {

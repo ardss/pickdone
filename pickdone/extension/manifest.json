@@ -3,8 +3,12 @@
   "name": "PickDone Capture",
   "version": "0.2.1",
   "description": "Quickly capture the current page or selection to your local PickDone desktop app with an offline-tolerant queue.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyx37YRi2xVdvT5vSeH5zmoM2EBsFuo13fObEReEe5gZgvGaifK6cc3DneCcnCirM8dtU6nu1/V5EoekePm2m2bvqEzk7/UCTdTFSds872rRFRkkciS6uslYyKVi25ayJr/kwc34TTVKbInRpaoT/X4aMW/87Q1ArzU/dMlQ2NdWsAiW361XjdqlWaCO9Yp/NxIzbxjgxpI7wsTEGWHnPg4lNuvTKSN5d5i8F3/M9s/CObQ3BXnGGgvqzbbPiLHLxVDcpEGbdLMkX7lLw51EulEY7xzySPC4gE3YX7b7nPs+rg/B1PgHsC7mTiObTqkJZW++x2oQ2w1ArH/Y6QodN9wIDAQAB",
   "permissions": ["activeTab", "contextMenus", "storage", "alarms", "scripting"],
   "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "externally_connectable": {
+    "matches": ["http://127.0.0.1/*", "http://localhost/*"]
+  },
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",

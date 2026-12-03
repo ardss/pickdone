@@ -31,7 +31,7 @@ Highlights:
 
 How it works:
 1. Install PickDone (desktop, local-first to-do app) and enable Settings → Capture.
-2. Click "Add to PickDone" here and paste the access key once.
+2. Connect once: click "One-click connect browser extension" in the PickDone desktop app (it opens a local pairing page), or paste the access key in this popup's Connection settings.
 3. Capture pages, selections, and — on video pages — add them to today's schedule.
 
 No account. No cloud. No telemetry. Your data stays on your machine.
@@ -44,6 +44,7 @@ No account. No cloud. No telemetry. Your data stays on your machine.
 - `storage` — Store the user's own settings locally (loopback endpoint URL, access key, theme) and the offline capture queue on this machine only. `chrome.storage.local` never syncs anywhere.
 - `alarms` — Re-trigger delivery of queued captures after the desktop app was unreachable (retry backoff), even when the service worker was suspended.
 - `host_permissions: http://127.0.0.1/*`, `http://localhost/*` — Restrict network delivery to the user's own machine, to the local PickDone capture endpoint. The extension has no other network destinations; requests to these hosts carry only the capture payload plus the locally stored access key.
+- `externally_connectable: http://127.0.0.1/*`, `http://localhost/*` — Allow ONLY pages on the user's own loopback (the local pairing page served by the PickDone desktop app) to send the one-time `{ type: 'pd-capture-connect' }` handshake message that stores the loopback endpoint and access key. Any other site is denied by the browser; the extension never accepts messages from the public web.
 
 ### Suggested screenshots (4)
 
@@ -83,7 +84,7 @@ PickDone Capture 是本地优先桌面应用 PickDone 的浏览器伴侣。一�
 
 使用方式：
 1. 安装 PickDone（桌面端，本地优先待办应用）并在 设置 → 捕获 中开启捕获门。
-2. 在扩展弹窗中粘贴一次访问密钥。
+2. 连接一次：在 PickDone 桌面端点「一键连接浏览器扩展」（会打开本地配对页），或在扩展弹窗的连接设置中粘贴一次访问密钥。
 3. 捕获网页与选中文字；在视频页面上，还可以一键加入今日日程。
 
 无账号、无云端、无遥测。数据只留在你的电脑上。
@@ -96,6 +97,7 @@ PickDone Capture 是本地优先桌面应用 PickDone 的浏览器伴侣。一�
 - `storage` — 仅在本机保存用户自己的设置（回环地址、访问密钥、主题）与离线捕获队列。`chrome.storage.local` 不会同步到任何地方。
 - `alarms` — 当桌面应用不可达时，按退避计划自动重试投递队列中的捕获，即使 Service Worker 已被挂起。
 - `host_permissions: http://127.0.0.1/*`、`http://localhost/*` — 把网络投递限制在用户自己的电脑（本地 PickDone 捕获端点）。扩展没有其他网络目的地；发往这些地址的请求只携带捕获内容和本地保存的访问密钥。
+- `externally_connectable: http://127.0.0.1/*`、`http://localhost/*` — 仅允许用户本机回环上的页面（PickDone 桌面应用提供的本地配对页）发送一次性的 `{ type: 'pd-capture-connect' }` 握手消息，用于保存回环端点与访问密钥。其他任何网站都会被浏览器拒绝；扩展从不接受来自公网页面的消息。
 
 ### 建议截图（4 张）
 

@@ -34,8 +34,12 @@ test('w5 SettingsModal split: parent imports and registers both tab children', (
   // this anchor — its duties moved into the unified SettingsSyncTab hub, and the orphan file was
   // DELETED (2026-12-03). The byte-exact anchor below also proves it: the registration set must
   // not grow again without updating this pin.
-  assert.match(parent, /components: \{ SettingsShortcutsTab, SettingsDataTab, SettingsSyncTab, SettingsCaptureTab, SettingsAiTab \}/)
+  // 2026-12-04 settings regroup: the standalone Capture tab merged INTO the sync tab as its
+  // extensions section, so SettingsCaptureTab left the modal's registration set (it is now
+  // registered by SettingsSyncTab.vue — pinned by tests/unit/renderer/settings/capture-tab.test.mjs).
+  assert.match(parent, /components: \{ SettingsShortcutsTab, SettingsDataTab, SettingsSyncTab, SettingsAiTab \}/)
   assert.ok(!parent.includes('SettingsCrossTab'), 'the orphan SettingsCrossTab stays deleted (replaced by the unified sync hub)')
+  assert.ok(!parent.includes('<settings-capture-tab'), 'no standalone capture panel in the modal (merged into the sync tab)')
   assert.match(parent, /<settings-shortcuts-tab v-show="searching \|\| tab==='shortcuts'" ref="shortcutsTab"\/>/)
   assert.match(parent, /<settings-data-tab v-show="searching \|\| tab==='data'"\/>/)
 })

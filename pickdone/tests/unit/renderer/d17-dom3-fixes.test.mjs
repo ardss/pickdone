@@ -139,7 +139,8 @@ test('F4: TodayXView renders a running rest phase — no lying Start button', ()
 })
 
 test('F6: SettingsSyncTab.connectPeer warns inline on a malformed address', () => {
-  const src = read('renderer/js/components/settings/SettingsSyncTab.vue')
+  // 2026-12-04 size split: connectPeer moved verbatim into the syncLanPairMethods mixin module.
+  const src = read('renderer/js/components/settings/SettingsSyncTab.vue') + '\n' + read('renderer/js/components/settings/syncLanPairMethods.js')
   const m = src.match(/async connectPeer \(\) \{[\s\S]*?this\.busy = true/)
   assert.ok(m, 'connectPeer head found')
   assert.match(m[0], /connectInvalidAddress/, 'inline warning key used')

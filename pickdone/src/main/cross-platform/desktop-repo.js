@@ -15,9 +15,14 @@
 
 const { createBus } = require('../command-bus')
 const { packReminders } = require('../db/rows')
+const { normalizeHabitRecords, mergeHabitTombstones } = require('../../../shared/habits/records-merge.mjs')
 
-const ENTITIES = ['todos', 'categories', 'work_episodes', 'source_refs', 'task_source_links']
+const ENTITIES = ['todos', 'categories', 'work_episodes', 'source_refs', 'task_source_links', 'habits']
 const ESTIMATE_PREFIX = 'tomatoEstimateState:'
+const HABITS_META_KEY = 'db.habitsState'
+const LEGACY_HABITS_META_KEY = 'habitsState'
+const HABITS_SCHEMA_V = 1
+const HABIT_PALETTE = ['#0f9d8f', '#f76e6e', '#f2a63b', '#7ac74f', '#5aa9e6', '#9d8df1', '#eb96c3']
 
 function parseEstimateMeta (raw) {
   if (raw == null || raw === '') return null
@@ -124,6 +129,126 @@ function readProjectsV2Map (dbCall) {
   return { projects, taskToProject }
 }
 
+function emptyHabitsBlob () {
+  return { schemaV: HABITS_SCHEMA_V, habits: [], moments: [], savedAt: 0, deleted: [], deletedMoments: [] }
+}
+
+function readHabitsBlob (dbCall) {
+  let raw = null
+  try {
+    raw = dbCall('getMeta', HABITS_META_KEY)
+    if (raw == null) raw = dbCall('getMeta', LEGACY_HABITS_META_KEY)
+  } catch {
+    return null // minimal unit-test stubs without getMeta
+  }
+  if (raw == null || raw === '') return emptyHabitsBlob()
+  try {
+    const str = typeof raw === 'string' ? raw : (raw && raw.value != null ? String(raw.value) : null)
+    const parsed = str ? JSON.parse(str) : null
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return emptyHabitsBlob()
+    if ((parsed.schemaV || 1) > HABITS_SCHEMA_V) return { future: true }
+    const blob = {
+      schemaV: parsed.schemaV || HABITS_SCHEMA_V,
+      habits: Array.isArray(parsed.habits) ? parsed.habits.map(h => (h && typeof h === 'object' ? { ...h } : h)) : [],
+      moments: Array.isArray(parsed.moments) ? parsed.moments : [],
+      savedAt: Number(parsed.savedAt) || 0,
+      deleted: Array.isArray(parsed.deleted) ? parsed.deleted : [],
+      deletedMoments: Array.isArray(parsed.deletedMoments) ? parsed.deletedMoments : []
+    }
+    normalizeHabitRecords(blob.habits)
+    return blob
+  } catch {
+    return emptyHabitsBlob()
+  }
+}
+
+function deriveHabitUpdatedAt (h, blobSavedAt) {
+  if (h && typeof h.updatedAt === 'number' && h.updatedAt > 0) return h.updatedAt
+  let maxAt = Number(h && h.createdAt) || 0
+  for (const v of Object.values((h && h.recordsAt) || {})) {
+    const n = Number(v) || 0
+    if (n > maxAt) maxAt = n
+  }
+  for (const v of Object.values((h && h.uncheckedAt) || {})) {
+    const n = Number(v) || 0
+    if (n > maxAt) maxAt = n
+  }
+  return maxAt || Number(blobSavedAt) || 0
+}
+
+function blobToHabitRows (blob) {
+  if (!blob || blob.future) return []
+  const rows = []
+  const liveIds = new Set()
+  for (const h of blob.habits) {
+    if (!h || h.id == null || h.id === '') continue
+    const id = String(h.id)
+    liveIds.add(id)
+    rows.push({
+      ...h,
+      id,
+      records: { ...(h.records || {}) },
+      recordsAt: { ...(h.recordsAt || {}) },
+      uncheckedAt: { ...(h.uncheckedAt || {}) },
+      deleted: 0,
+      deletedAt: 0,
+      updatedAt: deriveHabitUpdatedAt(h, blob.savedAt)
+    })
+  }
+  for (const t of blob.deleted) {
+    if (!t || t.id == null || t.id === '') continue
+    const id = String(t.id)
+    if (liveIds.has(id)) continue
+    const deletedAt = Number(t.deletedAt) || 0
+    rows.push({
+      id,
+      name: '',
+      records: {},
+      recordsAt: {},
+      uncheckedAt: {},
+      deleted: 1,
+      deletedAt,
+      updatedAt: deletedAt
+    })
+  }
+  return rows
+}
+
+function writeHabitToBlob (dbCall, metaBus, row) {
+  const blob = readHabitsBlob(dbCall) || emptyHabitsBlob()
+  if (blob.future) throw new Error('desktop-repo: refusing to overwrite future-schema db.habitsState blob')
+  const id = String(row.id)
+  const now = Date.now()
+  if (row.deleted) {
+    blob.habits = blob.habits.filter(h => !(h && String(h.id) === id))
+    const deletedAt = Number(row.deletedAt) || Number(row.updatedAt) || now
+    blob.deleted = mergeHabitTombstones(blob.deleted, [{ id, deletedAt }])
+  } else {
+    const existingIdx = blob.habits.findIndex(h => h && String(h.id) === id)
+    const existing = existingIdx >= 0 ? blob.habits[existingIdx] : null
+    const clean = { ...row }
+    delete clean.deleted
+    delete clean.deletedAt
+    clean.id = id
+    clean.name = clean.name != null ? String(clean.name) : (existing ? existing.name : '')
+    clean.color = clean.color || (existing && existing.color) || HABIT_PALETTE[blob.habits.length % HABIT_PALETTE.length]
+    clean.createdAt = Number(clean.createdAt) || (existing && Number(existing.createdAt)) || Number(clean.updatedAt) || now
+    clean.frequency = (clean.frequency && typeof clean.frequency === 'object')
+      ? clean.frequency
+      : ((existing && existing.frequency) || { type: 'daily' })
+    clean.records = (clean.records && typeof clean.records === 'object' && !Array.isArray(clean.records)) ? { ...clean.records } : {}
+    clean.recordsAt = (clean.recordsAt && typeof clean.recordsAt === 'object' && !Array.isArray(clean.recordsAt)) ? { ...clean.recordsAt } : {}
+    clean.uncheckedAt = (clean.uncheckedAt && typeof clean.uncheckedAt === 'object' && !Array.isArray(clean.uncheckedAt)) ? { ...clean.uncheckedAt } : {}
+    clean.updatedAt = Number(row.updatedAt) || now
+    if (existingIdx >= 0) blob.habits[existingIdx] = clean
+    else blob.habits.push(clean)
+    blob.deleted = blob.deleted.filter(t => !(t && String(t.id) === id))
+  }
+  blob.savedAt = Math.max(now, (Number(blob.savedAt) || 0) + 1, Number(row.updatedAt) || 0)
+  metaBus.commit('meta', 'put', [HABITS_META_KEY, JSON.stringify(blob)])
+  return true
+}
+
 function createDesktopRepo (dbCall) {
   if (typeof dbCall !== 'function') throw new TypeError('createDesktopRepo: dbCall(op, params) required')
   const metaBus = createBus(dbCall)
@@ -158,6 +283,10 @@ function createDesktopRepo (dbCall) {
         case 'task_source_links': {
           const all = dbCall('taskSourceAllRows', {}) || []
           return all.find(l => String(l.id) === String(id)) || null
+        }
+        case 'habits': {
+          const blob = readHabitsBlob(dbCall)
+          return blobToHabitRows(blob).find(h => String(h.id) === String(id)) || null
         }
         default:
           throw new Error(`desktop-repo: unknown entity ${entity}`)
@@ -203,6 +332,8 @@ function createDesktopRepo (dbCall) {
             return dbCall('taskSourceRemove', [{ id: row.id, deletedAt: row.deletedAt, updatedAt: row.updatedAt }])
           }
           return dbCall('taskSourcePut', row)
+        case 'habits':
+          return writeHabitToBlob(dbCall, metaBus, row)
         default:
           throw new Error(`desktop-repo: unknown entity ${entity}`)
       }
@@ -236,6 +367,8 @@ function createDesktopRepo (dbCall) {
           return dbCall('sourceAllRows', {}) || []
         case 'task_source_links':
           return dbCall('taskSourceAllRows', {}) || []
+        case 'habits':
+          return blobToHabitRows(readHabitsBlob(dbCall))
         default:
           throw new Error(`desktop-repo: unknown entity ${entity}`)
       }

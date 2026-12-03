@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { PdActionButton, PdEmptyState, PdTaskCard, PdProjectCard, PdWorkEpisodeCard } from '../../shared/ui/index.js'
 import {
   createPomodoroState,
@@ -12,24 +12,9 @@ import {
   computeWorkloadSummary,
   DEFAULT_DAILY_CAPACITY
 } from '../../shared/cross-platform/pomodoro-engine.mjs'
-import zhCN from './i18n/zh-CN.js'
-import enUS from './i18n/en-US.js'
+import { useWebPreferences } from './composables/useWebPreferences.js'
 
-const LOCALES = { 'zh-CN': zhCN, 'en-US': enUS }
-function initialLocale() {
-  const saved = localStorage.getItem('pickdone-web-locale')
-  if (saved === 'zh-CN' || saved === 'en-US') return saved
-  return typeof navigator !== 'undefined' && /^zh/i.test(navigator.language || '') ? 'zh-CN' : 'en-US'
-}
-const locale = ref(initialLocale())
-const t = reactive({ ...LOCALES[locale.value] })
-function toggleLocale() {
-  locale.value = locale.value === 'zh-CN' ? 'en-US' : 'zh-CN'
-  Object.assign(t, LOCALES[locale.value])
-  localStorage.setItem('pickdone-web-locale', locale.value)
-  document.documentElement.lang = locale.value
-}
-document.documentElement.lang = locale.value
+const { locale, t, toggleLocale, theme, toggleTheme } = useWebPreferences()
 import {
   readAll,
   putRow,
@@ -54,6 +39,8 @@ import { createDurableSyncClient, normalizeEndpoint, parsePairingInput, describe
 import { mergePull, planPush, summarizePushResults, resolveConflictPlan, ENTITY_TO_STORE } from './sync/sync-engine.js'
 import { enqueueMutation, outboxSummary } from './sync/outbox.js'
 import { parseHash, hashFor } from './router.js'
+import { toggleHabitCheckIn } from '../../shared/habits/records-merge.mjs'
+import HabitsCard from './components/HabitsCard.vue'
 
 // ---- Hash routing: tabs and #/task/:id deep links share desktop/Android task ids ----
 const tab = ref(parseHash(location.hash).name === 'task' ? 'today' : parseHash(location.hash).name)
@@ -79,28 +66,8 @@ function goTab(name) {
   history.replaceState(null, '', hashFor({ name }))
 }
 
-// ---- Theme persistence (aligned with shared/design-tokens.css [data-theme]) ----
-function initialTheme() {
-  const saved = localStorage.getItem('pickdone-web-theme')
-  if (saved === 'dark' || saved === 'light') return saved
-  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) return 'dark'
-  return 'light'
-}
-function applyTheme(next) {
-  document.documentElement.dataset.theme = next
-  const meta = document.querySelector('meta[name="theme-color"]')
-  if (meta) meta.setAttribute('content', next === 'dark' ? '#12151a' : '#f6f8fa')
-}
-const theme = ref(initialTheme())
-applyTheme(theme.value)
-function toggleTheme() {
-  theme.value = theme.value === 'dark' ? 'light' : 'dark'
-  applyTheme(theme.value)
-  localStorage.setItem('pickdone-web-theme', theme.value)
-}
-
 // ---- Core local-first state ----
-const rows = ref({ tasks: [], projects: [], episodes: [] })
+const rows = ref({ tasks: [], projects: [], episodes: [], habits: [] })
 const projectsV2 = ref(readProjectsV2())
 const ready = ref(false)
 const error = ref('')
@@ -127,6 +94,7 @@ function refreshTodayIfRolledOver() {
 const activeTasks = computed(() => rows.value.tasks.filter(row => !row.deleted))
 const activeProjects = computed(() => rows.value.projects.filter(row => !row.deleted && !row.isFolder))
 const activeEpisodes = computed(() => rows.value.episodes.filter(row => !row.deleted && activeTasks.value.some(task => task.id === row.taskId)).sort((a, b) => b.startedAt - a.startedAt))
+const activeHabits = computed(() => (rows.value.habits || []).filter(row => !row.deleted))
 const todayTasks = computed(() => activeTasks.value.filter(row => Number(row.scheduledDay) === today.value).sort((a, b) => Number(a.complete) - Number(b.complete) || Number(a.sort) - Number(b.sort)))
 const doneCount = computed(() => todayTasks.value.filter(row => row.complete).length)
 const progress = computed(() => todayTasks.value.length ? Math.round(doneCount.value / todayTasks.value.length * 100) : 0)
@@ -527,6 +495,7 @@ async function toggleTask(task) {
 async function deleteTask(task) {
   if (confirm(t.deleteTask)) await run(() => localDelete('tasks', task.id))
 }
+async function toggleHabit(habit) { await run(() => localWrite('habits', toggleHabitCheckIn(habit, dateInput(today.value)))) }
 async function addProject() {
   if (!projectDraft.value.trim()) { error.value = t.projectRequired; return }
   await run(async () => {
@@ -862,6 +831,8 @@ async function resolveConflict(conflict, choice) {
               <button v-if="pomodoro.phase !== 'idle'" type="button" class="pd-btn pd-btn--danger" @click="handlePomoAbandon">{{ t.pomoAbandon }}</button>
             </div>
           </section>
+
+          <HabitsCard v-if="activeHabits.length" :habits="activeHabits" :today-key="dateInput(today)" :t="t" @toggle="toggleHabit" />
 
           <div class="section-head">
             <div>

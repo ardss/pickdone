@@ -173,5 +173,11 @@ export default {
   settingsDeviceName: 'Device Label (Handoff)',
   settingsDeviceSave: 'Save Label',
   settingsDeviceSaved: 'Device label saved.',
-  settingsPairingEntry: 'Manage Pairing…'
+  settingsPairingEntry: 'Manage Pairing…',
+
+  // Habits card on Today screen
+  habitsTitle: 'Today’s Habits',
+  habitsDoneSummary: 'checked in',
+  habitsCheckIn: 'Check in',
+  habitsChecked: 'Done'
 }

@@ -576,3 +576,9 @@ details[open] .settings-chevron {
 .schedule-row input[type='date'] {
   color-scheme: inherit;
 }
+
+/* One-click connect hint (loopback handshake): shown in the connection-settings area
+   while no key is stored — points at the desktop app's one-click button. */
+#connectHint {
+  margin: 0 0 8px;
+}

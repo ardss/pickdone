@@ -3,9 +3,9 @@
   "authority": "local-only",
   "note": "DayRail折叠态UI偏好,无跨端同步义务"
  },
- "renderer/js/components/FeedbackModal.vue::feedbackPending": {
+ "renderer/js/components/FeedbackModal.vue::feedbackDraft": {
   "authority": "local-only",
-  "note": "反馈弹窗待提交标记,单机运行时状态"
+  "note": "反馈草稿(文本/附件勾选),单机运行时状态,关弹窗即弃"
  },
  "renderer/js/components/Onboarding.vue::onboardingDone": {
   "authority": "sqlite",

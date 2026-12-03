@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { openRepository } from './repository'
-import { createPersistentBridgeClient, parsePairingInput } from './sync/pair-client.js'
+import { createPersistentBridgeClient } from './sync/pair-client.js'
 import { useSyncFlow } from './composables/useSyncFlow.js'
 import { classifyFirstScreen } from './firstscreen.js'
 import { epochMsToScheduledDay } from '../../shared/cross-platform/dto.mjs'
@@ -19,6 +19,8 @@ import {
 import { usePreferences } from './composables/usePreferences.js'
 import logoUrl from '../../assets/img/favicon.svg'
 import { PdActionButton, PdEmptyState, PdStatusChip, PdTaskCard, PdProjectCard, PdWorkEpisodeCard } from '../../shared/ui/index.js'
+import { toggleHabitCheckIn } from '../../shared/habits/records-merge.mjs'
+import HabitsCard from './components/HabitsCard.vue'
 
 const {
   locale,
@@ -39,6 +41,7 @@ const tasks = ref([])
 const projects = ref([])
 const projectsV2 = ref([])
 const episodes = ref([])
+const habits = ref([])
 const tab = ref('today')
 const error = ref('')
 const editor = ref('')
@@ -62,6 +65,10 @@ function computeTodayKey() {
   return Number(new Date().toLocaleDateString('en-CA').replaceAll('-', ''))
 }
 const today = ref(computeTodayKey())
+const todayIsoKey = computed(() => {
+  const s = String(today.value)
+  return s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6, 8)
+})
 function refreshTodayIfRolledOver() {
   const next = computeTodayKey()
   if (next !== today.value) today.value = next
@@ -291,6 +298,7 @@ async function refresh() {
   projects.value = await repo.value.projects()
   projectsV2.value = await repo.value.projectsV2()
   episodes.value = await repo.value.episodes()
+  habits.value = await repo.value.habits()
   if (activeProjectV2Id.value && !projectsV2.value.some(p => String(p.id) === activeProjectV2Id.value)) {
     activeProjectV2Id.value = ''
   }
@@ -469,6 +477,10 @@ async function toggleTask(task) {
   await action(() => repo.value.saveTask({ ...task, complete: task.complete ? 0 : 1, completedAt: task.complete ? 0 : Date.now() }))
 }
 
+async function toggleHabit(habit) {
+  await action(() => repo.value.saveHabit(toggleHabitCheckIn(habit, todayIsoKey.value)))
+}
+
 async function saveProject() {
   await action(() => repo.value.saveProject({ name: projectName.value }))
   if (!error.value) { projectName.value = ''; closeEditor() }
@@ -629,6 +641,8 @@ const duration = episode => Math.max(1, Math.round((episode.endedAt - episode.st
           </div>
 
           <PdActionButton class="primary-add" block @click="newTask"><span>＋</span> {{ copy.addTask }}</PdActionButton>
+
+          <HabitsCard v-if="habits.length" :habits="habits" :today-key="todayIsoKey" :copy="copy" @toggle="toggleHabit" />
 
           <!-- Zone 1: Push Now -->
           <div class="zone-heading">

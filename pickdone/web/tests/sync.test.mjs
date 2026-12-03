@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { taskToDto, taskFromDto, episodeToDto, episodeFromDto, categoryToDto, categoryFromDto } from '../src/sync/dto-mapping.js'
+import { taskToDto, taskFromDto, episodeToDto, episodeFromDto, categoryToDto, categoryFromDto, habitToDto, habitFromDto } from '../src/sync/dto-mapping.js'
+import { toggleHabitCheckIn } from '../../shared/habits/records-merge.mjs'
 import { pairDesktop, createBridgeClient, createDurableSyncClient, WEB_SESSION_KEY } from '../src/sync/bridge-client.js'
 import { inboundVerdict, mergePull, planPush, summarizePushResults, resolveConflictPlan, VERDICTS, ENTITY_TO_STORE } from '../src/sync/sync-engine.js'
 import { readProjectsV2, saveProjectsV2 } from '../src/storage.js'
@@ -233,8 +234,8 @@ test('summarizePushResults counts verdicts and lifts conflicts', () => {
   assert.deepEqual(conflicts, [{ entity: 'todos', id: 'z', winner: 'delete' }])
 })
 
-test('entity<->store mapping covers the three web collections', () => {
-  assert.deepEqual(Object.values(ENTITY_TO_STORE).sort(), ['episodes', 'projects', 'tasks'])
+test('entity<->store mapping covers the web collections', () => {
+  assert.deepEqual(Object.values(ENTITY_TO_STORE).sort(), ['episodes', 'habits', 'projects', 'tasks'])
 })
 
 // ---- durable session, silent refresh, conflict resolution, projectsV2 & estimate ----
@@ -364,4 +365,50 @@ test('estimate and projectId round-trip cleanly through task DTO mapping and pro
   assert.equal(loaded.length, 1)
   assert.equal(loaded[0].id, 'prj_alpha')
   assert.equal(loaded[0].legacyCategoryId, 2)
+})
+
+test('habits: mergePull union-merges concurrent check-ins and planPush encodes live + toggled habits', () => {
+  assert.equal(ENTITY_TO_STORE.habits, 'habits')
+  const localHabit = {
+    id: 'h-web-1',
+    name: 'Drink water',
+    color: '#0f9d8f',
+    createdAt: 1000,
+    frequency: { type: 'daily' },
+    records: { '2026-12-03': true },
+    recordsAt: { '2026-12-03': 2000 },
+    uncheckedAt: {},
+    deleted: 0,
+    deletedAt: 0,
+    updatedAt: 2000
+  }
+  const desktopDto = habitToDto({
+    id: 'h-web-1',
+    name: 'Drink water',
+    color: '#0f9d8f',
+    createdAt: 1000,
+    frequency: { type: 'daily' },
+    records: { '2026-12-04': true },
+    recordsAt: { '2026-12-04': 3000 },
+    uncheckedAt: {},
+    deleted: 0,
+    deletedAt: 0,
+    updatedAt: 3000
+  })
+  const pulled = mergePull({ tasks: [], projects: [], episodes: [], habits: [localHabit] }, { habits: [desktopDto] })
+  assert.equal(pulled.changes.length, 1)
+  assert.equal(pulled.changes[0].store, 'habits')
+  assert.deepEqual(pulled.changes[0].row.records, { '2026-12-03': true, '2026-12-04': true })
+
+  // Toggle check-in off and planPush
+  const unchecked = toggleHabitCheckIn(pulled.changes[0].row, '2026-12-04', 4000)
+  assert.equal(unchecked.records['2026-12-04'], undefined)
+  assert.equal(unchecked.uncheckedAt['2026-12-04'], 4000)
+  const { ops } = planPush({ tasks: [], projects: [], episodes: [], habits: [unchecked] })
+  assert.equal(ops.length, 1)
+  assert.equal(ops[0].entity, 'habits')
+  const roundTripped = habitFromDto(ops[0].rows[0])
+  assert.equal(roundTripped.id, 'h-web-1')
+  assert.equal(roundTripped.uncheckedAt['2026-12-04'], 4000)
+  assert.deepEqual(roundTripped.records, { '2026-12-03': true })
 })

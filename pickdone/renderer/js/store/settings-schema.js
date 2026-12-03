@@ -26,7 +26,7 @@ export const DEFAULT_SETTINGS = {
   maxRepeat: '2',
   showNoDate: true,
   showComplete: true,
-  developerMode: false, // developer mode: master gate for unfinished/structural experiments (today-x, habit, deps)
+  developerMode: false, // developer mode: master gate for unfinished/structural experiments (today-x, habit)
   showTodayXModule: false, // today experimental view (two-layer gate: developerMode && this)
   autoDownloadUpdates: true, // Auto-update: download in background when a new version is found (off = notify only; manual download on the settings page)
   showHabitModule: false, // habit check-in module (two-layer gate: developerMode && this)
@@ -36,16 +36,21 @@ export const DEFAULT_SETTINGS = {
   // shared/settings-manifest.mjs defaults was kept in lockstep (its settingsEffective reports
   // what the App runs with — a stale false there would contradict the visible entry).
   showProjectsModule: true, // projects module (own switch alone since graduation; no developerMode requirement)
-  showDepsModule: false, // dependency view (two-layer gate: developerMode && this; today deps mode + project deps tab)
+  // [pd20 lane B 2026-12-04 graduation] dependency view GRADUATED off the developer-mode master
+  // gate: it rides its own switch alone and defaults ON, so a cold-start new user gets the today
+  // deps mode and the project deps tab. Existing blobs that persist false keep it hidden (an
+  // explicit preference is never force-overridden). The CLI mirror in shared/settings-manifest.mjs
+  // defaults was kept in lockstep (its settingsEffective reports what the App runs with).
+  showDepsModule: true, // dependency view (own switch alone since graduation; today deps mode + project deps tab)
   // [pd20 work-episode graduation 2026-12-03] the continue-work feature shipped its settings-page
-  // switch (developer section, same two-layer gate as the other experimental modules:
-  // developerMode && this). The key collapsed from the legacy object shape {enabled:boolean} to a
-  // plain boolean so it can join the shared manifest's boolean family (CLI `settings set` +
-  // sanitize typing); load() and sanitizeSettingsPatch collapse historical {enabled:x} blobs.
-  // Default stays OFF — no UX-approval evidence exists (the previous schema comment explicitly
-  // kept it "a developer-only preview until its drawer UX is approved").
+  // switch. The key collapsed from the legacy object shape {enabled:boolean} to a plain boolean so
+  // it can join the shared manifest's boolean family (CLI `settings set` + sanitize typing);
+  // load() and sanitizeSettingsPatch collapse historical {enabled:x} blobs.
+  // [pd20 promotion 2026-12-04] GRADUATED off the developer-mode master gate: rides its own switch
+  // alone and defaults ON (same graduation convention as showProjectsModule 2026-11-07). Existing
+  // blobs that persist false keep it off — an explicit preference is never force-overridden.
   // Do not delete or rewrite existing episodes/sources when hiding the UI.
-  workEpisode: false,
+  workEpisode: true,
   calendarBackground: 'list', // list|theme|system
   enableSecurityLock: false,
   securityLockPassword: '',

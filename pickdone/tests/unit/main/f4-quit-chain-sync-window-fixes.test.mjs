@@ -464,5 +464,9 @@ test('#9 logger.js no longer advertises the nonexistent export-diagnostics featu
   const src = fs.readFileSync(new URL('../../../renderer/js/utils/logger.js', import.meta.url), 'utf8')
   assert.ok(!/Export diagnostic logs.*bundles/.test(src), 'old drifting doc line removed')
   assert.match(src, /log:open-dir/, 'points at the real log-directory channel')
-  assert.match(src, /DISABLED/, 'notes the FeedbackModal checkbox is currently disabled')
+  // 2026-12-04: the FeedbackModal attach-diagnostics checkbox was re-enabled and now carries
+  // the retained in-memory error ring (feedback-diagnostics lane) — the old "DISABLED" pin
+  // described a stale state and was replaced by the current truth.
+  assert.match(src, /RETAINED/, 'documents the retained error ring the FeedbackModal checkbox includes')
+  assert.ok(!/DISABLED/.test(src), 'the obsolete DISABLED checkbox note stays gone')
 })

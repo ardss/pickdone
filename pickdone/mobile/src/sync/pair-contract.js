@@ -1,7 +1,7 @@
 // Matches desktop Lane A DTO contract (shared/cross-platform/dto.mjs). No network or DB access here.
-import { scheduledDayToEpochMs, epochMsToScheduledDay } from '../../../shared/cross-platform/dto.mjs'
+import { scheduledDayToEpochMs, epochMsToScheduledDay, habitToDto, habitFromDto } from '../../../shared/cross-platform/dto.mjs'
 
-export { scheduledDayToEpochMs, epochMsToScheduledDay }
+export { scheduledDayToEpochMs, epochMsToScheduledDay, habitToDto, habitFromDto }
 export const DTO_VERSION = 1
 
 const taskFields = [
@@ -60,8 +60,8 @@ export function inboundVerdict(local, incoming) {
   const inboundStamp = Number(incoming.updatedAt)
   if (localStamp === inboundStamp && Boolean(local.deleted || local.delete) === Boolean(incoming.deleted)) return VERDICTS.IDEMPOTENT_SKIP
   if (localStamp > inboundStamp) return VERDICTS.STALE_SKIP
-  if (!Boolean(local.deleted || local.delete) && Boolean(incoming.deleted)) return VERDICTS.CONFLICT_TOMBSTONE_WINS
-  if (Boolean(local.deleted || local.delete) && !Boolean(incoming.deleted)) return VERDICTS.CONFLICT_EDIT_WINS
+  if (!(local.deleted || local.delete) && Boolean(incoming.deleted)) return VERDICTS.CONFLICT_TOMBSTONE_WINS
+  if (Boolean(local.deleted || local.delete) && !incoming.deleted) return VERDICTS.CONFLICT_EDIT_WINS
   return VERDICTS.APPLIED
 }
 // ---- inbound: DTO -> canonical row (aliases restored; unknown fields preserved verbatim) ----
@@ -123,6 +123,6 @@ export function episodeFromDto(dto) {
   return row
 }
 
-export const ENTITY_ENCODERS = Object.freeze({ todos: taskToDto, categories: categoryToDto, work_episodes: episodeToDto })
-export const ENTITY_DECODERS = Object.freeze({ todos: taskFromDto, categories: categoryFromDto, work_episodes: episodeFromDto })
-export const ENTITIES = Object.freeze(['todos', 'categories', 'work_episodes'])
+export const ENTITY_ENCODERS = Object.freeze({ todos: taskToDto, categories: categoryToDto, work_episodes: episodeToDto, habits: habitToDto })
+export const ENTITY_DECODERS = Object.freeze({ todos: taskFromDto, categories: categoryFromDto, work_episodes: episodeFromDto, habits: habitFromDto })
+export const ENTITIES = Object.freeze(['todos', 'categories', 'work_episodes', 'habits'])

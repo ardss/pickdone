@@ -30,6 +30,7 @@ const { createTrayCluster } = require('./tray-lease')
 const { createCriticalBackupRestore } = require('./critical-backup-restore')
 
 app.setName('pickdone') // standalone userData directory, does not affect the project baseline
+
 // Windows toast notifications resolve the app name/icon via the AppUserModelID; without this they show "electron.app". // Must match package.json build.appId — the electron-builder Start Menu shortcut carries the same AUMID.
 app.setAppUserModelId('com.pickdone.app')
 
@@ -95,7 +96,7 @@ const createMainWindow = windowManager.createMainWindow
 function getMainWindow () { return windowManager.getMainWindow() }
 
 /* ---------------- Broadcast DB changes to all windows (reference: todos-changed) — impl in broadcast.js ---------------- */
-const { broadcastTomatoRecordsChanged, broadcastTodosChanged, broadcastWhiteNoiseUpdated } = createBroadcasts({ BrowserWindow })
+const { broadcastTomatoRecordsChanged, broadcastTodosChanged, broadcastHabitsChanged, broadcastWhiteNoiseUpdated } = createBroadcasts({ BrowserWindow })
 
 /* ---------------- Tiered recovery from DB corruption (P0 data-loss prevention) — implementation extracted to dbRecovery.cjs (independently testable) ---------------- */
 function attemptDbRecovery (ud, retryInit) { return dbRecovery.attemptDbRecovery(ud, retryInit) }
@@ -488,7 +489,7 @@ if (!app.requestSingleInstanceLock(...__multiLockArgs)) {
     // let go (wrong-window binds / silent OWN_WINDOW-DESKTOP misses). prewarm never rejects and
     // is deliberately NOT called per-IPC.
     try { require('./win-bind').prewarm() } catch { /* best-effort boot prewarm */ }
-    require('./cross-platform/bridge-bootstrap').bootExternalDoors({ isLocked, broadcastTodosChanged, scheduler, dbApi, extWatch, dbm, log })
+    require('./cross-platform/bridge-bootstrap').bootExternalDoors({ isLocked, broadcastTodosChanged, broadcastHabitsChanged, scheduler, dbApi, extWatch, dbm, log })
     // Perf (2026-10-02): reloadAll + Meta GC moved AFTER registerIpc/extWatch — they used to run
     // before the IPC/bus wiring, blocking the window-ready path on synchronous GC work. No
     // behavior change: registerIpc is synchronous wiring, reloadAll's fingerprint gate

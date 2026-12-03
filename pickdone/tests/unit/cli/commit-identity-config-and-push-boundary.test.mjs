@@ -73,14 +73,17 @@ test('a noreply config with clean history stays green (no false arrest)', () => 
 })
 
 test('--head mode: personal HEAD commit is red at the push boundary', () => {
-  const root = fixtureRepo('head-personal', { configEmail: '', commits: [NOREPLY, PERSONAL] })
+  // noreply LOCAL config: hermetic against the machine's GLOBAL git identity (a personal
+  // global user.email would trip the gate's config pre-check before the --head history
+  // check ever runs). The tested identity comes from the commit envs below.
+  const root = fixtureRepo('head-personal', { configEmail: '92158419+ardss@users.noreply.github.com', commits: [NOREPLY, PERSONAL] })
   const r = runCopied(root, ['--head'])
   assert.equal(r.code, 1, 'a personal-metadata HEAD must be red via --head: ' + r.out)
   assert.match(r.out, /leak@qq\.com/, 'the offending email must be named: ' + r.out)
 })
 
 test('--head mode: personal commit buried under a clean HEAD does NOT red the tip check', () => {
-  const root = fixtureRepo('head-clean-tip', { configEmail: '', commits: [PERSONAL, NOREPLY] })
+  const root = fixtureRepo('head-clean-tip', { configEmail: '92158419+ardss@users.noreply.github.com', commits: [PERSONAL, NOREPLY] })
   const r = runCopied(root, ['--head'])
   assert.equal(r.code, 0, '--head checks the TIP only; full mode still owns the history window: ' + r.out)
   const full = runCopied(root)

@@ -29,12 +29,21 @@ function createBroadcasts ({ BrowserWindow }) {
       } catch {}
     }
   }
+  function broadcastHabitsChanged (payload, excludeWebContents) {
+    for (const w of BrowserWindow.getAllWindows()) {
+      try {
+        if (!alive(w)) continue
+        if (excludeWebContents && w.webContents === excludeWebContents) continue
+        w.webContents.send('external-habits-changed', payload)
+      } catch {}
+    }
+  }
   function broadcastWhiteNoiseUpdated () {
     for (const w of BrowserWindow.getAllWindows()) {
       try { if (alive(w)) w.webContents.send('white-noise-updated') } catch {}
     }
   }
-  return { broadcastTomatoRecordsChanged, broadcastTodosChanged, broadcastWhiteNoiseUpdated }
+  return { broadcastTomatoRecordsChanged, broadcastTodosChanged, broadcastHabitsChanged, broadcastWhiteNoiseUpdated }
 }
 
 module.exports = { createBroadcasts }

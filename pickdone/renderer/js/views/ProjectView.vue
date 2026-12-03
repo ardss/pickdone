@@ -114,11 +114,11 @@
            with aria-pressed keep the state honest. -->
       <div class="proj-tabs" role="group" :aria-label="$t('statsB.ProjectView.tabsAria')">
         <button class="proj-tab" :class="{on: tab === 'overview'}" type="button" :aria-pressed="tab === 'overview'" @click="tab = 'overview'">{{ $t('statsB.ProjectView.tabOverview') }}</button>
-        <!-- Deps tab rides the same two-layer gate as the today deps view (developerMode && showDepsModule) -->
-        <button v-if="settings.developerMode && settings.showDepsModule" class="proj-tab" :class="{on: tab === 'deps'}" type="button" :aria-pressed="tab === 'deps'" @click="tab = 'deps'">{{ $t('statsB.ProjectView.tabDeps') }}</button>
+        <!-- Deps tab rides the same single-switch gate as the today deps view (showDepsModule alone since the pd20 promotion) -->
+        <button v-if="settings.showDepsModule" class="proj-tab" :class="{on: tab === 'deps'}" type="button" :aria-pressed="tab === 'deps'" @click="tab = 'deps'">{{ $t('statsB.ProjectView.tabDeps') }}</button>
         <button class="proj-tab" :class="{on: tab === 'docs'}" type="button" :aria-pressed="tab === 'docs'" @click="tab = 'docs'">{{ $t('statsB.ProjectView.tabDocs') }}</button>
       </div>
-      <div v-if="tab === 'deps' && settings.developerMode && settings.showDepsModule" ref="boardEl" class="proj-body proj-body--deps">
+      <div v-if="tab === 'deps' && settings.showDepsModule" ref="boardEl" class="proj-body proj-body--deps">
         <pd-dep-view :fixed-project-id="projectId"/>
       </div>
       <div v-else-if="tab === 'docs'" class="proj-body">
@@ -127,7 +127,7 @@
       <div v-else class="proj-body">
         <!-- pd20 P1-01 work-handoff overview: collapsible same-source section (component owns
              its read op + filter toggle; keeps this view under the size ratchet) -->
-        <project-handoff v-if="settings.developerMode === true && settings.workEpisode === true" :cat-id="projectId"/>
+        <project-handoff v-if="settings.workEpisode === true" :cat-id="projectId"/>
         <!-- pd20 P1 multi-view (2026-11-06): the PRD's user-selectable list/board/timeline.
              One switcher, persisted per profile; every branch reads the SAME store/op source. -->
         <div class="proj-taskviews" role="group" :aria-label="$t('statsB.ProjectView.viewsAria')">

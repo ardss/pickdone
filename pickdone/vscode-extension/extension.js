@@ -33,6 +33,7 @@ const {
   interpretHandoff,
   performDoorRequest
 } = require('./lib.js')
+const { defaultDoorFilePath, readDoorInfo } = require('./door-file.js')
 const { execFile } = require('child_process')
 const path = require('path')
 
@@ -42,6 +43,14 @@ const MAX_TASKS_SHOWN = 200
 function endpointBase () {
   const cfg = vscode.workspace.getConfiguration('pickdone').get('endpoint') || DEFAULT_ENDPOINT
   return normalizeEndpoint(cfg)
+}
+
+/** The door-file path: the `pickdone.doorFile` setting wins, else the conventional
+ *  per-user location the desktop app writes while its capture door is enabled. */
+function doorFilePath () {
+  const override = String(vscode.workspace.getConfiguration('pickdone').get('doorFile') || '').trim()
+  if (override) return override
+  return defaultDoorFilePath({ platform: process.platform, env: process.env })
 }
 
 function git (cwd, args) {
@@ -68,14 +77,59 @@ function activate (context) {
   }
 
   const requireKey = async () => {
-    const key = await context.secrets.get(SECRET_KEY)
+    let key = await context.secrets.get(SECRET_KEY)
     if (!key) {
-      const picked = await vscode.window.showErrorMessage('PickDone is not paired: no access key stored.', 'Set Key')
+      // Zero-copy fallback: the desktop may have published the door file — import silently
+      // (same contract as the explicit "Connect to Desktop" command) before prompting.
+      const auto = await connectFromDoorFile({ notify: false })
+      if (auto && auto.ok) key = auto.key
+    }
+    if (!key) {
+      const picked = await vscode.window.showErrorMessage('PickDone is not paired: no access key stored.', 'Set Key', 'Connect to Desktop')
       if (picked === 'Set Key') await vscode.commands.executeCommand('pickdone.setKey')
+      if (picked === 'Connect to Desktop') await vscode.commands.executeCommand('pickdone.connectDesktop')
       return null
     }
     return key
   }
+
+  /**
+   * Zero-copy connect (Part A): read the desktop's door file, store the key in
+   * SecretStorage and point `pickdone.endpoint` at the live door. The key NEVER lands in
+   * settings.json, logs, or messages.
+   * @param {{notify?: boolean}} [opts] notify=false keeps the flow silent (requireKey fallback)
+   * @returns {{ok:true, endpoint:string, key:string, updated: boolean} | {ok:false, error:string} | null}
+   */
+  async function connectFromDoorFile ({ notify = true } = {}) {
+    const info = readDoorInfo(doorFilePath())
+    if (!info.ok) {
+      if (notify) vscode.window.showErrorMessage('PickDone: ' + info.error)
+      return info
+    }
+    await context.secrets.store(SECRET_KEY, info.key)
+    // the setting's grammar is a pathless base (http://127.0.0.1:<port>); the door file
+    // carries the full /capture endpoint
+    const endpointBase = info.endpoint.replace(/\/capture$/, '')
+    let updated = false
+    try {
+      await vscode.workspace.getConfiguration('pickdone').update(
+        'endpoint', endpointBase, vscode.ConfigurationTarget.Global
+      )
+      updated = true
+    } catch { /* endpoint update is best-effort: the key is what matters */ }
+    cachedFromConfigured = null // re-probe against the imported endpoint on the next request
+    if (notify) {
+      vscode.window.showInformationMessage(
+        'PickDone: connected to the desktop app at ' + info.endpoint + ' — access key imported from the door file (kept in SecretStorage).'
+      )
+    }
+    return { ok: true, endpoint: endpointBase, key: info.key, updated }
+  }
+
+  context.subscriptions.push(vscode.commands.registerCommand('pickdone.connectDesktop', async () => {
+    await connectFromDoorFile({ notify: true })
+  }))
+
 
   const request = async (method, reqPath, body = null) => {
     const key = await context.secrets.get(SECRET_KEY)
@@ -331,8 +385,8 @@ function activate (context) {
         taskId = picked.taskId
       }
       const h = await request('GET', '/handoff?taskId=' + encodeURIComponent(taskId))
-      // Work episodes are default-OFF on the desktop: an empty episode list is an honest
-      // empty state — tell the user what to switch on instead of opening an empty document.
+      // Work episodes are ON by default on the desktop (pd20 promotion): an empty episode list is
+      // an honest empty state — tell the user what to record instead of opening an empty document.
       const handoff = interpretHandoff(h, taskId)
       if (!handoff.ok) {
         vscode.window.showInformationMessage(handoff.message)

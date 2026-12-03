@@ -389,10 +389,11 @@ function createDoorHttpError (status, body = null, opts = {}) {
 /**
  * Interpret a GET /handoff response for the "PickDone: Show Task Handoff" command.
  *
- * Work episodes are DEFAULT-OFF in the desktop app, so the door legitimately answers a
- * handoff whose episode list is empty (either the feature is off, or the task simply has
- * no episodes yet). That is not an error to throw on — it is an honest empty state. The
- * command must show a clear message instead of opening an empty document.
+ * Work episodes are ON by default in the desktop app (pd20 promotion 2026-12-04; the switch
+ * lives in Settings -> General -> Features), so an empty episode list means the task simply
+ * has no episodes recorded yet (or the user turned the switch off). That is not an error to
+ * throw on — it is an honest empty state. The command must show a clear message instead of
+ * opening an empty document.
  * @param {{text?: string, json?: {episodes?: Array<object>}}|null|undefined} h
  * @param {string|number} [taskId]
  * @returns {{ok: true, text: string} | {ok: false, message: string}}
@@ -411,7 +412,7 @@ function interpretHandoff (h, taskId = '') {
     return {
       ok: false,
       message: 'PickDone: no work episodes recorded for task ' + id +
-        '. Work episodes are OFF by default in the PickDone desktop app — enable Work Episodes in PickDone settings, record an episode for this task, then run Show Task Handoff again.'
+        '. Work episodes are ON by default in the PickDone desktop app — record an episode for this task in its edit panel (the "Continue work" section), then run Show Task Handoff again. If the section is missing, turn on Work Episodes under PickDone Settings -> General -> Features.'
     }
   }
   return { ok: true, text: h.text }

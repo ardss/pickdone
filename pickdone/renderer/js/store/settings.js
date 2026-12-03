@@ -56,8 +56,8 @@ function load () {
   // they are no longer declared/synced, so legacy LS/DB blobs must not keep carrying them.
   for (const dead of ['showCompleteNoDate', 'isDefaultSubTaskFolded', 'showTodoCheckboxOrder', 'isCalendarBackgroundUserSelected', 'showHolidayMarkers']) delete merged[dead]
   // [pd20 work-episode graduation 2026-12-03] workEpisode collapsed from the legacy object shape
-  // {enabled:boolean} to a plain boolean (shared manifest boolean family + the developer-section
-  // settings switch). Local LS/DB blobs carrying the old object re-migrate here on every load
+  // {enabled:boolean} to a plain boolean (shared manifest boolean family + the settings switch).
+  // Local LS/DB blobs carrying the old object re-migrate here on every load
   // (read-only compat, same doctrine as the tomatoTimeDefault migration above); junk shapes reset
   // to the declared default. The next persist writes the boolean back, so the blob slims itself.
   if (typeof merged.workEpisode !== 'boolean') {

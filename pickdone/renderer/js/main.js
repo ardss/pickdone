@@ -342,7 +342,7 @@ async function bootstrap () {
   if (window.todoAPI.onExternalHabitsChanged) {
     window.todoAPI.onExternalHabitsChanged(payload => {
       try {
-        store.dispatch('habits/applyExternalPatch', payload)
+        store.commit('habits/applyExternalPatch', payload)
       } catch (e) { console.error('[habits] external patch apply failed', e) }
     })
   }

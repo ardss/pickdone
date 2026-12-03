@@ -4,7 +4,9 @@
 // Local IndexedDB rows already carry the canonical desktop column names (id/content/name/note),
 // so the DTO swap is pure aliasing; unknown fields ride verbatim both ways. No transport here.
 
-import { scheduledDayToEpochMs, epochMsToScheduledDay } from '../../../shared/cross-platform/dto.mjs'
+import { scheduledDayToEpochMs, epochMsToScheduledDay, habitToDto, habitFromDto } from '../../../shared/cross-platform/dto.mjs'
+
+export { habitToDto, habitFromDto }
 
 export const DTO_VERSION = 1
 
@@ -86,7 +88,7 @@ export function episodeToDto(row) {
   return dto
 }
 
-export const ENTITY_OUT = { todos: taskToDto, categories: categoryToDto, work_episodes: episodeToDto }
+export const ENTITY_OUT = { todos: taskToDto, categories: categoryToDto, work_episodes: episodeToDto, habits: habitToDto }
 
 // ---- inbound: DTO -> local row (canonical columns restored, unknowns preserved) ----
 
@@ -142,4 +144,4 @@ export function episodeFromDto(dto) {
   return row
 }
 
-export const ENTITY_IN = { todos: taskFromDto, categories: categoryFromDto, work_episodes: episodeFromDto }
+export const ENTITY_IN = { todos: taskFromDto, categories: categoryFromDto, work_episodes: episodeFromDto, habits: habitFromDto }

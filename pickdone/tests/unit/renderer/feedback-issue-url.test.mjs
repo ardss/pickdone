@@ -84,16 +84,20 @@ test('attachLog=true: diagnostics block carries version/platform/locale/flags + 
     appVersion: '0.40.0',
     platform: 'win32',
     locale: 'zh-CN',
-    flags: ['developerMode', 'workEpisode'],
+    // pd20 promotion (2026-12-04): workEpisode/showDepsModule are FEATURE switches now — only
+    // developerMode / today-x / habit stay in the experimental group.
+    flags: ['developerMode', 'showTodayXModule'],
+    featureFlags: ['showDepsModule', 'workEpisode'],
     recentErrors: errs,
-    labels: LABELS
+    labels: { ...LABELS, featureFlags: 'ZZFEATZZ', featureFlagsNone: 'ZZFEATNONEZZ' }
   })
   const { body } = decode(url)
   assert.ok(body.includes('ZZDIAGZZ'), 'diagnostics header present')
   assert.ok(body.includes('ZZVERSIONZZ: 0.40.0'), 'app version line present')
   assert.ok(body.includes('ZZPLATFORMZZ: win32'), 'platform line present')
   assert.ok(body.includes('ZZLOCALEZZ: zh-CN'), 'locale line present')
-  assert.ok(body.includes('ZZFLAGSZZ: developerMode, workEpisode'), 'experimental flag summary present')
+  assert.ok(body.includes('ZZFLAGSZZ: developerMode, showTodayXModule'), 'experimental flag summary present')
+  assert.ok(body.includes('ZZFEATZZ: showDepsModule, workEpisode'), 'graduated features report under the feature-switch caption, not as experiments')
   assert.ok(body.includes('boom 39'), 'the newest errors are kept (ring keeps the tail)')
   assert.ok(!body.includes('boom 0\n'), 'oldest beyond the cap dropped')
   const errLines = body.split('\n').filter(l => l.startsWith('- boom'))
@@ -102,11 +106,21 @@ test('attachLog=true: diagnostics block carries version/platform/locale/flags + 
 
   const emptyUrl = buildFeedbackIssueUrl({
     typeLabel: 'Bug', desc: 'x', attachLog: true, appVersion: '1', platform: 'p', locale: 'l',
-    flags: [], recentErrors: [], labels: LABELS
+    flags: [], featureFlags: [], recentErrors: [],
+    labels: { ...LABELS, featureFlags: 'ZZFEATZZ', featureFlagsNone: 'ZZFEATNONEZZ' }
   })
   const empty = decode(emptyUrl)
   assert.ok(empty.body.includes('ZZFLAGSZZ: ZZNONEZZ'), 'no flags on -> explicit none marker')
+  assert.ok(empty.body.includes('ZZFEATZZ: ZZFEATNONEZZ'), 'no feature switches on -> explicit none marker')
   assert.ok(empty.body.includes('ZZNOERRZZ'), 'no errors recorded -> explicit none marker')
+
+  // Backward compat: a caller that does not supply featureFlags keeps the exact previous output
+  const legacyUrl = buildFeedbackIssueUrl({
+    typeLabel: 'Bug', desc: 'x', attachLog: true, appVersion: '1', platform: 'p', locale: 'l',
+    flags: [], recentErrors: [], labels: LABELS
+  })
+  const legacy = decode(legacyUrl)
+  assert.ok(!legacy.body.includes('ZZFEATZZ'), 'no featureFlags array -> no feature line at all')
 })
 
 test('caps: title truncated to 80 chars, huge body truncated to the address-bar-safe cap', () => {

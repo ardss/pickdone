@@ -20,11 +20,13 @@
  */
 
 const http = require('http')
+const crypto = require('crypto')
 const path = require('path')
 const { pathToFileURL } = require('url')
 const { ingestCapture } = require('./handlers')
 const { keysMatch, KEY_HEADER } = require('./secret')
 const { CAPTURE_HOST, CAPTURE_PORT, CAPTURE_PATH } = require('./contract.cjs')
+const { TOKEN_NONCE_HEADER, NONCE_TTL_MS, MAX_LIVE_NONCES, connectPageHtml } = require('./connect-page')
 
 const MAX_BODY = 64 * 1024
 // shared/handoff.mjs is ESM (imported by the renderer); the CJS main side loads it by URL
@@ -49,8 +51,38 @@ function startCaptureServer (opts = {}) {
   const customIngest = opts.ingest || null
   const query = opts.query || null // read door: (op, arg) => rows|null (fail-closed when unwired)
   const linkSource = opts.linkSource || null // POST /link-source handler (handlers.linkSource)
+  const appVersion = typeof opts.appVersion === 'string' ? opts.appVersion : ''
   const basePort = Number.isFinite(opts.port) ? opts.port : CAPTURE_PORT
   const attempts = Number.isFinite(opts.attempts) && opts.attempts > 0 ? opts.attempts : 10
+  // One-click connect page signal: the ms timestamp of the LAST successful key handshake
+  // (auth gate passed — 423-locked still counts: the extension proved possession of the
+  // key). /connect/status exposes it so the page can show live "connected" state.
+  let lastAuthAt = 0
+
+  // One-time connect nonces (loopback handshake): the desktop button mints one per click
+  // (mintConnectNonce, exposed on the handle for the IPC layer), the /connect page echoes
+  // it back to /connect/token, and the token route CONSUMES it — single-use + short TTL,
+  // so a page or process that never saw the ?n= URL can never read the capture key.
+  const connectNonces = new Map() // nonce → expiresAt (ms)
+  const nonceTtlMs = Number.isFinite(opts.connectNonceTtlMs) && opts.connectNonceTtlMs > 0
+    ? opts.connectNonceTtlMs
+    : NONCE_TTL_MS
+  function mintConnectNonce () {
+    const now = Date.now()
+    for (const [n, exp] of connectNonces) { if (exp <= now) connectNonces.delete(n) }
+    while (connectNonces.size >= MAX_LIVE_NONCES) connectNonces.delete(connectNonces.keys().next().value)
+    const nonce = crypto.randomBytes(16).toString('hex')
+    connectNonces.set(nonce, now + nonceTtlMs)
+    return nonce
+  }
+  /** Single-use consume: a live, unexpired nonce is removed and returned true. */
+  function consumeConnectNonce (nonce) {
+    if (typeof nonce !== 'string' || !nonce) return false
+    const exp = connectNonces.get(nonce)
+    if (!exp || exp <= Date.now()) { connectNonces.delete(nonce); return false }
+    connectNonces.delete(nonce)
+    return true
+  }
 
   function runIngest (payload) {
     if (customIngest) return customIngest(payload)
@@ -97,6 +129,60 @@ function startCaptureServer (opts = {}) {
     headers['content-length'] = Buffer.byteLength(body)
     res.writeHead(status, headers)
     res.end(body)
+  }
+
+  // One-click connect page (GET /connect?n=...): a self-contained HTML handshake page the
+  // desktop button opens in the default browser. No external assets, NO secrets in the
+  // payload — the endpoint + key travel only through the nonce-gated /connect/token.
+  function respondHtml (res, status, html) {
+    if (res.writableEnded) return
+    res.writeHead(status, Object.assign({}, CORS_HEADERS, {
+      'content-type': 'text/html; charset=utf-8',
+      'content-length': Buffer.byteLength(html)
+    }))
+    res.end(html)
+  }
+
+  // /connect/token answers WITHOUT the CORS allow headers: its only legitimate caller is
+  // the same-origin /connect page, and Access-Control-Allow-Origin: * here would let any
+  // web page on http://127.0.0.1|localhost read the capture key cross-origin.
+  function respondNoCors (res, status, json) {
+    if (res.writableEnded) return
+    const body = JSON.stringify(json)
+    res.writeHead(status, {
+      'content-type': 'application/json',
+      'content-length': Buffer.byteLength(body),
+      'cache-control': 'no-store'
+    })
+    res.end(body)
+  }
+
+  // GET /connect/token — the handshake payload for the /connect page. Gate order:
+  //   1. Sec-Fetch-Site must be 'none'|'same-origin' (a cross-site page fetch — including
+  //      same-site across ports — is refused; non-browser clients without the header too);
+  //   2. the X-PickDone-Connect-Nonce must match a live one-time nonce (single use, short TTL);
+  //   3. the door must be enabled with a live secret (else 503 — a disabled door leaks nothing).
+  async function respondConnectToken (req, res) {
+    const site = String(req.headers['sec-fetch-site'] || '').toLowerCase()
+    if (site !== 'none' && site !== 'same-origin') {
+      return respondNoCors(res, 403, { error: 'cross-site connect/token requests are not allowed' })
+    }
+    const nonce = req.headers[TOKEN_NONCE_HEADER.toLowerCase()]
+    const nonceValue = Array.isArray(nonce) ? nonce[0] : nonce
+    if (!consumeConnectNonce(typeof nonceValue === 'string' ? nonceValue : '')) {
+      return respondNoCors(res, 403, { error: 'invalid or expired connect nonce' })
+    }
+    if (!isEnabled()) return respondNoCors(res, 503, { error: 'capture endpoint is disabled' })
+    const secret = getSecret()
+    if (!secret) return respondNoCors(res, 503, { error: 'no access key configured' })
+    const port = actualPort || basePort
+    return respondNoCors(res, 200, {
+      ok: true,
+      endpoint: 'http://' + CAPTURE_HOST + ':' + port + CAPTURE_PATH,
+      port,
+      key: secret,
+      version: appVersion
+    })
   }
 
   // Read door (PD20 VS Code extension MVP): GET routes behind the SAME gates as the ingest
@@ -155,7 +241,12 @@ function startCaptureServer (opts = {}) {
     '/episodes': taskId => query('queryEpisodesByTask', taskId) || []
   }
   const READ_PATHS = Object.keys(READ_ROUTES).concat(['/handoff', '/link-source'])
-  const KNOWN_PATHS = READ_PATHS.concat([CAPTURE_PATH])
+  // One-click connect surfaces (no auth, no db): the /connect page renders regardless of the
+  // kill switch so it can EXPLAIN a disabled door. /connect/token is answered separately and
+  // deliberately NOT listed here — an OPTIONS preflight for it must fail (404) so cross-origin
+  // pages can never complete a read; its caller is the same-origin /connect page only.
+  const CONNECT_PATHS = ['/connect', '/connect/status']
+  const KNOWN_PATHS = READ_PATHS.concat(CONNECT_PATHS).concat([CAPTURE_PATH])
 
   const server = http.createServer((req, res) => {
     Promise.resolve().then(async () => {
@@ -163,6 +254,15 @@ function startCaptureServer (opts = {}) {
       // preflight first: browsers send OPTIONS WITHOUT the key header, so it must be answered
       // before the auth/kill-switch gates (it carries no payload and touches nothing db-side)
       if (req.method === 'OPTIONS' && KNOWN_PATHS.includes(pathOnly)) return respond(res, 204)
+      // one-click connect page: GET /connect (handshake HTML) + GET /connect/status (live
+      // poll payload) + GET /connect/token (nonce-gated endpoint+key for the page). No key,
+      // no rows — only the door's enabled flag, bound port and the last successful
+      // handshake timestamp, all already exposed by the door identity headers.
+      if (req.method === 'GET' && pathOnly === '/connect') return respondHtml(res, 200, connectPageHtml())
+      if (req.method === 'GET' && pathOnly === '/connect/status') {
+        return respond(res, 200, { enabled: isEnabled(), port: actualPort || basePort, lastAuthAt, version: appVersion })
+      }
+      if (req.method === 'GET' && pathOnly === '/connect/token') return respondConnectToken(req, res)
       // route existence before the gates (the original ingest door answered 404 pre-auth; the
       // read door keeps that: an unknown path reveals nothing, a known path still gates below)
       const isRead = req.method === 'GET' && (READ_ROUTES[pathOnly] || pathOnly === '/handoff')
@@ -179,6 +279,7 @@ function startCaptureServer (opts = {}) {
       if (!expected || !keysMatch(typeof provided === 'string' ? provided : undefined, expected)) {
         return respond(res, 401, { error: 'missing or invalid ' + KEY_HEADER })
       }
+      lastAuthAt = Date.now() // zero-copy connect page's live "connected" signal
       // Security lock guard: an unlocked-only desktop session never leaks or mutates tasks while locked
       if (isLocked()) return respond(res, 423, { error: 'app is locked' })
 
@@ -288,6 +389,8 @@ function startCaptureServer (opts = {}) {
     server,
     ready,
     get actualPort () { return actualPort },
+    get lastAuthAt () { return lastAuthAt },
+    mintConnectNonce,
     close: () => new Promise(resolve => server.close(resolve))
   }
 }

@@ -1,73 +1,75 @@
 <template>
-  <div class="tab-panel">
-    <!-- Capture endpoint tab (S4 browser-extension track, P0). DEFAULT OFF: the switch below
+  <div class="sync-ext-fields">
+    <!-- 2026-12-04: the standalone Capture tab was merged into the Connections tab. This component
+         now renders ONLY the field rows; it is embedded inside the "Browser & editor extensions"
+         section of SettingsSyncTab.vue (which owns the section shell + heading). -->
+    <!-- Capture endpoint rows (S4 browser-extension track, P0). DEFAULT OFF: the switch below
          starts at false and nothing in the app exposes the endpoint until the user turns it on. -->
-    <div class="form">
-      <div class="form-label">{{ $t('captureSettings.section') }}</div>
-      <div class="form-item">
-        <div class="form-item__meta">
-          <span class="form-item__label">{{ $t('captureSettings.enableLabel') }}</span>
-          <span class="tip">{{ $t('captureSettings.enableTip') }}</span>
-        </div>
-        <div class="form-item__control">
-          <el-switch :model-value="captureEnabled" :disabled="!loaded" @change="toggleCapture"/>
-        </div>
+    <div class="form-item">
+      <div class="form-item__meta">
+        <span class="form-item__label">{{ $t('captureSettings.enableLabel') }}</span>
+        <span class="tip">{{ $t('captureSettings.enableTip') }}</span>
       </div>
-
-      <!-- Key visible only while it exists in plaintext (just minted, or plaintext fallback).
-           Once the main process has encrypted it at rest (safeStorage), the raw meta value is
-           the 'enc1:' blob — shown as protected instead of ciphertext. -->
-      <div class="form-item" v-if="captureEnabled && captureKey">
-        <div class="form-item__meta">
-          <span class="form-item__label">{{ $t('captureSettings.keyLabel') }}</span>
-          <code class="capture-key-text">{{ captureKey }}</code>
-          <span class="tip">{{ $t('captureSettings.keyHint') }}</span>
-        </div>
-        <div class="form-item__control form-item__control--inline">
-          <button type="button" class="mini capture-copy-btn" @click="copyKey">{{ $t('captureSettings.copyBtn') }}</button>
-          <button type="button" class="mini capture-regen-btn" @click="regenKey">{{ $t('captureSettings.regenBtn') }}</button>
-        </div>
+      <div class="form-item__control">
+        <el-switch :model-value="captureEnabled" :disabled="!loaded" @change="toggleCapture"/>
       </div>
+    </div>
 
-      <div class="form-item" v-if="captureEnabled && storedEncrypted">
-        <div class="form-item__meta">
-          <span class="form-item__label">{{ $t('captureSettings.keyLabel') }}</span>
-          <span class="tip capture-key-text">{{ $t('captureSettings.keyEncrypted') }}</span>
-        </div>
-        <div class="form-item__control form-item__control--inline">
-          <button type="button" class="mini capture-regen-btn" @click="regenKey">{{ $t('captureSettings.regenBtn') }}</button>
-        </div>
+    <!-- Key visible only while it exists in plaintext (just minted, or plaintext fallback).
+         Once the main process has encrypted it at rest (safeStorage), the raw meta value is
+         the 'enc1:' blob — shown as protected instead of ciphertext. -->
+    <div class="form-item" v-if="captureEnabled && captureKey">
+      <div class="form-item__meta">
+        <span class="form-item__label">{{ $t('captureSettings.keyLabel') }}</span>
+        <code class="capture-key-text">{{ captureKey }}</code>
+        <span class="tip">{{ $t('captureSettings.keyHint') }}</span>
       </div>
-
-      <!-- Plaintext fallback notice: shown only when keyring storage is genuinely unavailable -->
-      <div class="form-item form-item--bare" v-if="captureEnabled && plaintextFallback">
-        <div class="form-item__meta">
-          <span class="tip capture-plaintext-warning">⚠ {{ $t('captureSettings.plaintextWarn') }}</span>
-        </div>
+      <div class="form-item__control form-item__control--inline">
+        <button type="button" class="mini capture-copy-btn" @click="copyKey">{{ $t('captureSettings.copyBtn') }}</button>
+        <button type="button" class="mini capture-regen-btn" @click="regenKey">{{ $t('captureSettings.regenBtn') }}</button>
       </div>
+    </div>
 
-      <div class="form-item" v-if="captureEnabled">
-        <div class="form-item__meta">
-          <span class="form-item__label">{{ $t('captureSettings.endpointLabel') }}</span>
-          <code class="capture-endpoint-text">{{ captureEndpoint }}</code>
-          <span class="tip">{{ $t('captureSettings.endpointHint') }}</span>
-        </div>
-        <div class="form-item__control form-item__control--inline">
-          <button type="button" class="mini capture-copy-btn" @click="copyEndpoint">{{ $t('captureSettings.copyBtn') }}</button>
-        </div>
+    <div class="form-item" v-if="captureEnabled && storedEncrypted">
+      <div class="form-item__meta">
+        <span class="form-item__label">{{ $t('captureSettings.keyLabel') }}</span>
+        <span class="tip capture-key-text">{{ $t('captureSettings.keyEncrypted') }}</span>
       </div>
+      <div class="form-item__control form-item__control--inline">
+        <button type="button" class="mini capture-regen-btn" @click="regenKey">{{ $t('captureSettings.regenBtn') }}</button>
+      </div>
+    </div>
 
-      <div class="form-item form-item--bare" v-if="captureEnabled">
-        <div class="form-item__meta">
-          <span class="tip">{{ $t('captureSettings.howToTip') }}</span>
-        </div>
+    <!-- Plaintext fallback notice: shown only when keyring storage is genuinely unavailable -->
+    <div class="form-item form-item--bare" v-if="captureEnabled && plaintextFallback">
+      <div class="form-item__meta">
+        <span class="tip capture-plaintext-warning">⚠ {{ $t('captureSettings.plaintextWarn') }}</span>
+      </div>
+    </div>
+
+    <div class="form-item" v-if="captureEnabled">
+      <div class="form-item__meta">
+        <span class="form-item__label">{{ $t('captureSettings.endpointLabel') }}</span>
+        <code class="capture-endpoint-text">{{ captureEndpoint }}</code>
+        <span class="tip">{{ $t('captureSettings.endpointHint') }}</span>
+      </div>
+      <div class="form-item__control form-item__control--inline">
+        <button type="button" class="mini capture-copy-btn" @click="copyEndpoint">{{ $t('captureSettings.copyBtn') }}</button>
+      </div>
+    </div>
+
+    <div class="form-item form-item--bare" v-if="captureEnabled">
+      <div class="form-item__meta">
+        <span class="tip">{{ $t('captureSettings.howToTip') }}</span>
       </div>
     </div>
   </div>
 </template>
 
 <script lang="ts">
-/** Capture-endpoint settings tab (S4 browser-extension track). Talks to the machine-local meta
+/** Capture-endpoint settings rows (S4 browser-extension track). Embedded since 2026-12-04 in the
+ *  Connections tab's "Browser & editor extensions" section (SettingsSyncTab.vue owns the section
+ *  shell + heading). Talks to the machine-local meta
  *  rows directly: '_captureEndpointEnabled' / '_captureEndpointSecret' — both '_'-prefixed so
  *  they stay machine-local. The single import is the commandBus facade (asserted by contract tests). */
 import { commit } from '../../utils/commandBus.js'

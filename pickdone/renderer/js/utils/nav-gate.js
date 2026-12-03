@@ -6,8 +6,14 @@
  *  cold start. Existing blobs that persist showProjectsModule:false keep it hidden (an explicit
  *  preference is never overridden). The 2026-09-10 revert verdict covered the module while it
  *  was still raw; the pd20 cycle hardened ProjectView/overview/work-handoff, so the entry is a
- *  first-class surface now. Note: shared/settings-manifest.mjs (main-side mirror) still lists
- *  false — renderer's DEFAULT_SETTINGS wins on load, and renderer/js is this lane's boundary. */
+ *  first-class surface now.
+ *  [pd20 promotion 2026-12-04] The dependency view (showDepsModule) and work episodes
+ *  (workEpisode) graduated the same way — own switch alone, defaults ON, no developerMode
+ *  requirement. They never rode THIS sidebar list (their entry points are the Today view-mode
+ *  segment, the project deps tab, the EditPanel sections and the project handoff); their gates
+ *  live in TodayView/ProjectView/EditPanel and were lifted there in the same promotion.
+ *  Note: shared/settings-manifest.mjs (main-side mirror) defaults are kept in lockstep on each
+ *  graduation — renderer's DEFAULT_SETTINGS wins on load, and renderer/js is this lane's boundary. */
 
 export function visibleNavRoutes (st, order) {
   const s = st || {}

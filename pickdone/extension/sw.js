@@ -8,13 +8,16 @@ import { normalizeUrl, fingerprint } from './shared/capture-url.js';
 import { createQueue } from './shared/queue.js';
 import { DEFAULT_CAPTURE_ENDPOINT, validateCaptureEndpoint } from './shared/endpoint-contract.js';
 import { createDeliver } from './shared/deliver.js';
+import { handleExternalConnectMessage } from './shared/external-connect.js';
+import { probeDoor } from './shared/door-probe.js';
 
 const deliver = createDeliver({
   getEndpoint: async () => {
     const got = await chrome.storage.local.get('pdCaptureEndpoint');
     return validateCaptureEndpoint(got.pdCaptureEndpoint || DEFAULT_CAPTURE_ENDPOINT);
   },
-  // The access key the user pasted in the popup — sent as the X-PickDone-Key handshake.
+  // The access key the user pasted in the popup (or received from the desktop's one-click
+  // connect handshake) — sent as the X-PickDone-Key handshake.
   getKey: async () => {
     const got = await chrome.storage.local.get('pdCaptureKey');
     return got.pdCaptureKey || '';
@@ -147,4 +150,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   return false;
+});
+
+// One-click desktop connect (loopback handshake): the desktop's /connect page sends
+// { type:'pd-capture-connect', endpoint, key } to this FIXED extension id. The handler
+// fails closed — loopback-page senders only, validated shape, and the pair is verified
+// against the door itself before anything is stored (see shared/external-connect.js).
+chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
+  handleExternalConnectMessage(msg, sender, {
+    storage: chrome.storage.local,
+    probeDoor,
+  })
+    .then(sendResponse)
+    .catch((e) => sendResponse({ ok: false, error: String(e?.message || e) }));
+  return true;
 });

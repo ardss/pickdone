@@ -94,6 +94,16 @@ export const SOURCE_LINK_DTO_FIELDS = [
   'id', 'taskId', 'sourceRefId', 'deleted', 'deletedAt', 'updatedAt'
 ]
 
+export const HABIT_DTO_FIELDS = [
+  'id', 'name', 'color', 'createdAt', 'frequency',
+  'records', 'recordsAt', 'uncheckedAt',
+  'deleted', 'deletedAt', 'updatedAt'
+]
+
+function plainRecordMap (v) {
+  return (v && typeof v === 'object' && !Array.isArray(v)) ? { ...v } : {}
+}
+
 /** Keep only the known persisted columns present on `row`. */
 function pickKnown (row, fields) {
   const out = {}
@@ -237,5 +247,37 @@ export function sourceLinkFromDto (dto) {
   if (!Object.prototype.hasOwnProperty.call(row, 'deletedAt')) row.deletedAt = 0
   if (!Object.prototype.hasOwnProperty.call(row, 'updatedAt')) row.updatedAt = 0
   carryUnknown(dto, row, [...SOURCE_LINK_DTO_FIELDS, 'dtoVersion'])
+  return row
+}
+
+/** Habit row -> outbound DTO. Carries records, per-day stamps/uncheck tombstones, and delete tombstones. */
+export function habitToDto (row) {
+  if (!row || typeof row !== 'object') throw new TypeError('habitToDto: row object required')
+  if (row.id == null || row.id === '') throw new TypeError('habitToDto: id required')
+  const dto = pickKnown(row, HABIT_DTO_FIELDS)
+  dto.id = String(row.id)
+  dto.records = plainRecordMap(row.records)
+  if (Object.prototype.hasOwnProperty.call(row, 'recordsAt')) dto.recordsAt = plainRecordMap(row.recordsAt)
+  if (Object.prototype.hasOwnProperty.call(row, 'uncheckedAt')) dto.uncheckedAt = plainRecordMap(row.uncheckedAt)
+  dto.deleted = row.deleted ? 1 : 0
+  dto.deletedAt = Number(row.deletedAt || 0)
+  dto.updatedAt = Number(row.updatedAt || 0)
+  dto.dtoVersion = DTO_VERSION
+  return dto
+}
+
+/** Inbound habit DTO -> canonical row shape. Normalizes record maps; preserves unknown fields verbatim. */
+export function habitFromDto (dto) {
+  if (!dto || typeof dto !== 'object') throw new TypeError('habitFromDto: dto object required')
+  if (dto.id == null || dto.id === '') throw new TypeError('habitFromDto: id required')
+  const row = pickKnown(dto, HABIT_DTO_FIELDS)
+  row.id = String(dto.id)
+  row.records = plainRecordMap(dto.records)
+  row.recordsAt = plainRecordMap(dto.recordsAt)
+  row.uncheckedAt = plainRecordMap(dto.uncheckedAt)
+  row.deleted = dto.deleted ? 1 : 0
+  row.deletedAt = Number(dto.deletedAt || 0)
+  row.updatedAt = Number(dto.updatedAt || 0)
+  carryUnknown(dto, row, [...HABIT_DTO_FIELDS, 'dtoVersion'])
   return row
 }

@@ -15,7 +15,9 @@
  *   - the key text + Copy + Regenerate controls only render while enabled (v-if anchor);
  *   - Regenerate persists a NEW key (different from the old one) through the SAME bus door;
  *   - Copy writes the key text to the clipboard;
- *   - SettingsModal registers the tab (component import + registration + tab entry + panel).
+ *   - SettingsSyncTab hosts the rows inside its "Browser & editor extensions" section
+ *     (2026-12-04: the standalone Capture tab merged into the Connections tab; legacy
+ *     'capture'/'cross' tab keys remap to the sync tab in SettingsModal).
  *
  * Run: node --test tests/unit/renderer/settings/capture-tab.test.mjs
  */
@@ -144,12 +146,24 @@ test('copy writes the exact key text to the clipboard', async () => {
   assert.ok(TAB_SRC.includes('capture-copy-btn'), 'the copy button exists in the template')
 })
 
-/* ---------- 5. SettingsModal registration anchors ---------- */
+/* ---------- 5. SettingsSyncTab registration anchors (2026-12-04: the Capture tab merged into
+     the Connections tab as the "Browser & editor extensions" section, below the devices list) ---------- */
 
-test('SettingsModal registers the capture tab (import + components + tab entry + panel)', () => {
-  assert.ok(MODAL_SRC.includes("import SettingsCaptureTab from './settings/SettingsCaptureTab.vue'"), 'import line')
-  assert.ok(/components: \{[^}]*SettingsCaptureTab/.test(MODAL_SRC), 'components registration')
-  assert.ok(/\['capture',/.test(MODAL_SRC), "the tabs computed carries a 'capture' entry")
-  assert.ok(/<settings-capture-tab[^>]*v-show="searching \|\| tab==='capture'"/.test(MODAL_SRC),
-    'the panel renders on the capture tab (and in search results), same convention as the sibling tabs')
+test('SettingsSyncTab hosts the extensions section (import + registration + heading + one-click connect stub)', () => {
+  const SYNC_SRC = read('renderer/js/components/settings/SettingsSyncTab.vue')
+  assert.ok(SYNC_SRC.includes("import SettingsCaptureTab from './SettingsCaptureTab.vue'"), 'import line in the sync tab')
+  assert.match(SYNC_SRC, /components: \{[^}]*SettingsCaptureTab/, 'components registration in the sync tab')
+  assert.ok(SYNC_SRC.includes('sync.extensionsSection'), 'the extensions section heading renders inside the sync tab')
+  assert.ok(/ref="extensionsSection"/.test(SYNC_SRC), 'the section is ref-able (the wizard link scrolls to it)')
+  const methodsSrc = SYNC_SRC + read('renderer/js/components/settings/syncCrossPlatformMethods.js')
+  assert.match(methodsSrc, /connectBrowserExtension \(\)/, 'the connectBrowserExtension stub is wired to the section button')
+  assert.ok(SYNC_SRC.includes('sync.connectExtensionBtn'), 'the primary one-click connect button exists')
+})
+
+test('SettingsModal: the standalone capture tab is gone; legacy capture/cross keys remap to Connections', () => {
+  assert.ok(!/\['capture',/.test(MODAL_SRC), "the tabs computed no longer carries a 'capture' entry")
+  assert.ok(!MODAL_SRC.includes('<settings-capture-tab'), 'the modal no longer renders a standalone capture panel')
+  assert.match(MODAL_SRC, /LEGACY_SYNC_TAB_KEYS = \['cross', 'capture'\]/, 'legacy tab keys declared once')
+  assert.ok(MODAL_SRC.includes("LEGACY_SYNC_TAB_KEYS.indexOf(initialTab) >= 0 ? 'sync' : initialTab"),
+    "a persisted 'capture' tab lands on the Connections (sync) hub")
 })
