@@ -104,3 +104,32 @@ test('configure validation before any write: a torn config never half-persists',
   assert.equal(dbSyncOps.dispatch('relayGetStatus').account, 'fresh-acc', 'rejected configure left the stored config untouched')
   relayBootstrap.__test.reset()
 })
+
+test('cleartext rule is enforced in the MAIN process (public http rejected, loopback/LAN/https accepted)', t => {
+  // Found live 2026-12-03 in the real Electron host: a direct syncRelay:configure call with a
+  // PUBLIC http endpoint was persisted — only the renderer helper had rejected it.
+  const { isCleartextSafeBaseUrl } = require('../../../src/main/sync/relay-adapter')
+  assert.equal(isCleartextSafeBaseUrl('https://relay.example.com'), true, 'https anywhere is fine')
+  assert.equal(isCleartextSafeBaseUrl('http://127.0.0.1:58480'), true, 'loopback http (local self-host tests)')
+  assert.equal(isCleartextSafeBaseUrl('http://192.168.1.20:58480'), true, 'private LAN http')
+  assert.equal(isCleartextSafeBaseUrl('http://10.0.0.5:58480'), true, 'private LAN http (10/8)')
+  assert.equal(isCleartextSafeBaseUrl('http://172.16.0.5:58480'), true, 'private LAN http (172.16/12)')
+  assert.equal(isCleartextSafeBaseUrl('http://relay.internal.local:58480'), true, 'mDNS .local names are link-local')
+  assert.equal(isCleartextSafeBaseUrl('http://relay.example.com'), false, 'PUBLIC cleartext: the bearer secret would cross the open web')
+  assert.equal(isCleartextSafeBaseUrl('http://8.8.8.8:58480'), false, 'public IPv4 cleartext')
+  assert.equal(isCleartextSafeBaseUrl('http://172.32.0.5:58480'), false, 'just outside 172.16/12 is public')
+  assert.equal(isCleartextSafeBaseUrl('ftp://127.0.0.1'), false, 'non-http scheme')
+  assert.equal(isCleartextSafeBaseUrl('not a url'), false)
+
+  relayBootstrap.initRelaySync()
+  const before = dbSyncOps.dispatch('relayGetStatus')
+  assert.throws(
+    () => dbSyncOps.dispatch('relayConfigure', { endpoint: 'http://relay.example.com', account: 'cleartext-acc', token: 'secret' }),
+    /cleartext http is only allowed/
+  )
+  const after = dbSyncOps.dispatch('relayGetStatus')
+  assert.equal(after.account, before.account, 'a rejected public-http configure persisted NOTHING (account untouched)')
+  assert.equal(after.baseUrl, before.baseUrl, 'endpoint untouched')
+  assert.equal(after.hasEnrollment, before.hasEnrollment, 'token untouched')
+  relayBootstrap.__test.reset()
+})

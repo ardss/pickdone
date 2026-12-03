@@ -668,7 +668,10 @@ export default {
       try { new Audio(src).play().catch(() => {}) } catch (e) { /* no-op */ }
     },
     feedback () {
-      if (window.todoAPI.openExternal) window.todoAPI.openExternal('https://github.com/ardss/pickdone/issues')
+      // Open the in-app feedback dialog (it builds a pre-filled GitHub issue on submit). Until
+      // 2026-12-03 this button opened the issues page directly and ui/openFeedback had no caller,
+      // so the dialog was unreachable dead UI.
+      this.$store.commit('ui/openFeedback')
     },
     openLogsDir () {
       if (window.todoAPI && typeof window.todoAPI.openLogsDir === 'function') window.todoAPI.openLogsDir()

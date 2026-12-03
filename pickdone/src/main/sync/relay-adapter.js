@@ -77,6 +77,29 @@ function isLoopbackBaseUrl (raw) {
   } catch { return false }
 }
 
+/**
+ * Cleartext transport safety rule (main-process twin of shared/cross-platform/client-sdk.mjs
+ * isAllowedSyncEndpoint): http:// is only ever allowed to loopback or private/LAN hosts, so the
+ * per-device bearer credential can never cross the public internet unencrypted. https:// is
+ * always fine. Enforced HERE (the transport gate) and in relayConfigure — the renderer-side
+ * helper is a convenience, not the security boundary (found live 2026-12-03: the settings-form
+ * check was the only gate and a direct IPC call persisted a public http endpoint).
+ */
+function isCleartextSafeBaseUrl (raw) {
+  let u
+  try { u = new URL(String(raw)) } catch { return false }
+  if (u.protocol === 'https:') return true
+  if (u.protocol !== 'http:') return false
+  const host = String(u.hostname || '').toLowerCase().replace(/^\[|\]$/g, '')
+  if (!host) return false
+  if (host === 'localhost' || host.endsWith('.local')) return true
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
+  if (!ipv4) return false
+  const [a, b] = [Number(ipv4[1]), Number(ipv4[2])]
+  if ([a, b, Number(ipv4[3]), Number(ipv4[4])].some(n => n < 0 || n > 255)) return false
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+}
+
 function defaultSleep (ms) { return new Promise(r => setTimeout(r, ms)) }
 async function defaultImportModules () {
   const [client, e2e] = await Promise.all([
@@ -430,6 +453,7 @@ function createRelayAdapter ({
     try { u = new URL(baseUrl) } catch { throw new Error('relay-adapter: baseUrl must be an absolute URL') }
     if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('relay-adapter: baseUrl must be http(s)')
     if (u.username || u.password || u.search || u.hash) throw new Error('relay-adapter: baseUrl must be a bare origin (no credentials/query/hash)')
+    if (!isCleartextSafeBaseUrl(baseUrl)) throw new Error('relay-adapter: cleartext http is only allowed to loopback or private LAN relays — public relays must use https')
     const remoteAllowed = String(env[REMOTE_GATE_ENV] || '') === '1'
     if (!isLoopbackBaseUrl(baseUrl) && !remoteAllowed) {
       throw new Error(`relay-adapter: non-loopback relay refused (${REMOTE_GATE_ENV}=1 unlocks; production gates: TLS + enrollment + key-pairing service are not built yet)`)
@@ -520,4 +544,4 @@ function createRelayAdapter ({
       timers, schedule, clearTimers } }
 }
 
-module.exports = { createRelayAdapter, isLoopbackBaseUrl, isRetryable, SETTINGS_KEYS: K, REMOTE_GATE_ENV, MAX_PERSISTED_PUSHED, ACCOUNT_RE }
+module.exports = { createRelayAdapter, isLoopbackBaseUrl, isCleartextSafeBaseUrl, isRetryable, SETTINGS_KEYS: K, REMOTE_GATE_ENV, MAX_PERSISTED_PUSHED, ACCOUNT_RE }

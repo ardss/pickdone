@@ -135,7 +135,7 @@ function applyPulled (received, store, nodeId) {
 /* ---------- IPC op handlers (registered into db.OPS via db-sync-ops) ---------- */
 
 function registerOps (adapter) {
-  const { ACCOUNT_RE } = require('./relay-adapter')
+  const { ACCOUNT_RE, isCleartextSafeBaseUrl } = require('./relay-adapter')
   require('../db-sync-ops').register({
     relayGetSettings: () => adapter.status(),
     relayGetStatus: () => adapter.status(),
@@ -153,6 +153,9 @@ function registerOps (adapter) {
       try { u = new URL(endpoint) } catch { throw new Error('relayConfigure: endpoint must be an absolute URL') }
       if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('relayConfigure: endpoint must be http(s)')
       if (u.username || u.password || u.search || u.hash) throw new Error('relayConfigure: endpoint must be a bare origin (no credentials/query/hash)')
+      // Cleartext rule enforced in the main process too (the renderer helper is not a boundary):
+      // a public http endpoint would carry the device bearer secret over the open web.
+      if (!isCleartextSafeBaseUrl(endpoint)) throw new Error('relayConfigure: cleartext http is only allowed to loopback or private LAN relays — public relays must use https')
       if (token.length > 512) throw new Error('relayConfigure: token too long (max 512)')
       // Rebind guard (same doctrine as adapter.enable's identity-residue check): switching
       // account/endpoint while a device credential or ACK cursor exists would carry the old
