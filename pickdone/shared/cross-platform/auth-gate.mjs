@@ -135,6 +135,8 @@ export class AuthGate {
       // fault, weak network, crash mid-handler) must never be cached, or the client's
       // retry of the SAME messageId would be pinned to the cached failure for the whole
       // dedupe window (silent data loss). Repo ops are idempotent, so re-execution is safe.
+      // The wire reply stays opaque (no internals to a remote peer); the operator's log does not.
+      console.error(`[CrossPlatform] ${op} handler failed for device ${deviceId}:`, e && e.stack ? e.stack : e)
       return { ok: false, status: 500, code: 'handler_error', detail: e && e.message }
     }
     this.settled.set(key, { settledAt: this.now(), result })

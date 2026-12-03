@@ -451,9 +451,12 @@ function queryTodos ({ deleted = 0, complete = null, categoryId = null, repeatId
 
 // F2 2026-09-15:SQLite TEXT PRIMARY KEY 不隐含 NOT NULL — taskId:null/undefined/'' 一路落到这里
 // 会写成 NULL-id 幽灵行(全部幽灵行互相冲突覆盖,还可能挤掉正常 id='null' 的数据)。fail-fast 优于静默。
+// todoToRow accepts the canonical storage shape {id, ...} beside the view-model shape {taskId, ...}
+// (cross-platform bridge puts), so the guard reads the id through the same alias.
 function assertHasTaskId (t) {
-  if (!t || t.taskId == null || t.taskId === '') {
-    throw new Error('[TodoDB] upsert: taskId is required, refusing to write a NULL-id ghost row (got ' + JSON.stringify(t && t.taskId) + ')')
+  const id = t && (t.taskId != null ? t.taskId : t.id)
+  if (id == null || id === '') {
+    throw new Error('[TodoDB] upsert: taskId is required, refusing to write a NULL-id ghost row (got ' + JSON.stringify(id) + ')')
   }
 }
 
