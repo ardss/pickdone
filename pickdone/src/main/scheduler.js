@@ -377,6 +377,8 @@ function scheduleTask (todo, offset, remindTs) {
   const delay = remindTs - Date.now()
   if (delay <= 0) return
   const key = todo.taskId + ':' + (offset || 0)
+  const prev = jobs.get(key)
+  if (prev) clearTimeout(prev)
   const h = setTimeout(() => {
     jobs.delete(key)
     if (remindTs > Date.now()) scheduleTask(todo, offset, remindTs) // overflow segmentation: reschedule the remaining interval

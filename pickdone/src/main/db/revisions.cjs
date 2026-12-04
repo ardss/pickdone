@@ -408,7 +408,7 @@ module.exports = function createRevisionRecorder ({ getDb, log }) {
   function backfillUnrecorded (entity) {
     const e = entity || 'todo'
     const d = getDb()
-    if (!d || !d.open) return { backfilled: 0, disabled: !flagEnabled(d) }
+    if (!d || !d.open) return { backfilled: 0, disabled: true }
     if (!flagEnabled(d)) return { backfilled: 0, disabled: true }
     ensureCurrentTableShape(d)
     const reader = READERS[e]
@@ -635,11 +635,16 @@ module.exports = function createRevisionRecorder ({ getDb, log }) {
         // Spec §68 no-wedge: a malformed (yet authentically sealed) frame must not throw
         // the round into a permanent retry — degrade to an epoch-oldest ancestry row.
         const hlc = (env.hlc && Number.isFinite(env.hlc.physical))
-          ? env.hlc
+          ? {
+              physical: env.hlc.physical,
+              logical: Number.isFinite(env.hlc.logical) ? env.hlc.logical : 0,
+              nodeId: env.hlc.nodeId || env.authorDeviceId || ''
+            }
           : { physical: 0, logical: 0, nodeId: env.authorDeviceId || '' }
+        const payloadHash = typeof env.payloadHash === 'string' ? env.payloadHash : ''
         const res = insertRev.run(
           env.revisionId, env.entity, String(env.entityId), env.authorDeviceId || '',
-          hlc.physical, hlc.logical, JSON.stringify(env.parents || []), env.payloadHash, Date.now())
+          hlc.physical, hlc.logical, JSON.stringify(env.parents || []), payloadHash, Date.now())
         if (res.changes) ingested++
         else knownIds.push(env.revisionId)
         if (env.payload != null) insertPayload.run(env.revisionId, JSON.stringify(env.payload))

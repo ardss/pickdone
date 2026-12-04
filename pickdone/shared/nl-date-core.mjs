@@ -53,7 +53,7 @@ function cnToNum (t) {
   return 10 * b + a
 }
 
-const NUM_RE = '(\\d{1,4}|[零〇一两三四五六七八九十廿卅]{1,3})'
+const NUM_RE = '(\\d{1,4}|[零〇一二两三四五六七八九十廿卅]{1,3})'
 const WEEK_CN = { '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '日': 7, '天': 7 }
 
 /**
@@ -270,6 +270,7 @@ function peelEnglishTime (text) {
   if (m12) {
     let h = parseInt(m12[1], 10)
     const min = m12[2] != null ? parseInt(m12[2], 10) : 0
+    if (h < 1 || h > 12 || min < 0 || min > 59) return { h: 0, min: 0, hasTime: false, text }
     const pm = /pm/i.test(m12[3])
     if (pm && h < 12) h += 12
     if (!pm && h === 12) h = 0
