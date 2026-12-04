@@ -195,8 +195,8 @@ test('RepeatModal: rule-save failure folded into the single summary toast (D6-F7
   assert.match(src, /ruleSaveFailed'\) \+ this\.\$t\('statsD\.RepeatModal\.renewalDisabledWarn'\)/)
   const zh = read('renderer/js/i18n/locales/zh-CN-D.js')
   const en = read('renderer/js/i18n/locales/en-US-D.js')
-  assert.match(zh, /"ruleSaveFailed": "重复规则保存失败，自动续期可能不生效"/)
-  assert.match(en, /"ruleSaveFailed": "Failed to save the repeat rule; auto-renewal may not take effect"/)
+  assert.match(zh, /"ruleSaveFailed": "重复规则保存失败，可能未生效"/)
+  assert.match(en, /"ruleSaveFailed": "Failed to save the repeat rule; it may not take effect"/)
 })
 
 /* ---------- #12 TomatoFocusRecordModal gridlines theme-aware ---------- */

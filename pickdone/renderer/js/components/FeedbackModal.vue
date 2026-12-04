@@ -29,7 +29,7 @@
                  safe-by-construction diagnostic block (app version / OS / locale / experimental
                  flags + feature switches / the logger's retained last-30 renderer error strings,
                  scrubbed of paths/usernames/tokens by feedbackIssueUrl.js). No log FILE is ever read. -->
-            <label class="fb-attach" :title="$t('feedback.attachLog')">
+            <label class="fb-attach">
               <input type="checkbox" v-model="attachLog"/>
               <span>{{ $t('feedback.attachLog') }}</span>
             </label>

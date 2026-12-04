@@ -100,8 +100,10 @@ test('A9 tomato: phase flips announce; TomatoBar status region is a live region'
 test('A10 ProjectView: deadline prompt validates the date live under the input', () => {
   const src = read('renderer/js/views/ProjectView.vue')
   assert.match(src, /inputValidator: v => \(parseMilestoneDate\(v\) \? true : this\.\$t\('statsB\.ProjectView\.badDate'\)\)/)
-  assert.match(src, /statsB\.ProjectView\.dateFmtHint/, 'format hint appended to the prompt body')
-  for (const loc of ['zh-CN-B.js', 'en-US-B.js']) assert.match(read('renderer/js/i18n/locales/' + loc), /dateFmtHint/)
+  // One example line (deadlinePrompt); the second format hint key was removed in the UX copy audit.
+  assert.doesNotMatch(src, /dateFmtHint/, 'no second format hint appended')
+  assert.match(src, /\$t\('statsB\.ProjectView\.deadlinePrompt'\), this\.\$t\('statsB\.ProjectView\.deadlineTitle'\)/)
+  for (const loc of ['zh-CN-B.js', 'en-US-B.js']) assert.doesNotMatch(read('renderer/js/i18n/locales/' + loc), /dateFmtHint/)
 })
 
 test('A11 HabitView: empty rename warns and stays in edit mode', () => {

@@ -1,5 +1,5 @@
 /**
- * pd20 work-episode graduation (2026-12-03) + promotion (2026-12-04) — the continue-work switch
+ * pd20 work-episode graduation (2026-12-03) + promotion (2026-12-04) — the work-continuity switch
  * is a first-class feature. Pins:
  *  - SettingsModal.vue renders a labelled el-switch bound to the plain boolean `workEpisode`
  *    (label sWork + tip sWorkTip, i18n'd in BOTH locales). The settings-modal lane pins the row

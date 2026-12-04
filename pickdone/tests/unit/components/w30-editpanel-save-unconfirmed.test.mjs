@@ -1,5 +1,5 @@
 /**
- * [w30 P0] EditPanel "已入待保存队列 vs SQLite 已持久化" distinction.
+ * [w30 P0] EditPanel "尚未保存成功，请重试（保存未确认） vs SQLite 已持久化" distinction.
  *
  * todo/updateTodoFields resolves once the row is IN the safeUpsert retry queue
  * (store/helpers/todoPendingUpserts.js) — the dispatch resolving is NOT proof SQLite holds the

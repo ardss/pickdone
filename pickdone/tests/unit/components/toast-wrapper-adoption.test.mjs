@@ -67,7 +67,9 @@ test('EpAttachments openFileUrl structured-error toast goes through the $message
   await new Promise(r => setTimeout(r, 30))
   assert.equal(viaWrapper.length, 1, 'structured-error toast must ride the wrapper')
   assert.equal(viaWrapper[0].type, 'error')
-  assert.match(viaWrapper[0].message, /no association/)
+  // [UX-audit row 11] the raw OS error text stays out of the toast — friendly prefix only
+  assert.doesNotMatch(viaWrapper[0].message, /no association/, 'raw OS error must not ride the toast')
+  assert.equal(viaWrapper[0].message, 'statsJ.EditPanel.attachmentOpenFailed', 'toast carries the friendly key text only ($t is identity here)')
   assert.equal(raw.length, 0, 'raw ElementPlus.ElMessage must NOT be called')
 })
 
@@ -80,7 +82,9 @@ test('EpAttachments openFileUrl invoke-level rejection toasts through the wrappe
   await new Promise(r => setTimeout(r, 30))
   assert.equal(viaWrapper.length, 1, 'invoke-level failure still reaches the user via the wrapper')
   assert.equal(viaWrapper[0].type, 'error')
-  assert.match(viaWrapper[0].message, /locked/)
+  // [UX-audit row 11] the raw exception text stays out of the toast — friendly prefix only
+  assert.doesNotMatch(viaWrapper[0].message, /locked/, 'raw exception must not ride the toast')
+  assert.equal(viaWrapper[0].message, 'statsJ.EditPanel.attachmentOpenFailed', 'toast carries the friendly key text only ($t is identity here)')
   assert.equal(raw.length, 0)
 })
 

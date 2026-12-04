@@ -100,7 +100,9 @@ export default defineComponent({
           ? this.$t('statsG.SideNav.setProject', { name: c.categoryName })
           : this.$t('statsG.SideNav.unsetProject', { name: c.categoryName }))
       } catch (e) {
-        this.$message.error(this.$t('statsH.main.actionFailedMsg') + ': ' + (e && e.message ? e.message : e))
+        // [UX-E 2026-12-04] prefix-only toast; the raw exception stays in the console
+        console.error('[sn-cats] toggle project failed:', e)
+        this.$message.error(this.$t('statsH.main.actionFailedMsg'))
       }
     },
     startMgrEdit (c) {

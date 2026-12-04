@@ -297,7 +297,11 @@ test('P2 FilterView: filter deletion failure surfaces $message.error and does no
   const src = read('renderer/js/views/FilterView.vue')
   const fn = src.slice(src.indexOf('async delFilter ()'), src.indexOf('saved (id)'))
   assert.match(fn, /try \{[\s\S]*?filters\/remove[\s\S]*?\} catch \(e\) \{[\s\S]*?\$message\.error/)
-  assert.match(fn, /return\s*\}\s*this\.\$router\.replace/, 'navigation only on success')
+  // [UX-B 2026-12-04] delFilter is now undoable-tier (no confirm; snapshot + 5s undo toast).
+  // The failure contract is unchanged: the catch returns early so navigation only happens on
+  // success — the router.replace sits AFTER the undo-toast block instead of directly after the catch.
+  assert.match(fn, /\$message\.error[\s\S]*?return[\s\S]*?\}[\s\S]*?showUndoToast[\s\S]*?filters\/save/, 'failure keeps the editor in place; success path arms the undo toast')
+  assert.match(fn, /this\.\$router\.replace\(\{ name: 'todo-list-today' \}\)/, 'navigation only on success (after the undo toast is armed)')
 })
 
 test('P2 todoBackup: degraded host (no todoAPI) reports ok=false instead of a bare undefined', async () => {

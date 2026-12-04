@@ -105,7 +105,7 @@ import { FMT, dayjs } from '../utils/core.js'
 import { FOCUS_INPUT_MAX_MINUTES } from '../../../shared/limits.mjs'
 import { localDayKey } from '../../../shared/date-key.mjs'
 import { toggleCompleteWithUndo } from '../utils/completeAction.js'
-import { removeWithUndo } from '../utils/confirm.js'
+import { removeWithUndo, confirmDangerous } from '../utils/confirm.js'
 import { taskContextMenu, overlapsTaskDayRecord } from '../utils/taskMenu.js'
 import { dayStart } from '../utils/todayBounds.js'
 import * as dayPlans from '../utils/dayPlans.js'
@@ -450,7 +450,9 @@ export default {
        contract, same shape as TomatoBar.reportDispatchFail): every .catch rolls the optimistic
        state back via _onPlansChanged, but silent rollback read as "the chip never existed" */
     reportPlanFail (e) {
-      if (this.$message) this.$message.error(this.$t('statsH.main.actionFailedMsg') + ((e && e.message) || ''))
+      // [UX-E 2026-12-04] raw exception text no longer reaches the toast; original error stays here
+      console.error('[dayrail] plan chip write failed:', e)
+      if (this.$message) this.$message.error(this.$t('statsH.main.actionFailedMsg'))
     },
     /* Selection anchored to a specific instance: focus started from this chip lights up this one; when attach came from elsewhere (e.g. a list row), fall back to lighting the first one */
     isActivePlan (p) {
@@ -543,7 +545,11 @@ export default {
     deleteEntry () {
       const d = this.entryDraft
       if (!d || d.create) return
-      this.$confirm(this.$t('statsG.DayRail.cardDeleteConfirm'), this.$t('statsG.DayRail.cardDelete'), { type: 'warning' })
+      // [UX-B 2026-12-04] irreversible record delete: cancel-focused dialog (Enter can never
+      // confirm it), title/button name the outcome (删除记录). Message unified with the other
+      // record-delete dialogs through the shared key statsJ.Confirm.focusRecordDeleteConfirm
+      // (the old wording "此操作不可恢复" disagreed with the ledger's "实际收成会随之减少").
+      confirmDangerous(this, this.$t('statsJ.Confirm.focusRecordDeleteConfirm'), this.$t('statsG.DayRail.cardDelete'), { confirmButtonText: this.$t('statsG.DayRail.cardDelete') })
         .then(() => {
           if (this.$.isUnmounted) return // View switched and unmounted while the dialog was pending: after confirm, no longer delete the record in a context we've left
           this.$store.commit('tomato/removeRecord', d.tomatoId)

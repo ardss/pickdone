@@ -163,7 +163,7 @@
 import {dayjs, DAY_MS, rescheduleExpired, FMT, rangeDays } from '../utils/core.js'
 import { buildProjectTrend7, buildProjectTimeline, calculateProjectStats } from '../utils/projectViewDerived.js'
 import { dayStart } from '../utils/todayBounds.js'
-import { batchMoveWithUndo } from '../utils/confirm.js'
+import { batchMoveWithUndo, confirmDangerous } from '../utils/confirm.js'
 import { crossDayRevertPatch } from '../utils/crossDayMove.js' // [reschedule-undo-reminder fix]
 import { buildExpiryGroups, staleDoneExclusive } from '../utils/expiryGroups.js'
 import { loadMilestones, saveMilestones, parseMilestoneDate, milestoneState, milestoneProgress, dueStateOf, newMilestoneId } from '../utils/milestones.js'
@@ -478,7 +478,12 @@ export default {
       }
     },
     async removeMilestone (m) {
-      try { await this.$confirm(this.$t('statsB.ProjectView.msRemoveConfirm', { title: m.title }), this.$t('statsB.ProjectView.tip'), { type: 'warning' }) } catch { return }
+      // [UX-B 2026-12-04] milestone removal is NOT undoable (no undo toast, the meta write is
+      // final): shared cancel-focused helper, title/confirm name the object+outcome
+      // (删除里程碑) instead of the generic 提示.
+      try {
+        await confirmDangerous(this, this.$t('statsB.ProjectView.msRemoveConfirm', { title: m.title }), this.$t('statsB.ProjectView.msRemoveTitle'), { type: 'warning', confirmButtonText: this.$t('statsB.ProjectView.msRemoveTitle') })
+      } catch { return }
       await this.saveMilestonesConfirmed(this.milestones.filter(x => x.id !== m.id))
     },
     toggleMsExpand (id) { this.msExpanded = { ...this.msExpanded, [id]: !this.msExpanded[id] } },
@@ -513,20 +518,24 @@ export default {
         this.$message.success(this.$t('statsB.ProjectView.renamed'))
       } catch (e) {
         if (e && (e.code === 'CATEGORY_EXISTS' || e.message === 'PROJECT_V2_DUPLICATE_NAME')) { this.$message.warning(this.$t('statsG.SideNav.catNameExistsWarn')); return }
-        this.$message.error(this.$t('statsH.main.actionFailedMsg') + ((e && e.message) ? e.message : e))
+        // [UX-E 2026-12-04] prefix-only toast; raw error to the console
+        console.error('[project] rename failed:', e)
+        this.$message.error(this.$t('statsH.main.actionFailedMsg'))
       }
     },
     async setColor (color) {
       try {
         await this.$store.dispatch('projectV2/update', { projectId: this.projectId, patch: { color } })
       } catch (e) {
-        this.$message.error(this.$t('statsH.main.actionFailedMsg') + ': ' + (e && e.message ? e.message : e))
+        // [UX-E 2026-12-04] prefix-only toast; raw error to the console
+        console.error('[project] set color failed:', e)
+        this.$message.error(this.$t('statsH.main.actionFailedMsg'))
       }
     },
     async setDeadline () {
       let value
       try {
-        ({ value } = await this.$prompt(this.$t('statsB.ProjectView.deadlinePrompt') + ' ' + this.$t('statsB.ProjectView.dateFmtHint'), this.$t('statsB.ProjectView.deadlineTitle'), {
+        ({ value } = await this.$prompt(this.$t('statsB.ProjectView.deadlinePrompt'), this.$t('statsB.ProjectView.deadlineTitle'), {
           inputValue: this.deadlineTs ? dayjs(this.deadlineTs).format(FMT.date) : '',
           inputPattern: /\S/, inputErrorMessage: this.$t('statsB.ProjectView.dateRequired'),
           inputValidator: v => (parseMilestoneDate(v) ? true : this.$t('statsB.ProjectView.badDate'))
@@ -539,8 +548,10 @@ export default {
         this.deadlineTs = deadline
         this.$message.success(this.$t('statsB.ProjectView.deadlineSet'))
       } catch (e) {
+        // [UX-E 2026-12-04] prefix-only toast; raw error to the console
+        console.error('[project] set deadline failed:', e)
         await this.reloadDeadline()
-        this.$message.error(this.$t('statsH.main.actionFailedMsg') + ': ' + (e && e.message ? e.message : e))
+        this.$message.error(this.$t('statsH.main.actionFailedMsg'))
       }
     },
     async clearDeadline () {
@@ -549,14 +560,22 @@ export default {
         this.deadlineTs = 0
         this.$message.success(this.$t('statsB.ProjectView.deadlineCleared'))
       } catch (e) {
+        // [UX-E 2026-12-04] prefix-only toast; raw error to the console
+        console.error('[project] clear deadline failed:', e)
         await this.reloadDeadline()
-        this.$message.error(this.$t('statsH.main.actionFailedMsg') + ': ' + (e && e.message ? e.message : e))
+        this.$message.error(this.$t('statsH.main.actionFailedMsg'))
       }
     },
     async removeFromProject () {
-      try { await this.$confirm(this.$t('statsB.ProjectView.unprojectConfirm', { name: this.cat.categoryName }), this.$t('statsB.ProjectView.tip'), { type: 'warning' }) } catch { return }
+      // [UX-B 2026-12-04] archived projects stay restorable from the overview page, but the
+      // dialog still gets the safe defaults: object-naming title (取消项目), outcome-named
+      // confirm, default focus on 取消 (Enter can't archive by accident).
+      try {
+        await confirmDangerous(this, this.$t('statsB.ProjectView.unprojectConfirm', { name: this.cat.categoryName }), this.$t('statsB.ProjectView.unprojectTitle'), { type: 'warning', confirmButtonText: this.$t('statsB.ProjectView.unprojectTitle') })
+      } catch { return }
       try { await this.$store.dispatch('projectV2/update', { projectId: this.projectId, patch: { deleted: true } }) }
-      catch (e) { this.$message.error(this.$t('statsH.main.actionFailedMsg') + ': ' + (e && e.message ? e.message : e)); return }
+      // [UX-E 2026-12-04] prefix-only toast; raw error to the console
+      catch (e) { console.error('[project] unproject failed:', e); this.$message.error(this.$t('statsH.main.actionFailedMsg')); return }
       if (this.$store.getters['projectV2/byId'](this.projectId)) {
         return this.$message.error(this.$t('statsH.main.actionFailedMsg'))
       }
@@ -581,7 +600,10 @@ export default {
           this.$message.info(this.$t('statsB.ProjectView.noOverdue'))
         }
       } catch (e) {
-        this.$message.error(this.$t('statsE.CategoryView.rescheduleFailed') + ': ' + (e && e.message ? e.message : e))
+        // [UX-E 2026-12-04] prefix-only toast ("重新安排失败" is already a complete sentence);
+        // raw error to the console
+        console.error('[project] reschedule failed:', e)
+        this.$message.error(this.$t('statsE.CategoryView.rescheduleFailed'))
       }
     }
   },

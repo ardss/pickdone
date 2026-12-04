@@ -184,7 +184,10 @@ test('F-D7: moveWithUndo surfaces an apply() rejection instead of faking the mov
   try {
     moveWithUndo(vm, { label: 'moved', apply: () => Promise.reject(new Error('dep-cycle')), revert: () => {} })
     await new Promise(r => setTimeout(r, 10))
-    assert.ok(toasts.some(t => Array.isArray(t) && t[0] === 'error' && /dep-cycle/.test(t[1])), 'a rejected apply shows the failure toast instead of being swallowed')
+    // [UX-E 2026-12-04] the toast keeps the short actionFailedMsg prefix; the raw cause moved
+    // to console.error (still surfaced honestly — just not concatenated into the toast)
+    assert.ok(toasts.some(t => Array.isArray(t) && t[0] === 'error' && !/dep-cycle/.test(t[1])), 'a rejected apply still shows a failure toast instead of being swallowed')
+    assert.ok(errs.some(a => a.some(x => x instanceof Error && x.message === 'dep-cycle')), 'the raw cause is logged instead')
   } finally { console.error = origErr }
 })
 
@@ -200,7 +203,8 @@ test('F-D7: a revert() rejection on the undo click gets the failure toast, not a
   }
   let undoClick = null
   const origCE = console.error
-  console.error = () => {}
+  const errs2 = []
+  console.error = (...a) => errs2.push(a)
   // capture the undo link's onClick by stubbing Vue.h
   const origVue = global.window.Vue
   global.window.Vue = { h: (tag, props) => { if (props && props.onClick) undoClick = props.onClick; return { tag, props } } }
@@ -208,7 +212,9 @@ test('F-D7: a revert() rejection on the undo click gets the failure toast, not a
     moveWithUndo(vm, { label: 'moved', apply: () => {}, revert: () => { throw new Error('write-time cycle') } })
     undoClick()
     await new Promise(r => setTimeout(r, 10))
-    assert.ok(toasts.some(t => Array.isArray(t) && t[0] === 'error' && /write-time cycle/.test(t[1])), 'revert failure surfaces honestly')
+    // [UX-E 2026-12-04] short prefix on the toast; raw cause only in the console
+    assert.ok(toasts.some(t => Array.isArray(t) && t[0] === 'error' && !/write-time cycle/.test(t[1])), 'revert failure surfaces honestly (prefix-only toast)')
+    assert.ok(errs2.some(a => a.some(x => x instanceof Error && x.message === 'write-time cycle')), 'the raw cause is logged instead')
   } finally { console.error = origCE; global.window.Vue = origVue }
 })
 

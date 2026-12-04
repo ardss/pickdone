@@ -74,7 +74,7 @@ import { crossDayMovePatch } from '../utils/crossDayMove.js' // [dw-wave6 F1] re
 import { dayStart } from '../utils/todayBounds.js'
 import { taskContextMenu } from '../utils/taskMenu.js'
 import { toggleCompleteWithUndo } from '../utils/completeAction.js'
-import { isRepeatTask } from '../utils/confirm.js' // [w36 F1] legacy 'null' repeatId sentinel guard
+import { isRepeatTask, confirmDangerous } from '../utils/confirm.js' // [w36 F1] legacy 'null' repeatId sentinel guard; [UX-B 2026-12-04] cancel-focused dangerous confirms
 import EmptyState from '../components/EmptyState.vue'
 import { roleCheckboxActivate, roleButtonActivate } from '../utils/roleButtonKey.js' // [A8/A9] Space+Enter activation
 
@@ -170,7 +170,10 @@ export default {
         })
         this.$message.success(this.$t(patchToToday ? 'statsC.RecycleBin.restoredToToday' : 'statsC.RecycleBin.restored', { name: t.taskContent || this.$t('statsJ.TodoItem.untitled') }))
       } catch (e) {
-        this.$message.error(this.$t('statsC.RecycleBin.restoreFailedMsg') + (e && e.message ? e.message : e))
+        // [UX-E 2026-12-04] raw exception text no longer reaches the toast (short human prefix
+        // only; key text request: 恢复失败，请重试) — the original error goes to the console.
+        console.error('[recycle] restore failed:', e)
+        this.$message.error(this.$t('statsC.RecycleBin.restoreFailedMsg'))
       } finally { this._restoringId = null }
     },
     /** Earlier-version "pick date": a transparent date picker embedded in the button; picking restores to that date */
@@ -194,7 +197,9 @@ export default {
           })
         this.$message.success(this.$t('statsC.RecycleBin.restoredToDate', { name: t.taskContent || this.$t('statsJ.TodoItem.untitled') }))
       } catch (e) {
-        this.$message.error(this.$t('statsC.RecycleBin.restoreFailedMsg') + (e && e.message ? e.message : e))
+        // [UX-E 2026-12-04] same de-raw rule as restore(): prefix-only toast, error to console
+        console.error('[recycle] pick-date restore failed:', e)
+        this.$message.error(this.$t('statsC.RecycleBin.restoreFailedMsg'))
       } finally { this._restoringId = null }
     },
     /** Clicking the item content = open the right-side edit panel (consistent with the app-wide "click row to edit"); field changes auto-save while keeping the deleted state */
@@ -212,7 +217,14 @@ export default {
       // [P2 fix] raw t.taskContent interpolated an empty title as an empty string; sibling toasts in this file fall back to the untitled label — same guard here
       // [F5 2026-10-21] named confirm button (btnPurge, existing key): the single-item permanent
       // delete must not show a generic "OK" while clear-all's dialogs are already action-named
-      this.$confirm(this.$t('statsC.RecycleBin.purgeConfirm', { name: t.taskContent || this.$t('statsJ.TodoItem.untitled') }), this.$t('statsC.RecycleBin.dangerAction'), { type: 'error', confirmButtonText: this.$t('statsC.RecycleBin.btnPurge') }).then(async () => {
+      // [UX-B 2026-12-04] irreversible purge: title names the outcome (彻底删除), the confirm
+      // button keeps its outcome name, and the DEFAULT FOCUS sits on 取消 — Enter can never fire
+      // the purge (shared confirmDangerous helper, element-plus autofocus:false mechanics).
+      confirmDangerous(this,
+        this.$t('statsC.RecycleBin.purgeConfirm', { name: t.taskContent || this.$t('statsJ.TodoItem.untitled') }),
+        this.$t('statsC.RecycleBin.btnPurge'),
+        { type: 'error', confirmButtonText: this.$t('statsC.RecycleBin.btnPurge') }
+      ).then(async () => {
         // Await the dispatch and converge only on success: purgeIds swallows per-id failures
         // (reportError is console-only), so a silent IPC failure used to leave the row in the
         // bin with no user-visible feedback at all.
@@ -222,15 +234,24 @@ export default {
         // D14-A4: Element's confirm rejects with 'cancel'/'close' on user cancel — only those are
         // "cancelled"; anything else is a REAL dispatch/IPC failure and used to be swallowed by
         // the same catch (same filter as SettingsDataTab.purgeRecycle)
-        if (e !== 'cancel' && e !== 'close') this.$message.error(this.$t('statsC.RecycleBin.purgeFailedMsg') + (e && e.message ? e.message : e))
+        // [UX-E 2026-12-04] prefix-only toast (the key text is already a complete sentence),
+        // original error to the console.
+        if (e !== 'cancel' && e !== 'close') {
+          console.error('[recycle] purge failed:', e)
+          this.$message.error(this.$t('statsC.RecycleBin.purgeFailedMsg'))
+        }
       })
     },
     clearAll () {
       const list = this.list
       if (!list.length) return
       const n = list.length
-      // Triple confirmation: 1) $confirm warning 2) prompt to type a keyword 3) $confirm second confirmation with Enter (guards against accidental triggers)
-      this.$confirm(this.$t('statsC.RecycleBin.clearConfirm', { n }), this.$t('statsC.RecycleBin.dangerAction'), {
+      // Triple confirmation: 1) warning 2) prompt to type a keyword 3) final confirmation with Enter (guards against accidental triggers)
+      // [UX-B 2026-12-04] steps 1 and 3 go through the shared confirmDangerous helper: default
+      // focus = 取消, titles name the object (清空回收站), and the FINAL step's confirm button
+      // names the outcome (彻底删除) instead of a bare 继续. Step 2 stays a $prompt (a prompt
+      // focuses its input by design — typing IS the guard).
+      confirmDangerous(this, this.$t('statsC.RecycleBin.clearConfirm', { n }), this.$t('statsC.RecycleBin.clearKeyword'), {
         type: 'error',
         confirmButtonText: this.$t('statsC.RecycleBin.continueText')
       }).then(() => this.$prompt(
@@ -242,9 +263,9 @@ export default {
           this.$message.warning(this.$t('statsC.RecycleBin.clearKeywordMismatch'))
           return Promise.reject(new Error('keyword-mismatch'))
         }
-        return this.$confirm(this.$t('statsC.RecycleBin.clearFinalConfirm', { n }), this.$t('statsC.RecycleBin.dangerAction'), {
+        return confirmDangerous(this, this.$t('statsC.RecycleBin.clearFinalConfirm', { n }), this.$t('statsC.RecycleBin.clearKeyword'), {
           type: 'error',
-          confirmButtonText: this.$t('statsC.RecycleBin.continueText')
+          confirmButtonText: this.$t('statsC.RecycleBin.btnPurge')
         })
       }).then(async () => {
         // Dedicated purgeAllRecycle: a single clear in the main process + event snapshot before clearing (the previous per-item hardDelete missed the snapshot semantics)
@@ -258,7 +279,8 @@ export default {
         // D14-A4: swallow only the user-cancel rejections ('cancel'/'close' and the deliberate
         // keyword-mismatch reject); a real purgeAllRecycle failure must not be silenced
         if (e !== 'cancel' && e !== 'close' && !(e instanceof Error && e.message === 'keyword-mismatch')) {
-          this.$message.error(this.$t('statsC.RecycleBin.purgeFailedMsg') + (e && e.message ? e.message : e))
+          console.error('[recycle] clear-all failed:', e)
+          this.$message.error(this.$t('statsC.RecycleBin.purgeFailedMsg'))
         }
       })
     },

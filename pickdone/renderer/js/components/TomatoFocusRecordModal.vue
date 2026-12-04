@@ -135,6 +135,7 @@ import { secToHHmmss } from '../utils/tomatoShared.js'
 import { validManualStartTs } from '../utils/tomatoShared.js'
 import { dayShift } from '../utils/todayBounds.js'
 import { overlapsTaskDayRecord } from '../utils/taskMenu.js' // [w36 F1] same-task/same-day overlap guard
+import { confirmDangerous } from '../utils/confirm.js' // [UX-B 2026-12-04] cancel-focused dangerous confirm (record delete)
 
 // thin delegate — single source in utils/tomatoShared.js (extracted verbatim 2026-09-23)
 const fmtSec = secToHHmmss
@@ -367,7 +368,11 @@ export default {
       })
     },
     confirmRemove (r) {
-      this.$confirm(this.$t('statsD.TomatoFocusRecord.confirmDelete'), this.$t('statsD.TomatoFocusRecord.tip'), { type: 'warning', confirmButtonText: this.$t('statsD.TomatoFocusRecord.delete'), cancelButtonText: this.$t('statsD.TomatoFocusRecord.cancel') })
+      // [UX-B 2026-12-04] irreversible record delete: the old dialog had a generic non-title
+      // (tip = the whole modal's caption) and disagreed with the sibling record-delete dialogs'
+      // message. Now: cancel-focused helper, title/button name the outcome (删除记录), message
+      // unified through the shared key statsJ.Confirm.focusRecordDeleteConfirm.
+      confirmDangerous(this, this.$t('statsJ.Confirm.focusRecordDeleteConfirm'), this.$t('statsD.TomatoFocusRecord.deleteTitle'), { confirmButtonText: this.$t('statsD.TomatoFocusRecord.deleteTitle') })
         .then(() => {
           this.$store.commit('tomato/removeRecord', r.tomatoId)
           this.$message.success(this.$t('statsD.TomatoFocusRecord.deleteSuccess'))

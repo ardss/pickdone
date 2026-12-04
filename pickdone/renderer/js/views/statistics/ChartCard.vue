@@ -42,22 +42,18 @@
       <div v-if="model.summary" :class="'chart-'+canvasKind+'__footer'">{{ model.summary }}</div>
     </div>
 
-    <!-- modelType 88 -> chart-h premium account upgrade card -->
-    <div v-else-if="kind==='h'" class="chart-h single">
-      <div class="chart-h__pic"></div>
-      <div class="chart-h__title">{{ model.content }}</div>
-      <div class="chart-h__btn"><button type="button" class="base-button" @click="onUpgrade"> {{ $t('statsA.ChartCard.upgrade') }} </button></div>
-    </div>
-
-    <!-- Fallback: mirrors .none "chart not adapted" + a pre showing the raw data -->
-    <div v-else class="none single" style="color:var(--text-1,#333);font-size:12px"> {{ $t('statsA.ChartCard.notAdapted') }}<br><pre style="white-space:pre-wrap">{{ JSON.stringify(model) }}</pre></div>
+    <!-- [UX-audit row 9] Fallback for an unknown modelType: a plain empty card. The raw payload
+         used to be JSON-dumped on screen next to a "premium account" CTA (there is no account
+         system); the model now goes to console.warn only (see the `kind` watcher). -->
+    <div v-else class="none single" style="color:var(--text-1,#333);font-size:12px">{{ $t('statsE.TodoGroups.emptyHint') }}</div>
   </div>
 </template>
 
 <script lang="ts">
 /**
  * Statistics page chart card component (split out from StatisticsView) — dispatches by modelType to
- * chart-a/d (static card) / double (two columns) / c/e/f/g (canvas charts) / h (upgrade prompt) / none (fallback).
+ * chart-a/d (static card) / double (two columns) / c/e/f/g (canvas charts) / none (fallback: plain
+ * empty card; the unknown modelType is logged, not rendered — [UX-audit row 9]).
  */
 import { chartCConfig, chartEConfig, chartFConfig, chartGConfig, isDarkTheme } from './chartConfigs.js'
 import { loadScript, VENDOR } from '../../utils/lazy-script.js'
@@ -99,8 +95,7 @@ const ChartCard = {
       if (m.modelType === 1 && m.layoutId === 1) return 'd'
       if (m.modelType === 2) return 'double'
       if ([3, 4, 5, 6].includes(m.modelType)) return String(m.modelType)
-      if (m.modelType === 88) return 'h'
-      return 'none'
+      return 'none' // unknown modelType (incl. legacy 88) -> plain empty card, see the watcher below
     },
     canvasKind () { return ['3', '4', '5', '6'].includes(this.kind) ? this.kind : null },
     // [w14 P2] modelType 4 is dual-axis: judging emptiness by chartList alone swallowed the card
@@ -138,7 +133,11 @@ const ChartCard = {
     // only $i18n.locale was watched, so the canvas stayed frozen on the mount-time data while the
     // title (plain text, reactive) already showed the new period. Deep-watch the model and re-render;
     // $nextTick because a listAllZero/empty <-> canvas transition swaps this.$refs.canvas.
-    model: { deep: true, handler () { this.$nextTick(() => this.renderChart()) } }
+    model: { deep: true, handler () { this.$nextTick(() => this.renderChart()) } },
+    // [UX-audit row 9] an unadapted modelType renders the plain empty card; the raw payload goes
+    // to the console only (it used to be JSON-dumped into the card). immediate: the fallback can
+    // be the card's FIRST state, and a non-immediate watcher would never fire for it.
+    kind: { immediate: true, handler (k) { if (k === 'none') console.warn('[ChartCard] unadapted statistics modelType — card rendered as empty; raw model:', this.model) } }
   },
   mounted () {
     this.renderChart()
@@ -156,19 +155,6 @@ const ChartCard = {
   methods: {
     destroyChart () {
       if (this._chart) { this._chart.destroy(); this._chart = null }
-    },
-    /** Upgrade CTA (chart-h): the button was a dead no-op. There is no in-app purchase flow, so —
-     *  same pattern as SettingsModal.openOfficialSite — hand off to the official site.
-     *  [D17-DOM4] when the IPC bridge is missing (preload not injected / stale window), fall back
-     *  to window.open in a new tab instead of silently swallowing the click. */
-    onUpgrade () {
-      if (window.todoAPI && typeof window.todoAPI.openExternal === 'function') {
-        window.todoAPI.openExternal('https://pickdone.app')
-        return
-      }
-      const url = 'https://pickdone.app'
-      const win = window.open(url, '_blank', 'noopener')
-      if (!win) this.$message.warning(this.$t('statsA.ChartCard.openExternalFallback', { url }))
     },
     renderChart () {
       // [w33 P3] content-fingerprint dedupe: StatisticsView's 30s nowTick rebuilds the model

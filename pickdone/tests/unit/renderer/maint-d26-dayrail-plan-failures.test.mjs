@@ -32,9 +32,9 @@ const core = await import('../../../renderer/js/utils/core.js')
 const bounds = await import('../../../renderer/js/utils/todayBounds.js')
 const { localDayKey } = await import('../../../shared/date-key.mjs')
 const rbk = await import('../../../renderer/js/utils/roleButtonKey.js')
-const dayrail = await import('../../../renderer/js/components/day-rail/plans.js')
-const segs = await import('../../../renderer/js/components/day-rail/segs.js')
-const railFold = await import('../../../renderer/js/components/day-rail/railFold.js')
+const dayrail = await import('../../../renderer/js/components/day-rail/plans.js')
+const segs = await import('../../../renderer/js/components/day-rail/segs.js')
+const railFold = await import('../../../renderer/js/components/day-rail/railFold.js')
 const card = await import('../../../renderer/js/components/day-rail/entryCard.js')
 
 /** Evaluate a .vue <script> block with its imports injected (same harness as maint-0927-domainA) */
@@ -58,16 +58,16 @@ const DayRail = loadSFC('renderer/js/components/DayRail.vue', {
   getEstimate: () => 1, mmToHHmm: () => '00:00',
   today0: bounds.today0, dayShift: bounds.dayShift,
   crossDayMovePatch: (t, d) => ({ dayStart: d, todoTime: d }),
-  roleButtonActivate: rbk.roleButtonActivate,
-  // structure-size ratchet: DayRail.vue delegates to these day-rail/* modules
-  migratePlansShape: dayrail.migratePlansShape, collectUsedPlanIds: dayrail.collectUsedPlanIds,
-  bucketPlansByHour: dayrail.bucketPlansByHour, applyDropToPlans: dayrail.applyDropToPlans,
-  collectPruneKeepKeys: dayrail.collectPruneKeepKeys, prunePlansInPlace: dayrail.prunePlansInPlace,
-  V1_CSS: '', buildRailSegs: segs.buildRailSegs, watchRailWidth: railFold.watchRailWidth,
-  minToDate: card.minToDate, dateToMin: card.dateToMin, hhmmToMin: card.hhmmToMin,
-  railMinuteFromRect: card.railMinuteFromRect, entryCardTimestamps: card.entryCardTimestamps,
-  buildEditDraft: card.buildEditDraft, buildCreateDraft: card.buildCreateDraft,
-  buildCreatedRecord: card.buildCreatedRecord, entryCandidates: card.entryCandidates
+  roleButtonActivate: rbk.roleButtonActivate,
+  // structure-size ratchet: DayRail.vue delegates to these day-rail/* modules
+  migratePlansShape: dayrail.migratePlansShape, collectUsedPlanIds: dayrail.collectUsedPlanIds,
+  bucketPlansByHour: dayrail.bucketPlansByHour, applyDropToPlans: dayrail.applyDropToPlans,
+  collectPruneKeepKeys: dayrail.collectPruneKeepKeys, prunePlansInPlace: dayrail.prunePlansInPlace,
+  V1_CSS: '', buildRailSegs: segs.buildRailSegs, watchRailWidth: railFold.watchRailWidth,
+  minToDate: card.minToDate, dateToMin: card.dateToMin, hhmmToMin: card.hhmmToMin,
+  railMinuteFromRect: card.railMinuteFromRect, entryCardTimestamps: card.entryCardTimestamps,
+  buildEditDraft: card.buildEditDraft, buildCreateDraft: card.buildCreateDraft,
+  buildCreatedRecord: card.buildCreatedRecord, entryCandidates: card.entryCandidates
 })
 
 /* ===== Prune: future plans survive ===== */
@@ -96,16 +96,25 @@ test('prune keeps plans just inside the ~1y cap and drops far-future + expired b
 
 /* ===== Plan-chip failures must be visible ===== */
 
-test('reportPlanFail surfaces the shared actionFailedMsg toast with the error detail', () => {
+test('reportPlanFail surfaces the short actionFailedMsg prefix; the raw error goes to the console', () => {
   const toasts = []
+  const logged = []
   const ctx = {
     $message: { error: s => toasts.push(s) },
-    $t: k => (k === 'statsH.main.actionFailedMsg' ? 'Action failed: ' : k)
+    $t: k => (k === 'statsH.main.actionFailedMsg' ? 'Action failed. Please retry.' : k)
   }
-  DayRail.methods.reportPlanFail.call(ctx, new Error('library busy'))
+  // [UX-E 2026-12-04] the raw exception no longer rides the toast — it is console.error'd here
+  const realError = console.error
+  console.error = (...a) => logged.push(a)
+  try {
+    DayRail.methods.reportPlanFail.call(ctx, new Error('library busy'))
+  } finally {
+    console.error = realError
+  }
   assert.equal(toasts.length, 1)
-  assert.match(toasts[0], /Action failed: /)
-  assert.match(toasts[0], /library busy/)
+  assert.match(toasts[0], /Action failed/)
+  assert.ok(!String(toasts[0]).includes('library busy'), 'toast must not carry the raw exception text')
+  assert.ok(logged.some(a => a.some(x => x instanceof Error && x.message === 'library busy')), 'the original error is logged instead')
 })
 
 test('reportPlanFail tolerates a missing $message (aux-window safety)', () => {
@@ -140,15 +149,24 @@ test('TodayXView.startSelected routes through observeDispatch and toasts on fail
     }
   }
   const toasts = []
-  TodayXView.methods.startSelected.call({
-    $store: failingStore,
-    $message: { error: s => toasts.push(s) },
-    $t: k => (k === 'statsH.main.actionFailedMsg' ? 'Action failed: ' : k)
-  })
-  await new Promise(r => setTimeout(r, 0))
+  const errs = []
+  const realCE = console.error
+  console.error = (...a) => errs.push(a.map(String).join(' '))
+  try {
+    TodayXView.methods.startSelected.call({
+      $store: failingStore,
+      $message: { error: s => toasts.push(s) },
+      $t: k => (k === 'statsH.main.actionFailedMsg' ? 'Action failed: ' : k)
+    })
+    await new Promise(r => setTimeout(r, 0))
+  } finally {
+    console.error = realCE
+  }
   assert.deepEqual(dispatched, ['tomato/startFocus'], 'the dispatch still happens (via observeDispatch)')
   assert.equal(toasts.length, 1, 'a failed startFocus must surface a toast, not idle silently')
-  assert.match(toasts[0], /ipc down/)
+  // [UX-audit row 11] the toast keeps the short human prefix; the raw exception goes to console.error
+  assert.doesNotMatch(toasts[0], /ipc down/, 'the raw exception text must not ride the toast')
+  assert.ok(errs.some(s => s.includes('ipc down')), 'the original error reaches console.error')
 })
 
 test('TodayXView imports observeDispatch (static anchor)', () => {

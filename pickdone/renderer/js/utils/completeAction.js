@@ -63,7 +63,9 @@ export function toggleCompleteWithUndo ({ store, message, todo, announce, fromEl
   }, (e) => {
     try { console.error('[completeAction] completion failed:', e) } catch { /* console may be gone */ }
     if (message) {
-      try { message({ type: 'error', message: tt('statsH.main.actionFailedMsg') + ((e && e.message) || ''), duration: 3000 }) } catch { /* toast must not throw */ }
+      // [UX-E 2026-12-04] raw exception text no longer reaches the toast (the error is logged
+      // above); the key text request turns the prefix into the standalone 操作失败，请重试.
+      try { message({ type: 'error', message: tt('statsH.main.actionFailedMsg'), duration: 3000 }) } catch { /* toast must not throw */ }
     }
   })
   // Paper plane: after completion, fly from the original row position to the sidebar "Achieved" entry (can be disabled via settings/reduced-motion)
@@ -112,7 +114,8 @@ export function toggleCompleteWithUndo ({ store, message, todo, announce, fromEl
         message({ type: 'success', message: doneText, duration: 2000 })
       }, (e) => {
         try { console.error('[completeAction] undo failed:', e) } catch { /* console may be gone */ }
-        try { message({ type: 'error', message: tt('statsH.main.actionFailedMsg') + ((e && e.message) || ''), duration: 3000 }) } catch { /* toast must not throw */ }
+        // [UX-E 2026-12-04] prefix-only toast; raw error logged above
+        try { message({ type: 'error', message: tt('statsH.main.actionFailedMsg'), duration: 3000 }) } catch { /* toast must not throw */ }
       }).finally(() => { undoInFlight = false })
     }
     const undoMsg = showUndoToast(message, [

@@ -250,9 +250,11 @@ export default {
     },
     fmt (n) { return formatMMSS(n) },
     /* [maint/d23 FIX-3b] shared failure toast for observed tomato dispatches (same shape as
-       TomatoFloatPage.confirmAbandon / pickNoise: existing actionFailedMsg key + error detail) */
+       TomatoFloatPage.confirmAbandon / pickNoise: existing actionFailedMsg key).
+       [UX-audit row 11] the raw exception detail no longer reaches the toast — console only. */
     reportDispatchFail (e) {
-      if (this.$message) this.$message.error(this.$t('statsH.main.actionFailedMsg') + ((e && e.message) || ''))
+      console.error('[TomatoBar] tomato dispatch failed:', e)
+      if (this.$message) this.$message.error(this.$t('statsH.main.actionFailedMsg'))
     },
     /** Remaining seconds (same source as clock: derived from startedAt while running, full amount when idle); shared by the taskbar signature and push */
     remainSecNow () {
@@ -413,9 +415,9 @@ export default {
   margin: auto;
 }
 .tomato-timer__pause {
-  height: 48px;
+  height: var(--ctl-h-lg);
   padding: 0 16px;
-  border-radius: var(--radius-sm, 6px);
+  border-radius: var(--radius-ctl);
   border: 1px solid var(--line-strong, var(--line));
   background: var(--panel);
   color: var(--text-1);
@@ -426,7 +428,7 @@ export default {
   transition: border-color var(--dur-fast, .15s), color var(--dur-fast, .15s), background-color var(--dur-fast, .15s);
 }
 .tomato-timer__pause:hover { border-color: var(--brand); color: var(--brand); }
-.tomato-bar--slim .tomato-timer__pause { height: 30px; padding: 0 10px; font-size: var(--fs-sm); }
+.tomato-bar--slim .tomato-timer__pause { height: 24px; padding: 0 10px; font-size: var(--fs-sm); }
 .tomato-timer__play {
   display: flex;
   align-items: center;
@@ -439,14 +441,14 @@ export default {
   font-size: var(--fs-lg);
   line-height: 21px;
   white-space: nowrap;
-  background-color: #0c8172;
+  background-color: var(--brand-dark);
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-ctl);
   transition: all var(--dur-fast, .2s);
 }
-.tomato-timer__play:focus { outline: 0; box-shadow: 0 0 0 3px rgba(0,140,142,.25); }
-.tomato-timer__play:hover { background-color: #008284; }
-.tomato-timer__play:active { background-color: #00787a; }
+.tomato-timer__play:focus { outline: 0; box-shadow: 0 0 0 3px var(--brand-focus-ring); }
+.tomato-timer__play:hover { background-color: var(--brand-dark); }
+.tomato-timer__play:active { background-color: var(--brand-dark); }
 .tomato-timer__play:before {
   display: block;
   width: 16px;
@@ -475,14 +477,14 @@ export default {
   transition: opacity var(--dur-fast, .15s);
 }
 .tb-unlink:hover { opacity: 1; }
-.tb-unlink:focus-visible { outline: 0; box-shadow: 0 0 0 3px rgba(0,140,142,.25); }
+.tb-unlink:focus-visible { outline: 0; box-shadow: 0 0 0 3px var(--brand-focus-ring); }
 /* Focus active: red state, using the existing semantic danger palette (2026-11-18). */
 .tomato-timer__play--work { background-color: var(--danger-strong); }
 .tomato-timer__play--work:focus-visible { outline: 0; box-shadow: 0 0 0 3px var(--danger); }
 .tomato-timer__play--work:hover { background-color: var(--danger); }
 .tomato-timer__play--work:active { background-color: var(--danger-strong); }
-/* 休息中：橙色按钮 */
-.tomato-timer__play--rest { background-color: #fe9933; }
+/* Rest phase: orange button, accent tier from --tt-rest-accent */
+.tomato-timer__play--rest { background-color: var(--tt-rest-accent); }
 .tomato-timer__play--rest:focus { outline: 0; box-shadow: 0 0 0 3px rgba(254,153,51,.25); }
 .tomato-timer__play--rest:hover { background-color: #f49033; }
 .tomato-timer__play--rest:active { background-color: #ea8633; }
@@ -490,13 +492,13 @@ export default {
 .tb-noise { position: relative; display: inline-flex; }
 .tb-noise-toggle {
   display: inline-flex; align-items: center; gap: 5px;
-  padding: 3px 8px; cursor: pointer;
-  background: none; border: 1px solid transparent; border-radius: var(--radius-sm, 6px);
+  height: 24px; padding: 3px 8px; cursor: pointer;
+  background: none; border: 1px solid transparent; border-radius: var(--radius-ctl);
   color: inherit; font-size: var(--fs-sm, 12px); line-height: 1.4;
   opacity: .75; transition: opacity var(--dur-fast, .15s), background var(--dur-fast, .15s);
 }
 .tb-noise-toggle:hover, .tb-noise-toggle.on { opacity: 1; background: var(--hover-bg, rgba(0,0,0,.05)); }
-.tb-noise-toggle:focus-visible { outline: 0; box-shadow: 0 0 0 3px rgba(0,140,142,.25); }
+.tb-noise-toggle:focus-visible { outline: 0; box-shadow: 0 0 0 3px var(--brand-focus-ring); }
 .tb-noise-note { font-style: normal; }
 .tb-noise-cur { max-width: 72px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tb-noise-pop {
@@ -512,7 +514,7 @@ export default {
   color: var(--text-1, #333); font-size: var(--fs-sm, 12px); line-height: 1.4;
 }
 .tb-noise__item:hover { background: var(--hover-bg, rgba(0,0,0,.05)); }
-.tb-noise__item.on { color: var(--brand, #008d8e); font-weight: 500; }
+.tb-noise__item.on { color: var(--brand); font-weight: 500; }
 .tb-noise__tick { font-style: normal; }
 html[data-theme="dark"] .tb-noise-pop { background: var(--panel); border-color: var(--line); }
 
@@ -563,19 +565,19 @@ html[data-theme="dark"] .tb-noise-pop { background: var(--panel); border-color: 
   color: var(--brand-dark); font-weight: 600; font-size: 26px; line-height: 42px;
   font-variant-numeric: tabular-nums;
 }
-.tomato-timer__time--rest { color: #fe9933; }
+.tomato-timer__time--rest { color: var(--tt-rest-accent); }
 .tomato-timer__play {
-  min-width: 138px; height: 48px; padding: 0 16px;
+  min-width: 138px; height: var(--ctl-h-lg); padding: 0 16px;
   color: #fff; font-weight: 400; font-size: var(--fs-lg); line-height: 21px;
   white-space: nowrap;
-  border: none; border-radius: var(--radius-sm); transition: all var(--dur-fast, .2s);
+  border: none; border-radius: var(--radius-ctl); transition: all var(--dur-fast, .2s);
   display: flex; align-items: center; justify-content: center; gap: 8px;
 }
 /* —— 窄条变体：非今日视图专注/休息进行中的兜底形态（相位+倒计时+放弃，收成/白噪音/小窗已 v-if 收起） —— */
 .tomato-bar--slim { padding: 0 16px; }
 .tomato-bar--slim .tomato-timer__status { max-width: 46%; }
 .tomato-bar--slim .tomato-timer__time { font-size: 18px; line-height: 24px; }
-.tomato-bar--slim .tomato-timer__play { min-width: 108px; height: 30px; padding: 0 12px; font-size: var(--fs-sm); }
+.tomato-bar--slim .tomato-timer__play { min-width: 108px; height: 24px; padding: 0 12px; font-size: var(--fs-sm); }
 html[data-theme="dark"] .tomato-bar { background: var(--panel); }
 html[data-theme="dark"] .tomato-bar.running { background: var(--tomato-bg); }
 /* 番茄计时数字:--brand-dark 暗底对比不足 */
@@ -590,8 +592,8 @@ html[data-theme="dark"] .tomato-timer__time--rest { color: #ffb066; }
   .tb-noise-cur { display: none; }
   .tb-float-toggle span { display: none; }
   .tomato-timer__actions { right: 12px; gap: 6px; }
-  .tomato-timer__play { min-width: 102px; height: 42px; padding: 0 12px; font-size: 14px; }
-  .tomato-timer__pause { height: 42px; padding: 0 10px; font-size: 13px; }
+  .tomato-timer__play { min-width: 102px; height: var(--ctl-h-lg); padding: 0 12px; font-size: 14px; }
+  .tomato-timer__pause { height: var(--ctl-h-lg); padding: 0 10px; font-size: 13px; }
 }
 @media (max-width: 605px) {
   .tomato-timer__time { margin-right: 0; }

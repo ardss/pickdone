@@ -129,6 +129,7 @@
 import { dayjs, FMT } from '../utils/core.js'
 import { clampIntervalN } from '../utils/limits.js'
 import { showUndoToast } from '../utils/undoToast.js'
+import { confirmDangerous } from '../utils/confirm.js' // [UX-B 2026-12-04] cancel-focused confirms with outcome-named buttons
 import { localDayKey } from '../../../shared/date-key.mjs'
 import { daysDiffFromToday } from '../utils/momentDays.js'
 import EmptyState from '../components/EmptyState.vue'
@@ -343,12 +344,20 @@ export default {
       ])
     },
     async delHabitConfirm (h) {
-      // [F5 2026-10-21] named confirm buttons reusing the existing statsC.TodoBox.btnDelete key
-      try { await this.$confirm(this.$t('statsB.HabitView.delConfirm', { name: h.name }), this.$t('statsB.HabitView.delTitle'), { type: 'warning', confirmButtonText: this.$t('statsC.TodoBox.btnDelete') }) } catch { return }
+      // [F5 2026-10-21] named confirm buttons — then [UX-B 2026-12-04] the borrowed generic
+      // TodoBox "删除" label became an OUTCOME label of its own
+      // (statsB.HabitView.btnDeleteConfirm "删除习惯"), and the shared helper parks the default
+      // focus on 取消 so Enter never starts the delete (the delete itself stays undoable).
+      try {
+        await confirmDangerous(this, this.$t('statsB.HabitView.delConfirm', { name: h.name }), this.$t('statsB.HabitView.delTitle'), { confirmButtonText: this.$t('statsB.HabitView.btnDeleteConfirm') })
+      } catch { return }
       this.delHabitWithUndo(h)
     },
     async delMomentConfirm (m) {
-      try { await this.$confirm(this.$t('statsB.HabitView.delMomentConfirm', { name: m.name }), this.$t('statsB.HabitView.delMomentTitle'), { type: 'warning', confirmButtonText: this.$t('statsC.TodoBox.btnDelete') }) } catch { return }
+      // [UX-B 2026-12-04] same treatment as delHabitConfirm: outcome-named button, cancel focused.
+      try {
+        await confirmDangerous(this, this.$t('statsB.HabitView.delMomentConfirm', { name: m.name }), this.$t('statsB.HabitView.delMomentTitle'), { confirmButtonText: this.$t('statsB.HabitView.delMomentBtn') })
+      } catch { return }
       this.delMomentWithUndo(m)
     },
     addMoment () {

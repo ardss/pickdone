@@ -233,7 +233,9 @@ test('MatrixGrid: drag-over highlight moved to the quadrant root', () => {
 
 test('DayRail: removePlan goes through the 5s undo toast contract', () => {
   const src = read('renderer/js/components/DayRail.vue')
-  assert.match(src, /import \{ removeWithUndo \} from '\.\.\/utils\/confirm\.js'/)
+  // [UX-B 2026-12-04] confirmDangerous joined the import for the cancel-focused entry-card
+  // delete confirm; removeWithUndo stays the chip-removal exit.
+  assert.match(src, /import \{ removeWithUndo, confirmDangerous \} from '\.\.\/utils\/confirm\.js'/)
   const fn = src.slice(src.indexOf('removePlan (p)'), src.indexOf('planDone (p)'))
   assert.match(fn, /removeWithUndo\(this/)
   assert.match(fn, /dayPlans\.addChips\(/, 'undo re-adds the plan chip')

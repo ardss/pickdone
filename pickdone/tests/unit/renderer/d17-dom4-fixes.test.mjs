@@ -10,7 +10,8 @@
  *   [F5] Space activation: TodoGroups/CompletedView group headers, DayDateStrip ds-label, MatrixGrid row
  *   [F6] edit-panel role helpers (EpSubtasks/EpTags/EpTomato) + EditPanel deadline clear keydown
  *   [F7] ViewMoreMenu: sort items are menuitemradio in a role=group; items activate on Space too
- *   [F8] ChartCard onUpgrade falls back to window.open when the openExternal bridge is missing
+ *   [F8] ChartCard premium CTA removed ([UX-audit row 9]; supersedes the old onUpgrade
+ *        window.open-fallback guards — there is no account system)
  * Run: node --test tests/unit/renderer/d17-dom4-fixes.test.mjs
  */
 import '../../setup.mjs'
@@ -160,40 +161,15 @@ test('[F7] locale parity: viewMore.sortGroup exists in en and zh', () => {
   assert.match(read('renderer/js/i18n/zh-CN.js'), /"sortGroup": "排序方式"/)
 })
 
-/* ---------- [F8] ChartCard upgrade CTA fallback ---------- */
+/* ---------- [F8] ChartCard upgrade CTA — REMOVED ([UX-audit row 9]) ----------
+ * The old tests here drove the onUpgrade openExternal/window.open handoff for the chart-h
+ * "开通高级账户" card. There is no account system in a local app, so the whole branch was
+ * deleted (d12-views-charts-fixes R1 now pins the removal); the parity pin below is obsolete
+ * because no renderer code references statsA.ChartCard.openExternalFallback anymore. */
 
-test('[F8] onUpgrade uses openExternal when present, window.open fallback otherwise, honest warning if blocked', async () => {
+test('[F8] ChartCard no longer renders a premium CTA or references its locale keys', () => {
   const src = read('renderer/js/views/statistics/ChartCard.vue')
-  assert.match(src, /window\.open\(url, '_blank', 'noopener'\)/, 'window.open fallback (popup-guarded)')
-  const m = src.match(/onUpgrade \(\) \{([\s\S]*?)\n {4}\},/)
-  assert.ok(m, 'onUpgrade found')
-  const warnings = []
-  const mkVm = api => ({
-    $message: { warning: w => warnings.push(w), error: () => {} },
-    $t: (k, p) => k + ':' + (p && p.url || '')
-  })
-  const onUpgrade = new Function('return function onUpgrade () {' + m[1] + '}')()
-  // bridge present -> IPC path only
-  globalThis.window.todoAPI = { openExternal: (...a) => { globalThis.__oe = a } }
-  await onUpgrade.call(mkVm())
-  assert.deepEqual(globalThis.__oe, ['https://pickdone.app'], 'bridge path used')
-  assert.equal(warnings.length, 0)
-  // bridge missing -> window.open fallback
-  delete globalThis.window.todoAPI
-  let opened = null
-  globalThis.window.open = (u, t, f) => { opened = [u, t, f]; return {} }
-  await onUpgrade.call(mkVm())
-  assert.deepEqual(opened, ['https://pickdone.app', '_blank', 'noopener'], 'fallback opens a new tab')
-  assert.equal(warnings.length, 0)
-  // popup blocked -> honest warning toast (no silent no-op)
-  globalThis.window.open = () => null
-  await onUpgrade.call(mkVm())
-  assert.equal(warnings.length, 1, 'blocked popup warns instead of dying silently')
-  delete globalThis.window.open
-  delete globalThis.__oe
-})
-
-test('[F8] locale parity: statsA.ChartCard.openExternalFallback exists in en and zh', () => {
-  assert.match(read('renderer/js/i18n/locales/en-US-A.js'), /openExternalFallback: 'Popup blocked — open \{url\} manually'/)
-  assert.match(read('renderer/js/i18n/locales/zh-CN-A.js'), /openExternalFallback: '弹窗被拦截，请手动打开 \{url\}'/)
+  assert.ok(!src.includes('onUpgrade'), 'the upgrade CTA handler is deleted')
+  assert.ok(!src.includes('openExternalFallback'), 'the popup-blocked warning key has no renderer caller')
+  assert.ok(!src.includes('statsA.ChartCard.upgrade'), 'the premium CTA key has no renderer caller')
 })

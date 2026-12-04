@@ -152,17 +152,26 @@ test('A6 review-fix: the "re-added during toast" guard recognizes the real #tag 
 test('A4 deleteWithUndo: rejected dispatch → error toast (moveFailToast style) and false, not silence', async () => {
   const { deleteWithUndo } = await import('../../../renderer/js/utils/confirm.js')
   const msgs = []
+  const logged = []
   const vm = { $message: { success () {}, error: m => msgs.push(['error', m]) } }
   const store = {
     state: { todo: { recycleList: [] } },
     commit () {},
     dispatch: () => Promise.reject(new Error('db write failed'))
   }
-  const r = await deleteWithUndo(vm, store, { taskId: 't1', taskContent: 'x' })
+  // [UX-E 2026-12-04] the raw cause moved to console.error; the toast keeps the short prefix only
+  const realError = console.error
+  console.error = (...a) => logged.push(a)
+  let r
+  try {
+    r = await deleteWithUndo(vm, store, { taskId: 't1', taskContent: 'x' })
+  } finally {
+    console.error = realError
+  }
   assert.equal(r, false)
   assert.equal(msgs.length, 1, 'the user sees the failure (the old bare catch swallowed it)')
-  // tt() resolves the real locale text in node too (flat-table fallback) — match the appended cause
-  assert.match(String(msgs[0][1]), /db write failed/)
+  assert.ok(!String(msgs[0][1]).includes('db write failed'), 'the raw exception text must not reach the toast')
+  assert.ok(logged.some(a => a.some(x => x instanceof Error && x.message === 'db write failed')), 'the original error is logged instead')
 })
 
 /* ================= A7/C7: renderer-side upload size pre-check (no arrayBuffer, no IPC) ================= */

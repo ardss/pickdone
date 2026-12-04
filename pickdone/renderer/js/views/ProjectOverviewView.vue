@@ -56,7 +56,10 @@
             <span v-else-if="p.stats.startedAt" class="proj-card__start">{{ $t('statsB.ProjectsView.startedOn', { d: fmtDate(p.stats.startedAt) }) }}</span>
           </div>
           <div class="proj-card__facts">
-            <div><b>{{ $t('statsJ.overview.stage') }}</b> {{ $t(statusKey(p.status)) }}<template v-if="p.facts.nextMilestone"> · {{ $t('statsJ.overview.nextMilestone') }} {{ p.facts.nextMilestone.title }} ({{ fmtDate(p.facts.nextMilestone.date) }})</template></div>
+            <!-- [UX-F 2026-12-04] the old first fact row re-stated the status pill (line above)
+                 as "当前阶段" — the same fact twice on one card (UX audit 二/同一件事说了两遍).
+                 The duplicate row is gone; the pill is the single status surface. The next
+                 milestone remains on the project detail page (ProjectView milestone cards). -->
             <div :class="{'proj-card__risk': p.facts.overdueTasks || p.facts.overdueMilestones}"><b>{{ $t('statsJ.overview.risk') }}</b> {{ p.facts.overdueTasks || p.facts.overdueMilestones ? $t('statsJ.overview.overdueRisk', { tasks: p.facts.overdueTasks, milestones: p.facts.overdueMilestones }) : $t('statsJ.overview.noOverdue') }}</div>
             <div :title="p.facts.recentWork"><b>{{ $t('statsJ.overview.recent') }}</b> {{ p.facts.recentWork || $t('statsJ.ProjectView.handoffNoRecord') }}<span v-if="p.facts.recentAt"> · {{ fmtDate(p.facts.recentAt) }}</span></div>
             <div :title="p.facts.nextAction"><b>{{ $t('statsJ.overview.action') }}</b> {{ p.facts.nextAction || $t('statsJ.ProjectView.handoffNoRecord') }}</div>
@@ -249,7 +252,10 @@ export default {
         try {
           await this.$store.dispatch('projectV2/update', { projectId: id, patch: { status: next } })
         } catch (e) {
-          if (this.$message) this.$message.error(this.$t('projQ.statusChangeFailed', { m: (e && e.message) ? e.message : e }))
+          // [UX-E 2026-12-04] the raw exception no longer rides the toast; the {m} param is
+          // dropped (key text request: 项目状态保存失败，请重试) and the error is logged here.
+          console.error('[overview] project status change failed:', e)
+          if (this.$message) this.$message.error(this.$t('projQ.statusChangeFailed'))
           return
         }
         if (this.$message) this.$message.success(this.$t('projQ.statusChanged', { s: this.$t(statusI18nKey(next)) }))
@@ -286,7 +292,11 @@ export default {
     async restoreArchived (projectId) {
       try {
         await this.$store.dispatch('projectV2/update', { projectId, patch: { deleted: false } })
-      } catch (e) { this.$message.error(this.$t('statsB.ProjectsView.recoveryFailed') + ': ' + (e && e.message ? e.message : e)) }
+      } catch (e) {
+        // [UX-E 2026-12-04] prefix-only toast ("项目恢复失败" is already complete); raw error here
+        console.error('[overview] archived-project restore failed:', e)
+        this.$message.error(this.$t('statsB.ProjectsView.recoveryFailed'))
+      }
     },
     async recoverLegacy (legacyCategoryId) {
       // Names are restored only after a deliberate human confirmation. No tag inference.
@@ -304,7 +314,9 @@ export default {
         await this.reloadEvidence()
         this.open(project.projectId)
       } catch (e) {
-        this.$message.error(this.$t('statsB.ProjectsView.recoveryFailed') + ': ' + (e && e.message ? e.message : e))
+        // [UX-E 2026-12-04] prefix-only toast; raw error to the console
+        console.error('[overview] legacy project recovery failed:', e)
+        this.$message.error(this.$t('statsB.ProjectsView.recoveryFailed'))
       }
     },
 
@@ -328,7 +340,10 @@ export default {
         this.$message.success(this.$t('statsB.ProjectsView.created', { name }))
         this.open(project.projectId)
       } catch (e) {
-        this.$message.error(this.$t('statsB.ProjectsView.createFailed', { name }) + ': ' + (e && e.message ? e.message : e))
+        // [UX-E 2026-12-04] the key text already carries the full sentence; the raw exception
+        // goes to the console instead of the toast
+        console.error('[overview] project create failed:', e)
+        this.$message.error(this.$t('statsB.ProjectsView.createFailed', { name }))
       }
     }
   },

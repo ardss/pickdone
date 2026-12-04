@@ -127,7 +127,9 @@ export default {
           this.$message.info(this.$t('statsC.Tag.nothingToReschedule'))
         }
       } catch (e) {
-        this.$message.error(this.$t('statsC.Tag.rescheduleFailed') + ': ' + (e && e.message ? e.message : e))
+        // [UX-audit row 11] short human text only; the raw exception goes to the console
+        console.error('[TagView] rescheduleExpired failed:', e)
+        this.$message.error(this.$t('statsC.Tag.rescheduleFailed'))
       }
     }
   },

@@ -103,8 +103,12 @@ export default {
       return navKeyOfRoute(name) || ''
     },
     showQuickAdd () {
-      // Reference: list views have a quick-add bar on top; stats/search/calendar pages don't. The filter page also hides it: creation results can't be guaranteed to match the filter conditions — a context-free entry
-      return !['statistics', 'calendar', 'search', 'filter'].includes(this.routeNav)
+      // Reference: list views have a quick-add bar on top; stats/search/calendar pages don't. The filter page also hides it: creation results can't be guaranteed to match the filter conditions — a context-free entry.
+      // [UX-audit row 1] completed / recycle-bin / habit hide it too: a quick-added task lands on
+      // "today + uncategorized" (utils/quickAddDate.js), which none of those pages display — the
+      // bar there read as a broken no-op ("created nothing"). Project pages keep it (the entry is
+      // assigned to the open project), category/tag/todo-box keep it (the task is visible there).
+      return !['statistics', 'calendar', 'search', 'filter', 'completed', 'recycleBin', 'habit'].includes(this.routeNav)
     },
     editVisible () { return this.$store.state.ui.rightSidebarTodoEdit.visible },
     editCollapsed () { return this.$store.state.ui.rightSidebarTodoEdit.collapsed },

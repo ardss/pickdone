@@ -7,7 +7,7 @@
     <div class="ep-attach-bar">
       <span class="ep-attach-btn" role="button" tabindex="0" :aria-label="$t('statsJ.EditPanel.imagesLabel')"
             @click="$emit('pick', 'img')" @keydown="onPickKey('img', $event)">
-        <img class="ep-ico" src="app://app/assets/img/icon-pic.svg">{{ $t('statsJ.EditPanel.imagesLabel') }}<b v-if="imgList.length" class="ep-attach-n">{{ imgList.length }}</b>
+        <app-icon name="pic" :size="16" class="ep-ico"/>{{ $t('statsJ.EditPanel.imagesLabel') }}<b v-if="imgList.length" class="ep-attach-n">{{ imgList.length }}</b>
       </span>
       <span class="ep-attach-btn" role="button" tabindex="0" :aria-label="$t('statsJ.EditPanel.attachmentsLabel')"
             @click="$emit('pick', 'file')" @keydown="onPickKey('file', $event)">
@@ -193,10 +193,12 @@ export default {
         // Fault-7 (D12): the main handler now maps shell.openPath's error-string resolution to a
         // structured { ok:false, error } instead of claiming success — surface it; the old code
         // silently did nothing when the OS refused the open.
+        // [UX-audit row 11] the toast keeps the short human prefix only; the raw OS error string
+        // stays in the renderer log above.
         if (r && r.error) {
           logger.error('open-file failed: ' + r.error)
           const m = (this as any).$message
-          if (m) m({ type: 'error', message: r.error, duration: 6000, showClose: true })
+          if (m) m({ type: 'error', message: (this as any).$t('statsJ.EditPanel.attachmentOpenFailed'), duration: 6000, showClose: true })
         }
       }).catch((err) => {
         // Invoke-level failure (e.g. the locked gate in main/handlers/attachments.js 'open-file',
@@ -205,9 +207,10 @@ export default {
         // (utils/logger.js installGlobalErrorCapture) from ever firing — the failure was silent.
         // D14-A14: surface it to the user too (same friendly-toast shape as the missing-file case
         // above), not just the renderer log.
+        // [UX-audit row 11] the raw exception text no longer rides the toast; it stays in the log.
         logger.error('open-file invoke failed: ' + ((err && (err.message || err)) || 'unknown'), err && err.stack)
         const m = (this as any).$message
-        if (m) m({ type: 'error', message: (this as any).$t('statsJ.EditPanel.attachmentOpenFailed') + ((err && (err.message || err)) || ''), duration: 6000, showClose: true })
+        if (m) m({ type: 'error', message: (this as any).$t('statsJ.EditPanel.attachmentOpenFailed'), duration: 6000, showClose: true })
       })
     }
   }

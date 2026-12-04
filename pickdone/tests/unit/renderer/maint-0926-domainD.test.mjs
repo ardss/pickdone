@@ -334,6 +334,9 @@ async function loadTagsModal () {
     'const showUndoToast = (messageFn, children) => { (globalThis.__undoToasts = globalThis.__undoToasts || []).push(children); return messageFn({ type: "success", message: children }) }\n' +
     // [W50 F1] the undo link is the shared undoLink helper — stub it (keyboard-reachable vnode)
     'const undoLink = (h, text, onClick) => h("a", { onClick })\n' +
+    // [UX-B 2026-12-04] removeTag opens its confirm through the shared cancel-focused helper —
+    // stub it as a thin passthrough so the fake component's $confirm script stays in charge
+    'const confirmDangerous = (vm, message, title, opts) => vm.$confirm(message, title, opts)\n' +
     script.replace('export default', 'export default')
   const mod = await import('data:text/javascript,' + encodeURIComponent(code))
   return mod.default

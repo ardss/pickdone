@@ -95,7 +95,7 @@ const X_CSS = `
 .tx-drawer-btn{height:28px;border:1px solid var(--brand);color:var(--brand);background:none;border-radius:var(--radius-ctl,6px);padding:0 12px;font-size:12px;cursor:pointer;white-space:nowrap;flex-shrink:0}
 .tx-drawer-btn:hover,.tx-drawer-btn.on{background:var(--brand-light);color:var(--brand-text);border-color:var(--brand)}
 .tx-sec{display:flex;justify-content:space-between;align-items:center;margin:16px 2px 8px;font-size:12px;font-weight:600;color:var(--text-2)}
-.tx-cnt{background:var(--gray);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:500;color:var(--text-2)}
+.tx-cnt{background:var(--gray-bg);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:500;color:var(--text-2)}
 .tx-clock{font-variant-numeric:tabular-nums}
 .tx-now{background:linear-gradient(135deg,var(--brand),var(--brand-dark));border-radius:var(--radius-lg,10px);padding:18px 20px;color:#fff;display:flex;gap:24px;align-items:center;box-shadow:none}
 .tx-now--idle{background:var(--panel);border:1px dashed var(--line);box-shadow:none;color:var(--text-3)}
@@ -242,7 +242,9 @@ export default {
        surfaces a toast instead of idling silently */
     startSelected () {
       observeDispatch(this.$store, 'tomato/startFocus').catch(e => {
-        if (this.$message) this.$message.error(this.$t('statsH.main.actionFailedMsg') + ((e && e.message) || ''))
+        // [UX-audit row 11] raw exception text no longer reaches the toast; it goes to the console
+        console.error('[TodayXView] tomato/startFocus failed:', e)
+        if (this.$message) this.$message.error(this.$t('statsH.main.actionFailedMsg'))
       })
     },
     toggleDrawer () { this.drawerOpen = !this.drawerOpen }

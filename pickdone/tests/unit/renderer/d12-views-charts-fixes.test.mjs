@@ -4,7 +4,9 @@
  * d11-renderer-domain-fixes): template contracts and method wiring that a mount-free unit run can
  * still pin, plus behavioral assertions on the shared pure module (crossDayMovePatch) the tbDrop
  * fix now rides.
- *  - R1  chartcard-upgrade-click       (ChartCard.vue chart-h button was a dead no-op)
+ *  - R1  chartcard-upgrade-removed     ([UX-audit row 9] the chart-h premium CTA branch was deleted —
+ *                                       there is no account system; unknown modelTypes render a plain
+ *                                       empty card and the raw model goes to console.warn only)
  *  - R3  projectview-deadline-toast    (ProjectView.vue fire-and-forget meta write + unconditional success toast)
  *  - R4  calendar-tbdrop-reminder      (CalendarView.vue tbDrop orphaned reminderTime/reminderExtra on the old day)
  *  - R6  todobox-done-disabled         (TodoBoxView.vue Done button bypassed the batchBusy lock)
@@ -24,6 +26,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')
 
 const chartCard = read('renderer/js/views/statistics/ChartCard.vue')
+// template-only slice: the frozen <style> block still carries legacy .chart-h rules (visuals are
+// another agent's territory), so "the premium branch is gone" is asserted against the markup only
+const chartCardTpl = chartCard.slice(chartCard.indexOf('<template>'), chartCard.indexOf('</template>'))
 const projectView = read('renderer/js/views/ProjectView.vue')
 const calendarView = read('renderer/js/views/CalendarView.vue')
 const todoBoxView = read('renderer/js/views/TodoBoxView.vue')
@@ -31,15 +36,20 @@ const filterView = read('renderer/js/views/FilterView.vue')
 const enC = read('renderer/js/i18n/locales/en-US-C.js')
 const zhC = read('renderer/js/i18n/locales/zh-CN-C.js')
 
-/* ---------- R1 chartcard-upgrade-click ---------- */
-test('R1: chart-h upgrade button is wired to an onUpgrade handler that hands off via openExternal', () => {
-  // pre-fix: <button class="base-button"> with no @click — clicking did nothing
-  assert.match(chartCard, /<button type="button" class="base-button" @click="onUpgrade">/)
-  assert.match(chartCard, /onUpgrade \(\)/, 'onUpgrade method must exist')
-  assert.match(chartCard, /window\.todoAPI\.openExternal\('https:\/\/pickdone\.app'\)/,
-    'upgrade handoff uses the same official-site URL as SettingsModal.openOfficialSite')
-  // guarded: hosts without the bridge must not throw
-  assert.match(chartCard, /typeof window\.todoAPI\.openExternal === 'function'/)
+/* ---------- R1 chartcard-upgrade-removed ([UX-audit row 9] supersedes the old upgrade-click pin) ---------- */
+test('R1: chart-h premium branch is gone — unknown modelTypes render a plain empty card, raw model only logged', () => {
+  // the "开通高级账户" premium card had no account system behind it; the fallback used to JSON-dump
+  // the raw model onto the screen (" 此图表未被适配" + <pre>{{ JSON.stringify(model) }}</pre>)
+  assert.ok(!chartCard.includes('onUpgrade'), 'the upgrade CTA handler must be deleted')
+  assert.ok(!chartCardTpl.includes('chart-h'), 'the chart-h template branch must be deleted')
+  assert.ok(!chartCard.includes('statsA.ChartCard.upgrade'), 'the premium CTA key must no longer be referenced')
+  assert.ok(!chartCard.includes('statsA.ChartCard.notAdapted'), 'the "chart not adapted" key must no longer be referenced')
+  assert.ok(!chartCard.includes('JSON.stringify(model)'), 'the raw model JSON dump must not render on screen')
+  assert.ok(!/modelType === 88/.test(chartCard), 'modelType 88 no longer maps to a premium card kind')
+  // fallback: plain empty-card copy (existing generic key) + console.warn carries the raw model
+  assert.match(chartCard, /\$t\('statsE\.TodoGroups\.emptyHint'\)/, 'fallback shows the plain empty-card text')
+  assert.match(chartCard, /console\.warn\('\[ChartCard\] unadapted statistics modelType/,
+    'the raw model goes to console.warn only')
 })
 
 /* ---------- R3 projectview-deadline-toast ---------- */

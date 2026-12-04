@@ -112,10 +112,19 @@ test('#3 a failed completion surfaces the failure toast instead of a fake succes
       dispatch: () => Promise.reject(new Error('db busy'))
     }
     const p = toggleCompleteWithUndo({ store, message, todo: { taskId: 't1', taskContent: 'A' }, announce: m => announced.push(m) })
-    await assert.rejects(p, /db busy/, 'the dispatch rejection still propagates to the caller')
+    // [UX-E 2026-12-04] the raw cause moved to console.error; the toast keeps the short prefix
+    const logged = []
+    const realError = console.error
+    console.error = (...a) => logged.push(a)
+    try {
+      await assert.rejects(p, /db busy/, 'the dispatch rejection still propagates to the caller')
+    } finally {
+      console.error = realError
+    }
     assert.equal(announced.length, 0, 'no success announce for a failed write')
     const err = toasts.find(t => t && t.type === 'error')
     assert.ok(err, 'an error toast is shown')
-    assert.ok(/db busy/.test(err.message), 'the failure toast carries the cause (actionFailedMsg shape)')
+    assert.ok(!/db busy/.test(err.message), 'the failure toast no longer carries the raw cause (short actionFailedMsg prefix only)')
+    assert.ok(logged.some(a => a.some(x => x instanceof Error && x.message === 'db busy')), 'the original error is logged instead')
   } finally { delete globalThis.window.Vue }
 })

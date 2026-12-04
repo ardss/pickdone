@@ -20,10 +20,7 @@
     <span class="td-check" :class="{on:todo.complete}" :style="todo.complete?{background:checkboxColor,borderColor:checkboxColor}:{}"
           role="checkbox" :aria-checked="todo.complete ? 'true' : 'false'" :aria-label="$t('statsE.TodoItem.markComplete')"
           tabindex="0" @click.stop="onCheckClick" @keydown="onCheckKey">
-      <svg v-if="todo.complete" class="td-check-svg" viewBox="0 0 12 12" aria-hidden="true">
-        <polyline points="2,6.2 5,9 10,3" fill="none" stroke="#fff" stroke-width="1.8"
-                  stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>
-      </svg>
+      <app-icon v-if="todo.complete" name="check" :size="12" class="td-check-svg"/>
     </span>
     <div class="td-body">
       <div class="td-title" :class="{'td-title--empty': !todo.taskContent}" :title="todo.taskContent"
@@ -40,7 +37,7 @@
         <div v-for="(s, si) in subtasks" :key="s.text + '#' + si" class="td-sub" role="checkbox"
              :aria-checked="s.checked ? 'true' : 'false'" tabindex="0"
              @click.stop="toggleSub(s)" @keydown="onSubKey(s, $event)">
-          <span class="td-sub-check" :class="{on:s.checked}">✓</span>
+          <span class="td-sub-check" :class="{on:s.checked}"><app-icon v-if="s.checked" name="check" :size="9"/></span>
           <span :class="{strike:s.checked}">{{s.text}}</span>
         </div>
       </div>
@@ -58,7 +55,7 @@
           <b v-if="listThumbs.length>1" class="td-imgthumb__n">{{ listThumbs.length }}</b>
         </span>
         <span v-if="todo.reminderTime>0 && !todo.complete" class="td-remind" :title="$t('statsE.TodoItem.reminderLabel')" :aria-label="$t('statsE.TodoItem.reminderLabel')">
-          <img class="td-ico" src="app://app/assets/img/icon-clock.svg" alt="">{{dayjs(todo.reminderTime).format(FMT.time)}}
+          <app-icon name="clock" :size="14" class="td-ico"/>{{dayjs(todo.reminderTime).format(FMT.time)}}
         </span>
         <span v-if="subtasks.length" class="td-subprog" :class="{'td-subprog--done': subDone===subtasks.length}" :title="$t('statsE.TodoItem.subtaskProgress')" :aria-label="subDone+'/'+subtasks.length+' '+$t('statsE.TodoItem.subtaskProgress')">
           <app-icon name="list" :size="12"/>{{subDone}}/{{subtasks.length}}
@@ -76,8 +73,8 @@
                 @click.stop="goProject">
           <i class="td-proj-dot" aria-hidden="true"></i><span class="td-proj-name">{{ projCat.categoryName }}</span>
         </button>
-        <img v-if="isRepeat" class="td-ico" src="app://app/assets/img/icon-repeat.svg" :title="$t('statsE.TodoItem.repeatLabel')" :aria-label="$t('statsE.TodoItem.repeatLabel')" alt="">
-        <img v-if="fileCount" class="td-ico" src="app://app/assets/img/icon-file.svg" :title="fileCount+$t('statsE.TodoItem.attachmentsUnit')" :aria-label="fileCount+$t('statsE.TodoItem.attachmentsUnit')" alt="">
+        <app-icon v-if="isRepeat" name="repeat" :size="14" class="td-ico" :title="$t('statsE.TodoItem.repeatLabel')" :aria-label="$t('statsE.TodoItem.repeatLabel')"/>
+        <app-icon v-if="fileCount" name="file" :size="14" class="td-ico" :title="fileCount+$t('statsE.TodoItem.attachmentsUnit')" :aria-label="fileCount+$t('statsE.TodoItem.attachmentsUnit')"/>
         <!-- [D15-B12] `todo.estimate` holds ACCUMULATED FOCUS MINUTES post-X2 (db-rows.js maps
              estimate: r.focusMinutes; bumpSnow increments minutes) — the old "pomodoro invested" title
              presented 25 focus minutes as 25 tomato rounds. The project pages sum the same field
@@ -110,7 +107,7 @@
             :title="$t('statsE.TodoItem.togglePomodoroFocus')"
             @click.stop="setTomatoTimer" @keydown="onTomatoKey">
         <span class="td-tom__start">
-          <i class="ico" style="--ico:url('app://app/assets/img/icon-tomato-timer2.svg');width:13px;height:13px"></i>
+          <app-icon name="timer" :size="13"/>
         </span>
         <span v-if="tomatoEstimateN>0" class="td-tom__count" :class="{overrun: tomatoActualN > tomatoEstimateN}"><span class="td-tom-pips" aria-hidden="true"><i v-for="n in Math.min(tomatoEstimateN,6)" :key="n" :class="{done: n<=tomatoActualN}"></i></span><span class="td-tom-n">{{ tomatoActualN }}/{{ tomatoEstimateN }}</span></span>
       </span>
@@ -588,7 +585,9 @@ export default {
         await this.$store.dispatch('todo/updateTodoFields', { taskId: this.todo.taskId, patch: { subtasks: JSON.stringify(this.subtasks) } })
       } catch (e) {
         s.checked = !s.checked
-        if (this.$message) this.$message.error(this.$t('statsE.TodoItem.subSaveFailed') + ': ' + (e && e.message ? e.message : e))
+        // [UX-audit row 11] keep the short human prefix; the raw exception goes to the console
+        console.error('[TodoItem] subtask save failed:', e)
+        if (this.$message) this.$message.error(this.$t('statsE.TodoItem.subSaveFailed'))
         return
       }
       // [maint-0924 A5] read-screen feedback for the toggle itself (the parent-linkage announce
@@ -605,7 +604,12 @@ export default {
 
 }
 </script>
-<style>/* 11. 待办 meta 徽章（日期/标签）hover 色过渡 */
+<style>/* Completed-check app-icon: white stroke on the colored checkbox + the same 250ms draw-in
+   the old inline polyline had (td-check-draw keyframes live in base.css; dash 24 covers the
+   ~23-unit check path so the dashoffset animation reveals it fully) */
+.td-check .td-check-svg { color: #fff; }
+.td-check .td-check-svg path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: td-check-draw .25s cubic-bezier(.2, .8, .2, 1) .06s forwards; }
+/* 11. 待办 meta 徽章（日期/标签）hover 色过渡 */
 .td-meta .td-ico, .td-datetime, .sn-badge { transition: color var(--dur-fast), background-color var(--dur-fast); }
 /* 行内时刻（NL 快捷输入带入的 todoTime 时刻）：与日期同排、稍加字重区分 */
 .td-datetime__time { margin-left: 4px; font-weight: 600; }
@@ -645,7 +649,6 @@ export default {
   box-sizing: border-box; width: 28px; min-width: 28px; height: 26px;
   padding: 0; flex-shrink: 0; color: var(--text-3);
 }
-.td-right .td-tom__start .ico { display: block; flex: 0 0 13px; }
 .td-right .td-tom__count {
   display: inline-flex; align-items: center; gap: var(--space-1);
   align-self: stretch; padding: 0 7px 0 5px;

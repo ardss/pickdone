@@ -13,7 +13,7 @@
         <div class="sn-brand__en">PickDone</div>
       </div>
       <div class="sn-collapse-btn" aria-hidden="true">
-        <span>{{ collapsed ? '»' : '«' }}</span>
+        <app-icon :name="collapsed ? 'chevron-right' : 'chevron-left'" :size="13"/>
       </div>
     </div>
     <weather-widget class="sn-weather"/>
@@ -40,7 +40,6 @@
            :aria-current="$route.name===n ? 'page' : null"
            @click="go(n)" @keydown.enter.prevent="go(n)">
         <app-icon v-if="NAV_ICON[n] && NAV_ICON[n].startsWith('app-icon:')" class="sn-nav-ico sn-nav-ico--svg" :name="NAV_ICON[n].slice(9)" :size="18"/>
-        <img v-else class="sn-nav-ico" :src="NAV_ICON[n]" alt="">
         <span>{{ navLabel(n) }}</span>
         <em v-if="n==='todo-list-todo-box' && todoBoxCount" class="sn-badge">{{todoBoxCount}}</em>
         <em v-if="n==='todo-list-projects' && projectWarn" class="sn-badge warn" :title="$t('statsG.SideNav.projectWarnTip')">{{projectWarn}}</em>

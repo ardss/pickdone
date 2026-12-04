@@ -65,6 +65,7 @@
    Changing "actual" = posting — add/remove/modify entries (vouchers) here and the total follows automatically. Ledger integrity is non-negotiable, yet no detour to the timeline is needed.
    The empty state teaches: users opening it for the first time learn the "actual" semantics right here. */
 import { FMT, dayjs } from '../utils/core.js'
+import { confirmDangerous } from '../utils/confirm.js' // [UX-B 2026-12-04] cancel-focused dangerous confirms (discard-unsaved / record delete)
 import { splitRecordStart } from '../utils/recordAnchor.js'
 import { FOCUS_MAX_MINUTES } from '../utils/limits.js'
 import dialogA11y from '../utils/dialogA11y.js'
@@ -141,11 +142,24 @@ export default {
   methods: {
     // [w7] Esc/backdrop/X close now guards an unsaved draft: a dirty draft is confirmed before
     // the modal closes instead of being silently dropped.
+    // [UX-B 2026-12-04] discard is NOT undoable: the shared confirmDangerous helper parks the
+    // default focus on 继续编辑 (cancel), the confirm button names the outcome (放弃修改), and
+    // the title names the object (番茄账 · <task>).
     requestClose () {
       if (!this.draftDirty()) { this.close(); return }
-      this.$confirm(this.$t('statsE.w7.accountDiscardConfirm'), this.$t('statsK.TomatoAccount.title', { name: this.task ? this.task.taskContent : '' }), { type: 'warning' })
+      confirmDangerous(this, this.$t('statsE.w7.accountDiscardConfirm'), this.$t('statsK.TomatoAccount.title', { name: this.task ? this.task.taskContent : '' }), {
+        type: 'warning',
+        confirmButtonText: this.$t('statsJ.Confirm.discardChanges'),
+        cancelButtonText: this.$t('statsJ.Confirm.keepEditing')
+      })
         .then(() => this.close())
-        .catch((e) => { if (e !== 'cancel' && e !== 'close') this.$message.error(this.$t('statsH.main.actionFailedMsg') + ((e && e.message) || '')) })
+        .catch((e) => {
+          // [UX-E 2026-12-04] prefix-only failure toast; the raw error goes to the console.
+          if (e !== 'cancel' && e !== 'close') {
+            console.error('[task-account] close discard failed:', e)
+            this.$message.error(this.$t('statsH.main.actionFailedMsg'))
+          }
+        })
     },
     // [w7] dirty contract for requestClose: a manual-add draft is always unsaved; an edit draft
     // is compared to its live record with the same rounding the draft was seeded with.
@@ -191,12 +205,22 @@ export default {
       // W13 (2026-10-26): an open manual-add draft is always unsaved (draftDirty() returns true for
       // d.create), yet commitDraftIfDirty early-returns for it — clicking a ledger row used to
       // silently destroy the add draft. Run the SAME discard-confirm flow requestClose uses
-      // (same i18n keys, same 'cancel'/'close' catch); on confirm the row edit proceeds through
-      // the normal dirty-commit path, on cancel the create draft stays open.
+      // (same i18n keys, same cancel-focused helper and 'cancel'/'close' catch); on confirm the
+      // row edit proceeds through the normal dirty-commit path, on cancel the create draft stays open.
       if (this.draft && this.draft.create) {
-        this.$confirm(this.$t('statsE.w7.accountDiscardConfirm'), this.$t('statsK.TomatoAccount.title', { name: this.task ? this.task.taskContent : '' }), { type: 'warning' })
+        confirmDangerous(this, this.$t('statsE.w7.accountDiscardConfirm'), this.$t('statsK.TomatoAccount.title', { name: this.task ? this.task.taskContent : '' }), {
+          type: 'warning',
+          confirmButtonText: this.$t('statsJ.Confirm.discardChanges'),
+          cancelButtonText: this.$t('statsJ.Confirm.keepEditing')
+        })
           .then(() => this.openRowEdit(r))
-          .catch((e) => { if (e !== 'cancel' && e !== 'close') this.$message.error(this.$t('statsH.main.actionFailedMsg') + ((e && e.message) || '')) })
+          .catch((e) => {
+            // [UX-E 2026-12-04] prefix-only failure toast; the raw error goes to the console.
+            if (e !== 'cancel' && e !== 'close') {
+              console.error('[task-account] row-switch discard failed:', e)
+              this.$message.error(this.$t('statsH.main.actionFailedMsg'))
+            }
+          })
         return
       }
       // [maint/d23 FIX-3b] switching rows must not silently discard the previous row's unsaved
@@ -269,13 +293,21 @@ export default {
       return true
     },
     delRecord (r) {
-      this.$confirm(this.$t('statsK.TomatoAccount.deleteConfirm'), this.$t('statsK.TomatoAccount.delete'), { type: 'warning' })
+      // [UX-B 2026-12-04] record delete is irreversible: cancel-focused dialog via the shared
+      // helper, confirm button names the outcome (删除记录). Message unified with the sibling
+      // modals through the one shared key (statsJ.Confirm.focusRecordDeleteConfirm) — the two
+      // former wordings ("此操作不可恢复" / "实际收成会随之减少") said different things about
+      // the same destruction.
+      confirmDangerous(this, this.$t('statsJ.Confirm.focusRecordDeleteConfirm'), this.$t('statsK.TomatoAccount.delete'), { confirmButtonText: this.$t('statsK.TomatoAccount.delete') })
         .then(() => {
           this.$store.commit('tomato/removeRecord', r.tomatoId)
           this.$message.success(this.$t('statsK.TomatoAccount.deleted'))
         }).catch((e) => {
           // Element confirm 以 'cancel'/'close' 字符串拒绝表示用户取消 —— 仅静默这两种,其余异常要报出来
-          if (e !== 'cancel' && e !== 'close') this.$message.error(this.$t('statsK.TomatoAccount.deleteFailed'))
+          if (e !== 'cancel' && e !== 'close') {
+            console.error('[task-account] record delete failed:', e)
+            this.$message.error(this.$t('statsK.TomatoAccount.deleteFailed'))
+          }
         })
     },
     // Manual-add draft anchored at "now": the old Math.max(25, minutes-of-day) floor booked a

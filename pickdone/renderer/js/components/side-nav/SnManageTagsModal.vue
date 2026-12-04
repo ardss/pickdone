@@ -29,7 +29,7 @@ import { extractTags } from '../../utils/search.js'
 import { isValidTagName } from '../../../../shared/tag-name.mjs' // F2 fix: rename-target legality, single source with the CLI's lib-tags.cjs
 import { showUndoToast } from '../../utils/undoToast.js'
 // [W50 F1] shared undo-link contract (confirm.js: "One helper, all call sites")
-import { undoLink } from '../../utils/confirm.js'
+import { undoLink, confirmDangerous } from '../../utils/confirm.js'
 
 export default defineComponent({
 
@@ -112,10 +112,13 @@ export default defineComponent({
           try {
             await this.$store.dispatch('todo/updateTodoFields', { taskId: todo.taskId, patch })
             done++
-          } catch {
+          } catch (e) {
             const failed = todos.length - done
-            // syncFailMsg stays in the SideNav shard (w5 key-placement guard)
-            this.$message.error(this.$t('statsG.SideNav.syncFailMsg') + ` (${done}/${todos.length})`)
+            // [UX-B 2026-12-04] the old "数据保存出现问题，请重试 (2/5)" never said what the
+            // numbers meant or that the untouched rows were left intact. New key says both;
+            // the raw rejection goes to the console (UX-E: no exception text in toasts).
+            console.error('[sn-tags] tag rewrite failed at', todo.taskId, ':', e)
+            this.$message.error(this.$t('statsG.SideNav.tagRewritePartial', { done, total: todos.length }))
             return { ok: false, done, failed }
           }
         }
@@ -200,7 +203,10 @@ export default defineComponent({
       try {
         // [F2 fix] the default "OK" button understated a destructive op that rewrites N task
         // titles/descriptions — name the button after the action (i18n, both locales).
-        await this.$confirm(this.$t('statsG.SideNav.delTagConfirm', { name: t.name, count: targets.length }), this.$t('statsE.SideNav.tipTitle'), { type: 'warning', confirmButtonText: this.$t('statsG.SideNav.tagDeleteConfirmBtn') })
+        // [UX-B 2026-12-04] the generic "提示" title became an object-naming one
+        // (statsG.SideNav.tagDeleteTitle 删除标签) and the shared helper parks the default
+        // focus on 取消 — Enter can no longer launch the bulk rewrite by accident.
+        await confirmDangerous(this, this.$t('statsG.SideNav.delTagConfirm', { name: t.name, count: targets.length }), this.$t('statsG.SideNav.tagDeleteTitle'), { type: 'warning', confirmButtonText: this.$t('statsG.SideNav.tagDeleteConfirmBtn') })
       } catch { return }
       // [D15-A8] snapshot before the destructive rewrite so the confirm can be UNDONE via the
       // app-wide undo toast (same contract as habit delete / task completion) — a tag delete

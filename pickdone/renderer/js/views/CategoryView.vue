@@ -102,7 +102,9 @@ export default {
           this.$message.info(this.$t('statsE.CategoryView.nothingToReschedule'))
         }
       } catch (e) {
-        this.$message.error(this.$t('statsE.CategoryView.rescheduleFailed') + ': ' + (e && e.message ? e.message : e))
+        // [UX-audit row 11] short human text only; the raw exception goes to the console
+        console.error('[CategoryView] rescheduleExpired failed:', e)
+        this.$message.error(this.$t('statsE.CategoryView.rescheduleFailed'))
       }
     }
   },

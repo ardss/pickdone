@@ -1,7 +1,7 @@
 import { collectCascadeIds } from '../../store/category.js'
 import { showUndoToast } from '../../utils/undoToast.js'
 // [W50 F1] shared undo-link contract (confirm.js: "One helper, all call sites")
-import { undoLink } from '../../utils/confirm.js'
+import { undoLink, confirmDangerous } from '../../utils/confirm.js'
 
 /** D6 (2026-09-21) F4+F5 rework of category delete — ONE shared exit for the sidebar rows and the
  *  manage-categories modal (the modal used to carry a verbatim copy that drifted):
@@ -16,6 +16,21 @@ import { undoLink } from '../../utils/confirm.js'
 export async function deleteCategoryWithUndo (ctx, c) {
   const st0 = ctx.$store.state
   const victims = collectCascadeIds(st0.category, c.categoryId)
+  // [UX decision 2, 2026-12-04] a FOLDER whose cascade removes MORE THAN ONE category must
+  // confirm first: the title names the folder, the message says how many sub-categories go
+  // with it and that their to-dos move to 未分类, the confirm button says 删除 and the default
+  // focus sits on 取消 (shared confirmDangerous helper). The gate runs BEFORE any mutation,
+  // so a cancel leaves the store untouched. A single plain category (victims.length === 1)
+  // keeps the confirm-free undo-toast path exactly as before. The `typeof` guard keeps bare
+  // test stubs (no $confirm) on the old behavior instead of crashing.
+  if (victims.length > 1 && typeof ctx.$confirm === 'function') {
+    try {
+      await confirmDangerous(ctx,
+        ctx.$t('statsG.SideNav.delFolderCascadeConfirm', { name: c.categoryName, count: victims.length - 1 }),
+        ctx.$t('statsG.SideNav.delFolderCascadeTitle', { name: c.categoryName }),
+        { type: 'warning', confirmButtonText: ctx.$t('statsG.SideNav.deleteBtn') })
+    } catch { return false } // user canceled — nothing deleted, no toast
+  }
   // Shallow copies: these rows are the LIVE store objects, and the reassignment loop below writes
   // categoryId:0 onto them — without the copy the "pre-delete snapshot" the undo restores from
   // would already be overwritten (undo would patch categoryId:0, a silent no-op).
