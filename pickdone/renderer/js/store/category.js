@@ -609,6 +609,9 @@ export default {
       // memory keeps the LS cache, nothing is written, the next init retries.
       let dbReadFailed = false
       try { rows = (await window.todoAPI.dbCall('getAllCategories')) || [] } catch (e) { dbReadFailed = true; console.warn('[category] SQLite read failed, using local cache', e) }
+      // [W94 F1] computed once up front (pure): the project-ids ghost gate below needs the same
+      // in-retention LS tombstones the late D15-B15 re-merge attaches.
+      const lsDels = mergeableLsTombstones(rows, rootState && rootState.settings && rootState.settings.recycleBinAutoDeleteDays)
       try {
         // r6 ordering contract: the legacy blob may have an un-scrub rewrite in flight (setProject unmark fired just before a reload) — drain it FIRST, else the union below resurrects a project the user just cancelled from the not-yet-cleaned legacy array.
         await drainLegacyRewrites()
@@ -621,7 +624,15 @@ export default {
         rows.forEach((r, i) => {
           if (flagVals[i] === '1' && !merged.includes(r.categoryId)) merged.push(r.categoryId)
         })
-        if (merged.length) commit('setProjectIds', merged)
+        // [W94 F1] Ghost-id gate: intersect the merged blob against ids that still exist somewhere
+        // (live rows + in-retention LS tombstones — tombstoned ids stay because they can still be
+        // unmarked/recovered). A ghost id (hard-purged category, or a blob written by an older/CLI
+        // client) used to land in state.projectIds forever: loadProjectMeta burned 3 meta reads +
+        // a milestone load per ghost on every init, and projectV2/recoverLegacy minted durable
+        // prj_legacy_<ghost> records with zero members.
+        const known = new Set(rows.concat(lsDels).map(r => Number(r.categoryId)))
+        const filtered = merged.filter(id => known.has(Number(id)))
+        if (filtered.length) commit('setProjectIds', filtered)
       } catch (e) { /* stays empty when no project flags */ }
       await this.dispatch('category/loadProjectMeta')
       // D15-B15: the LS-tombstone re-merge runs on EVERY successful DB read — not gated behind rows.length. Deleting ALL categories and restarting used to fall through to the `setListFromDb([])` migrated branch, dropping every in-retention tombstone from memory:
@@ -631,7 +642,6 @@ export default {
         commit('setListFromDb', lsCache)
         return -1
       }
-      const lsDels = mergeableLsTombstones(rows, rootState && rootState.settings && rootState.settings.recycleBinAutoDeleteDays)
       if (rows.length) {
         // Re-attach soft-deleted rows mirrored in LS (getAllCategories is live-only) so the in-app recovery entry survives a restart; live DB rows win over a stale LS tombstone of the same id
         commit('setListFromDb', rows.concat(lsDels))

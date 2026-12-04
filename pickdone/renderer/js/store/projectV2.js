@@ -32,6 +32,32 @@ async function verifiedPut (key, value) {
   const actual = await api().dbCall('getMeta', key)
   if (actual !== value) throw Error('PROJECT_V2_WRITE_NOT_VERIFIED:' + key)
 }
+/** [W94 F1] narrow partial-write compensation for the multi-write actions (fromCategory /
+ *  recoverLegacy). NOT a transaction: capture-previous-then-restore. On a mid-loop verifiedPut
+ *  throw, best-effort undo exactly the writes THIS call made durable — restore each prior
+ *  taskProject value (delete the key when there was none), and if the project record was freshly
+ *  minted by this call and every durable task link it gained was rolled back, remove the record
+ *  too. Each undo is individually swallowed (best-effort); the ORIGINAL error is rethrown. */
+async function compensatePartialWrites ({ priorLinks, mintedKey, mintedFullyUnlinked }) {
+  let rolledBackAllLinks = true
+  for (const { taskId, prev } of priorLinks) {
+    try {
+      if (prev != null) await verifiedPut(taskProjectKey(taskId), prev)
+      else {
+        await writeCommand('meta', 'delete', taskProjectKey(taskId))
+        const after = await api().dbCall('getMeta', taskProjectKey(taskId))
+        if (after != null) throw Error('PROJECT_V2_COMPENSATION_NOT_VERIFIED:' + taskId)
+      }
+    } catch { rolledBackAllLinks = false }
+  }
+  if (mintedKey && mintedFullyUnlinked && rolledBackAllLinks) {
+    try {
+      await writeCommand('meta', 'delete', mintedKey)
+      const after = await api().dbCall('getMeta', mintedKey)
+      if (after != null) throw Error('PROJECT_V2_COMPENSATION_NOT_VERIFIED:' + mintedKey)
+    } catch { /* best-effort: a half-state (record kept, links rolled back) stays recoverable */ }
+  }
+}
 export default {
   namespaced: true,
   state: () => ({ projects: [], taskProjects: {}, ready: false, error: null }),
@@ -123,9 +149,19 @@ export default {
       const entity = { schemaVersion: 1, projectId, name, color: category.categoryColor || '#7ac74f',
         status: 'active', legacyCategoryId: id, origin: 'category-explicitly-converted',
         createdAt: Number(category.createTime) || 0, updatedAt: Date.now(), deleted: false }
-      await verifiedPut(projectKey(projectId), JSON.stringify(entity))
-      for (const task of tasks) {
-        if (state.taskProjects[task.taskId] !== projectId) await verifiedPut(taskProjectKey(task.taskId), projectId)
+      const minted = !existing // [W94 F1] the record did not exist before this call
+      const priorLinks = []
+      try {
+        await verifiedPut(projectKey(projectId), JSON.stringify(entity))
+        for (const task of tasks) {
+          if (state.taskProjects[task.taskId] !== projectId) {
+            priorLinks.push({ taskId: task.taskId, prev: state.taskProjects[task.taskId] })
+            await verifiedPut(taskProjectKey(task.taskId), projectId)
+          }
+        }
+      } catch (e) {
+        await compensatePartialWrites({ priorLinks, mintedKey: minted ? projectKey(projectId) : null, mintedFullyUnlinked: minted })
+        throw e
       }
       await dispatch('refresh')
       return { ...entity, linkedTasks: tasks.length }
@@ -146,9 +182,19 @@ export default {
       const record = old || { schemaVersion: 1, projectId, name: valid, status: 'active',
         legacyCategoryId: Number(raw), origin: 'manually-confirmed-legacy-recovery',
         createdAt: 0, updatedAt: Date.now(), deleted: false }
-      if (!old) await verifiedPut(projectKey(projectId), JSON.stringify(record))
-      for (const task of members) {
-        if (state.taskProjects[task.taskId] !== projectId) await verifiedPut(taskProjectKey(task.taskId), projectId)
+      const minted = !old // [W94 F1] only a record minted by THIS call may be removed on failure
+      const priorLinks = []
+      try {
+        if (!old) await verifiedPut(projectKey(projectId), JSON.stringify(record))
+        for (const task of members) {
+          if (state.taskProjects[task.taskId] !== projectId) {
+            priorLinks.push({ taskId: task.taskId, prev: state.taskProjects[task.taskId] })
+            await verifiedPut(taskProjectKey(task.taskId), projectId)
+          }
+        }
+      } catch (e) {
+        await compensatePartialWrites({ priorLinks, mintedKey: minted ? projectKey(projectId) : null, mintedFullyUnlinked: minted })
+        throw e
       }
       await dispatch('refresh')
       return { projectId, name: valid, linkedTasks: members.length }

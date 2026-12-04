@@ -511,10 +511,11 @@ export default {
       // warning (same fix family as ProjectOverviewView.createProject); any OTHER rejection is a
       // real persistence error and now surfaces instead of being read as a cancel.
       try {
-        // [w29 P2] dispatch (not commit): store.commit() discards the mutation's persist
-        // boolean, so a failed SQLite write read as ok === undefined and toasted success.
-        const ok = await this.$store.dispatch('projectV2/update', { projectId: this.projectId, patch: { name } })
-        if (ok === false) return this.$message.error(this.$t('statsH.main.actionFailedMsg'))
+        // [W94 F1] projectV2/update contract: returns the updated entity on success and THROWS on
+        // any failure (duplicate name, storage error). The old `ok === false` guard was dead code
+        // written against the category-store boolean contract — failures now surface via this
+        // try/catch only.
+        await this.$store.dispatch('projectV2/update', { projectId: this.projectId, patch: { name } })
         this.$message.success(this.$t('statsB.ProjectView.renamed'))
       } catch (e) {
         if (e && (e.code === 'CATEGORY_EXISTS' || e.message === 'PROJECT_V2_DUPLICATE_NAME')) { this.$message.warning(this.$t('statsG.SideNav.catNameExistsWarn')); return }
