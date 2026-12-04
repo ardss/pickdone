@@ -107,6 +107,7 @@ import { localDayKey } from '../../../shared/date-key.mjs'
 import { toggleCompleteWithUndo } from '../utils/completeAction.js'
 import { removeWithUndo } from '../utils/confirm.js'
 import { taskContextMenu, overlapsTaskDayRecord } from '../utils/taskMenu.js'
+import { dayStart } from '../utils/todayBounds.js'
 import * as dayPlans from '../utils/dayPlans.js'
 import { dayPlannedLoad, loadLevel } from '../utils/loadWarn.js'
 import { getEstimate } from '../utils/tomatoEstimate.js'
@@ -386,8 +387,7 @@ export default {
         const dayTs = new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0).getTime()
         const slotTs = new Date(parts[0], parts[1] - 1, parts[2], h, 0, 0, 0).getTime()
         if (t.todoTime !== slotTs || t.dayStart !== dayTs) {
-          const startOf = x => +dayjs(x).startOf('day')
-          const patch = crossDayMovePatch(t, dayTs, startOf)
+          const patch = crossDayMovePatch(t, dayTs, dayStart)
           patch.todoTime = slotTs
           patch.status = 'update'
           this.$store.dispatch('todo/updateTodoFields', {

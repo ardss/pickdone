@@ -38,6 +38,7 @@ const today0 = () => +dayjs().startOf('day')
 const inject = {
   FMT: { date: 'YYYY-MM-DD' },
   dayjs,
+  dayStart: ts => +dayjs(ts).startOf('day'),
   FOCUS_INPUT_MAX_MINUTES: 600,
   localDayKey: ts => ts,
   toggleCompleteWithUndo: () => {},
@@ -51,6 +52,7 @@ const inject = {
   mmToHHmm: m => `${Math.floor(m / 60)}:${m % 60}`,
   today0,
   dayShift: (ts, d) => ts + d * DAY,
+  crossDayMovePatch: (t, d) => ({ dayStart: d, todoTime: d }),
   roleButtonActivate: () => () => {},
   broadcastHoverTask: () => {},
   migratePlansShape: m => m,

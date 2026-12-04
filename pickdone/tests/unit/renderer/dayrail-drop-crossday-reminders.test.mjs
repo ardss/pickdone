@@ -16,7 +16,7 @@ const read = p => readFileSync(path.join(ROOT, p), 'utf8')
 
 const dayjs = (await import('dayjs')).default
 const { crossDayMovePatch } = await import('../../../renderer/js/utils/crossDayMove.js')
-const { today0, dayShift } = await import('../../../renderer/js/utils/todayBounds.js')
+const { today0, dayShift, dayStart } = await import('../../../renderer/js/utils/todayBounds.js')
 const { localDayKey } = await import('../../../shared/date-key.mjs')
 const plansUtil = await import('../../../renderer/js/components/day-rail/plans.js')
 
@@ -32,6 +32,7 @@ function loadSFC (rel, inject = {}) {
 }
 
 const DayRail = loadSFC('renderer/js/components/DayRail.vue', {
+  dayStart,
   FMT: { date: 'YYYY-MM-DD' },
   dayjs,
   FOCUS_INPUT_MAX_MINUTES: 600,

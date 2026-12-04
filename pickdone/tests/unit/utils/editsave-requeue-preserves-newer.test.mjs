@@ -95,7 +95,7 @@ test('requeue after failed flushSave keeps newer pending edit on top of older fa
 
 test('discardPending clears pending patch, debounce timer, dirty flags, and dirty owner', async () => {
   const writes = []
-  let current = 'tid_a'
+  const current = 'tid_a'
   const store = {
     dispatch (type, payload) {
       writes.push(payload)

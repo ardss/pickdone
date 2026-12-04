@@ -32,7 +32,10 @@ test('check-test-scope --range=<pushed range> scopes from COMMIT HISTORY, not th
   // (git diff --cached empty at push) — i.e. scoping never actually looked at any change.
   assert.ok(!/no staged files readable/.test(verdict.reason),
     'the pushed range must produce a reason derived from real changed files, got: ' + verdict.reason)
-  assert.ok(/\d+ (staged )?code file|docs-only|unmapped/.test(verdict.reason) || verdict.dirs.length > 0,
+  // W93 triage: the fail-wide reasons are change-set-derived too ('staged non-unit test:
+  // <file> — fail wide' when the range touches a non-unit-test path like tests/run-all.mjs) —
+  // accept any reason naming real content instead of the empty-staged fallback.
+  assert.ok(/\d+ (staged )?code file|docs-only|unmapped|fail wide/.test(verdict.reason) || verdict.dirs.length > 0,
     'reason names the actual change set: ' + verdict.reason)
 })
 

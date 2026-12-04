@@ -19,7 +19,6 @@ const CLI = path.join(PICKDONE_ROOT, 'cli', 'pickdone.js')
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-restore-dry-pool-')
 const require_ = createRequire(import.meta.url)
 const db = require_(path.join(PICKDONE_ROOT, 'src', 'main', 'db.js'))
-const lib = require_(path.join(PICKDONE_ROOT, 'cli', 'lib.js'))
 const core = require_(path.join(PICKDONE_ROOT, 'src', 'main', 'core', 'todo-core.js'))
 const dayjs = require_('dayjs')
 
@@ -76,7 +75,7 @@ test('restore --dry-run for a keyword with NO recycled task FAILS (no false gree
 
 test('restore --dry-run mirrors the REPEAT_TWIN_EXISTS refusal (repeat twin live on the same day)', () => {
   const D = +dayjs().add(4, 'day').startOf('day')
-  const binned = seed({ taskContent: 'twin-bin-w93', repeatId: 'r_w93', todoTime: D, delete: true, deletedAt: Date.now(), status: 'delete', version: 0 })
+  seed({ taskContent: 'twin-bin-w93', repeatId: 'r_w93', todoTime: D, delete: true, deletedAt: Date.now(), status: 'delete', version: 0 })
   seed({ taskContent: 'twin-live-w93', repeatId: 'r_w93', todoTime: D }) // renewed while binned
   const r = cliDry('twin-bin-w93')
   assert.notEqual(r.status, 0, 'the dry preview refuses exactly what the real restore would refuse')

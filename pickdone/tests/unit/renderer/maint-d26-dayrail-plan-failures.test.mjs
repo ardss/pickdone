@@ -57,6 +57,7 @@ const DayRail = loadSFC('renderer/js/components/DayRail.vue', {
   dayPlannedLoad: () => 0, loadLevel: () => '',
   getEstimate: () => 1, mmToHHmm: () => '00:00',
   today0: bounds.today0, dayShift: bounds.dayShift,
+  crossDayMovePatch: (t, d) => ({ dayStart: d, todoTime: d }),
   roleButtonActivate: rbk.roleButtonActivate,
   // structure-size ratchet: DayRail.vue delegates to these day-rail/* modules
   migratePlansShape: dayrail.migratePlansShape, collectUsedPlanIds: dayrail.collectUsedPlanIds,

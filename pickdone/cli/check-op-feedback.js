@@ -46,6 +46,7 @@ const UPDATE_FIELDS_ALLOWLIST = [
   'components/MatrixGrid.vue', // four-quadrant drag to swap cells (drag exemption)
   'components/DayDeck.vue', // card-stack drag to change day (moveWithUndo)
   'views/CalendarView.vue', // event drag / page-flip compensation / time-block drag (all moveWithUndo or drag exemption + toast)
+  'components/DayRail.vue', // today-rail drop reschedules via crossDayMovePatch (drag exemption: the handler is only reachable from the drop gesture)
   'views/calendarOptions.js', // extracted from CalendarView.vue (pure move, aaf510c5): eventDrop / page-flip writes all inside moveWithUndo (drag gesture)
   'views/TodoBoxView.vue', // batch move-to-today / recategorize (batchMoveWithUndo) + restore (confirm-box context)
   'components/side-nav/categoryDelete.js', // D6: shared category-delete exit — reassignment writes run inside the undo-toast flow (whole delete is one undoable step)

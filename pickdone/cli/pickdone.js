@@ -700,7 +700,6 @@ async function main () {
       return
     }
 
-
     case 'update': {
       // Compare local version against the latest GitHub release (no download here;
       // installing stays in the App's built-in updater). Degrades gracefully while the repo is private.
