@@ -22,7 +22,7 @@
       </span>
     </div>
     <div class="ep-row ep-addsub">
-      <img class="ep-ico" src="app://app/assets/img/icon-sublist.svg">
+      <app-icon name="list" :size="16" class="ep-ico"/>
       <input v-model="newSub" :placeholder="$t('statsJ.EditPanel.addSubtaskAria')+subDoneText" :aria-label="$t('statsJ.EditPanel.addSubtask')" @keydown.enter="onSubEnter" class="ep-addsub-input"/>
     </div>
   </div>
@@ -171,7 +171,8 @@ export default {
 .ep-sub-x, .ep-sub-drag { opacity: 0; transition: opacity var(--dur-mid); }
 .ep-sub:hover .ep-sub-x, .ep-sub:hover .ep-sub-drag,
 .ep-sub:focus-within .ep-sub-x, .ep-sub:focus-within .ep-sub-drag { opacity: 1; }
-.ep-sub-x { color: #a8b2f7; }
+/* Old indigo literal replaced by the neutral muted token (same value ui-system.css uses) */
+.ep-sub-x { color: var(--text-3); }
 .ep-sub-x:hover { color: var(--danger); }
 .ep-sub-drag { color: var(--text-3); cursor: grab; }
 </style>

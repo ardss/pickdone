@@ -163,7 +163,9 @@ test('structure: CSS has no --x: var(--x) circular self-reference (once broke --
 test('structure: every CSS custom property referenced is defined (:root or dark)', () => {
   const defined = new Set()
   const used = new Set()
-  for (const f of ['base.css', 'theme-dark.css']) {
+  // ui-system.css joined the scan: it is the third global stylesheet (imported last) and owns the
+  // control-grammar tokens --radius-ctl / --ctl-h / --ctl-h-lg in its :root block
+  for (const f of ['base.css', 'theme-dark.css', 'ui-system.css']) {
     const css = fs.readFileSync(path.join(rel('assets/css'), f), 'utf8')
     for (const m of css.matchAll(/(--[\w-]+)\s*:/g)) defined.add(m[1])
     for (const m of css.matchAll(/var\((--[\w-]+)/g)) used.add(m[1])

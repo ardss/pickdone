@@ -3,7 +3,7 @@
   <div class="ep-row ep-remind" role="button" tabindex="0" :aria-expanded="remindOpen ? 'true' : 'false'"
        @click="toggleRemind" @keydown.enter.prevent="toggleRemind">
     <span class="ep-remind-main">
-      <img class="ep-ico" src="app://app/assets/img/icon-clock.svg">
+      <app-icon name="clock" :size="16" class="ep-ico"/>
       <span class="ep-remind-label" :class="{'ep-remind-label--active': task.remindTs>0}">{{task.remindTs? remindMainLabel : $t('statsJ.EditPanel.addReminder')}}</span>
     </span>
     <span class="ml-auto"></span>
@@ -290,7 +290,7 @@ export default {
 /* 提醒行主体按钮铺满剩余宽度，行尾清除键为兄弟节点（无 ARIA 嵌套） */
 .ep-remind-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; cursor: pointer; }
 /* .ep-remind-label 基础态在 EditPanel.vue（重复/截止行共用），这里只保留提醒行自身的 hover 联动 */
-.ep-remind:hover .ep-remind-label { color: #919191; }
+.ep-remind:hover .ep-remind-label { color: var(--text-3); }
 .ep-remind:hover .ep-remind-label--active { color: var(--brand-hover); }
 .ep-remind:hover .ep-remind-clear { opacity: 1; }
 </style>

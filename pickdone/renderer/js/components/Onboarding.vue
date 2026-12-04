@@ -195,16 +195,17 @@ export default {
 </script>
 <style>
 .ob-btn {
-  padding: 8px 20px; border: 1px solid var(--line-strong); border-radius: var(--radius-md);
+  height: var(--ctl-h-lg); padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--radius-ctl);
+  display: inline-flex; align-items: center; justify-content: center;
   background: transparent; color: var(--text-1); font-size: var(--fs-md); cursor: pointer;
   transition: border-color var(--t-fast), background var(--t-fast), color var(--t-fast);
 }
 .ob-btn:hover { border-color: var(--brand); color: var(--brand); }
 .ob-btn--primary:hover { color: #fff; }
-/* 实心主按钮白字不被 hover 变色改写(hover 对比度门禁) */
-.ob-btn--primary { background: #0b8276; border-color: #0b8276; color: #fff; }
-/* 白字4.7:1(axe serious),品牌观感同实心主按钮 */
-.ob-btn--primary:hover { background: var(--brand-hover); color: #fff; }
+/* Solid primary keeps white text on hover (hover-contrast gate) */
+.ob-btn--primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+/* Hover darkens to the brand-dark tier, same grammar as .primary in base.css */
+.ob-btn--primary:hover { background: var(--brand-dark); color: #fff; }
 .td-item:hover .td-meta .td-ico, .td-item.selected .td-meta .td-ico { opacity: .75; }
 .td-item:hover .td-meta .td-snow, .td-item.selected .td-meta .td-snow { opacity: 1; }
 /* ==================== 预览模式（浏览器/主应用访问小组件路由） ====================

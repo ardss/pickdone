@@ -10,7 +10,7 @@
       <header class="tg-head" role="button" tabindex="0"
               :aria-expanded="isOpen(g.key, g) ? 'true' : 'false'" :aria-label="$t('statsH.TodoGroups.toggleGroup', { label: g.label })"
               @click="toggle(g.key, g)" @keydown="onHeadKey(g, $event)">
-        <i class="arrow" :class="{open:isOpen(g.key, g)}" aria-hidden="true"><svg viewBox="0 0 256 512"><path fill="currentColor" d="M143 352.3L7 216.3c-9.4-9.4-9.4-24.6 0-33.9l22.6-22.6c9.4-9.4 24.6-9.4 34 0l96.4 96.4 96.4-96.4c9.4-9.4 24.6-9.4 34 0l22.6 22.6c9.4 9.4 9.4 24.6 0 33.9l-136 136c-9.2 9.4-24.4 9.4-33.8 0z"/></svg></i>
+        <i class="arrow" :class="{open:isOpen(g.key, g)}" aria-hidden="true"><app-icon name="chevron-down" :size="10"/></i>
         <h3 :class="{brand:g.brand}">{{g.label}}</h3>
         <span v-if="weekLabel(g)" class="tg-week">{{weekLabel(g)}}</span>
         <em v-if="g.count!=null">{{g.count}}</em>

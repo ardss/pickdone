@@ -164,7 +164,9 @@ test('RepeatDeleteModal cleanupOrphanRule: uses deleteMeta', () => {
 
 test('CalendarView: dark override for fc-day-today and lunar text uses token', () => {
   const src = read('renderer/js/views/CalendarView.vue') + read('renderer/js/views/calendarView.css') // structure-size ratchet: styles moved verbatim
-  assert.match(src, /html\[data-theme="dark"\] \.cal-fc\.fc \.fc-day-today \{ background: rgba\(147, 160, 245, \.10\); \}/, 'dark today-cell override present')
+  // [re-anchor 2026-12-04] the dark today-cell wash moved from the indigo rgba literal to the
+  // --brand-light token (brand tint in both themes) - the override itself must still exist
+  assert.match(src, /html\[data-theme="dark"\] \.cal-fc\.fc \.fc-day-today \{ background: var\(--brand-light\); \}/, 'dark today-cell override present')
   assert.match(src, /\.lunar\{margin-left:5px;color:var\(--text-3, #9b9b9b\)/, 'lunar color uses text-3 token')
 })
 

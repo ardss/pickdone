@@ -536,7 +536,7 @@ textarea { font-family: inherit; }
 /* 快捷删除（Microsoft To Do 范式）：hover/键盘焦点浮现，常态零占用；软删除+可撤销不弹确认 */
 .td-quick-del {
   border: 0; background: none; padding: 0; cursor: pointer; border-radius: var(--radius-sm);
-  width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center;
   color: var(--text-3); opacity: 0; transition: opacity .12s, color .12s, background .12s;
 }
 
@@ -1704,7 +1704,7 @@ img { -webkit-user-drag: none; }
 
 
 .mt-act {
-  width: 24px; height: 22px; border: 0; background: none; cursor: pointer; border-radius: var(--radius-sm);
+  width: 24px; height: 24px; border: 0; background: none; cursor: pointer; border-radius: var(--radius-sm);
   display: inline-flex; align-items: center; justify-content: center; color: var(--text-2); transition: all .12s;
 }
 
@@ -2010,8 +2010,8 @@ img { -webkit-user-drag: none; }
 /* 番茄条 · 悬浮窗开关按钮 */
 .tb-float-toggle {
   display: inline-flex; align-items: center; gap: 3px;
-  padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line);
-  background: transparent; color: var(--text-2); font-size: 11px; cursor: pointer;
+  height: 24px; padding: 1px 8px; border-radius: var(--radius-ctl); border: 1px solid var(--line);
+  background: transparent; color: var(--text-2); font-size: var(--fs-xs); cursor: pointer;
   transition: all .15s; white-space: nowrap;
 }
 
@@ -2042,7 +2042,7 @@ img { -webkit-user-drag: none; }
 
 /* 日历「回到今天」：右缘图标钮（位置与首页日期条回今天一致；图标=locate 定位） */
 .cal-toolbar .cal-today-btn { display: inline-flex; align-items: center; justify-content: center;
-  width: 28px; height: 26px; margin-left: 4px; border: 1px solid transparent; border-radius: 13px;
+  width: var(--ctl-h); height: var(--ctl-h); margin-left: 4px; border: 1px solid transparent; border-radius: var(--radius-pill);
   background: none; color: var(--text-3); cursor: pointer; transition: all .15s; }
 
 

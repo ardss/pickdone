@@ -188,3 +188,90 @@ select.habit-add-input {
   border-radius: 999px; box-shadow: 0 0 0 1.5px var(--gray-bg);
 }
 html[data-theme="dark"] .sn-account-trash .sn-badge { box-shadow: 0 0 0 1.5px var(--panel); }
+
+/* ============================================================================
+   App-wide audit pass (2026-12-04). Everything below consolidates a value that
+   the audit found scattered across component styles. All selectors here tie or
+   beat the specificity of the rule they replace; this file is the last stylesheet
+   in the bundle (every view is statically imported, so nothing loads after it).
+   ========================================================================== */
+
+/* ---------- Selected state: the 6 other drawings fold into tint + brand text ----------
+   Solid brand fill + white text (edit-panel chips, habit weekday, calendar segment),
+   brand-text-only (menus and option lists) and neutral grey (task row) all read as
+   "selected" differently. Checkbox-like controls (.ep-sub-check, .habit-check,
+   done ticks) keep their solid fill: they are checkboxes, not selection. */
+.ep-chip.on,
+.ep-date-chip.on,
+.ep-diff-btns button.on,
+.ep-offset-chip.on,
+.habit-wd.on,
+.cal-seg button.on,
+.cal-month-cell.sel,
+.stat-period-pill.on {
+  background: var(--brand-light);
+  border-color: var(--brand-light);
+  color: var(--brand-text);
+}
+.ep-prio-btns button.on.prio-1,
+.ep-prio-btns button.on.prio-2,
+.ep-prio-btns button.on.prio-3 {
+  background: var(--brand-light);
+  border-color: var(--brand);
+  color: var(--brand-text);
+}
+html[data-theme="dark"] .ep-chip.on,
+html[data-theme="dark"] .ep-date-chip.on { background: var(--brand-light); color: var(--brand-text); }
+.ep-cat-opt.on,
+.vm-item.active,
+.dd-menu li.on,
+.tb-noise__item.on,
+.cat-mgr-del--on { background: var(--brand-light); color: var(--brand-text); }
+.vm-item:hover:not(.active) { background: var(--hover-bg); color: var(--text-1); }
+.td-item.selected,
+.td-item.selected:hover,
+html[data-theme="dark"] .td-item.selected { background-color: var(--brand-light); }
+
+/* ---------- Surfaces: no shadow inside the page, cards at 10px ---------- */
+html[data-theme="dark"] .page__header { box-shadow: none; }
+.todo-list-item-group,
+html[data-theme="dark"] .todo-list-item-group { box-shadow: none; }
+.review-card { border-radius: var(--radius-lg); box-shadow: none; }
+.proj-card:hover { box-shadow: none; transform: none; border-color: var(--line-strong); }
+.proj-ms-row:hover,
+.proj-ho-row:hover,
+.depv-task:hover { box-shadow: none; border-color: var(--brand); }
+.matrix-task:hover { box-shadow: none; }
+
+/* ---------- Type floor: nothing under 10px, nothing off the scale ---------- */
+.td-imgthumb__n { font-size: 10px; font-weight: 600; }
+.task-account__empty { font-size: var(--fs-sm); }
+.ta-hint { font-size: var(--fs-2xs); color: var(--text-3); }
+.ta-edit-row > span,
+.depv-proj__pct,
+.depv-task__wait-label,
+.depv-task__due,
+.tomato__beads-ov,
+.tomato__remote { font-size: var(--fs-xs); }
+
+/* ---------- Control grammar ---------- */
+.pd-view-seg > button { height: var(--ctl-h); }
+.ep-mini { height: var(--ctl-h); padding: 0 10px; border-radius: var(--radius-ctl); font-size: var(--fs-sm); display: inline-flex; align-items: center; }
+.modal__footer .el-button { height: var(--ctl-h); padding: 0 14px; }
+.cal-seg { border-radius: var(--radius-ctl); }
+.tomato-timer__play,
+.tomato-timer__pause { border-radius: var(--radius-ctl); }
+.tomato-timer__play { background-color: var(--brand); }
+.tomato-timer__play:hover { background-color: var(--brand-dark); }
+.tomato-timer__play:active { background-color: var(--brand-dark); }
+.ob-btn--primary { background: var(--brand); border-color: var(--brand); }
+.todo-box-list .todo-box-list-item__tools .btn:focus-visible,
+.todo-box-list .todo-box-list-item__tools .btn--dark:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+
+/* ---------- Legacy palette left-overs ---------- */
+.fc-highlight,
+.fc .fc-highlight { border-color: var(--brand); }
+.fc .fc-daygrid-day-number .work { color: var(--brand-text); background: var(--brand-light); }
+.ep-sub-x { color: var(--text-3); }
+.ep-sub-x:hover { color: var(--danger); }
+.tx-cnt { background: var(--gray-bg); }

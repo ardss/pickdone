@@ -4,21 +4,21 @@
     <div class="toolbar cal-toolbar">
       <!-- Left group: navigation and movement -->
       <span class="cal-nav-group">
-        <button class="mini" @click="nav(-1)" :title="$t('statsE.CalendarView.prevPageBtn')" :aria-label="$t('statsE.CalendarView.prevPageBtn')">‹</button>
+        <button class="mini" @click="nav(-1)" :title="$t('statsE.CalendarView.prevPageBtn')" :aria-label="$t('statsE.CalendarView.prevPageBtn')"><app-icon name="chevron-left" :size="12"/></button>
         <button class="cal-title-btn" @click.stop="toggleMonthPop" :aria-expanded="monthPop ? 'true' : 'false'"
                 :title="$t('statsE.CalendarView.pickMonthBtn')" aria-haspopup="dialog">
           <h3 class="cal-title" style="display:inline">{{ rangeText() }}</h3>
           <app-icon name="chevron-down" :size="11"/>
         </button>
-        <button class="mini" @click="nav(1)" :title="$t('statsE.CalendarView.nextPageBtn')" :aria-label="$t('statsE.CalendarView.nextPageBtn')">›</button>
+        <button class="mini" @click="nav(1)" :title="$t('statsE.CalendarView.nextPageBtn')" :aria-label="$t('statsE.CalendarView.nextPageBtn')"><app-icon name="chevron-right" :size="12"/></button>
         <!-- Year-month direct-jump panel anchored to the nav group itself (was a hardcoded left:251px from
              the page edge, which drifted right whenever sidebar width/page padding differed) -->
         <transition name="fade">
           <div v-if="monthPop" v-click-outside="() => monthPop = false" class="cal-month-pop" role="dialog" tabindex="-1" ref="monthPopEl" :aria-label="$t('statsE.CalendarView.pickMonthBtn')" @click.stop @keydown.esc.stop="monthPop = false">
             <div class="ds-cal-head">
-              <button @click="popNav(-1)" :aria-label="$t('statsE.CalendarView.prevYearBtn')">‹</button>
+              <button @click="popNav(-1)" :aria-label="$t('statsE.CalendarView.prevYearBtn')"><app-icon name="chevron-left" :size="12"/></button>
               <b>{{ $t('statsJ.CalendarView.yearN', { y: popYear }) }}</b>
-              <button @click="popNav(1)" :aria-label="$t('statsE.CalendarView.nextYearBtn')">›</button>
+              <button @click="popNav(1)" :aria-label="$t('statsE.CalendarView.nextYearBtn')"><app-icon name="chevron-right" :size="12"/></button>
             </div>
             <div class="cal-month-grid">
               <button v-for="m in 12" :key="m" class="cal-month-cell"

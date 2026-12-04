@@ -32,8 +32,10 @@ test('pomodoro focus is visibly red, idle remains brand green, break remains ora
   assert.match(bar, /'tomato-timer__play--work': isWork/)
   assert.match(styleBlock(bar, '.tomato-timer__play--work'), /background-color:\s*var\(--danger-strong\)/)
   assert.match(styleBlock(bar, '.tomato-timer--work'), /background-color:\s*var\(--danger-soft\)/)
-  assert.match(bar, /\.tomato-timer__play\s*\{[^}]*background-color:\s*#0c8172/s)
-  assert.match(styleBlock(bar, '.tomato-timer__play--rest'), /background-color:\s*#fe9933/)
+  // [re-anchor 2026-12-04] the idle/rest fills moved to their tokens (--brand-dark / --tt-rest-accent,
+  // same rendered values as the old #0c8172 / #fe9933 literals) - both forms keep the contract
+  assert.match(bar, /\.tomato-timer__play\s*\{[^}]*background-color:\s*(?:#0c8172|var\(--brand-dark\))/s)
+  assert.match(styleBlock(bar, '.tomato-timer__play--rest'), /background-color:\s*(?:#fe9933|var\(--tt-rest-accent\))/)
   assert.match(bar, /isWork \? 'var\(--danger-strong\)'/)
 })
 

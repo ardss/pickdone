@@ -1,5 +1,5 @@
 /* —— FullCalendar 关键皮肤参数（提取自 chunk-vendors 的 .fc 基础规则），套自绘网格 —— */
-.cal-fc{--fc-page-bg-color:#fff;--fc-border-color:#ddd;--fc-today-bg-color:rgba(255,220,40,.15);--fc-event-bg-color:#3788d8;--fc-event-text-color:#fff;display:flex;flex-direction:column;height:100%;font-size:1em;background:var(--fc-page-bg-color)}
+.cal-fc{--fc-page-bg-color:#fff;--fc-border-color:#ddd;--fc-today-bg-color:var(--brand-light);--fc-event-bg-color:#3788d8;--fc-event-text-color:#fff;display:flex;flex-direction:column;height:100%;font-size:1em;background:var(--fc-page-bg-color)}
 .cal-fc *,
 .cal-fc :after,
 .cal-fc :before{box-sizing:border-box}
@@ -8,9 +8,10 @@
 .cal-fc.fc .fc-toolbar.fc-header-toolbar { display: none; }
 .cal-fc.fc .fc-col-header-cell-cushion { color: var(--brand-dark); font-size: var(--fs-md); font-weight: 600; padding: 6px 0; text-decoration: none; }
 .cal-fc.fc .fc-daygrid-day { background: var(--panel, #fff); }
-.cal-fc.fc .fc-day-today { background: rgba(255, 220, 40, .15); }
+/* Today cell: brand tint in BOTH themes (was yellow in light / indigo in dark) */
+.cal-fc.fc .fc-day-today { background: var(--brand-light); }
 .cal-fc.fc .fc-daygrid-day-number { color: var(--text-1); font-size: var(--fs-sm); padding: 4px 6px; text-decoration: none; }
-.cal-fc.fc .fc-day-today .fc-daygrid-day-number { color: var(--brand); font-weight: 700; }
+.cal-fc.fc .fc-day-today .fc-daygrid-day-number { color: var(--brand-text); font-weight: 700; }
 .cal-fc.fc .fc-daygrid-day-frame { min-height: 88px; }
 .cal-fc.fc .fc-h-event { background: var(--brand); border: none; border-radius: var(--radius-sm); }
 .cal-fc.fc .fc-h-event .fc-event-main { color: #fff; font-size: var(--fs-xs); padding: 1px 4px; }
@@ -115,8 +116,8 @@
 /* FC 自身把 other-month 的日期头压到 opacity .3(渲染合成后≈#d3d5d7,1.47:1)——颜色调多深都会被
    这层透明度糊掉,必须摘掉透明度、淡显只交给上面的灰阶颜色承担 */
 .cal-fc.fc .fc-day-other .fc-daygrid-day-top { opacity: 1; }
-/* 今天格奶油底(#fffadf)上的品牌数字改用可读变体 */
-.cal-fc.fc .fc-day-today .todo-daycell b { color: var(--brand-text, #0a6f62); }
+/* Brand day number on the today tint uses the readable text variant (theme-aware) */
+.cal-fc.fc .fc-day-today .todo-daycell b { color: var(--brand-text); }
 /* 静态数字禁颜色过渡:否则 axe 采样会撞上 .3s 过渡中间帧(测得假低对比) */
 .cal-fc.fc .todo-daycell b,
 .cal-fc.fc .todo-daycell .todo-week,
@@ -126,9 +127,10 @@ html[data-theme="dark"] .cal-fc {
   --fc-page-bg-color: var(--panel);
   --fc-border-color: var(--line);
 }
-/* 今日格高亮暗色覆盖：亮色的黄底 (0,3,0 前景权重) 在暗色面板上过亮且与暗色 token 冲突，
-   用 theme-dark 的 today token（同 theme-dark.css .fc-day-today 值）覆盖；亮色保持不变 */
-html[data-theme="dark"] .cal-fc.fc .fc-day-today { background: rgba(147, 160, 245, .10); }
+/* Dark today cell: same brand tint as light (--brand-light flips to the dark teal tier in
+   theme-dark.css), replacing the old indigo wash; kept as an explicit override so it wins
+   over FullCalendar's own var(--fc-today-bg-color) rule */
+html[data-theme="dark"] .cal-fc.fc .fc-day-today { background: var(--brand-light); }
 
 .day-create-btn, .day-expand-btn {
   width: 20px; height: 20px;
@@ -156,7 +158,7 @@ html[data-theme="dark"] .day-expand-btn:hover { background: var(--gray-bg, #2226
 .fc-daygrid-body{flex:1;display:flex;flex-direction:column;min-height:0}
 .fc-daygrid-day{position:relative;border-right:1px solid var(--fc-border-color);cursor:pointer}
 .fc-daygrid-day:last-child{border-right:none}
-.fc-day-today{background-color:rgba(255,220,40,.15);background-color:var(--fc-today-bg-color,rgba(255,220,40,.15))}
+.fc-day-today{background-color:var(--fc-today-bg-color,var(--brand-light))}
 .fc-highlight{background:none;border:1px solid #2cacab}
 .fc-daygrid-day-frame{position:relative;min-height:100%;display:flex;flex-direction:column}
 .fc-daygrid-day-top{display:flex;flex-direction:row-reverse}

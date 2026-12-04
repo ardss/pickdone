@@ -6,7 +6,7 @@
            :aria-expanded="collapsed ? 'false' : 'true'"
            @click="toggle" @keydown="onToggleKey">
         <div class="todo-list-item-group__arrow">
-          <svg viewBox="0 0 256 512" aria-hidden="true"><path fill="currentColor" d="M143 352.3L7 216.3c-9.4-9.4-9.4-24.6 0-33.9l22.6-22.6c9.4-9.4 24.6-9.4 34 0l96.4 96.4 96.4-96.4c9.4-9.4 24.6-9.4 34 0l22.6 22.6c9.4 9.4 9.4 24.6 0 33.9l-136 136c-9.2 9.4-24.4 9.4-33.8 0z"/></svg>
+          <app-icon name="chevron-down" :size="12"/>
         </div>
         <div class="todo-list-item-group__title"> {{ title }} </div>
         <div v-if="count > 0" class="todo-list-item-group__count"> {{ count }} </div>
@@ -14,7 +14,7 @@
       <div v-if="hasSettings" class="todo-list-item-group__header-append" role="button" tabindex="0"
            :title="$t('statsE.TodoGroupBlock.groupViewOptions')" :aria-label="$t('statsE.TodoGroupBlock.groupSettingsAria')"
            @click.stop="gear" @keydown="onGearKey">
-        <i class="todo-list-item-group__btn-settings todo-list-item-group__btn-settings-char">&#9881;</i>
+        <i class="todo-list-item-group__btn-settings"><app-icon name="gear" :size="14"/></i>
       </div>
       <div v-if="hasRecomplete" class="todo-list-item-group__header-append" role="button" tabindex="0"
            style="margin-left:8px;color:var(--danger)" @click.stop="recomplete" @keydown="onRecompleteKey">{{ $t('statsE.TodoGroupBlock.rescheduleBtn') }}</div>
@@ -97,7 +97,7 @@ html[data-theme="dark"] .todo-list-item-group{box-shadow:0 2px 4px rgba(0,0,0,.4
 .todo-list-item-group__header,
 .todo-list-item-group__title { cursor: default; }
 .todo-list-item-group__header-append { cursor: pointer; }
-.todo-list-item-group__count{flex-shrink:0;color:#a0a0a0;font-size: var(--fs-base)}
+.todo-list-item-group__count{flex-shrink:0;color:var(--text-3);font-size: var(--fs-base)}
 .todo-list-item-group__arrow{display:flex;flex-shrink:0;justify-content:center;color:var(--text-4);font-size: var(--fs-sm);transition:all .3s cubic-bezier(.23,1,.32,1)}
 .todo-list-item-group--collapsed{box-shadow:none}
 .todo-list-item-group--collapsed .todo-list-item-group__arrow{transform:rotate(-90deg)}
@@ -114,14 +114,15 @@ html[data-theme="dark"] .todo-list-item-group--color3 .todo-list-item-group__tit
 .todo-list-item-group-container__list .todo-list-item:last-child{border-bottom:none}
 /* 分组行展开箭头字符尺寸与垂直居中 */
 .todo-list-item-group__arrow svg{width:12px;height:12px;display:block}
-.todo-list-item-group__btn-settings-char{font-size: var(--fs-base);line-height:1;font-style:normal}
 /* 分组内条目与设计稿一致的「最后一行去底线」规则（我方行类为 .td-item） */
 .todo-list-item-group-container__list .td-item:last-child{border-bottom:none}
 /* ==================== 4. 分组头（今天 周四 N） ==================== */
 /* 设计稿 grep 核实：编译 CSS 中不存在 #7fc5c6；「今天 周四」是一整串标题文本，
    .todo-list-item-group__title{color:var(--text-3);font-size: var(--fs-base)}；
    计数 .todo-list-item-group__count{color:#a0a0a0;font-size: var(--fs-base)} */
-.tg-head h3 { color: #5f6368; font-size: var(--fs-base); font-weight: 400; }
+/* Title gray uses --text-2 (matches the design literal); dark theme lifts it to --text-1
+   through the existing theme-dark override, so no extra dark patch is needed */
+.tg-head h3 { color: var(--text-2); font-size: var(--fs-base); font-weight: 400; }
 .tg-head h3.brand { color: var(--brand-text); }
 /* 折叠箭头：设计稿 .todo-list-item-group__arrow{color:#c3c3c3;font-size: var(--fs-sm);
    transition:all var(--dur-slow) cubic-bezier(.23,1,.32,1)} 收起时 rotate(-90deg) */

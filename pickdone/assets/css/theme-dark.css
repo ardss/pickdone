@@ -170,8 +170,9 @@ html[data-theme="dark"] .todo-box-list-item--selected:hover { background-color: 
 html[data-theme="dark"] .td-item.selected,
 html[data-theme="dark"] .td-item.selected:hover { background-color: var(--active-bg); }
 html[data-theme="dark"] .tomato-record:hover { background-color: var(--hover-bg); }
-/* 日历"今天"格:浅色黄高亮在暗色下成土黄块,改品牌冷色弱底 */
-html[data-theme="dark"] .fc { --fc-today-bg-color: rgba(147, 160, 245, .10); }
+/* Calendar "today" cell: brand tint in both themes (--brand-light flips to the dark teal
+   tier here); replaces the old indigo wash, same value calendarView.css uses */
+html[data-theme="dark"] .fc { --fc-today-bg-color: var(--brand-light); }
 /* 星期表头沿用浅色的 --brand-dark,暗底上不可读 */
 html[data-theme="dark"] .fc .fc-col-header-cell-cushion { color: var(--brand-bright); }
 /* EP 2.14 新版 el-select 外壳类名是 .el-select__wrapper(旧 .el-input__wrapper 覆盖落空→白块) */
