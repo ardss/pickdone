@@ -150,8 +150,14 @@ export default {
         // category still exists in the category store before any put, otherwise the undo would
         // resurrect a doc under the deleted project's orphaned meta key. Gone = skip with the
         // same best-effort silence as a failed restore (the doc stays deleted).
-        const catExists = () => !!(((this.$store && this.$store.state.category && this.$store.state.category.list) || []))
-          .some(c => c && String(c.categoryId) === String(catId) && !c.delete)
+        const catExists = () => {
+          if (typeof catId === 'string' && catId.startsWith('prj_')) {
+            const byId = this.$store && this.$store.getters && this.$store.getters['projectV2/byId']
+            return typeof byId === 'function' ? !!byId(catId) : false
+          }
+          return !!(((this.$store && this.$store.state.category && this.$store.state.category.list) || []))
+            .some(c => c && String(c.categoryId) === String(catId) && !c.delete)
+        }
         if (this.catId !== catId || this._docsCatId !== catId) {
           if (!catExists()) return
           try {

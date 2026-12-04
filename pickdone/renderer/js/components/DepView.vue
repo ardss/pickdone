@@ -12,7 +12,16 @@
       <button class="depv-chip" @click="tidyUp" :title="$t('statsA.DepView.tidyHint')">
         <app-icon name="locate" :size="12"/>{{ $t('statsA.DepView.tidy') }}
       </button>
-      <span class="depv-hint">{{ $t('statsA.DepView.dragHint') }}</span>
+      <div class="depv-help-wrap" v-click-outside="() => helpOpen = false" @keydown.esc="helpOpen = false">
+        <button type="button" class="depv-chip depv-help-btn"
+                :aria-expanded="helpOpen ? 'true' : 'false'"
+                :aria-label="$t('statsA.DepView.helpLabel')"
+                :title="$t('statsA.DepView.helpLabel')"
+                @click="helpOpen = !helpOpen">?</button>
+        <div v-if="helpOpen" class="depv-help-pop" role="tooltip">
+          {{ $t('statsA.DepView.dragHint') }}
+        </div>
+      </div>
     </div>
     <!-- Connect mode status line: keyboard-only dependency wiring (2026-09-12).
          Always keyed to the mode so screen readers announce it via role="status"; hidden entirely
@@ -25,7 +34,7 @@
       <span class="depv-chip-dot" :style="{background: projectInfo.color}"></span>
       <span class="depv-proj__name">{{ projectInfo.name }}</span>
       <span class="depv-proj__ms" :class="'depv-proj__ms--' + projectInfo.msState" v-if="projectInfo.msTitle">
-        M{{ projectInfo.msIndex + 1 }} · {{ projectInfo.msTitle }} · {{ projectInfo.msDateLabel }}
+        {{ projectInfo.msTitle }} · {{ projectInfo.msDateLabel }}
       </span>
       <span class="depv-proj__noms" v-else-if="msError">{{ $t('statsB.DepView.msError') }}
         <a role="button" tabindex="0" @click="loadMs" @keydown.enter.prevent="loadMs">{{ $t('statsB.DepView.msRetry') }}</a></span>
@@ -141,11 +150,13 @@ import { missingDeps, missingCount, createsCycle, projectHeaderInfo } from './de
 export default {
   name: 'DepView',
   props: {
-    /** 项目页内嵌时固定项目(隐藏项目切换 chips);今日页独立使用时留空 */
-    fixedProjectId: { type: [Number, String], default: null }
+    /** Fixed project when embedded inside ProjectView (hides project switcher chips). */
+    fixedProjectId: { type: [Number, String], default: null },
+    /** Active project filter forwarded from TodayView (null = show all tasks). */
+    projectFilter: { type: [Number, String], default: null }
   },
   data () {
-    return { projectId: this.fixedProjectId != null ? this.fixedProjectId : null, wires: [], trackW: 0, trackH: 0, dragTid: '', dropTid: '', msList: [], msLoaded: true,
+    return { projectId: this.fixedProjectId != null ? this.fixedProjectId : (this.projectFilter != null ? this.projectFilter : null), helpOpen: false, wires: [], trackW: 0, trackH: 0, dragTid: '', dropTid: '', msList: [], msLoaded: true,
       posMap: {}, movingTid: '', dropSide: '', msError: false,
       connectSrc: '', connectTargetIdx: 0 }
   },
@@ -182,9 +193,14 @@ export default {
     /** 项目头聚合:里程碑/截止/进度一次算好给模板(shaping in dep-view/deps.js, structure-size ratchet) */
     projectInfo () {
       if (this.projectId == null) return null
+      const byId = this.$store && this.$store.getters && this.$store.getters['projectV2/byId']
+      const v2 = typeof byId === 'function' ? byId(this.projectId) : null
+      const legacyId = v2 && v2.legacyCategoryId != null ? v2.legacyCategoryId : this.projectId
+      const legacyMeta = (this.$store.getters['category/projectMeta'] || {})[legacyId] || {}
+      const meta = (v2 && v2.deadline) ? { ...legacyMeta, deadline: v2.deadline } : legacyMeta
       return projectHeaderInfo({
         cat: this.projects.find(p => p.categoryId === this.projectId),
-        meta: (this.$store.getters['category/projectMeta'] || {})[this.projectId] || {},
+        meta,
         list: this.inScope,
         msList: this.msList,
         // [w27] reactive (store todayTimestamp, 60s flip) — a bare dayjs() had no dep and froze overdue/today past midnight
@@ -213,6 +229,11 @@ export default {
     }
   },
   watch: {
+    projectFilter (v) {
+      if (this.fixedProjectId != null) return
+      const next = v || null
+      if (next !== this.projectId) this.projectId = next
+    },
     projectId () {
       // Cancel active wiring when the project scope changes.
       this.cancelConnect()
@@ -226,14 +247,9 @@ export default {
     }
   },
     mounted () {
-      // 有项目时默认聚焦第一个项目(按项目看整体链路是本视图的主用法);固定项目(项目页内嵌)时不覆盖
-      // W66 F2: assigning projectId here fires the projectId watcher, which already runs
-      // loadMs/loadPos — the explicit calls below used to run a second redundant round.
-      // Load explicitly ONLY when the watcher will NOT fire (embedded fixed project, or no
-      // projects to focus — the latter still needs the 'all' posMap).
-      const focusFirst = this.fixedProjectId == null && this.projectId == null && this.projects.length
-      if (focusFirst) this.projectId = this.projects[0].categoryId
-      else { this.loadMs(); this.loadPos() }
+      // Respect passed project filter or default to All (null) — never hijack to projects[0].
+      this.loadMs()
+      this.loadPos()
       this.$nextTick(this.drawWires)
       // round3-ux-perf-5: rAF-gate the resize redraw (same pattern as onGripMove) — drawWires
       // reads getBoundingClientRect per card and rebuilds every wire path, which ran per resize
@@ -465,14 +481,21 @@ export default {
       if (p) this.$store.commit('ui/openEdit', p)
     },
     loadMs () {
+      const seq = this._msSeq = (this._msSeq || 0) + 1
       this.msList = []
       this.msError = false
       // 加载中与空态区分:避免异步里程碑未返回时闪"未设里程碑"假态
       this.msLoaded = this.projectId == null
       if (this.projectId == null) return
-      const metaProject = this.$store.getters['projectV2/byId'](this.projectId)
-      const pid = (metaProject && metaProject.legacyCategoryId) || this.projectId
-            loadMilestones(pid).then(ms => { if (this.projectId === pid) { this.msList = ms || []; this.msLoaded = true } }).catch(() => { if (this.projectId === pid) { this.msLoaded = true; this.msError = true } })
+      const reqProjectId = this.projectId
+      const byId = this.$store && this.$store.getters && this.$store.getters['projectV2/byId']
+      const metaProject = typeof byId === 'function' ? byId(reqProjectId) : null
+      const pid = (metaProject && metaProject.legacyCategoryId) || reqProjectId
+      loadMilestones(pid).then(ms => {
+        if (seq === this._msSeq && this.projectId === reqProjectId) { this.msList = ms || []; this.msLoaded = true }
+      }).catch(() => {
+        if (seq === this._msSeq && this.projectId === reqProjectId) { this.msLoaded = true; this.msError = true }
+      })
     },
     /** 阻塞/ready 判定的任务表:必须用全量未删任务(含 scope 外/跨项目前置),
      *  否则前置在别的项目时 byId 查不到,依赖卡会被误判为 ready */

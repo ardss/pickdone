@@ -108,10 +108,10 @@ export function buildCalendarOptions (self, initialDateTs) {
       const ts = dayStart(info.event.start)
       if (!origTs || ts === origTs) return
       const raw = self.taskById.get(info.event.id)
-      if (!raw) return
+      if (!raw) { if (typeof info.revert === 'function') info.revert(); return }
       // [W85 F1] completed chips are read-only on the calendar (same guard as tbDrop / DayDeck /
       // MatrixGrid / taskMenu): a day-grid drag must not reschedule an already-done task.
-      if (raw.complete) return
+      if (raw.complete) { if (typeof info.revert === 'function') info.revert(); return }
       const patch = crossDayMovePatch(raw, ts, dayStart)
       // Day-grid drop targets the day, not an hour: a pure midnight marker stays a marker via
       // crossDayMovePatch; anything without an old-day-anchored todoTime still lands on the day.
