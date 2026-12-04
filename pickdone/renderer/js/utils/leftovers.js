@@ -9,6 +9,7 @@
 import { dayjs, tt, FMT } from './core.js'
 import { batchMoveWithUndo, isRepeatTask } from './confirm.js'
 import { crossDayMovePatch, crossDayRevertPatch } from './crossDayMove.js'
+import { dayStart, dayShift, today0 } from './todayBounds.js'
 
 const FLAG_KEY = 'leftoverAskDate'
 
@@ -33,11 +34,16 @@ function markAsked (todayStr) {
 
 export async function maybeAskLeftovers (store) {
   try {
-    const todayStr = dayjs().format(FMT.date)
+    // day-caliber (W94 F2): every day read routes through the todayBounds primitives so the
+    // flag-day, the yesterday window and the move target share one today anchor — around the
+    // midnight tick they can no longer disagree (flag says "asked today" while the window
+    // still scans the day before, or the move lands on the previous calendar day).
+    const todayStart = today0()
+    const todayStr = dayjs(todayStart).format(FMT.date)
     if (await askedToday(todayStr)) return
 
-    const yStart = +dayjs().subtract(1, 'day').startOf('day')
-    const yEnd = +dayjs().subtract(1, 'day').endOf('day')
+    const yStart = dayShift(todayStart, -1)
+    const yEnd = todayStart - 1 // last ms of yesterday (dayStart values are local-midnight ts)
     const list = store.state.todo.todoList.filter(t =>
       !t.complete && !t.delete && !isRepeatTask(t) && t.dayStart >= yStart && t.dayStart <= yEnd)
     if (!list.length) return
@@ -63,8 +69,7 @@ export async function maybeAskLeftovers (store) {
     // mid-loop used to leave the batch unmoved AND already-marked — the outer catch swallowed the
     // error, so yesterday's tasks were neither moved nor asked about again until the next day.
     // Now a failure leaves the flag unset → the user is asked again on the next open.
-    const todayStart = +dayjs().startOf('day')
-    const startOfDay = ts => +dayjs(ts).startOf('day')
+    const startOfDay = ts => dayStart(ts)
     const snap = list.map(t => {
       const patch = crossDayMovePatch(t, todayStart, startOfDay)
       return { id: t.taskId, orig: JSON.parse(JSON.stringify(t)), patch }

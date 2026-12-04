@@ -130,7 +130,8 @@ export default {
       if (!t.dayStart) return this.$t('statsC.RecycleBin.noDate')
       const d = dayjs(t.dayStart).startOf('day')
       const wk = this.$t('statsD.DayDateStrip.wd' + d.day())
-      const sameYear=d.year()===dayjs().year(); const label=sameYear ? this.$t('statsA.core.md',{m:d.month()+1,d:d.date()}) + ' ' + wk : d.format(FMT.cnFull)
+      // day-caliber (W94 F2): the "current year" side reads the store's reactive today owner, not wall clock
+      const sameYear=d.year()===dayjs(this.$store.state.todo.todayTimestamp).year(); const label=sameYear ? this.$t('statsA.core.md',{m:d.month()+1,d:d.date()}) + ' ' + wk : d.format(FMT.cnFull)
       return (this.isOverdue(t) ? this.$t('statsC.RecycleBin.overdue') : '') + label
     },
     /** Recycle bin context menu: capabilities trimmed to restore (original date/today) + delete permanently, completing the last cell of the global ctx coverage matrix */
@@ -151,7 +152,10 @@ export default {
       // re-derived dayStart from the already-restored row and double-toasted (or false-failed).
       if (!t || !t.taskId || this._restoringId === t.taskId) return
       this._restoringId = t.taskId
-      const today = +dayjs().startOf('day')
+      // day-caliber (W94 F2): restore-to-today reads the store's reactive today owner (same source
+      // as isOverdue above) instead of un-routed wall clock — an app open across midnight no longer
+      // restores "to today" onto the previous calendar day before the midnight tick fires.
+      const today = this.$store.state.todo.todayTimestamp
       try {
         // dispatch 必须等待成功再报喜:异步恢复可能失败(db 写入错误),失败走 catch 提示而非假成功
         // [restore single-path fix] the bin view restores through todo/restoreFromRecycle (not bare
