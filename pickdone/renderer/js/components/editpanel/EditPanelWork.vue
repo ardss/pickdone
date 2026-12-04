@@ -231,7 +231,7 @@ import { commit } from '../../utils/commandBus.js' // pd20: the ONE renderer mut
 export default {
   name: 'EpWork',
   props: {
-    taskId: { type: Number, default: 0 },
+    taskId: { type: [String, Number], default: '' },
     taskTitle: { type: String, default: '' }
   },
   // S2 seam: the handoff formatter is the pure function injected from above — this component
@@ -301,33 +301,63 @@ export default {
     onHeadKey (e) {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.open = !this.open }
     },
+    resetFormsAndStates () {
+      this.resetEpForm()
+      this.fndForm = { statement: '', confidence: 'high', verificationLevel: 'observed', createdBy: '' }
+      this.decForm = { choice: '', alternatives: '', tradeoffs: '', decider: '', rationale: '', supersedes: '' }
+      this.srcForm = { providerId: 'manual', externalId: '', title: '', trustLevel: 'L0' }
+      this.epSaveState = ''
+      this.fndSaveState = ''
+      this.decSaveState = ''
+      this.srcSaveState = ''
+      this.copyState = ''
+      this.loadFailed = false
+    },
     async load (id) {
+      const seq = (this._loadSeq = (this._loadSeq || 0) + 1)
+      const switched = String(id || '') !== String(this._loadedTaskId || '')
+      this._loadedTaskId = id || ''
+      if (switched) {
+        this.resetFormsAndStates()
+        this.episodes = []
+        this.sources = []
+        this.findings = []
+        this.decisions = []
+      }
       if (!id || !(window.todoAPI && window.todoAPI.dbCall)) { this.episodes = []; this.sources = []; this.findings = []; this.decisions = []; return }
       try {
         const rows = await window.todoAPI.dbCall('queryEpisodesByTask', id)
+        if (this._loadSeq !== seq) return
         this.episodes = Array.isArray(rows) ? rows : []
         this.loadFailed = false
       } catch (e) {
+        if (this._loadSeq !== seq) return
         this.episodes = []; this.loadFailed = true
       }
       try {
         const srcs = await window.todoAPI.dbCall('querySourcesByTask', id)
+        if (this._loadSeq !== seq) return
         this.sources = Array.isArray(srcs) ? srcs : []
       } catch (e) {
+        if (this._loadSeq !== seq) return
         this.sources = [] // provenance read failure must not break the section (handoff just carries fewer sources)
       }
       // pd20 S1 closure: findings/decisions ride the same read-only whitelist doors; a read
       // failure must not break the section (the handoff just carries fewer facts).
       try {
         const fnds = await window.todoAPI.dbCall('queryFindingsByTask', id)
+        if (this._loadSeq !== seq) return
         this.findings = Array.isArray(fnds) ? fnds : []
       } catch (e) {
+        if (this._loadSeq !== seq) return
         this.findings = []
       }
       try {
         const decs = await window.todoAPI.dbCall('queryDecisionsByTask', id)
+        if (this._loadSeq !== seq) return
         this.decisions = Array.isArray(decs) ? decs : []
       } catch (e) {
+        if (this._loadSeq !== seq) return
         this.decisions = []
       }
     },
@@ -369,12 +399,15 @@ export default {
         payload.id = this.editingId
         if (old) payload.startedAt = old.startedAt
       }
+      const targetTaskId = this.taskId
       try {
         await commit('episode', 'put', payload)
+        if (String(this.taskId || '') !== String(targetTaskId || '')) return
         this.epSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveOk')
         this.resetEpForm()
         await this.load(this.taskId)
       } catch {
+        if (String(this.taskId || '') !== String(targetTaskId || '')) return
         this.epSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail')
       } finally {
         this.saving = false
