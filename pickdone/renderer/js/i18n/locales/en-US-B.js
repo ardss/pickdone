@@ -37,6 +37,8 @@ export default {
       "delConfirm": "Delete habit \"{name}\"? Its check-in history will be removed too.",
       "delTitle": "Delete habit",
       "delMomentConfirm": "Delete moment \"{name}\"?",
+      "btnDeleteConfirm": "Delete habit",
+      "delMomentBtn": "Delete moment",
       "delMomentTitle": "Delete moment",
       "calTodayBtn": "Back to this month",
       "deletedToast": "Habit \"{n}\" deleted",
@@ -76,7 +78,7 @@ export default {
       "daysAgo": "{n} days ago",
       "isToday": "Today",
       "countdownLeft": "{n} days left",
-      "memorialKept": "{n} days kept"
+      "memorialKept": "Kept up for {n} days"
     },
     "ProjectsView": {
       "archivedTitle": "Archived projects ({n})",
@@ -171,7 +173,7 @@ export default {
       "renameTitle": "Rename",
       "nameRequired": "Name cannot be empty",
       "renamed": "Renamed",
-      "deadlinePrompt": "Target completion date (YYYY-MM-DD, MM-DD, today, or +14d)",
+      "deadlinePrompt": "Target completion date (e.g. 2026-12-31, 12-31, today, +14d)",
       "deadlineTitle": "Project deadline",
       "deadlineSet": "Deadline set",
       "deadlineCleared": "Deadline cleared",
@@ -181,7 +183,6 @@ export default {
       "rescheduled": "Overdue unfinished tasks have been rescheduled to today",
       "noOverdue": "No overdue tasks to reschedule",
       // [F3-UX] examples must match the zh-CN shard (+7d in both, was +7d vs +14d)
-      "dateFmtHint": "Formats: YYYY-MM-DD, M-D, today, +7d",
       "deadlineTip": "Target completion date {d}",
       "daysLeftText": "{n} days left",
       "overdueDays": "{n} days overdue",
@@ -212,7 +213,7 @@ export default {
       "linkTasks": "Link tasks",
       "delMsTip": "Delete milestone",
       "msTasksTip": "Check tasks to include in this milestone (progress is calculated from completion ratio)",
-      "empty": "No schedule yet"
+      "empty": "No tasks yet"
     }
   }
 }

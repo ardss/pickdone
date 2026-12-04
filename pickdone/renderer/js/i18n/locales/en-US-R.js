@@ -1,17 +1,17 @@
 // i18n slice (Batch R: schedule-load warning v0.2)
 export default {
   loadR: {
-    thresholdLabel: "Daily load warning threshold",
-    thresholdHint: "Warn on the Today page and project panels when a day's planned pomodoros exceed this value; 0 = off",
-    warnBadge: "Overloaded {x}/{y}",
-    warnTooltip: "Today's schedule plans {x} pomodoros, above the threshold of {y}",
+    thresholdLabel: "Daily workload warning limit",
+    thresholdHint: "Warn on the Today page and project panels when a day's planned pomodoros exceed this limit; 0 = off",
+    warnBadge: "Workload {x}/{y}",
+    warnTooltip: "Today's schedule plans {x} pomodoros, above the limit of {y}",
     bandLabel: "Workload",
     bandLabelDay: "Day workload",
     bandPlanned: "{planned} / {cap} pomodoros",
     bandRemaining: "{n} left",
-    bandOverload: "Overloaded +{n}",
+    bandOverload: "Over by {n}",
     bandAllDone: "All done",
-    bandNoEst: "Not estimated",
-    bandUnestimated: "{n} unestimated"
+    bandNoEst: "Estimate not set",
+    bandUnestimated: "{n} items without estimate"
   }
 }
