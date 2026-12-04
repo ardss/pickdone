@@ -74,7 +74,9 @@
     </div>
 
     <div class="tomato-timer__actions">
-      <button v-if="isWork" type="button" class="tomato-timer__pause"
+      <!-- Owner decision 2026-12-05: a pomodoro is not paused from the bar. The button only
+           appears when a session is already paused (float window / shortcut) so it can resume. -->
+      <button v-if="isWork && isPaused" type="button" class="tomato-timer__pause"
               :aria-pressed="isPaused ? 'true' : 'false'"
               @click="togglePause">
         {{ isPaused ? $t('statsE.TomatoBar.resumeFocusBtn') : $t('statsE.TomatoBar.pauseFocusBtn') }}
