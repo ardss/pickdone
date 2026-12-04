@@ -114,7 +114,13 @@ const updateTask = (args = {}) => {
   if (!ref) throw new lib.CliError('taskId (id or keyword) required', 'USAGE')
   const t = lib.resolveTask(ref, lib.liveTasks())
   let patch = {}
-  if (args.content != null) patch.taskContent = String(args.content)
+  // W93 F4: content:'' / whitespace used to slip past (addTask rejects it at :93; the CLI edit
+  // surface rejects it too) and write a BLANK task title. Mirror the addTask guard exactly.
+  if (args.content != null) {
+    const c = String(args.content).trim()
+    if (!c) throw new lib.CliError('content required (must be non-blank)', 'USAGE')
+    patch.taskContent = c
+  }
   if (args.desc != null) patch.taskDescribe = String(args.desc)
   let dateChanged = false
   let clearDate = false
@@ -190,10 +196,23 @@ const tomatoBackfill = (args = {}) => {
   return { backfilled: data.backfilled || data, taskId: taskId || null }
 }
 
+// W93 F4: shared list-size normalization for tomatoList/auditLog. The raw `Number(args.limit)`
+// chain had two bug classes listTasks' W91 gate already fixed: Number(null)===0 → a
+// {limit:null} caller got an EMPTY list instead of the default, and negative values clamped
+// silently to 0 instead of a self-correctable USAGE error. Contract: null/''/non-finite →
+// default; negative → USAGE; otherwise clamp to max.
+const listSizeOr = (raw, dflt, max, what) => {
+  if (raw == null || raw === '') return dflt
+  const n = Number(raw)
+  if (!Number.isFinite(n)) return dflt
+  if (n < 0) throw new lib.CliError(`${what} must be >= 0 (got ${n})`, 'USAGE')
+  return Math.min(max, n)
+}
+
 const tomatoList = (args = {}) => {
   const recs = lib.tomatoRecords().sort((a, b) => (b.endTime || 0) - (a.endTime || 0))
   const dateKey = resolveDay(args.date)
-  const limit = Math.max(0, Math.min(200, Number.isFinite(Number(args.limit)) ? Number(args.limit) : 30))
+  const limit = listSizeOr(args.limit, 30, 200, 'limit')
   const live = lib.liveTasks()
   return recs.filter(r => r.dateKey === dateKey).slice(0, limit).map(r => ({
     tomatoId: r.tomatoId, dateKey: r.dateKey, endTime: r.endTime, focusDuration: r.focusDuration,
@@ -203,7 +222,7 @@ const tomatoList = (args = {}) => {
 }
 
 const auditLog = (args = {}) => {
-  const n = Math.max(0, Math.min(200, Number.isFinite(Number(args.n)) ? Number(args.n) : 20))
+  const n = listSizeOr(args.n, 20, 200, 'n')
   return { entries: lib.readAuditLog({ n, action: args.action != null ? String(args.action) : undefined }) }
 }
 
@@ -351,7 +370,10 @@ function assertWriteAllowed (tool) {
   if (!WRITE_TOOLS.has(tool)) return
   const flagOn = process.env.MCP_ALLOW_WRITES === '1'
   if (!flagOn) {
-    throw new lib.CliError('MCP write tools are disabled (read-only server). Start the server with `pickdone mcp --allow-writes` (or MCP_ALLOW_WRITES=1), or enable "Allow AI writes" in PickDone Settings -> AI.', 'WRITES_DISABLED')
+    // W93 F4: the old message offered "or enable 'Allow AI writes' in Settings" — but Settings
+    // ALONE never satisfies this gate. The real contract is MCP_ALLOW_WRITES=1 AND (an explicit
+    // isolated data dir (TODO_DB_DIR) OR the user's Settings -> AI write authorization).
+    throw new lib.CliError('MCP write tools are disabled (read-only server). The write gate needs BOTH: MCP_ALLOW_WRITES=1 (start with `pickdone mcp --allow-writes`) AND write authorization for the data dir — either an explicit isolated TODO_DB_DIR, or "Allow AI writes" enabled in PickDone Settings -> AI.', 'WRITES_DISABLED')
   }
   // Same gate the CLI applies before every write: an explicit isolated data dir, or the user's
   // explicit Settings -> AI write authorization (config.json aiAllowWrite=true).
@@ -433,7 +455,11 @@ export function handleMessage (msg) {
   // Per spec, an empty batch is a single -32600 error.
   if (Array.isArray(msg)) {
     if (!msg.length) return rpcError(null, -32600, 'invalid request: empty batch')
-    return msg.map(entry => handleMessage(entry)).filter(res => res !== null)
+    // W93 F4: a batch of ONLY notifications must emit NO response (JSON-RPC 2.0 spec —
+    // notifications are never answered). The old code returned [] (truthy) and the stdio loop
+    // wrote a literal '[]' line back to the client.
+    const responses = msg.map(entry => handleMessage(entry)).filter(res => res !== null)
+    return responses.length ? responses : null
   }
   if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0') {
     return rpcError(null, -32600, 'invalid request: not a JSON-RPC 2.0 message')

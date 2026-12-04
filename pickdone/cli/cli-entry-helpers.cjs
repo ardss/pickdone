@@ -27,7 +27,10 @@ const FLAG_RENAME_MAP = { done: 'done', undone: 'done', 'no-date': 'noDate', 'ye
 //    manifest-declared VALUE_KEYS, e.g. --limit=0 / --n=0, must keep their literal '0');
 //  - the known boolean flags (below) additionally accept 1/yes/0/no, matching the truthiness
 //    vocabulary settingsSet already uses for booleans.
-const BOOLEAN_FLAGS = new Set(['done', 'undone', 'no-date', 'yes-i-know', 'all', 'yes', 'force', 'replace', 'folder'])
+// W93 F4: 'allow-writes' joins the boolean set — `mcp server --allow-writes false` used to
+// store the literal string 'false' (truthy → MCP_ALLOW_WRITES=1!), and `--allow-writes
+// config` in the space form swallowed 'config' as the flag's value.
+const BOOLEAN_FLAGS = new Set(['done', 'undone', 'no-date', 'yes-i-know', 'all', 'yes', 'force', 'replace', 'folder', 'allow-writes'])
 function coerceEqValue (rawKey, value) {
   if (VALUE_KEYS.includes(rawKey)) return value
   if (BOOLEAN_FLAGS.has(rawKey)) {

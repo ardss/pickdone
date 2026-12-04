@@ -158,7 +158,10 @@ const DEEP_FILES = new Set([
 // were silently dropped by the exts filter; node --test runs plain-CJS specs fine, so the
 // extension list — not the runner — was the gap.
 const TEST_EXTS = ['.test.mjs', '.test.js', '.test.cjs']
-const SIBLING_DIR = path.join(dir, '..', 'test')
+// W93 F4: anchor the sibling dir at appRoot (not the script dir) — with GATE_META_APP_ROOT
+// sandboxing the script dir and the app root diverge, and the sibling classification must
+// follow the SAME root as discovery (same anchoring fix as the W92 appRoot wave).
+const SIBLING_DIR = path.join(appRoot, 'test')
 const isSiblingSpec = file => file.startsWith(SIBLING_DIR + path.sep)
 
 function discover(root, acc = [], exts = TEST_EXTS) {
@@ -602,36 +605,15 @@ const recordFlake = async entries => {
   } catch (e) { console.error(`[run-all] flake ledger write failed: ${e.message}`) }
 }
 
-// Split a TAP stream into { head, blocks, tail }: head = leading version line(s),
-// blocks = top-level `ok N`/`not ok N` test blocks (indented continuation lines
-// and their `# Subtest` prologue ride along), tail = the plan + summary comment lines.
-const splitTapBlocks = tap => {
-  const lines = String(tap).split(/\r?\n/)
-  const head = []; const blocks = []; const tail = []
-  let cur = null
-  let prologue = []
-  for (const line of lines) {
-    if (/^(?:not )?ok \d+/.test(line)) {
-      if (cur) blocks.push(cur)
-      cur = [...prologue, line]
-      prologue = []
-    } else if (/^# Subtest/.test(line) && !/^\s/.test(line)) {
-      prologue = [line]
-    } else if (/^1\.\.\d+/.test(line) || (/^# (pass|fail|cancel|skip|tests|suites|cancelled|skipped|todo|duration_ms)/.test(line))) {
-      if (cur) { blocks.push(cur); cur = null }
-      prologue = []
-      tail.push(line)
-    } else if (cur && (/^\s/.test(line) || line === '')) {
-      cur.push(line)
-    } else if (cur) {
-      cur.push(line)
-    } else {
-      head.push(line)
-    }
-  }
-  if (cur) blocks.push(cur)
-  return { head, blocks, tail }
-}
+// Split a TAP stream into { head, blocks, tail } and its block consumers (resultLine /
+// isNotOkBlock / renumber) live in tests/lib/tap-blocks.mjs (W93 F4 extraction along the
+// "parse node:test TAP" responsibility boundary — unit-testable against REAL-shaped TAP
+// with '# Subtest:' prologues by direct import; run-all itself is an executable script).
+// W93 F4: real node:test blocks open with the '# Subtest:' prologue, so block[0] is a
+// COMMENT line — the three consumers below now anchor the result line at ANY index
+// (isNotOkBlock) instead of b[0], which blinded keptNotOk/notOkInRetry/renumber and
+// bypassed the fail-closed keptNotOk===0 guard (silent fake green on un-retried failures).
+import { splitTapBlocks, isNotOkBlock, renumber } from './lib/tap-blocks.mjs'
 const blockFile = block => {
   const m = /(?:^|\n)\s*location: '?([^'\r\n]+)'?/.exec(block.join('\n'))
   if (!m) return null
@@ -641,11 +623,6 @@ const blockFile = block => {
   // non-appRoot cwd.
   return path.resolve(appRoot, m[1].replace(/\\\\/g, '\\').replace(/:\d+:\d+$/, ''))
 }
-const renumber = blocks => blocks.map((b, i) => {
-  const lines = [...b]
-  lines[0] = lines[0].replace(/^(ok|not ok) \d+/, (m0, kw) => `${kw} ${i + 1}`)
-  return lines
-})
 
 if (r.status !== 0 && !r.error && r.stdout) {
   const failedFiles = failedFileList(String(r.stdout))
@@ -715,11 +692,11 @@ if (r.status !== 0 && !r.error && r.stdout) {
         for (const b of p1.blocks) {
           const file = blockFile(b)
           if (file && retriedSet.has(file)) continue // retry's verdict is authoritative
-          if (/^not ok \d+/.test(b[0])) keptNotOk++
+          if (isNotOkBlock(b)) keptNotOk++
           kept.push(b)
         }
         const planOk = /^1\.\.\d+/.test(p1.tail.find(l => /^1\.\.\d+/.test(l)) || '')
-        const notOkInRetry = rt.blocks.filter(b => /^not ok \d+/.test(b[0])).length
+        const notOkInRetry = rt.blocks.filter(b => isNotOkBlock(b)).length
         // pass1's cancel count rides the kept corpus (retried files' cancels cannot be
         // separated block-wise; the gate reds on any nonzero cancelled either way)
         // W12 2026-10-26 (Fix 5): the RETRY pass's own cancelled count was invisible — a
@@ -792,7 +769,10 @@ if (r.status !== 0 && !r.error && r.stdout) {
           await recordFlake([{
             at: new Date().toISOString(), absorbed: true, deepPool: false,
             files: failedFiles.map(f => path.relative(appRoot, f)),
-            pass1Blocks: String(pass1.match(/^not ok .*(?:\n(?!not ok ).*)*/gm) || []).length,
+            // W93 F4: count the not-ok BLOCKS in pass1 (matched count), not the length of the
+            // match ARRAY's string form — String([...]).length counted characters, so the
+            // ledger's pass1Blocks observability field was garbage.
+            pass1Blocks: (pass1.match(/^not ok \d+/gm) || []).length,
             note: 'first red re-ran green under lighter load (retried files only + 30s settle)'
           }])
           // r.stdout = the ONE coherent composed stream; final emission below writes it once.
@@ -902,7 +882,10 @@ if (forwardArgs.includes('--experimental-test-coverage')) {
       return null
     })()
     const fs = await import('node:fs')
-    const artifacts = path.join(dir, '.artifacts')
+    // W93 F4: anchor the artifacts dir at appRoot (not the script dir) — GATE_META_APP_ROOT
+    // sandbox runs must write the coverage summary into the SANDBOX's .artifacts (the
+    // ratchet reads it from appRoot), same anchoring fix as the W92 wave.
+    const artifacts = path.join(appRoot, '.artifacts')
     fs.mkdirSync(artifacts, { recursive: true })
     // fail count MUST ride along (2026-09-29 instrument fix): an ABORTED suite under-loads the
     // file set (fewer children -> smaller denominator) and reads up to ~11pt HIGHER than the

@@ -5,6 +5,23 @@ const fs = require('fs')
 const os = require('os')
 const path = require('path')
 
+// W93 F4: the appRoot walk lived inline in pickdone.js's `clean` case (duplicated discovery
+// logic; pushed the entry file over the 800-line gate). env-clean owns the clean surface, so
+// the app-root resolution lives here now and both callers share it.
+function findAppRoot () {
+  let probe = __dirname
+  let root = path.resolve(__dirname, '..')
+  for (let i = 0; i < 6; i++) {
+    try {
+      if (JSON.parse(fs.readFileSync(path.join(probe, 'package.json'), 'utf8')).name === 'pickdone') { root = probe; break }
+    } catch {}
+    const up = path.dirname(probe)
+    if (up === probe) break
+    probe = up
+  }
+  return root
+}
+
 /** Collect cleanable targets: test-isolation userData (todo-test-* and pd-it-*), test logs, the dev
  *  data directory (.dev-data) are default targets. The legacy repo-tree pickdone-backups leak
  *  (auto snapshots the old parent-of-userData derivation wrote next to the source tree) is
@@ -109,6 +126,10 @@ function collectTargets ({ all = false, appRoot }) {
 }
 
 function dirSize (dir) {
+  // W93 F4: targets are not always directories — the tests/.artifacts sweep collects FILE
+  // entries (stale logs, flake ledgers). readdirSync on a file throws ENOTDIR and the catch
+  // returned 0, so every file artifact reported "0B". Stat first: a plain file is its own size.
+  try { if (fs.statSync(dir).isFile()) return fs.statSync(dir).size } catch { return 0 }
   let n = 0
   const walk = d => {
     let entries = []
@@ -151,7 +172,7 @@ function cleanEnv ({ all = false, dry = false, appRoot }) {
   return { list, totalCount: collected.length, total, totalText: fmt(total), failedCount }
 }
 
-module.exports = { cleanEnv, collectTargets, fmt, TEST_TMP_FAMILY }
+module.exports = { cleanEnv, collectTargets, dirSize, fmt, findAppRoot, TEST_TMP_FAMILY }
 
 if (require.main === module) {
   const args = new Set(process.argv.slice(2))

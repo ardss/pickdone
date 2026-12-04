@@ -213,15 +213,21 @@ if (arg) {
   const core = process.argv.includes('--core')
   let affectedDirs = null
   if (process.argv.includes('--affected')) {
-    const { scopeFor, stagedWaveViolations } = require('./check-test-scope.cjs')
+    // W93 F4: --range=<oldrev>..<newrev> — push-time scoping source. At pre-push the index
+    // is clean (`git diff --cached` empty), so the staged source always failed wide to
+    // 'full' with the 60-file max → run-all emitted "# DEFERRED N files" and exited 0:
+    // the gate was accepted with ZERO tests run on every clean push. The hook now passes
+    // the pushed commit range here; an unresolvable range fails wide exactly as before.
+    const rangeArg = (process.argv.find(a => a.startsWith('--range=')) || '').slice('--range='.length) || null
+    const { scopeFor, stagedWaveViolations, rangeFiles, rangeWaveViolations } = require('./check-test-scope.cjs')
     // lane1 M2: the wave-name block rides every consumer of the staged scope, not just the
     // direct check-test-scope CLI gate — a NEW wave-named test file must not slip through a
     // tier that happens to skip the scoping script.
-    const waveHits = stagedWaveViolations()
+    const waveHits = rangeArg ? rangeWaveViolations(rangeArg) : stagedWaveViolations()
     if (waveHits.length) {
       red(`新增测试文件命中工单波次命名(拒绝入库):\n  ${waveHits.join('\n  ')}\n  断言须写入被测领域的领域测试文件;静态契约写入 .contracts.mjs`)
     }
-    const verdict = scopeFor() // no args: reads git staged set itself
+    const verdict = rangeArg ? scopeFor(rangeFiles(rangeArg)) : scopeFor() // no args: reads git staged set itself
     if (verdict.verdict === 'skip') {
       console.log(`✓ [check-test-summary] SKIPPED: ${verdict.reason}`)
       process.exit(0)

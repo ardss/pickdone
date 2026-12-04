@@ -41,7 +41,11 @@ module.exports = async function runSync ({ opts, lib, emit }) {
         if (!codeAck) throw new lib.CliError('sync pair failed: no ack for the pairing-code request (App is not running or did not consume the command; launch with: open)', 'APP_NOT_RUNNING')
         if (!codeAck.ok) throw new lib.CliError('sync pair failed: pairing-code request failed: ' + (codeAck.error || 'unknown'), 'SYNC_ERROR')
         const ownCode = codeAck.code && codeAck.code.code
-        if (ownCode) console.log(`pairing code ${ownCode} (valid 10 min) — peer may alternatively run: sync pair-respond --code ${ownCode}`)
+        // W93 F4: the pairing-code hint is plain text on stdout — under --json it broke
+        // JSON.parse(stdout) (two concatenated documents). Human path keeps stdout; JSON path
+        // gets the hint on stderr so it stays visible without polluting the envelope stream.
+        if (ownCode && !opts.json) console.log(`pairing code ${ownCode} (valid 10 min) — peer may alternatively run: sync pair-respond --code ${ownCode}`)
+        else if (ownCode && opts.json) console.error(`pairing code ${ownCode} (valid 10 min) — peer may alternatively run: sync pair-respond --code ${ownCode}`)
         const seq = lib.writeSyncCmd({ action: 'pair', host, port })
         const timeoutMs = Math.max(15, parseInt(opts.timeout, 10) || 90) * 1000
         const ack = await lib.waitForSyncAck(seq, timeoutMs)
@@ -134,6 +138,11 @@ module.exports = async function runSync ({ opts, lib, emit }) {
           const seq = lib.writeSyncCmd({ action: 'relay-status' })
           const ack = await lib.waitForSyncAck(seq)
           if (!ack) throw new lib.CliError('sync relay status failed: App is not running or did not consume the command', 'APP_NOT_RUNNING')
+          // W93 F4: a FAILED ack ({ ok:false, error } per cli-sync-channel contract) used to
+          // fall straight through — `rs` was undefined and the field reads crashed with a bare
+          // TypeError (INTERNAL), or worse the JSON path emitted an {ok:true}-shaped envelope
+          // and exited 0: false green. Fail closed with the relay's own error.
+          if (!ack.ok) throw new lib.CliError('sync relay status failed: ' + (ack.error || 'unknown'), 'SYNC_ERROR')
           // NOTE: deliberately NOT `st` — the status-payload contract test scans every
           // `st.<field>` read in this file against the LAN-sync payload contract; the
           // relay status is a DIFFERENT payload (relayGetStatus) with its own fields.
@@ -174,6 +183,9 @@ module.exports = async function runSync ({ opts, lib, emit }) {
           const seq = lib.writeSyncCmd({ action: 'relay-disable' })
           const ack = await lib.waitForSyncAck(seq)
           if (!ack) throw new lib.CliError('sync relay disable failed: App is not running or did not consume the command', 'APP_NOT_RUNNING')
+          // W93 F4: a FAILED ack printed "✓ relay disabled" / emitted a success envelope and
+          // exited 0 — false green (mirror of the enable/sync guards above).
+          if (!ack.ok) throw new lib.CliError('sync relay disable failed: ' + (ack.error || 'unknown'), 'SYNC_ERROR')
           if (opts.json) return emit(ack.result)
           return console.log('✓ relay disabled (config + secrets retained)')
         }
@@ -181,6 +193,9 @@ module.exports = async function runSync ({ opts, lib, emit }) {
           const seq = lib.writeSyncCmd({ action: 'relay-forget' })
           const ack = await lib.waitForSyncAck(seq)
           if (!ack) throw new lib.CliError('sync relay forget failed: App is not running or did not consume the command', 'APP_NOT_RUNNING')
+          // W93 F4: a FAILED ack printed "✓ relay identity forgotten" / emitted a success
+          // envelope and exited 0 — false green (mirror of the enable/sync guards above).
+          if (!ack.ok) throw new lib.CliError('sync relay forget failed: ' + (ack.error || 'unknown'), 'SYNC_ERROR')
           if (opts.json) return emit(ack.result)
           return console.log('✓ relay identity forgotten (secrets + durable state cleared)')
         }

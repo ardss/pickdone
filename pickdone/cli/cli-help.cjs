@@ -164,7 +164,7 @@ const VALUE_KEYS = [
   'priority', 'important', 'urgent', 'after', 'created-at', 'at', 'to', 'add', 'rm',
   'format', 'file', 'view', 'quad', 'keyword', 'action', 'from',
   'project', 'parent', 'color', 'reason', 'minutes', 'rest', 'succeed', 'task',
-  'host', 'port', 'timeout', 'code', 'account', 'base-url', 'root-key',
+  'host', 'port', 'timeout', 'code', 'account', 'base-url', 'root-key', 'enrollment',
   'type', 'interval', 'weekdays', 'monthday', 'count', 'remind-offset', 'remind-extra', 'status',
   'targets', 'client'
 ]

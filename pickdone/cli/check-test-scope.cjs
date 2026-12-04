@@ -152,6 +152,35 @@ function stagedFilesFromGit () {
   }
 }
 
+// W93 F4: push-time scoping source. At pre-push the index is clean — `git diff --cached`
+// is EMPTY, so scopeFor([]) failed wide to 'full' and the tier-2 unit stage either ran the
+// whole pool or (with --max-files) DEFERRED everything: zero tests ran on every clean
+// push. The pushed commit range (oldrev..newrev, from the hook's stdin refs) is the real
+// unit of risk at push time. Returns null when git cannot resolve the range — the caller
+// fails wide exactly as before.
+function rangeFiles (range) {
+  // Light validation only: execFileSync takes array args (no shell), so the risk is just a
+  // nonsense token — require one printable, whitespace-free range/ref expression.
+  if (!range || !/^[\x21-\x7e]+$/.test(String(range))) return null
+  try {
+    const out = execFileSync('git', ['-c', 'core.quotePath=false', 'diff', '--name-only', '--diff-filter=ACMR', String(range)], {
+      cwd: ROOT, encoding: 'utf8', env: gitEnv(),
+    })
+    return out.split(/\r?\n/).filter(Boolean).map(f => f.split(path.sep).join('/'))
+  } catch {
+    return null
+  }
+}
+
+// W93 F4: the wave-name hard block also rides the pushed range at push time — the staged
+// check (`git diff --cached`) is blind there (empty index), so a NEW wave-named test file
+// could reach the remote unchallenged through the tier-2 gate.
+function rangeWaveViolations (range) {
+  const files = rangeFiles(range)
+  if (!files) return []
+  return waveNameViolations(files.map(f => ['A', f]))
+}
+
 // CLI-only: the require.main path may accept explicit staged names from ITS OWN argv.
 // Flag-like tokens are filtered unconditionally — `--core` is an option, never a filename.
 function stagedFilesFromArgv (argv = []) {
@@ -298,17 +327,20 @@ function scopeFor (files = stagedFiles()) {
 }
 
 if (require.main === module) {
+  // W93 F4: --range=<oldrev>..<newrev> scopes from the PUSHED commit range (pre-push hook
+  // stdin refs) instead of the staged set — the index is empty at push time.
+  const rangeArg = (process.argv.find(a => a.startsWith('--range=')) || '').slice('--range='.length) || null
   // Hard block first (lane1 M2): newly ADDED wave-named test files are refused outright.
-  const violations = stagedWaveViolations()
+  const violations = rangeArg ? rangeWaveViolations(rangeArg) : stagedWaveViolations()
   if (violations.length) {
     console.error('✗ 测试命名门禁:以下 NEWLY ADDED 测试文件命中工单波次命名(w\\d+|d\\d+|round\\d+|batch|fix|maint|qc|f\\d+|pd\\d+|dw\\d+|j|qa + -/_)，拒绝入库:\n  ' + violations.join('\n  '))
     console.error('  修复:断言写入被测领域的既有测试文件(tests/unit/<domain>/<subject>.test.mjs);静态架构契约写入 .contracts.mjs 交由 check-source-contracts.cjs 扫描。')
     process.exit(1)
   }
   const cliFiles = stagedFilesFromArgv(process.argv.slice(2))
-  const result = scopeFor(cliFiles.length ? cliFiles : stagedFilesFromGit())
+  const result = scopeFor(cliFiles.length ? cliFiles : (rangeArg ? rangeFiles(rangeArg) : stagedFilesFromGit()))
   console.log(JSON.stringify(result))
   process.exit(0)
 }
 
-module.exports = { scopeFor, stagedFiles, stagedFilesFromGit, stagedFilesFromArgv, SURFACE_MAP, DOCS_ONLY, versionOnlyChange, waveNameViolations, stagedWaveViolations, WAVE_TEST_NAME_RE }
+module.exports = { scopeFor, stagedFiles, stagedFilesFromGit, stagedFilesFromArgv, rangeFiles, rangeWaveViolations, SURFACE_MAP, DOCS_ONLY, versionOnlyChange, waveNameViolations, stagedWaveViolations, WAVE_TEST_NAME_RE }

@@ -125,9 +125,17 @@ function readAiPolicy (dataDir) {
   }
 }
 
-/** Generate clean, copy-ready MCP configuration snippet for common AI clients. */
+/** Generate clean, copy-ready MCP configuration snippet for common AI clients.
+ *  W93 F4: unrecognized clients USED to fall back silently to 'claude' — `mcp config
+ *  --client windsurf` handed back a Claude Desktop snippet with no signal that the target
+ *  was wrong. Known clients (claude/cursor/zcode/opencode/codex) behave as before; anything
+ *  else fails closed with USAGE. */
+const MCP_CLIENTS = ['claude', 'cursor', 'zcode', 'opencode', 'codex']
 function buildMcpConfig ({ client = 'claude', serverPath = path.join(__dirname, 'mcp-server.mjs'), allowWrites = false } = {}) {
   const c = String(client || 'claude').trim().toLowerCase()
+  if (!MCP_CLIENTS.includes(c)) {
+    throw new (require('./lib.js').CliError)(`unknown MCP client "${client}" — supported: ${MCP_CLIENTS.join(', ')}`, 'USAGE')
+  }
   const serverEntry = {
     command: 'node',
     args: [serverPath]

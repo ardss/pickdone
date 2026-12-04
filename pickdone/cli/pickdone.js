@@ -72,7 +72,11 @@ async function main () {
   const GATED_WRITE = new Set([...WRITE_CMDS, 'import', 'purge', 'clean'])
   // W80 (size-split): GATED_WRITE_SUBOPS + resolveWriteSub moved to cli-entry-helpers.cjs
   const isGatedWrite = (cmd, opts) => {
-    if (GATED_WRITE.has(cmd) && !opts['dry-run']) return true
+    // W93 F4: `clean` whitelists the --dry spelling (case body reads opts.dry) but this gate
+    // only honored --dry-run — the read-only preview `clean --dry` was blocked by
+    // ISOLATION_REQUIRED. Both spellings of the dry flag pass the gate for clean (only clean
+    // accepts --dry; every other gated command keeps the strict --dry-run contract).
+    if (GATED_WRITE.has(cmd) && !opts['dry-run'] && !(cmd === 'clean' && opts.dry)) return true
     const sub = opts._[0]
     if (cmd === 'tomato' && sub === 'record') return true // record fix/rm mutate the ledger directly
     if (cmd === 'project') return !!(opts.on || opts.off || opts.status !== undefined || opts.deadline !== undefined)
@@ -581,7 +585,19 @@ async function main () {
     case 'restore': {
       // C1 fix 4: usage check before the dry-run branch (INTERNAL on resolveTask(undefined) otherwise)
       if (!opts._[0]) throw new lib.CliError('usage: restore <taskId|keyword>', 'USAGE')
-      if (dry) return emitNext({ dryRun: true, taskId: lib.resolveTask(opts._[0]).taskId, would: 'restore from recycle' }, ['remove --dry-run to actually run'])
+      if (dry) {
+        // W93 F4: the dry preview now mirrors real restoreTodo — resolve against the RECYCLE
+        // pool and enforce the repeat-twin guard (REPEAT_TWIN_EXISTS, lib.js:377). The old
+        // live-pool preview resolved the WRONG task on keyword collisions and hid real refusals.
+        const t = lib.resolveTask(opts._[0], lib.recycleTasks())
+        if (t.repeatId && t.dayStart > 0) {
+          const twins = lib.liveTasks().filter(x => x && x.repeatId === t.repeatId && x.dayStart === t.dayStart && x.taskId !== t.taskId)
+          if (twins.length) {
+            throw new lib.CliError(`dry-run: restore of ${t.taskId} would be REFUSED — repeat group ${t.repeatId} already has a live instance on the same scheduled day (${t.dayStart}) (REPEAT_TWIN_EXISTS)`, 'REPEAT_TWIN_EXISTS')
+          }
+        }
+        return emitNext({ dryRun: true, taskId: t.taskId, content: t.taskContent, would: 'restore from recycle' }, ['remove --dry-run to actually run'])
+      }
       return okMsg(lib.restoreTodo(opts._[0]), ['list --all --json to read back'])
     }
     case 'open': {
@@ -599,16 +615,9 @@ async function main () {
     }
     case 'clean': {
       // Environment cleanup (same implementation as cli/env-clean.js): only touches regenerable test/dev residue, never real user data directories.
-      let appRoot = path.resolve(__dirname, '..')
-      let probe = __dirname
-      for (let i = 0; i < 6; i++) {
-        try {
-          if (JSON.parse(fs.readFileSync(path.join(probe, 'package.json'), 'utf8')).name === 'pickdone') { appRoot = probe; break }
-        } catch {}
-        const up = path.dirname(probe)
-        if (up === probe) break
-        probe = up
-      }
+      // W93 F4: the inline appRoot walk moved to env-clean.js findAppRoot() (one owner, and the
+      // entry file back under the 800-line structural gate).
+      const appRoot = require('./env-clean.js').findAppRoot()
       // cli-2 --yes opt-in: `clean` used to delete immediately on a bare invocation. Mirror `purge`:
       // --dry-run previews freely; the destructive pass needs explicit --yes (agents must have user
       // authorization before bulk rm, even of regenerable residue).
@@ -726,8 +735,11 @@ async function main () {
 
     case 'skill': {
       // Unified AI skill lifecycle (status / install / uninstall) via cli/lib-ai.cjs.
+      // W93 F4: the subcommand comes from opts._[0] (parsed positionals), not raw argv[1] —
+      // flags BEFORE the subcommand (`skill --json status`) put a flag token at argv[1] and
+      // USAGE-failed on a valid invocation.
       const libAi = require('./lib-ai.cjs')
-      const sub = argv[1]
+      const sub = opts._[0]
       if (sub === 'status') {
         const st = libAi.getSkillStatus()
         const policy = libAi.readAiPolicy(lib.userDataDir())
@@ -760,7 +772,9 @@ async function main () {
     }
 
     case 'mcp': {
-      if (argv[1] === 'config') {
+      // W93 F4: `config` is a positional subcommand — read it from opts._[0]. Raw argv[1]
+      // made `mcp --json config` MISS the config branch and start the blocking stdio server.
+      if (opts._[0] === 'config') {
         const libAi = require('./lib-ai.cjs')
         const policy = libAi.readAiPolicy(lib.userDataDir())
         const data = libAi.buildMcpConfig({

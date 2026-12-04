@@ -27,11 +27,50 @@ node cli/check-esm-graph.cjs || exit 1
 node cli/check-commit-identity.js --head || exit 1
 
 echo "[pre-push] 2/2 unit stage (core tier, affected scope, pool budget 60 files)"
-# --affected maps the staged set to test dirs via cli/check-test-scope.cjs; unmapped surfaces
-# fail WIDE to the full core tier. Over-budget pools print DEFERRED and exit 0 — the local
-# full run is `npm run check:core`, and CI runs the whole pool after push anyway.
+# W93 F4: --affected used to scope via `git diff --cached`, which is EMPTY at push time —
+# scopeFor([]) failed wide to 'full' with the 60-file max, run-all emitted
+# "# DEFERRED N files (max 60)" and exited 0: zero tests ran on every clean push.
+# The real unit of risk at push time is the PUSHED commit range, so scope from the hook's
+# stdin refs (oldrev..newrev). Fallbacks: the upstream delta (@{u}..HEAD), then
+# origin/main..HEAD. If NO range can be resolved, the stage runs WITHOUT --range — which
+# fails wide to the full tier exactly as before (safe default preserved).
+ZERO=0000000000000000000000000000000000000000
+PUSH_RANGE=""
+while read -r oldrev newrev refname; do
+  # Skip deletes (newrev = zeros) and non-branch refs
+  [ "$newrev" = "$ZERO" ] && continue
+  case "$refname" in refs/heads/*|refs/tags/*) ;; *) continue ;; esac
+  if ! [ "$oldrev" = "$ZERO" ]; then
+    if git rev-parse --verify --quiet "$oldrev" >/dev/null 2>&1; then
+      PUSH_RANGE="$oldrev..$newrev"
+      break
+    fi
+  fi
+  # oldrev is zeros (new branch) or unresolvable in this repo (shallow fetch):
+  # fall back to the upstream delta for the new tip.
+  PUSH_RANGE="@{u}..$newrev"
+  break
+done
+if [ -z "$PUSH_RANGE" ]; then
+  if git rev-parse --verify --quiet "@{u}" >/dev/null 2>&1; then
+    PUSH_RANGE="@{u}..HEAD"
+  elif git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
+    PUSH_RANGE="origin/main..HEAD"
+  fi
+fi
+if [ -n "$PUSH_RANGE" ] && git rev-parse --verify --quiet "${PUSH_RANGE%%..*}" >/dev/null 2>&1; then
+  echo "[pre-push] unit stage scope: pushed range $PUSH_RANGE"
+  RANGE_FLAG="--range=$PUSH_RANGE"
+else
+  echo "[pre-push] no pushed range resolvable — failing WIDE to the full core tier"
+  RANGE_FLAG=""
+fi
+# --affected maps the changed set (pushed range, W93 F4) to test dirs via
+# cli/check-test-scope.cjs; unmapped surfaces fail WIDE to the full core tier. Over-budget
+# pools print DEFERRED and exit 0 — the local full run is `npm run check:core`, and CI runs
+# the whole pool after push anyway.
 # --retry-once is retired (run-all has built-in per-file precise retry; outer re-runs only
 # doubled the red path, same policy as check-all.js since 2026-10-24).
-TEST_CONCURRENCY="${TEST_CONCURRENCY:-8}" node cli/check-test-summary.cjs --core --affected --max-files="${PICKDONE_COMMIT_TEST_MAX:-60}" || exit 1
+TEST_CONCURRENCY="${TEST_CONCURRENCY:-8}" node cli/check-test-summary.cjs --core --affected $RANGE_FLAG --max-files="${PICKDONE_COMMIT_TEST_MAX:-60}" || exit 1
 
 echo "[pre-push] all tiers passed ✓"
