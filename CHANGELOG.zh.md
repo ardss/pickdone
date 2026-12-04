@@ -1,4 +1,5 @@
 ## [Unreleased]
+- 复盘 insights 不再拿多日周期总量对比单日基线（平淡一周曾虚报 +199%）；EditPanel 采用远端（刷新）现在丢弃待存本地编辑而非冲刷覆盖对端（W43 discardPending 终于接线）；editSave requeue 以较新待存补丁优先、持久化探针 cancel() 可废止在途重试；ProjectDocs 撤销对原生 Project V2 项目生效；DepView 不再卡 Loading 且渲染 V2 截止日；日历时间块拖放记录芯片真实拖前日供撤销、芯片同步与 rowChipSync 排队串行；DayRail 拖放走 crossDayMovePatch（提醒重锚）、彻底清除覆盖原生 V2 里程碑属主；revisions.cjs 闭柄不再抛错、NOT-NULL 约束帧不再楔死拉取轮；调度器重复 key 清除旧定时器（消灭幻影提醒）；含「二」的中文自然语日期（十二天后/二十天后）可解析；越界 12 小时制时间（25am/3:75pm）被拒绝；milestone-gc 容忍损坏数组元素；run-all 组合 TAP 真实计数 not-ok 块（假绿守卫修复），pre-push 二层改按推送区间取范围（此前每次干净 push 静默零测试）；skill/mcp 子命令按解析位置参数派发；sync relay 应答失败响亮报错；MCP 补空标题、null/负 limit、写门提示语、纯通知批次四类守卫；restore --dry-run 按回收站池解析；clean --dry 通过隔离门；env-clean 文件工件报告真实体积。
 ### 新增
 - 跨端共享架构底座（`shared/`）：统一浅色/深色设计令牌（`shared/design-tokens.css`，曜石深色 `#12151a`/`#1a1e26` + 品牌青 `#0f9d8f`/`#22b3a4`）、统一跨端客户端 SDK（`shared/cross-platform/client-sdk.mjs`，持久化令牌 + 30 天静默续期 + 三路冲突解决）、跨端番茄与工作量引擎（`shared/cross-platform/pomodoro-engine.mjs`，`idle|focus|paused|break` 状态机与日负载计算），以及统一的日期时间戳换算原语。
 - 桌面端专注支持暂停/继续（`pauseFocus` / `resumeFocus` 状态流转、`TomatoBar.vue` 暂停/继续按钮与双语词条），并在已挂载任务时保持全页专注入口可见。
