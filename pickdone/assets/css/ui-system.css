@@ -1,0 +1,131 @@
+/* ============================================================================
+   PickDone UI system layer (2026-12-04)
+   The rules the Settings center already follows, applied to the whole app:
+     shape   : controls 6px, cards 10px, pills 999px — no other radii
+     control : one 28px height for every button / input / select / segmented control
+     header  : every list page gets the same flat 48px title bar (16px/600 title, hairline,
+               no shadow)
+     accent  : one selected-state treatment (brand tint + brand text), shadows only on
+               floating layers
+   Loaded LAST (main.js) so equal-specificity rules win by order; more specific component
+   rules keep theirs. Tokens stay in base.css / theme-dark.css.
+   ========================================================================== */
+
+:root {
+  --radius-ctl: 6px;
+  --ctl-h: 28px;
+  --ctl-h-lg: 32px;
+}
+
+/* ---------- Page header: one flat title bar for every list view ---------- */
+.page__header {
+  box-shadow: none;
+  border-bottom: 1px solid var(--line);
+  padding: 14px 20px;
+  gap: 12px;
+}
+.page__header--has-title-bar { padding-top: 14px; }
+.page__header .title { line-height: var(--ctl-h); }
+.page__header .title__text {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.page__header .title__prepend { gap: 8px; }
+.page__header .title__append { gap: 8px; }
+.page__header .title__append .icon-button > i { font-size: 16px; }
+
+/* ---------- Native buttons (base.css grammar): one height, one radius ---------- */
+.mini,
+.mini-lg,
+.primary.mini,
+.primary.mini-lg {
+  height: var(--ctl-h);
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  white-space: nowrap;
+  box-sizing: border-box;
+  border-radius: var(--radius-ctl);
+  font-size: var(--fs-sm);
+}
+.mini-lg,
+.primary.mini-lg { padding: 0 14px; }
+.primary {
+  height: var(--ctl-h-lg);
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  white-space: nowrap;
+  box-sizing: border-box;
+  border-radius: var(--radius-ctl);
+}
+
+/* ---------- Element Plus controls: default 28px, small 24px, large 32px ---------- */
+.el-input__wrapper { border-radius: var(--radius-ctl); }
+.el-input__inner { height: calc(var(--ctl-h) - 2px); }
+.el-input--small .el-input__inner { height: 22px; }
+.el-input--large .el-input__inner { height: 38px; }
+.el-select__wrapper { min-height: var(--ctl-h); border-radius: var(--radius-ctl); }
+.el-select--small .el-select__wrapper { min-height: 24px; }
+.el-select--large .el-select__wrapper { min-height: var(--ctl-h-lg); }
+.el-button {
+  height: var(--ctl-h);
+  padding: 0 14px;
+  border-radius: var(--radius-ctl);
+}
+.el-button--small { height: 24px; padding: 0 10px; }
+.el-button--large { height: var(--ctl-h-lg); padding: 0 18px; }
+.el-button.is-text,
+.el-button.is-link,
+.el-button.is-circle { padding: 0; }
+.el-button.is-circle { width: var(--ctl-h); }
+.el-button--small.is-circle { width: 24px; }
+.el-button--large.is-circle { width: var(--ctl-h-lg); }
+.el-radio-button__inner { height: var(--ctl-h); line-height: var(--ctl-h); padding: 0 14px; }
+.el-radio-button--small .el-radio-button__inner { height: 24px; line-height: 24px; padding: 0 10px; }
+.el-segmented { --el-segmented-item-height: var(--ctl-h); border-radius: var(--radius-ctl); }
+
+/* ---------- Quick add: a real field, not a grey slot ---------- */
+.qa-inputwrap {
+  background: var(--panel);
+  border-color: var(--line-strong);
+  border-radius: var(--radius-md);
+}
+.qa-inputwrap:focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-focus-ring);
+}
+
+/* ---------- Selected state: brand tint + brand text, never a glow ---------- */
+.stat-view-tab.on {
+  background: var(--brand-light);
+  color: var(--brand-text);
+  box-shadow: none;
+}
+.ds-day.sel { box-shadow: none; }
+
+/* ---------- Type floor: nothing below 10px ---------- */
+.dr-mini-t { font-size: 10px; }
+
+/* ---------- Native text fields on list pages: same field grammar as quick add ---------- */
+.habit-add-input {
+  height: var(--ctl-h-lg);
+  background: var(--panel);
+  border-color: var(--line-strong);
+  border-radius: var(--radius-ctl);
+}
+.habit-add-input:focus { box-shadow: 0 0 0 3px var(--brand-focus-ring); outline: none; }
+/* Sidebar footer sync glyph: neutral like its neighbours, brand while spinning / done */
+.sn-sync { color: var(--text-3); display: inline-flex; align-items: center; }
+.sn-sync.spinning, .sn-sync--done { color: var(--brand-dark); }
+
+/* ---------- Sidebar icons: one stroke family, neutral at rest, brand when active ---------- */
+.sn-nav-ico--svg { color: var(--text-3); }
+.sn-nav-item:hover .sn-nav-ico--svg { color: var(--text-1); }
+.sn-nav-item.active .sn-nav-ico--svg { color: var(--brand-dark); }
+html[data-theme="dark"] .sn-nav-item.active .sn-nav-ico--svg { color: var(--brand-bright); }

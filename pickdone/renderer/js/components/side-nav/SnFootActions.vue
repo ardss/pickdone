@@ -15,9 +15,9 @@
         <path d="M20 6L9 17l-5-5" fill="none" stroke="#0c8172" stroke-width="2.4"
               stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>
       </svg>
-      <img v-else class="sn-sync" :class="{spinning}" src="app://app/assets/img/icon-sync3.svg" alt="" :title="$t('statsG.SideNav.syncTitle')"
-           role="button" tabindex="0" :aria-label="$t('statsG.SideNav.syncAria')" data-act="sync"
-           @click="$emit('sync')" @keydown="onActivateKey">
+      <span v-else class="sn-sync" :class="{spinning}" :title="$t('statsG.SideNav.syncTitle')"
+            role="button" tabindex="0" :aria-label="$t('statsG.SideNav.syncAria')" data-act="sync"
+            @click="$emit('sync')" @keydown="onActivateKey"><app-icon name="sync" :size="15"/></span>
       <button class="sn-account-gear sn-account-trash" :class="{'drag-ready': dragReady, 'drag-over': trashHot}"
               :title="$t('statsG.SideNav.recycleBinBtn')" :aria-label="$t('statsG.SideNav.recycleBinBtn')"
               @click="$emit('recycle')" @keydown.enter.prevent="$emit('recycle')"
@@ -47,7 +47,7 @@
         <path d="M20 6L9 17l-5-5" fill="none" stroke="#0c8172" stroke-width="2.4"
               stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>
       </svg>
-      <img v-else class="sn-sync" :class="{spinning}" src="app://app/assets/img/icon-sync3.svg" alt="">
+      <span v-else class="sn-sync" :class="{spinning}"><app-icon name="sync" :size="15"/></span>
     </button>
     <button class="sn-cog-btn" :class="{'drag-ready': dragReady, 'drag-over': trashHot}"
             :title="$t('statsG.SideNav.recycleBinBtn')" :aria-label="$t('statsG.SideNav.recycleBinBtn')"

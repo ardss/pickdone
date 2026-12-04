@@ -185,13 +185,13 @@ document.addEventListener('keydown', (e) => {
 window.appUI = null
 
 // Window roles: main window (default) / tomato float window (__tomato-float) / global quick-add window (__quick-add)
-// Float and quick-add windows are lightweight helpers: auto-backup setInterval never runs there;
-// the float window adds a fallback tick heartbeat (main.js the bottom), quick-add syncs passively via storage events and IPC broadcasts
+// Float and quick-add windows are lightweight helpers: auto-backup setInterval never runs there; the float window adds a fallback tick heartbeat (main.js the bottom), quick-add syncs passively via storage events and IPC broadcasts
 // F18 (2026-09-24): both hand-copied hash regexes here (isMainShell / isFloatShell) route through
 // utils/auxWindow.js now — one copy had drifted to miss __quick-add.
 import { isAuxWindow, isFloatWindow } from './utils/auxWindow.js'
 import { installSyncEventToasts } from './utils/syncDegradedToast.js'
 import { registerFloatAutoShow } from './utils/floatAutoShow.js'
+import '../../assets/css/ui-system.css'
 const isMainShell = !isAuxWindow()
 
 async function bootstrap () {

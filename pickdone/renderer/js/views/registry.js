@@ -4,15 +4,15 @@
  * Adding a main nav page: 1) add the route in router.js 2) register one row here 3) done. The dead key todo-list-recent (route no longer exists) was removed in the consolidation.
  */
 export const NAV_ITEMS = [
-  { route: 'todo-list-today', path: '/todo-list/today', navKey: 'today', icon: 'app://app/assets/img/icon-main-nav-today.svg', labelKey: 'statsH.layout.navToday' },
+  { route: 'todo-list-today', path: '/todo-list/today', navKey: 'today', icon: 'app-icon:sun', labelKey: 'statsH.layout.navToday' },
   { route: 'todo-list-today-x', path: '/todo-list/today-x', navKey: 'todayX', icon: 'app-icon:sparkles', labelKey: 'statsH.layout.navTodayX' },
-  { route: 'todo-list-calendar', path: '/todo-list/calendar', navKey: 'calendar', icon: 'app://app/assets/img/icon-main-nav-calendar.svg', labelKey: 'statsE.SideNav.calendarNav' },
-  { route: 'todo-list-todo-box', path: '/todo-list/todo-box', navKey: 'todoBox', icon: 'app://app/assets/img/icon-main-nav-todobox.svg', labelKey: 'statsE.SideNav.inboxNav' },
+  { route: 'todo-list-calendar', path: '/todo-list/calendar', navKey: 'calendar', icon: 'app-icon:calendar', labelKey: 'statsE.SideNav.calendarNav' },
+  { route: 'todo-list-todo-box', path: '/todo-list/todo-box', navKey: 'todoBox', icon: 'app-icon:inbox', labelKey: 'statsE.SideNav.inboxNav' },
   // Completed promoted into the main nav (user-finalized): the counterpart of the todo box — one handles unfinished, the other finished; review = analysis, completed = archive
-  { route: 'todo-list-completed', path: '/todo-list/completed', navKey: 'completed', icon: 'app://app/assets/img/icon-done.svg', labelKey: 'statsH.layout.navCompleted' },
-  { route: 'todo-list-statistics', path: '/todo-list/statistics', navKey: 'statistics', icon: 'app://app/assets/img/icon-main-nav-statistics.svg', labelKey: 'statsE.SideNav.insightsNav' },
-  { route: 'todo-list-habit', path: '/todo-list/habit', navKey: 'habit', icon: 'app://app/assets/img/icon-main-nav-habit.svg', labelKey: 'statsE.SideNav.habitsNav' },
-  { route: 'todo-list-projects', path: '/todo-list/projects', navKey: 'projects', icon: 'app://app/assets/img/icon-main-nav-project.svg', labelKey: 'statsE.SideNav.projectsNav' }
+  { route: 'todo-list-completed', path: '/todo-list/completed', navKey: 'completed', icon: 'app-icon:check', labelKey: 'statsH.layout.navCompleted' },
+  { route: 'todo-list-statistics', path: '/todo-list/statistics', navKey: 'statistics', icon: 'app-icon:chart', labelKey: 'statsE.SideNav.insightsNav' },
+  { route: 'todo-list-habit', path: '/todo-list/habit', navKey: 'habit', icon: 'app-icon:repeat', labelKey: 'statsE.SideNav.habitsNav' },
+  { route: 'todo-list-projects', path: '/todo-list/projects', navKey: 'projects', icon: 'app-icon:book', labelKey: 'statsE.SideNav.projectsNav' }
 ]
 
 /** Routes outside the main nav that still have their own page header title (search/completed/recycle bin etc.) */
