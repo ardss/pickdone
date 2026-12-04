@@ -25,7 +25,7 @@ const C = 'renderer/js/components'
 
 test('FeedbackModal: .modal root carries @keydown.esc="close" like the other 9 mixin dialogs', () => {
   const src = read(`${C}/FeedbackModal.vue`)
-  assert.match(src, /<div class="modal" role="dialog" aria-modal="true"[^>]*@keydown\.esc="close"/)
+  assert.match(src, /<div class="modal(?: [^"]*)?" role="dialog" aria-modal="true"[^>]*@keydown\.esc="close"/)
   assert.match(src, /mixins: \[dialogA11y\]/)
   // survey: every component using the mixin now has an esc listener on its root node
   const users = []

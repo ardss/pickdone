@@ -24,7 +24,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')
 
 test('[Sync-14] restoreStampRow maps live rows fresh and tombstones to the dbRecovery shape', () => {
-  const src = read('renderer/js/components/settings/SettingsDataTab.vue')
+  // restoreStampRow moved to settingsDataRestore.js (2026-12-04 size split of the data tab)
+  const src = read('renderer/js/components/settings/settingsDataRestore.js')
   const i = src.indexOf('function restoreStampRow')
   assert.ok(i > -1, 'restoreStampRow exists')
   const body = src.slice(i, i + 900)

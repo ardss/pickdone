@@ -174,7 +174,9 @@ test('SettingsSyncTab hosts the extensions section (import + registration + head
 test('SettingsModal: the standalone capture tab is gone; legacy capture/cross keys remap to Connections', () => {
   assert.ok(!/\['capture',/.test(MODAL_SRC), "the tabs computed no longer carries a 'capture' entry")
   assert.ok(!MODAL_SRC.includes('<settings-capture-tab'), 'the modal no longer renders a standalone capture panel')
-  assert.match(MODAL_SRC, /LEGACY_SYNC_TAB_KEYS = \['cross', 'capture'\]/, 'legacy tab keys declared once')
-  assert.ok(MODAL_SRC.includes("LEGACY_SYNC_TAB_KEYS.indexOf(initialTab) >= 0 ? 'sync' : initialTab"),
+  assert.match(MODAL_SRC, /LEGACY_TAB_MAP = \{[^}]*cross: 'sync'[^}]*\}/, 'legacy cross key remaps to the Connections hub')
+  assert.match(MODAL_SRC, /LEGACY_TAB_MAP = \{[^}]*capture: 'sync'[^}]*\}/, 'legacy capture key remaps to the Connections hub')
+  assert.equal((MODAL_SRC.match(/LEGACY_TAB_MAP = \{/g) || []).length, 1, 'legacy tab keys declared once')
+  assert.ok(MODAL_SRC.includes('tab: LEGACY_TAB_MAP[initialTab] || initialTab'),
     "a persisted 'capture' tab lands on the Connections (sync) hub")
 })
