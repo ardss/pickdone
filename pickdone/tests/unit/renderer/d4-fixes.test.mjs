@@ -101,11 +101,17 @@ test('captureCombo: metaKey is recorded as cmd (Cmd+X no longer recorded as x)',
   assert.equal(captureCombo({ ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }, 'delete'), 'delete')
 })
 
-test('formatShortcutText: stored cmd token renders as the command glyph', () => {
+test('formatShortcutText: Title Case keycaps + the cmd glyph', () => {
   const { formatShortcutText } = pureFns('renderer/js/components/settings/SettingsShortcutsTab.vue', ['formatShortcutText'])
-  assert.equal(formatShortcutText('cmd+x'), '⌘+x')
-  assert.equal(formatShortcutText('ctrl+cmd+x'), 'ctrl+⌘+x')
-  assert.equal(formatShortcutText('ctrl+shift+x'), 'ctrl+shift+x')
+  // settings-ux lane B (2026-12-04): lowercase keycaps read as a raw config dump — every
+  // token renders in Title Case (ctrl+n -> Ctrl+N), F-keys uppercase, cmd -> ⌘
+  assert.equal(formatShortcutText('cmd+x'), '⌘+X')
+  assert.equal(formatShortcutText('ctrl+cmd+x'), 'Ctrl+⌘+X')
+  assert.equal(formatShortcutText('ctrl+shift+x'), 'Ctrl+Shift+X')
+  assert.equal(formatShortcutText('alt+shift+t'), 'Alt+Shift+T')
+  assert.equal(formatShortcutText('f5'), 'F5')
+  assert.equal(formatShortcutText('ctrl+alt+delete'), 'Ctrl+Alt+Delete')
+  assert.equal(formatShortcutText('ctrl+space'), 'Ctrl+Space')
   assert.equal(formatShortcutText(''), '')
 })
 

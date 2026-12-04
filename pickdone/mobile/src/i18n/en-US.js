@@ -89,7 +89,7 @@ export default {
   syncEndpoint: 'Advanced: custom desktop address',
   syncEndpointHint: 'e.g., http://127.0.0.1:52119 or LAN sync URL',
   syncPairPayload: 'Pairing info (paste pickdone://pair?... or JSON from Desktop)',
-  syncPairPlaceholder: 'Paste pairing info from desktop (pickdone://pair?..., JSON, or 6-digit code)',
+  syncPairPlaceholder: 'Paste pairing info from desktop (pickdone://pair?... or JSON)',
   syncPairBtn: 'Pair Now',
   syncNowBtn: 'Sync Now',
   syncPullBtn: 'Pull Desktop',
@@ -179,5 +179,8 @@ export default {
   habitsTitle: 'Today’s Habits',
   habitsDoneSummary: 'checked in',
   habitsCheckIn: 'Check in',
-  habitsChecked: 'Done'
+  habitsChecked: 'Done',
+  habitsNotDue: 'Not due today',
+  habitsEmpty: 'Habits you track on desktop will appear here once paired.',
+  tokenBadScopeLegacy: 'This device was paired read-only (legacy). Remove and re-pair it in PickDone Desktop -> Settings -> Connections to get write access.'
 }

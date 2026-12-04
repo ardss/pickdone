@@ -26,7 +26,7 @@ const { pathToFileURL } = require('url')
 const { ingestCapture } = require('./handlers')
 const { keysMatch, KEY_HEADER } = require('./secret')
 const { CAPTURE_HOST, CAPTURE_PORT, CAPTURE_PATH } = require('./contract.cjs')
-const { TOKEN_NONCE_HEADER, NONCE_TTL_MS, MAX_LIVE_NONCES, connectPageHtml } = require('./connect-page')
+const { TOKEN_NONCE_HEADER, NONCE_TTL_MS, MAX_LIVE_NONCES, connectPageHtml, captureInfoPageHtml } = require('./connect-page')
 
 const MAX_BODY = 64 * 1024
 // shared/handoff.mjs is ESM (imported by the renderer); the CJS main side loads it by URL
@@ -158,23 +158,26 @@ function startCaptureServer (opts = {}) {
   }
 
   // GET /connect/token — the handshake payload for the /connect page. Gate order:
-  //   1. Sec-Fetch-Site must be 'none'|'same-origin' (a cross-site page fetch — including
-  //      same-site across ports — is refused; non-browser clients without the header too);
-  //   2. the X-PickDone-Connect-Nonce must match a live one-time nonce (single use, short TTL);
-  //   3. the door must be enabled with a live secret (else 503 — a disabled door leaks nothing).
+  //   1. Sec-Fetch-Site must NOT be an explicit cross-site/same-site value. A MISSING
+  //      header now counts as allowed (Safari and older Firefox omit it on same-origin
+  //      fetches — P0-2 fix); only an explicit 'cross-site'/'same-site' is refused;
+  //   2. the door must be enabled with a live secret (checked BEFORE the nonce is
+  //      consumed: opening /connect while the door is off no longer burns the nonce —
+  //      after enabling the door the same link still works);
+  //   3. the X-PickDone-Connect-Nonce must match a live one-time nonce (single use, short TTL).
   async function respondConnectToken (req, res) {
     const site = String(req.headers['sec-fetch-site'] || '').toLowerCase()
-    if (site !== 'none' && site !== 'same-origin') {
+    if (site && site !== 'none' && site !== 'same-origin') {
       return respondNoCors(res, 403, { error: 'cross-site connect/token requests are not allowed' })
     }
+    if (!isEnabled()) return respondNoCors(res, 503, { error: 'capture endpoint is disabled' })
+    const secret = getSecret()
+    if (!secret) return respondNoCors(res, 503, { error: 'no access key configured' })
     const nonce = req.headers[TOKEN_NONCE_HEADER.toLowerCase()]
     const nonceValue = Array.isArray(nonce) ? nonce[0] : nonce
     if (!consumeConnectNonce(typeof nonceValue === 'string' ? nonceValue : '')) {
       return respondNoCors(res, 403, { error: 'invalid or expired connect nonce' })
     }
-    if (!isEnabled()) return respondNoCors(res, 503, { error: 'capture endpoint is disabled' })
-    const secret = getSecret()
-    if (!secret) return respondNoCors(res, 503, { error: 'no access key configured' })
     const port = actualPort || basePort
     return respondNoCors(res, 200, {
       ok: true,
@@ -183,6 +186,14 @@ function startCaptureServer (opts = {}) {
       key: secret,
       version: appVersion
     })
+  }
+
+  // P1-1 fix: a user pasting http://127.0.0.1:<port>/capture into a browser (Accept
+  // includes text/html) gets a styled explainer page instead of a bare 404 JSON. Only
+  // real browser navigation matches (curl's default Accept */* keeps the JSON answers).
+  function browserNavigation (req) {
+    const accept = String((req.headers && req.headers.accept) || '')
+    return accept.split(',').some(part => part.trim().toLowerCase().startsWith('text/html'))
   }
 
   // Read door (PD20 VS Code extension MVP): GET routes behind the SAME gates as the ingest
@@ -263,6 +274,11 @@ function startCaptureServer (opts = {}) {
         return respond(res, 200, { enabled: isEnabled(), port: actualPort || basePort, lastAuthAt, version: appVersion })
       }
       if (req.method === 'GET' && pathOnly === '/connect/token') return respondConnectToken(req, res)
+      // Browser navigation on the bare endpoints gets the friendly explainer page
+      // (before the route-existence 404 so users never see raw JSON in a browser tab).
+      if (req.method === 'GET' && (pathOnly === '/' || pathOnly === CAPTURE_PATH) && browserNavigation(req)) {
+        return respondHtml(res, 200, captureInfoPageHtml({ enabled: isEnabled(), port: actualPort || basePort }))
+      }
       // route existence before the gates (the original ingest door answered 404 pre-auth; the
       // read door keeps that: an unknown path reveals nothing, a known path still gates below)
       const isRead = req.method === 'GET' && (READ_ROUTES[pathOnly] || pathOnly === '/handoff')
@@ -360,6 +376,8 @@ function startCaptureServer (opts = {}) {
   })
 
   let actualPort = null
+  let bindError = null
+  let listening = false
   const ready = new Promise((resolve, reject) => {
     let p = basePort
     let tries = 0
@@ -374,11 +392,13 @@ function startCaptureServer (opts = {}) {
           p += 1
           listen()
         } else {
+          bindError = String((e && (e.code || e.message)) || e || 'bind failed').slice(0, 120)
           reject(e)
         }
       })
       server.listen(p, CAPTURE_HOST, () => {
         actualPort = server.address().port
+        listening = true
         resolve(actualPort)
       })
     }
@@ -390,8 +410,15 @@ function startCaptureServer (opts = {}) {
     ready,
     get actualPort () { return actualPort },
     get lastAuthAt () { return lastAuthAt },
+    /** P0-1 fix: the bind state is tracked (not swallowed) so the settings UI and the
+     *  one-click connect handler can tell a live door from a dead port. */
+    get listening () { return listening },
+    get bindError () { return bindError },
     mintConnectNonce,
-    close: () => new Promise(resolve => server.close(resolve))
+    close: () => new Promise(resolve => {
+      listening = false
+      server.close(resolve)
+    })
   }
 }
 

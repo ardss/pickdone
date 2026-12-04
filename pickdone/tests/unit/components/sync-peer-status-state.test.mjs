@@ -15,7 +15,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const SFC = 'renderer/js/components/settings/SettingsSyncTab.vue'
 const PURE = 'renderer/js/components/settings/sync-tab-helpers.js'
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')
-const src = read(SFC)
+// display formatters moved to syncDisplayMethods.js (2026-12-04 size split); wiring pins span both
+const src = read(SFC) + '\n' + read('renderer/js/components/settings/syncDisplayMethods.js')
 const pureSrc = read(PURE)
 
 function pureFns (names) {

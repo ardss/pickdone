@@ -51,20 +51,25 @@ test('contract: aux-window sender, missing event and senderless calls reject on 
   for (const [ch, fn] of Object.entries(handlers)) {
     for (const [label, ev] of [['aux window', auxEvent], ['no event', undefined], ['senderless', {}]]) {
       let threw = null
-      try { fn(ev) } catch (e) { threw = e }
+      try {
+        // connect() is async since the P0-1 auto-enable fix: a gate rejection is a
+        // rejected promise (awaited here) rather than a synchronous throw.
+        const out = fn(ev)
+        if (out && typeof out.then === 'function') await out
+      } catch (e) { threw = e }
       assert.ok(threw, `${ch} must reject ${label}`)
       assert.match(threw.message, /forbidden: main window only/, `${ch} rejected for the wrong reason: ${threw && threw.message}`)
     }
   }
 })
 
-test('connect(): mints a nonce and returns the loopback /connect?n= URL, NEVER the key', () => {
+test('connect(): mints a nonce and returns the loopback /connect?n= URL, NEVER the key', async () => {
   let mints = 0
   const { handlers, mainEvent } = stubCtx({
     doorInfo: DOOR,
     mintNonce: () => { mints++; return 'nonce-' + mints }
   })
-  const r = handlers['extensionConnect:connect'](mainEvent)
+  const r = await handlers['extensionConnect:connect'](mainEvent)
   assert.equal(r.ok, true, 'connect succeeds: ' + r.error)
   assert.equal(r.connectUrl, 'http://127.0.0.1:7797/connect?n=nonce-1')
   assert.equal(mints, 1, 'exactly one one-time nonce per click')
@@ -72,25 +77,69 @@ test('connect(): mints a nonce and returns the loopback /connect?n= URL, NEVER t
   assert.ok(!JSON.stringify(r).includes(KEY), 'the response payload never carries the key')
 })
 
-test('connect(): a door without a live endpoint fails closed with no URL and mints nothing', () => {
+test('connect(): a door without a live endpoint fails closed with no URL and mints nothing', async () => {
   let mints = 0
   const { handlers, mainEvent } = stubCtx({
     doorInfo: null,
-    mintNonce: () => { mints++; return 'n' }
+    mintNonce: () => { mints++; return 'n' },
+    // auto-enable tried but the door could not be enabled (closed db shape)
+    enableDoor: () => ({ ok: false, code: 'door_disabled' })
   })
-  const r = handlers['extensionConnect:connect'](mainEvent)
+  const r = await handlers['extensionConnect:connect'](mainEvent)
   assert.equal(r.ok, false)
   assert.equal(r.connectUrl, null)
   assert.equal(mints, 0, 'no nonce is minted when the door is down')
+  assert.equal(r.code, 'door_disabled', 'failures carry a MACHINE code for renderer localization')
   assert.match(r.error, /capture door|Settings/i)
 })
 
-test('connect(): a failed nonce mint fails closed with no URL', () => {
-  const { handlers, mainEvent } = stubCtx({ doorInfo: DOOR, mintNonce: () => null })
-  const r = handlers['extensionConnect:connect'](mainEvent)
+test('connect(): auto-enable runs BEFORE minting — a disabled door is turned on, then the URL is returned', async () => {
+  let enabled = false
+  let mints = 0
+  const { handlers, mainEvent } = stubCtx({
+    doorInfo: () => (enabled ? DOOR : null),
+    mintNonce: () => { mints++; return 'nonce-' + mints },
+    enableDoor: () => { enabled = true; return { ok: true, info: DOOR } }
+  })
+  const r = await handlers['extensionConnect:connect'](mainEvent)
+  assert.equal(r.ok, true, 'auto-enable rescued the disabled door: ' + r.error)
+  assert.equal(enabled, true, 'the door was enabled first')
+  assert.equal(mints, 1, 'the nonce is minted only AFTER the door is live')
+  assert.equal(r.connectUrl, 'http://127.0.0.1:7797/connect?n=nonce-1')
+  assert.ok(!JSON.stringify(r).includes(KEY), 'the response payload never carries the key')
+})
+
+test('connect(): structured machine codes for every failure shape (door_not_listening / secret_missing)', async () => {
+  const a = stubCtx({
+    doorInfo: null,
+    enableDoor: () => ({ ok: true, info: DOOR }),
+    mintNonce: () => null // door live but the nonce mint failed → listener-level failure
+  })
+  const r1 = await a.handlers['extensionConnect:connect'](a.mainEvent)
+  assert.equal(r1.ok, false)
+  assert.equal(r1.code, 'door_not_listening')
+  assert.equal(r1.connectUrl, null)
+
+  const b = stubCtx({
+    doorInfo: null,
+    enableDoor: () => ({ ok: false, code: 'secret_missing' })
+  })
+  const r2 = await b.handlers['extensionConnect:connect'](b.mainEvent)
+  assert.equal(r2.ok, false)
+  assert.equal(r2.code, 'secret_missing')
+})
+
+test('connect({autoEnable:false}): the legacy fail-only behavior is still available', async () => {
+  let enableCalls = 0
+  const { handlers, mainEvent } = stubCtx({
+    doorInfo: null,
+    mintNonce: () => 'n',
+    enableDoor: () => { enableCalls++; return { ok: true, info: DOOR } }
+  })
+  const r = await handlers['extensionConnect:connect'](mainEvent, { autoEnable: false })
   assert.equal(r.ok, false)
-  assert.equal(r.connectUrl, null)
-  assert.match(r.error, /handshake/)
+  assert.equal(r.code, 'door_not_listening')
+  assert.equal(enableCalls, 0, 'autoEnable:false skips the enable path entirely')
 })
 
 test('status(): door endpoint state + lastAuthAt, no key anywhere in the payload', () => {

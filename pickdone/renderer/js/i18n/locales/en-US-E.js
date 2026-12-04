@@ -33,7 +33,8 @@ export default {
       "devSection": "Developer mode",
       "sDev": "Enable developer mode",
       "devHint": "For internal validation. Experimental entries appear when enabled.",
-      "habitExperimentalLabel": "Habit tracker (experimental — not recommended for daily use)",
+      "habitExperimentalLabel": "Habit Tracker",
+      "sHabitTip": "Enable the habit tracker module in the sidebar; check-ins sync between phone and web",
       "completionSoundLabel": "Completion sound",
       "soundChime": "Chime",
       "soundSoftConfirm": "Soft confirm",
@@ -45,6 +46,14 @@ export default {
       "sProjects": "Projects",
       "sProjectsTip": "Show the Projects entry in the sidebar; mark a category as a project via Manage categories",
       "featuresSection": "Features",
+      "themeSection": "Theme",
+      "pomodoroFocusSection": "Focus & Goals",
+      "pomodoroAudioSection": "Alerts & Ambience",
+      "searchResultsTab": "Search Results",
+      "aboutAppSection": "App & Updates",
+      "feedbackDiagSection": "Feedback & Diagnostics",
+      "themeSearchAlias": "theme dark light night mode",
+      "soundSearchAlias": "chime bell ring sound alert",
       "sTodayX": "Today Lab (experimental — not recommended for daily use)",
       "sDeps": "Dependency view",
       "sDepsTip": "Set predecessor tasks and show a task dependency graph on the Today and project pages",
@@ -64,8 +73,8 @@ export default {
       "yesLabel": "Yes",
       "exportedPrefix": "Exported: ",
       "exportFailedMsg": "Export failed: ",
-      "criticalBackupWrittenMsg": "Backup written to userData/critical-state-backup.json",
-      "criticalRestoreConfirmMsg": "Tasks and settings will be merge-restored from critical-state-backup.json: backup entries overwrite current data, but anything created after the backup is kept. Continue?",
+      "criticalBackupWrittenMsg": "Emergency recovery snapshot written",
+      "criticalRestoreConfirmMsg": "Tasks and settings will be merge-restored from the emergency recovery snapshot: backup entries overwrite current data, but anything created after the backup is kept. Continue?",
       "backupFileNotFoundMsg": "Backup file not found",
       "backupParseFailedMsg": "Backup parse failed: ",
       "emptyRecycleBinConfirm": "Empty recycle bin? Deleted items cannot be recovered!",
@@ -218,7 +227,7 @@ export default {
       "resetDefaultBtn": "Reset to default",
       "backUpNowLabel": "Manual backup",
       "autoBackUpNowBtn": "Back up now",
-      "dataManagementSection": "Data management",
+      "dataManagementSection": "Import & Export",
       "exportExcelLabel": "Export all tasks to Excel",
       "exportXlsxBtn": "Export xlsx",
       "exportXlsxTip": "For viewing / archive only (cannot be imported back; import accepts TickTick / dida365 / Todoist backup CSV)",
@@ -244,7 +253,17 @@ export default {
       "autoRestoreLabel": "Restore from auto backup",
       "autoRestoreBtn": "Restore",
       "autoRestoreEmpty": "No auto backups yet",
-      "autoRestoreConfirm": "Merge-restore tasks from the selected auto backup ({f})? Existing data is kept."
+      "autoRestoreConfirm": "Merge-restore tasks from the selected auto backup ({f})? Existing data is kept.",
+      "segSettings": "Settings",
+      "segCategory": "Categories",
+      "segHabits": "Habits",
+      "segTodo": "Tasks",
+      "segTomato": "Focus records",
+      "segFilters": "Smart lists",
+      "segPlanChips": "Schedule blocks",
+      "segMetaState": "Extended data",
+      "segEvtRows": "Task rows",
+      "segEvtMeta": "Extended data"
 
     },
     "TodoItem": {
@@ -482,6 +501,35 @@ export default {
       "accountTimeOverlap": "This interval overlaps another record of the same task — adjust the start time or duration",
       "accountDiscardConfirm": "The ledger has unsaved changes — discard them?",
       "scClearHint": "Press Delete/Backspace while recording to clear this shortcut"
+    },
+
+    /* [settings-ux lane B 2026-12-04] AI-assistant tab copy added by this lane (the aiSettings
+       master namespace lives in the master shard; new keys land under the statsE prefix to
+       satisfy shard-prefix purity) */
+    "aiTab": {
+      "searchAlias": "AI skills",
+      "uninstallConfirmTitle": "Remove platform access",
+      "uninstallConfirmMsg": "{name} will no longer be able to read or operate your todo list (the integration config file is removed as well). Remove it?",
+      "actAdd": "Add",
+      "actEdit": "Edit",
+      "actComplete": "Complete",
+      "actUndo": "Undo",
+      "actDelete": "Delete",
+      "actRestore": "Restore",
+      "actPurge": "Purge",
+      "actSubtask": "Subtask",
+      "actTomato": "Focus record",
+      "actPlan": "Schedule",
+      "actCategory": "Category",
+      "actView": "Smart list",
+      "actMeta": "Extended data",
+      "actSettings": "Settings",
+      "actProject": "Project",
+      "actMilestone": "Milestone",
+      "actRepeat": "Repeat rule",
+      "actDeps": "Dependency",
+      "actSync": "Sync",
+      "actWrite": "Write"
     }
 
 

@@ -2,7 +2,8 @@
 export default {
   "app": { "name": "拾事" },
   "settings": {
-    "title": "设置"
+    "title": "设置",
+    "settingsNavLabel": "设置分类"
   },
   "viewMore": {
     "titleMenu": "视图设置菜单",
@@ -109,10 +110,16 @@ export default {
     "freeForever": "局域网直连，永久免费，不经过云端",
     "section": "设备同步",
     "extensionsSection": "浏览器与编辑器插件",
-    "extensionsLead": "同一访问密钥同时用于 PickDone 浏览器扩展和 VS Code 插件；把网页拖入 PickDone 窗口无需任何设置。",
+    "extensionsLead": "浏览器扩展与 VS Code 插件共用同一访问密钥；点击「一键连接浏览器扩展」即可自动完成配对。",
     "connectExtensionBtn": "一键连接浏览器扩展",
     "connectExtensionDone": "正在浏览器中打开连接页——按页面提示完成配对后即可自动连接",
     "connectExtensionFail": "一键连接失败：{msg}",
+    "connectErrNotListening": "插件连接服务未在监听，请先开启上方开关后重试。",
+    "connectErrDisabled": "插件连接服务未能开启，请在设置中手动开启后重试。",
+    "connectErrGeneric": "一键连接失败，请稍后重试。",
+    "captureManualTitle": "手动配置（备用）",
+    "extStatusOn": "已开启 · 浏览器扩展与 VS Code 插件可连接本机",
+    "extStatusOff": "未开启",
     "enableLabel": "开启多设备同步",
     "enableTip": "开启后，同一 Wi-Fi 下的手机、网页版和其他电脑都可以与这台电脑直接同步任务数据。",
     "deviceNameLabel": "本机名称",
@@ -308,12 +315,12 @@ export default {
     "relayStatusRunning": "中继：同步中",
     "relayStatusStopped": "中继：已开启（空闲）",
     "relayLastError": "中继错误：{msg}",
-    "relayRemoteGateNote": "出于安全考虑，当前版本只接受本机回环地址（127.0.0.1/localhost）上的中继。如需通过远程中继同步，请按自托管指南中「远程中继」一节的方法启动应用。",
+    "relayRemoteGateNote": "当前版本暂不支持远程中继，请使用同一局域网直连同步。",
     "relayErrEndpoint": "请输入合法的 http(s) 地址，例如 https://relay.example.com",
     "relayErrHttpPublic": "明文 http:// 仅允许本机回环或局域网私有地址——公网地址必须使用 https://",
     "relayErrAccount": "账号只能包含字母、数字、点、下划线和短横线（最长 128 字符）",
     "relayErrToken": "令牌过长（最长 512 字符）",
-    "relayErrRemoteGate": "当前构建已锁定远程中继——请先以 TODO_RELAY_ALLOW_REMOTE=1 启动应用",
+    "relayErrRemoteGate": "当前版本暂不支持远程中继，请使用同一局域网直连同步。",
     "relaySavedMsg": "中继配置已保存",
     "relaySaveFailMsg": "中继配置保存失败",
     "relayEnabledMsg": "中继同步已开启",
@@ -322,7 +329,7 @@ export default {
     "relaySyncFailMsg": "中继同步失败：{msg}"
   },
   "captureSettings": {
-    "enableLabel": "开启浏览器采集接口",
+    "enableLabel": "开启插件连接",
     "enableTip": "开启后，PickDone 浏览器扩展和 VS Code 插件都可以把网页链接或选中的文字一键保存为待办；仅限本机访问，默认关闭。",
     "keyLabel": "访问密钥",
     "keyHint": "将此密钥粘贴到浏览器扩展或 VS Code 插件的设置中，即可授权其向本机添加待办。",
@@ -337,7 +344,7 @@ export default {
     "regenConfirmTitle": "重新生成访问密钥？",
     "regenConfirmMsg": "重新生成后，旧密钥会立即失效，你需要在浏览器扩展或 VS Code 插件中粘贴新的密钥。",
     "regenDone": "已生成新密钥，请更新浏览器扩展或 VS Code 插件中的设置",
-    "howToTip": "在 Chrome / Edge 安装 PickDone 浏览器扩展（或在 VS Code 安装 PickDone 插件）后，粘贴上方地址与密钥即可开始一键采集；把网页拖进 PickDone 窗口则无需任何设置。"
+    "howToTip": "备用方案：在浏览器扩展或 VS Code 插件的连接设置中手动粘贴上方地址与密钥。"
   },
   "aiSettings": {
     "tab": "AI 助手",

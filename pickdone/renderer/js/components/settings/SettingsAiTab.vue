@@ -9,13 +9,17 @@
       <div class="form-label">{{ $t('aiSettings.policySection') }}</div>
       <div class="form-item">
         <div class="form-item__meta">
-          <span class="form-item__label">{{ $t('aiSettings.allowWriteLabel') }}</span>
+          <!-- The read-only/write mode pill lives next to the label (not in the switch cluster):
+               it is a status, not a caption for the switch control. -->
+          <span class="ai-meta-line">
+            <span class="form-item__label">{{ $t('aiSettings.allowWriteLabel') }}</span>
+            <span class="ai-pill" :class="aiAllowWrite ? 'ai-pill--write' : 'ai-pill--ro'">
+              {{ aiAllowWrite ? $t('aiSettings.modeWrite') : $t('aiSettings.modeReadOnly') }}
+            </span>
+          </span>
           <span class="tip">{{ $t('aiSettings.allowWriteTip') }}</span>
         </div>
         <div class="form-item__control">
-          <span class="ai-pill" :class="aiAllowWrite ? 'ai-pill--write' : 'ai-pill--ro'">
-            {{ aiAllowWrite ? $t('aiSettings.modeWrite') : $t('aiSettings.modeReadOnly') }}
-          </span>
           <el-switch :model-value="aiAllowWrite" :disabled="busy" :aria-label="$t('aiSettings.allowWriteLabel')" @change="onToggleWrite"/>
         </div>
       </div>
@@ -43,7 +47,10 @@
         </div>
       </div>
 
-      <div class="ai-targets">
+      <!-- data-search-alias feeds the settings search (settingsSearch.js) with the client names
+           the target rows may not spell out; the localized tail comes from i18n so no raw CJK
+           lands in this template. -->
+      <div class="ai-targets" :data-search-alias="'Claude Codex Cursor OpenCode ZCode MCP ' + $t('statsE.aiTab.searchAlias')">
         <div v-for="t in targets" :key="t.id" class="ai-target-row" :data-agent-id="t.id">
           <div class="ai-target-info">
             <div class="ai-target-title">
@@ -83,7 +90,6 @@
       <div class="ai-mcp-box" v-if="mcpSnippet">
         <div class="ai-mcp-head">
           <span class="ai-mcp-hint">{{ mcpFileHint }}</span>
-          <span class="ai-mcp-tools">{{ $t('aiSettings.mcpToolsCount', { n: 11 }) }}</span>
         </div>
         <pre class="ai-mcp-code"><code>{{ mcpSnippet }}</code></pre>
       </div>
@@ -104,7 +110,7 @@
       <div v-else class="ai-audit-list">
         <div v-for="(entry, idx) in auditEntries" :key="idx" class="ai-audit-row">
           <span class="ai-audit-time">{{ entry.time || '' }}</span>
-          <span class="ai-audit-act">{{ entry.action || 'write' }}</span>
+          <span class="ai-audit-act">{{ auditActionLabel(entry.action) }}</span>
           <span class="ai-audit-summary">{{ summarizeEntry(entry) }}</span>
         </div>
       </div>
@@ -130,6 +136,43 @@ const BADGES: Record<string, string> = {
   zcode: 'ZC',
   agents: 'AG'
 }
+
+/** Audit-row humanization: the audit log stores terse action codes (add/edit/done/delete,
+ *  dotted families like tomato.append / plan.set / category.upsert). Raw codes read as a
+ *  config dump in the UI — map the exact codes first, then the dotted family, and fall back
+ *  to the raw code for anything unknown (never silently mislabeled). */
+const AUDIT_ACT_KEYS: Record<string, string> = {
+  add: 'actAdd',
+  create: 'actAdd',
+  update: 'actEdit',
+  edit: 'actEdit',
+  complete: 'actComplete',
+  done: 'actComplete',
+  undo: 'actUndo',
+  delete: 'actDelete',
+  restore: 'actRestore',
+  purge: 'actPurge',
+  subtask: 'actSubtask',
+  write: 'actWrite',
+  pomodoro: 'actTomato'
+}
+const AUDIT_FAMILY_KEYS: Record<string, string> = {
+  tomato: 'actTomato',
+  plan: 'actPlan',
+  category: 'actCategory',
+  view: 'actView',
+  meta: 'actMeta',
+  settings: 'actSettings',
+  project: 'actProject',
+  'project-v2': 'actProject',
+  milestone: 'actMilestone',
+  repeat: 'actRepeat',
+  deps: 'actDeps',
+  sync: 'actSync'
+}
+
+/** Launcher noise stripped from the argv fallback summary ('pickdone'/'node' head tokens). */
+const AUDIT_ARGV_SKIP = new Set(['pickdone', 'node', 'npx', 'pnpm', 'npm'])
 
 export default {
   name: 'SettingsAiTab',
@@ -160,7 +203,11 @@ export default {
     },
     displayDest (dest: string | null) {
       if (!dest) return ''
-      return String(dest).replace(/^[A-Za-z]:\\Users\\[^\\]+/i, '~').replace(/^\/(?:Users|home)\/[^/]+/, '~')
+      // Separator normalization first: stored dests may carry forward slashes (legacy blobs),
+      // and stacked rows must not mix `F:\...` with `F:/...`. Windows drive paths render with
+      // the native backslash; everything else passes through untouched.
+      const s = /^[A-Za-z]:\//.test(String(dest)) ? String(dest).replace(/\//g, '\\') : String(dest)
+      return s.replace(/^[A-Za-z]:\\Users\\[^\\]+/i, '~').replace(/^\/(?:Users|home)\/[^/]+/, '~')
     },
     async refresh () {
       this.busy = true
@@ -190,6 +237,18 @@ export default {
       this.busy = false
     },
     async toggleTarget (id: string, enable: boolean) {
+      // Uninstalling is destructive (the integration config file is removed) — confirm first.
+      // A cancelled confirm must exit quietly (the rejection is the cancel signal, not an error).
+      if (!enable) {
+        const t = this.targets.find((x: any) => x && x.id === id)
+        try {
+          await this.$confirm(
+            this.$t('statsE.aiTab.uninstallConfirmMsg', { name: (t && t.label) || id }),
+            this.$t('statsE.aiTab.uninstallConfirmTitle'),
+            { type: 'warning' }
+          )
+        } catch { return }
+      }
       this.busy = true
       try {
         if (enable) {
@@ -253,12 +312,28 @@ export default {
       }
       this.loadingAudit = false
     },
+    auditActionLabel (action: any) {
+      const a = String(action || '').trim()
+      if (!a) return this.$t('statsE.aiTab.actWrite')
+      const direct = AUDIT_ACT_KEYS[a]
+      if (direct) return this.$t('statsE.aiTab.' + direct)
+      const family = AUDIT_FAMILY_KEYS[a.split(/[.-]/)[0]]
+      if (family) return this.$t('statsE.aiTab.' + family)
+      return a // unknown code: show it verbatim rather than guess
+    },
     summarizeEntry (entry: any) {
       if (entry && Array.isArray(entry.targets) && entry.targets.length) {
         return entry.targets.map((t: any) => t.content || t.taskId || '').filter(Boolean).join(', ')
       }
       if (entry && entry.note) return String(entry.note)
-      return (entry && Array.isArray(entry.argv)) ? entry.argv.slice(0, 4).join(' ') : ''
+      // argv fallback: drop the launcher head tokens so the row reads as a sentence, not a raw
+      // process invocation ('node pickdone task add Buy milk' -> 'task add Buy milk')
+      if (entry && Array.isArray(entry.argv)) {
+        const parts = entry.argv
+          .filter((a: any) => typeof a === 'string' && a.trim() && !AUDIT_ARGV_SKIP.has(a.trim().toLowerCase()))
+        return parts.slice(0, 6).join(' ')
+      }
+      return ''
     }
   }
 }
@@ -274,31 +349,31 @@ export default {
   font-weight: 500;
   line-height: 1.4;
 }
+/* Uniform borderless soft pills: every state is a tinted background + matching text color. */
 .ai-pill--ro, .ai-pill--muted { background: var(--gray-bg); color: var(--text-3); }
 .ai-pill--write, .ai-pill--ok { background: var(--brand-light); color: var(--brand-bright, var(--brand)); }
-.ai-pill--det { background: var(--hover-bg); color: var(--text-2); border: 1px solid var(--line-strong); }
-.ai-pill--warn { background: var(--danger-soft, rgba(240, 160, 78, .15)); color: var(--tt-rest-accent, #d9822b); }
+.ai-pill--det { background: var(--hover-bg); color: var(--text-2); }
+.ai-pill--warn { background: color-mix(in srgb, var(--warning, #b8721f) 14%, transparent); color: var(--warning, #b8721f); }
 
-.ai-tab .form > .form-item:has(+ .ai-targets),
-.ai-tab .form > .form-item:has(+ .ai-mcp-box),
-.ai-tab .form > .form-item:has(+ .ai-audit-empty),
-.ai-tab .form > .form-item:has(+ .ai-audit-list) {
-  border-bottom: 0;
-  padding-bottom: 6px;
-}
+/* The mode pill rides inline next to the row label inside the column-flex meta. */
+.ai-meta-line { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+
 .ai-targets {
   display: flex;
   flex-direction: column;
   margin-top: 2px;
 }
+/* Row grammar unified with the rest of Settings: separators are BOTTOM borders, the last row
+   of each list closes the card without a trailing line (same contract as .form-item). */
 .ai-target-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 10px 0;
-  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
+.ai-target-row:last-child { border-bottom: 0; }
 .ai-target-info { min-width: 0; flex: 1; }
 .ai-target-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ai-target-badge {
@@ -328,7 +403,6 @@ export default {
   white-space: nowrap;
 }
 .ai-target-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.ai-client-select { width: 204px; }
 
 .ai-mcp-box {
   margin-top: 8px;
@@ -347,6 +421,10 @@ export default {
   color: var(--text-3);
 }
 .ai-mcp-hint { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+/* Scroll-trap fix: the config block must NEVER own vertical scrolling — a mouse wheel over the
+   <pre> used to stall the whole AI tab once the snippet outgrew the 180px window. No max-height
+   means the box grows with its content and the wheel keeps scrolling the tab; only long LINES
+   scroll, horizontally. */
 .ai-mcp-code {
   margin: 0;
   padding: 10px 12px;
@@ -354,8 +432,9 @@ export default {
   font-size: 12px;
   line-height: 1.5;
   color: var(--text-1);
+  max-height: none;
+  overflow-y: visible;
   overflow-x: auto;
-  max-height: 180px;
 }
 
 .ai-audit-empty { padding: 8px 0 4px; }
@@ -365,9 +444,10 @@ export default {
   align-items: baseline;
   gap: 10px;
   padding: 6px 0;
-  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
   font-size: var(--fs-sm, 12px);
 }
+.ai-audit-row:last-child { border-bottom: 0; }
 .ai-audit-time {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
@@ -375,13 +455,13 @@ export default {
   flex-shrink: 0;
 }
 .ai-audit-act {
-  padding: 1px 6px;
-  border-radius: var(--radius-xs, 4px);
+  padding: 1px 8px;
+  border-radius: 999px;
   background: var(--gray-bg);
   color: var(--brand-bright, var(--brand));
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
   flex-shrink: 0;
+  white-space: nowrap;
 }
 .ai-audit-summary {
   color: var(--text-2);

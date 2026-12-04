@@ -364,7 +364,7 @@ async function flushOutbox({ forcePull = false } = {}) {
     // Offline again, bridge unreachable, or session revoked: keep durable outbox intact for retry.
     const code = cause && (cause.code || cause.message)
     if (code === 'token_revoked' || code === 'app_locked' || code === 'origin_rejected' || code === 'token_bad_scope') {
-      error.value = describeSyncError(code, locale.value)
+      error.value = syncErrorText(code)
     }
   } finally {
     flushing.value = false
@@ -395,6 +395,13 @@ async function run(action) {
   } catch (cause) {
     error.value = t.error + cause.message
   }
+}
+
+/** Map a sync error code to user copy; the legacy read-only scope gets its own
+ *  "re-pair in Desktop to get write access" guidance (improves the shared default). */
+function syncErrorText(code) {
+  if (code === 'token_bad_scope') return t.tokenBadScopeLegacy
+  return describeSyncError(code, locale.value)
 }
 
 onMounted(async () => {
@@ -495,7 +502,18 @@ async function toggleTask(task) {
 async function deleteTask(task) {
   if (confirm(t.deleteTask)) await run(() => localDelete('tasks', task.id))
 }
-async function toggleHabit(habit) { await run(() => localWrite('habits', toggleHabitCheckIn(habit, dateInput(today.value)))) }
+// Habit check-in toggles stay quiet: they write through the same outbox path but never
+// fire the noisy "已保存" toast on every single tap (only failures surface).
+async function toggleHabit(habit) {
+  error.value = ''
+  try {
+    await localWrite('habits', toggleHabitCheckIn(habit, dateInput(today.value)))
+    await refresh()
+    scheduleFlush()
+  } catch (cause) {
+    error.value = t.error + cause.message
+  }
+}
 async function addProject() {
   if (!projectDraft.value.trim()) { error.value = t.projectRequired; return }
   await run(async () => {
@@ -588,7 +606,7 @@ async function withSync(action, failLabel, okNotice) {
     notice.value = conflicts?.length ? (conflicts.length + ' ' + t.syncConflicts) : okNotice
   } catch (cause) {
     const code = cause && (cause.code || cause.message)
-    error.value = describeSyncError(code, locale.value) || (failLabel + cause.message)
+    error.value = syncErrorText(code) || (failLabel + cause.message)
   } finally {
     syncBusy.value = false
   }
@@ -625,7 +643,7 @@ async function doSyncPair() {
     notice.value = t.syncPaired + ' (' + (session.scope === 'WRITE' ? t.syncScopeWrite : t.syncScopeRead) + ')'
   } catch (cause) {
     const code = cause && (cause.code || cause.message)
-    error.value = describeSyncError(code, locale.value) || (t.syncPairFailed + cause.message)
+    error.value = syncErrorText(code) || (t.syncPairFailed + cause.message)
   } finally {
     syncBusy.value = false
   }
@@ -687,7 +705,7 @@ async function doSyncNow() {
       pending.value = outboxSummary(remaining).total
     }
     if (readOnlySkipped) {
-      error.value = describeSyncError('token_bad_scope', locale.value)
+      error.value = syncErrorText('token_bad_scope')
     }
     return [...pushConflicts, ...formatPullConflicts(conflicts)]
   }, t.syncPullFailed, t.syncDone)
@@ -832,7 +850,9 @@ async function resolveConflict(conflict, choice) {
             </div>
           </section>
 
-          <HabitsCard v-if="activeHabits.length" :habits="activeHabits" :today-key="dateInput(today)" :t="t" @toggle="toggleHabit" />
+          <!-- Habits: also render (as a quiet empty state) when paired with desktop but 0 habits exist;
+               un-paired browsers keep their today view clean. -->
+          <HabitsCard v-if="activeHabits.length || syncCreds" :habits="activeHabits" :today-key="dateInput(today)" :t="t" @toggle="toggleHabit" />
 
           <div class="section-head">
             <div>

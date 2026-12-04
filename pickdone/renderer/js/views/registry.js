@@ -5,7 +5,7 @@
  */
 export const NAV_ITEMS = [
   { route: 'todo-list-today', path: '/todo-list/today', navKey: 'today', icon: 'app://app/assets/img/icon-main-nav-today.svg', labelKey: 'statsH.layout.navToday' },
-  { route: 'todo-list-today-x', path: '/todo-list/today-x', navKey: 'todayX', icon: 'app://app/assets/img/icon-main-nav-today.svg', labelKey: 'statsH.layout.navTodayX' },
+  { route: 'todo-list-today-x', path: '/todo-list/today-x', navKey: 'todayX', icon: 'app-icon:sparkles', labelKey: 'statsH.layout.navTodayX' },
   { route: 'todo-list-calendar', path: '/todo-list/calendar', navKey: 'calendar', icon: 'app://app/assets/img/icon-main-nav-calendar.svg', labelKey: 'statsE.SideNav.calendarNav' },
   { route: 'todo-list-todo-box', path: '/todo-list/todo-box', navKey: 'todoBox', icon: 'app://app/assets/img/icon-main-nav-todobox.svg', labelKey: 'statsE.SideNav.inboxNav' },
   // Completed promoted into the main nav (user-finalized): the counterpart of the todo box — one handles unfinished, the other finished; review = analysis, completed = archive

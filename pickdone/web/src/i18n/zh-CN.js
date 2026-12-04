@@ -88,7 +88,7 @@ export default {
   syncEndpoint: '高级：手动指定桌面同步地址',
   syncEndpointHint: '例如桌面显示的 http://127.0.0.1:52119 或局域网地址',
   syncPairPayload: '配对信息（粘贴 pickdone://pair?... 或桌面复制的 JSON）',
-  syncPairPlaceholder: '粘贴桌面端复制的完整配对信息（pickdone://pair?...、JSON 或 6 位配对码）',
+  syncPairPlaceholder: '粘贴桌面端复制的完整配对信息（pickdone://pair?... 或 JSON）',
   syncPairBtn: '立即配对',
   syncNowBtn: '立即同步',
   syncUnpairBtn: '解除配对',
@@ -151,5 +151,8 @@ export default {
   habitsTitle: '今日习惯',
   habitsDoneSummary: '已打卡',
   habitsCheckIn: '打卡',
-  habitsChecked: '已打卡'
+  habitsChecked: '已打卡',
+  habitsNotDue: '今日无需打卡',
+  habitsEmpty: '与桌面端配对后，这里会显示你桌面的习惯打卡。',
+  tokenBadScopeLegacy: '此设备为旧版只读配对，无法上传改动；请在桌面端「设置 → 连接」重新配对以获得写入权限。'
 }

@@ -10,7 +10,9 @@
     <div class="ep-row ep-work-head" role="button" tabindex="0"
          :aria-expanded="open ? 'true' : 'false'"
          @click="open = !open" @keydown="onHeadKey">
+      <span class="ep-field-label ep-field-ico" aria-hidden="true"><app-icon name="book" :size="13"/></span>
       <span class="ep-field-label">{{ $t('statsJ.EditPanel.workEpisodeTitle') }}</span>
+      <span v-if="!open" class="ep-work-summary">{{ collapsedSummary }}</span>
       <span class="ml-auto"></span>
       <span class="ep-row-arrow" :class="{ on: open }">▾</span>
     </div>
@@ -26,7 +28,7 @@
                :data-episode-id="ep.episodeId"
                @click="editEpisode(ep)" @keydown.enter.prevent="editEpisode(ep)">
             <span class="ep-work-row-text">{{ parseNote(ep.summary).goal || '' }}</span>
-            <em class="ep-work-row-role" :data-role="ep.role || 'human'">{{ ep.role || 'human' }}</em>
+            <em class="ep-work-row-role" :data-role="ep.role || 'human'">{{ roleLabel(ep.role || 'human') }}</em>
             <button class="mini ep-work-edit" @click.stop="editEpisode(ep)">
               {{ $t('statsJ.EditPanel.workEpisodeEdit') }}</button>
             <button class="mini ep-work-del" @click.stop="removeEpisode(ep)">
@@ -51,14 +53,6 @@
             <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workEpisodeNext') }}</span>
             <input v-model="epForm.nextAction" class="ep-work-input" type="text" data-input="next-action" />
           </label>
-          <label class="ep-work-field">
-            <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workEpisodeRole') }}</span>
-            <select v-model="epForm.role" class="ep-work-input ep-work-role" data-input="role">
-              <option value="human">human</option>
-              <option value="agent">agent</option>
-              <option value="qa">qa</option>
-            </select>
-          </label>
           <div class="ep-work-form-actions">
             <button class="mini ep-work-save-episode" :disabled="!epForm.goal || saving" @click="saveEpisode">
               {{ editingId ? $t('statsJ.EditPanel.workEpisodeUpdate') : $t('statsJ.EditPanel.workEpisodeSave') }}</button>
@@ -68,153 +62,165 @@
           </div>
         </div>
       </div>
-      <!-- pd20 S1 closure (migration v14): the Finding block — observed facts with an honest
-           confidence/verification display ('unknown' = never fabricated). Writes ride the same
-           bus door (finding.put / finding.removeIds). -->
-      <div class="ep-work-block" data-block="findings">
-        <div class="ep-work-label">{{ $t('statsJ.EditPanel.workFindingTitle') }}</div>
-        <div v-if="findings.length" class="ep-work-list">
-          <div v-for="f in findings" :key="f.findingId" class="ep-work-row" :data-finding-id="f.findingId">
-            <span class="ep-work-row-text">{{ f.statement }}</span>
-            <em class="ep-work-row-role" :data-level="f.verificationLevel">{{ f.verificationLevel }}/{{ f.confidence }}</em>
-            <em class="ep-work-row-role" :data-status="f.status">{{ f.status }}</em>
-            <button class="mini ep-work-finding-del" @click="removeFinding(f)">
-              {{ $t('statsJ.EditPanel.workEpisodeDelete') }}</button>
-          </div>
-        </div>
-        <div v-else class="ep-work-text">{{ $t('statsJ.EditPanel.workFindingEmpty') }}</div>
-        <div class="ep-work-form" data-block="finding-form">
-          <label class="ep-work-field">
-            <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workFindingStatement') }}</span>
-            <input v-model="fndForm.statement" class="ep-work-input" type="text" data-input="finding-statement" />
-          </label>
-          <label class="ep-work-field">
-            <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workFindingConfidence') }}</span>
-            <select v-model="fndForm.confidence" class="ep-work-input ep-work-confidence" data-input="finding-confidence">
-              <option value="high">high</option>
-              <option value="medium">medium</option>
-              <option value="low">low</option>
-            </select>
-          </label>
-          <label class="ep-work-field">
-            <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workFindingLevel') }}</span>
-            <select v-model="fndForm.verificationLevel" class="ep-work-input ep-work-level" data-input="finding-level">
-              <option value="observed">observed</option>
-              <option value="inferred">inferred</option>
-              <option value="speculation">speculation</option>
-            </select>
-          </label>
-          <label class="ep-work-field">
-            <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workFindingBy') }}</span>
-            <input v-model="fndForm.createdBy" class="ep-work-input" type="text" data-input="finding-by" />
-          </label>
-          <div class="ep-work-form-actions">
-            <button class="mini ep-work-save-finding" :disabled="!fndForm.statement || saving" @click="saveFinding">
-              {{ $t('statsJ.EditPanel.workFindingSave') }}</button>
-            <span v-if="fndSaveState" class="ep-work-save-state" role="status" data-state="finding">{{ fndSaveState }}</span>
-          </div>
-        </div>
-      </div>
-      <!-- pd20 S1 closure: the Decision block — choice + alternatives/tradeoffs + decider +
-           rationale + the revocable supersedes relation (supersededBy is read-derived). -->
-      <div class="ep-work-block" data-block="decisions">
-        <div class="ep-work-label">{{ $t('statsJ.EditPanel.workDecisionTitle') }}</div>
-        <div v-if="decisions.length" class="ep-work-list">
-          <div v-for="d in decisions" :key="d.decisionId" class="ep-work-row" :data-decision-id="d.decisionId">
-            <span class="ep-work-row-text">{{ d.choice }}</span>
-            <em class="ep-work-row-role" :data-decider="d.decider">{{ d.decider }}</em>
-            <em v-if="d.supersededBy && d.supersededBy.length" class="ep-work-row-role" data-superseded="true">superseded</em>
-            <button class="mini ep-work-decision-del" @click="removeDecision(d)">
-              {{ $t('statsJ.EditPanel.workEpisodeDelete') }}</button>
-          </div>
-        </div>
-        <div v-else class="ep-work-text">{{ $t('statsJ.EditPanel.workDecisionEmpty') }}</div>
-        <div class="ep-work-form" data-block="decision-form">
-          <label class="ep-work-field">
-            <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workDecisionChoice') }}</span>
-            <input v-model="decForm.choice" class="ep-work-input" type="text" data-input="decision-choice" />
-          </label>
-          <label class="ep-work-field">
-            <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workDecisionAlternatives') }}</span>
-            <input v-model="decForm.alternatives" class="ep-work-input" type="text" data-input="decision-alternatives" />
-          </label>
-          <label class="ep-work-field">
-            <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workDecisionTradeoffs') }}</span>
-            <input v-model="decForm.tradeoffs" class="ep-work-input" type="text" data-input="decision-tradeoffs" />
-          </label>
-          <label class="ep-work-field">
-            <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workDecisionDecider') }}</span>
-            <input v-model="decForm.decider" class="ep-work-input" type="text" data-input="decision-decider" />
-          </label>
-          <label class="ep-work-field">
-            <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workDecisionRationale') }}</span>
-            <input v-model="decForm.rationale" class="ep-work-input" type="text" data-input="decision-rationale" />
-          </label>
-          <label class="ep-work-field">
-            <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workDecisionSupersedes') }}</span>
-            <input v-model="decForm.supersedes" class="ep-work-input" type="text" data-input="decision-supersedes" />
-          </label>
-          <div class="ep-work-form-actions">
-            <button class="mini ep-work-save-decision" :disabled="!decForm.choice || saving" @click="saveDecision">
-              {{ $t('statsJ.EditPanel.workDecisionSave') }}</button>
-            <span v-if="decSaveState" class="ep-work-save-state" role="status" data-state="decision">{{ decSaveState }}</span>
-          </div>
-        </div>
-      </div>
-      <div class="ep-work-block" data-block="resources">
-        <div class="ep-work-label">{{ $t('statsJ.EditPanel.workEpisodeResources') }}</div>
-        <div v-if="sources.length" class="ep-work-list">
-          <div v-for="s in sources" :key="s.linkId || s.canonicalUri" class="ep-work-row" :data-source-uri="s.canonicalUri">
-            <span class="ep-work-row-text">{{ s.title || s.canonicalUri }}</span>
-            <button class="mini ep-work-unbind" :disabled="!s.linkId" @click="unbindSource(s)">
-              {{ $t('statsJ.EditPanel.workEpisodeUnbind') }}</button>
-            <button class="mini ep-work-src-del" :disabled="!s.sourceRefId" @click="removeSource(s)">
-              {{ $t('statsJ.EditPanel.workEpisodeDelete') }}</button>
-          </div>
-        </div>
-        <div v-else class="ep-work-text">{{ $t('statsJ.EditPanel.workEpisodeEmpty') }}</div>
-      </div>
-      <div class="ep-work-block" data-block="source-form">
-        <div class="ep-work-label">{{ $t('statsJ.EditPanel.workEpisodeSourceTitle') }}</div>
-        <div class="ep-work-form">
-          <label class="ep-work-field">
-            <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workEpisodeSourceProvider') }}</span>
-            <select v-model="srcForm.providerId" class="ep-work-input ep-work-provider" data-input="provider">
-              <option value="manual">manual</option>
-              <option value="file">file</option>
-              <option value="github">github</option>
-            </select>
-          </label>
-          <label class="ep-work-field">
-            <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workEpisodeSourceExternal') }}</span>
-            <input v-model="srcForm.externalId" class="ep-work-input" type="text" data-input="external-id" />
-          </label>
-          <label class="ep-work-field">
-            <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workEpisodeSourceTitleField') }}</span>
-            <input v-model="srcForm.title" class="ep-work-input" type="text" data-input="source-title" />
-          </label>
-          <label class="ep-work-field">
-            <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workEpisodeTrust') }}</span>
-            <select v-model="srcForm.trustLevel" class="ep-work-input ep-work-trust" data-input="trust">
-              <option value="L0">L0</option>
-            </select>
-          </label>
-          <div class="ep-work-form-actions">
-            <button class="mini ep-work-save-source" :disabled="!srcForm.externalId || saving" @click="saveSource">
-              {{ $t('statsJ.EditPanel.workEpisodeBind') }}</button>
-            <span v-if="srcSaveState" class="ep-work-save-state" role="status" data-state="source">{{ srcSaveState }}</span>
-          </div>
-        </div>
-      </div>
-      <div class="ep-work-block" data-block="handoff">
-        <div class="ep-work-label">{{ $t('statsJ.EditPanel.workEpisodeHandoff') }}</div>
-        <div class="ep-work-text">{{ episodes.length ? taskTitle : '' }}</div>
+      <div class="ep-work-block ep-work-handoff-bar" data-block="handoff">
         <button v-if="hasHandoff" class="mini ep-work-copy" @click="copyHandoff">
           {{ $t('statsJ.EditPanel.workEpisodeCopyHandoff') }}</button>
-        <button v-if="hasHandoff" class="mini ep-work-copy-json" data-action="copy-handoff-json" @click="copyHandoffJson">
-          {{ $t('statsJ.EditPanel.workEpisodeCopyHandoffJson') }}</button>
         <span v-if="copyState" class="ep-work-copy-state" role="status">{{ copyState }}</span>
       </div>
+      <details class="ep-work-advanced">
+        <summary class="ep-work-advanced__summary">{{ $t('statsJ.EditPanel.workEpisodeAdvanced') }}</summary>
+        <div class="ep-work-advanced__body">
+          <label class="ep-work-field">
+            <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workEpisodeRole') }}</span>
+            <select v-model="epForm.role" class="ep-work-input ep-work-role" data-input="role">
+              <option value="human">{{ $t('statsJ.EditPanel.workRoleHuman') }}</option>
+              <option value="agent">{{ $t('statsJ.EditPanel.workRoleAgent') }}</option>
+              <option value="qa">{{ $t('statsJ.EditPanel.workRoleQa') }}</option>
+            </select>
+          </label>
+          <!-- pd20 S1 closure (migration v14): Findings block — observed facts with honest
+               confidence/verification display. Writes ride the command bus (finding.put / finding.removeIds). -->
+          <div class="ep-work-block" data-block="findings">
+            <div class="ep-work-label">{{ $t('statsJ.EditPanel.workFindingTitle') }}</div>
+            <div v-if="findings.length" class="ep-work-list">
+              <div v-for="f in findings" :key="f.findingId" class="ep-work-row" :data-finding-id="f.findingId">
+                <span class="ep-work-row-text">{{ f.statement }}</span>
+                <em class="ep-work-row-role" :data-level="f.verificationLevel">{{ levelLabel(f.verificationLevel) }}/{{ confidenceLabel(f.confidence) }}</em>
+                <em class="ep-work-row-role" :data-status="f.status">{{ f.status }}</em>
+                <button class="mini ep-work-finding-del" @click="removeFinding(f)">
+                  {{ $t('statsJ.EditPanel.workEpisodeDelete') }}</button>
+              </div>
+            </div>
+            <div v-else class="ep-work-text">{{ $t('statsJ.EditPanel.workFindingEmpty') }}</div>
+            <div class="ep-work-form" data-block="finding-form">
+              <label class="ep-work-field">
+                <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workFindingStatement') }}</span>
+                <input v-model="fndForm.statement" class="ep-work-input" type="text" data-input="finding-statement" />
+              </label>
+              <label class="ep-work-field">
+                <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workFindingConfidence') }}</span>
+                <select v-model="fndForm.confidence" class="ep-work-input ep-work-confidence" data-input="finding-confidence">
+                  <option value="high">{{ $t('statsJ.EditPanel.workConfHigh') }}</option>
+                  <option value="medium">{{ $t('statsJ.EditPanel.workConfMedium') }}</option>
+                  <option value="low">{{ $t('statsJ.EditPanel.workConfLow') }}</option>
+                </select>
+              </label>
+              <label class="ep-work-field">
+                <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workFindingLevel') }}</span>
+                <select v-model="fndForm.verificationLevel" class="ep-work-input ep-work-level" data-input="finding-level">
+                  <option value="observed">{{ $t('statsJ.EditPanel.workLevelObserved') }}</option>
+                  <option value="inferred">{{ $t('statsJ.EditPanel.workLevelInferred') }}</option>
+                  <option value="speculation">{{ $t('statsJ.EditPanel.workLevelSpeculation') }}</option>
+                </select>
+              </label>
+              <label class="ep-work-field">
+                <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workFindingBy') }}</span>
+                <input v-model="fndForm.createdBy" class="ep-work-input" type="text" data-input="finding-by" />
+              </label>
+              <div class="ep-work-form-actions">
+                <button class="mini ep-work-save-finding" :disabled="!fndForm.statement || saving" @click="saveFinding">
+                  {{ $t('statsJ.EditPanel.workFindingSave') }}</button>
+                <span v-if="fndSaveState" class="ep-work-save-state" role="status" data-state="finding">{{ fndSaveState }}</span>
+              </div>
+            </div>
+          </div>
+          <!-- pd20 S1 closure: Decisions block — choice + alternatives/tradeoffs + decider +
+               rationale + revocable supersedes relation (supersededBy is read-derived). -->
+          <div class="ep-work-block" data-block="decisions">
+            <div class="ep-work-label">{{ $t('statsJ.EditPanel.workDecisionTitle') }}</div>
+            <div v-if="decisions.length" class="ep-work-list">
+              <div v-for="d in decisions" :key="d.decisionId" class="ep-work-row" :data-decision-id="d.decisionId">
+                <span class="ep-work-row-text">{{ d.choice }}</span>
+                <em class="ep-work-row-role" :data-decider="d.decider">{{ roleLabel(d.decider) }}</em>
+                <em v-if="d.supersededBy && d.supersededBy.length" class="ep-work-row-role" data-superseded="true">{{ $t('statsJ.EditPanel.workDecisionSuperseded') }}</em>
+                <button class="mini ep-work-decision-del" @click="removeDecision(d)">
+                  {{ $t('statsJ.EditPanel.workEpisodeDelete') }}</button>
+              </div>
+            </div>
+            <div v-else class="ep-work-text">{{ $t('statsJ.EditPanel.workDecisionEmpty') }}</div>
+            <div class="ep-work-form" data-block="decision-form">
+              <label class="ep-work-field">
+                <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workDecisionChoice') }}</span>
+                <input v-model="decForm.choice" class="ep-work-input" type="text" data-input="decision-choice" />
+              </label>
+              <label class="ep-work-field">
+                <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workDecisionAlternatives') }}</span>
+                <input v-model="decForm.alternatives" class="ep-work-input" type="text" data-input="decision-alternatives" />
+              </label>
+              <label class="ep-work-field">
+                <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workDecisionTradeoffs') }}</span>
+                <input v-model="decForm.tradeoffs" class="ep-work-input" type="text" data-input="decision-tradeoffs" />
+              </label>
+              <label class="ep-work-field">
+                <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workDecisionDecider') }}</span>
+                <input v-model="decForm.decider" class="ep-work-input" type="text" data-input="decision-decider" />
+              </label>
+              <label class="ep-work-field">
+                <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workDecisionRationale') }}</span>
+                <input v-model="decForm.rationale" class="ep-work-input" type="text" data-input="decision-rationale" />
+              </label>
+              <label class="ep-work-field">
+                <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workDecisionSupersedes') }}</span>
+                <input v-model="decForm.supersedes" class="ep-work-input" type="text" data-input="decision-supersedes" />
+              </label>
+              <div class="ep-work-form-actions">
+                <button class="mini ep-work-save-decision" :disabled="!decForm.choice || saving" @click="saveDecision">
+                  {{ $t('statsJ.EditPanel.workDecisionSave') }}</button>
+                <span v-if="decSaveState" class="ep-work-save-state" role="status" data-state="decision">{{ decSaveState }}</span>
+              </div>
+            </div>
+          </div>
+          <div class="ep-work-block" data-block="resources">
+            <div class="ep-work-label">{{ $t('statsJ.EditPanel.workEpisodeResources') }}</div>
+            <div v-if="sources.length" class="ep-work-list">
+              <div v-for="s in sources" :key="s.linkId || s.canonicalUri" class="ep-work-row" :data-source-uri="s.canonicalUri">
+                <span class="ep-work-row-text">{{ s.title || s.canonicalUri }}</span>
+                <button class="mini ep-work-unbind" :disabled="!s.linkId" @click="unbindSource(s)">
+                  {{ $t('statsJ.EditPanel.workEpisodeUnbind') }}</button>
+                <button class="mini ep-work-src-del" :disabled="!s.sourceRefId" @click="removeSource(s)">
+                  {{ $t('statsJ.EditPanel.workEpisodeDelete') }}</button>
+              </div>
+            </div>
+            <div v-else class="ep-work-text">{{ $t('statsJ.EditPanel.workEpisodeEmpty') }}</div>
+          </div>
+          <div class="ep-work-block" data-block="source-form">
+            <div class="ep-work-label">{{ $t('statsJ.EditPanel.workEpisodeSourceTitle') }}</div>
+            <div class="ep-work-form">
+              <label class="ep-work-field">
+                <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workEpisodeSourceProvider') }}</span>
+                <select v-model="srcForm.providerId" class="ep-work-input ep-work-provider" data-input="provider">
+                  <option value="manual">{{ $t('statsJ.EditPanel.workProviderManual') }}</option>
+                  <option value="file">{{ $t('statsJ.EditPanel.workProviderFile') }}</option>
+                  <option value="github">{{ $t('statsJ.EditPanel.workProviderGithub') }}</option>
+                </select>
+              </label>
+              <label class="ep-work-field">
+                <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workEpisodeSourceExternal') }}</span>
+                <input v-model="srcForm.externalId" class="ep-work-input" type="text" data-input="external-id" />
+              </label>
+              <label class="ep-work-field">
+                <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workEpisodeSourceTitleField') }}</span>
+                <input v-model="srcForm.title" class="ep-work-input" type="text" data-input="source-title" />
+              </label>
+              <label class="ep-work-field">
+                <span class="ep-work-field-name">{{ $t('statsJ.EditPanel.workEpisodeTrust') }}</span>
+                <select v-model="srcForm.trustLevel" class="ep-work-input ep-work-trust" data-input="trust">
+                  <option value="L0">L0</option>
+                </select>
+              </label>
+              <div class="ep-work-form-actions">
+                <button class="mini ep-work-save-source" :disabled="!srcForm.externalId || saving" @click="saveSource">
+                  {{ $t('statsJ.EditPanel.workEpisodeBind') }}</button>
+                <span v-if="srcSaveState" class="ep-work-save-state" role="status" data-state="source">{{ srcSaveState }}</span>
+              </div>
+            </div>
+          </div>
+          <div v-if="hasHandoff" class="ep-work-block" data-block="handoff-json">
+            <button class="mini ep-work-copy-json" data-action="copy-handoff-json" @click="copyHandoffJson">
+              {{ $t('statsJ.EditPanel.workEpisodeCopyHandoffJson') }}</button>
+          </div>
+        </div>
+      </details>
     </div>
   </div>
 </template>
@@ -236,7 +242,7 @@ export default {
   },
   data () {
     return {
-      open: true,
+      open: false,
       episodes: [] as any,
       sources: [] as any, // pd20 fix: linked sourceRefs ({linkId, sourceRefId, level, canonicalUri}) — the buildHandoff `sources` input
       // pd20 S1 closure (migration v14): findings/decisions view models + their write forms.
@@ -270,12 +276,28 @@ export default {
     currentText () {
       const last = this.episodes[this.episodes.length - 1]
       return last ? String(this.parseNote(last.summary).goal || last.status || '') : ''
+    },
+    collapsedSummary () {
+      if (this.episodes.length) return this.$t('statsJ.EditPanel.workEpisodeCountSummary', { n: this.episodes.length })
+      return this.$t('statsJ.EditPanel.workEpisodeAddHint')
     }
   },
   watch: {
     taskId: { immediate: true, handler (id) { this.load(id) } }
   },
   methods: {
+    roleLabel (role) {
+      const map = { human: 'statsJ.EditPanel.workRoleHuman', agent: 'statsJ.EditPanel.workRoleAgent', qa: 'statsJ.EditPanel.workRoleQa' }
+      return map[role] ? this.$t(map[role]) : String(role || '')
+    },
+    confidenceLabel (conf) {
+      const map = { high: 'statsJ.EditPanel.workConfHigh', medium: 'statsJ.EditPanel.workConfMedium', low: 'statsJ.EditPanel.workConfLow' }
+      return map[conf] ? this.$t(map[conf]) : String(conf || '')
+    },
+    levelLabel (lvl) {
+      const map = { observed: 'statsJ.EditPanel.workLevelObserved', inferred: 'statsJ.EditPanel.workLevelInferred', speculation: 'statsJ.EditPanel.workLevelSpeculation' }
+      return map[lvl] ? this.$t(map[lvl]) : String(lvl || '')
+    },
     onHeadKey (e) {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.open = !this.open }
     },
@@ -352,8 +374,8 @@ export default {
         this.epSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveOk')
         this.resetEpForm()
         await this.load(this.taskId)
-      } catch (e) {
-        this.epSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail') + (e && e.message ? ' (' + e.message + ')' : '')
+      } catch {
+        this.epSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail')
       } finally {
         this.saving = false
       }
@@ -382,8 +404,8 @@ export default {
         if (this.editingId === ep.episodeId) this.resetEpForm()
         this.epSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveOk')
         await this.load(this.taskId)
-      } catch (e) {
-        this.epSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail') + (e && e.message ? ' (' + e.message + ')' : '')
+      } catch {
+        this.epSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail')
       } finally {
         this.saving = false
       }
@@ -407,8 +429,8 @@ export default {
         this.srcForm.externalId = ''
         this.srcForm.title = ''
         await this.load(this.taskId)
-      } catch (e) {
-        this.srcSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail') + (e && e.message ? ' (' + e.message + ')' : '')
+      } catch {
+        this.srcSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail')
       } finally {
         this.saving = false
       }
@@ -424,8 +446,8 @@ export default {
         await commit('tasksource', 'remove', [src.linkId])
         this.srcSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveOk')
         await this.load(this.taskId)
-      } catch (e) {
-        this.srcSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail') + (e && e.message ? ' (' + e.message + ')' : '')
+      } catch {
+        this.srcSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail')
       } finally {
         this.saving = false
       }
@@ -453,8 +475,8 @@ export default {
         this.fndSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveOk')
         this.fndForm = { statement: '', confidence: 'high', verificationLevel: 'observed', createdBy: '' }
         await this.load(this.taskId)
-      } catch (e) {
-        this.fndSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail') + (e && e.message ? ' (' + e.message + ')' : '')
+      } catch {
+        this.fndSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail')
       } finally {
         this.saving = false
       }
@@ -467,8 +489,8 @@ export default {
         await commit('finding', 'removeIds', [f.findingId])
         this.fndSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveOk')
         await this.load(this.taskId)
-      } catch (e) {
-        this.fndSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail') + (e && e.message ? ' (' + e.message + ')' : '')
+      } catch {
+        this.fndSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail')
       } finally {
         this.saving = false
       }
@@ -492,8 +514,8 @@ export default {
         this.decSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveOk')
         this.decForm = { choice: '', alternatives: '', tradeoffs: '', decider: '', rationale: '', supersedes: '' }
         await this.load(this.taskId)
-      } catch (e) {
-        this.decSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail') + (e && e.message ? ' (' + e.message + ')' : '')
+      } catch {
+        this.decSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail')
       } finally {
         this.saving = false
       }
@@ -506,8 +528,8 @@ export default {
         await commit('decision', 'removeIds', [d.decisionId])
         this.decSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveOk')
         await this.load(this.taskId)
-      } catch (e) {
-        this.decSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail') + (e && e.message ? ' (' + e.message + ')' : '')
+      } catch {
+        this.decSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail')
       } finally {
         this.saving = false
       }
@@ -522,8 +544,8 @@ export default {
         await commit('source', 'removeByIds', [src.sourceRefId])
         this.srcSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveOk')
         await this.load(this.taskId)
-      } catch (e) {
-        this.srcSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail') + (e && e.message ? ' (' + e.message + ')' : '')
+      } catch {
+        this.srcSaveState = this.$t('statsJ.EditPanel.workEpisodeSaveFail')
       } finally {
         this.saving = false
       }

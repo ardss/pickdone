@@ -1,6 +1,7 @@
 /* global chrome */
 import { DEFAULT_CAPTURE_ENDPOINT, validateCaptureEndpoint } from './shared/endpoint-contract.js'
 import { probeDoor } from './shared/door-probe.js'
+import { isValidAccessKey } from './shared/external-connect.js'
 import { detectSite } from './shared/site-detect.js'
 import { suggestSchedule } from './shared/suggest-schedule.js'
 import { extractPageDuration } from './shared/page-duration.js'
@@ -188,6 +189,17 @@ function updateConnectHint (apiKey) {
   connectHintEl.hidden = false
 }
 
+/**
+ * The 401 self-heal tip: a rejected key is fixed by the desktop one-click reconnect
+ * (it mints a fresh key and re-pairs this extension automatically).
+ */
+function reconnectTip () {
+  const zh = String(navigator.language || '').toLowerCase().startsWith('zh')
+  return zh
+    ? '重新在 PickDone「设置 → 连接」点击「一键连接浏览器扩展」即可自动修复。'
+    : 'In PickDone, open Settings -> Connections and click "One-click connect browser extension" to fix this automatically.'
+}
+
 async function loadActiveTab () {
   try {
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true })
@@ -298,9 +310,9 @@ function handleDeliveryFeedback (res, feedbackEl, successText) {
   } else if (res?.locked || res?.lastStatus === 423) {
     setFeedback(feedbackEl, 'PickDone is locked — saved to queue and will sync once unlocked.', 'warn')
   } else if (res?.lastStatus === 503) {
-    setFeedback(feedbackEl, 'Capture endpoint is disabled — queued locally. Enable it in Settings -> Capture.', 'warn')
+    setFeedback(feedbackEl, 'Capture endpoint is disabled — queued locally. Enable it in Settings -> Connections.', 'warn')
   } else if (res?.lastStatus === 401) {
-    setFeedback(feedbackEl, 'Access key rejected (401) — queued locally. Check your key below.', 'danger')
+    setFeedback(feedbackEl, 'Access key rejected (401) — queued locally. ' + reconnectTip(), 'danger')
     settingsPanel.open = true
   } else {
     setFeedback(feedbackEl, 'Desktop offline — queued locally and will retry automatically.', 'warn')
@@ -328,8 +340,16 @@ toggleKeyBtn.addEventListener('click', () => {
 })
 
 keyInput.addEventListener('change', async () => {
-  await chrome.storage.local.set({ pdCaptureKey: keyInput.value.trim() })
-  setFeedback(endpointMessage, 'Access key saved.', 'ok')
+  const key = keyInput.value.trim()
+  // Only accept a well-formed 48-hex key: a truncated or fat-fingered value must not
+  // silently replace a working one (it would 401 on every capture).
+  if (key && !isValidAccessKey(key)) {
+    setFeedback(endpointMessage, 'Invalid access key format — a key is exactly 48 hex characters (copy it again from PickDone Settings -> Connections).', 'danger')
+    settingsPanel.open = true
+    return
+  }
+  await chrome.storage.local.set({ pdCaptureKey: key })
+  setFeedback(endpointMessage, key ? 'Access key saved.' : 'Access key cleared.', key ? 'ok' : 'warn')
   await renderConnState()
 })
 
@@ -491,9 +511,9 @@ flushBtn.addEventListener('click', async () => {
     if (r?.locked || r?.lastStatus === 423) {
       setFeedback(captureFeedback, 'PickDone is locked (423). Unlock desktop app, then retry.', 'warn')
     } else if (r?.lastStatus === 503) {
-      setFeedback(captureFeedback, 'Capture endpoint is disabled (503). Enable it in Settings -> Capture.', 'warn')
+      setFeedback(captureFeedback, 'Capture endpoint is disabled (503). Enable it in Settings -> Connections.', 'warn')
     } else if (r?.lastStatus === 401) {
-      setFeedback(captureFeedback, 'Invalid access key (401). Update your key in Connection settings.', 'danger')
+      setFeedback(captureFeedback, 'Invalid access key (401). ' + reconnectTip(), 'danger')
       settingsPanel.open = true
     } else if (r?.pending || r?.failedIds?.length) {
       setFeedback(captureFeedback, 'Still pending: check desktop connection and retry.', 'warn')

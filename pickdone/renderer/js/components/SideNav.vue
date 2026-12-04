@@ -39,7 +39,8 @@
            :class="{active: $route.name===n || (n==='todo-list-projects' && $route.name==='todo-list-project')}"
            :aria-current="$route.name===n ? 'page' : null"
            @click="go(n)" @keydown.enter.prevent="go(n)">
-        <img class="sn-nav-ico" :src="NAV_ICON[n]" alt="">
+        <app-icon v-if="NAV_ICON[n] && NAV_ICON[n].startsWith('app-icon:')" class="sn-nav-ico sn-nav-ico--svg" :name="NAV_ICON[n].slice(9)" :size="18"/>
+        <img v-else class="sn-nav-ico" :src="NAV_ICON[n]" alt="">
         <span>{{ navLabel(n) }}</span>
         <em v-if="n==='todo-list-todo-box' && todoBoxCount" class="sn-badge">{{todoBoxCount}}</em>
         <em v-if="n==='todo-list-projects' && projectWarn" class="sn-badge warn" :title="$t('statsG.SideNav.projectWarnTip')">{{projectWarn}}</em>
@@ -414,8 +415,9 @@ export default {
   border-radius: var(--radius-md); cursor: pointer; color: var(--text-1); font-size: var(--fs-md); transition: background var(--dur-fast);
 }
 .sn-nav-item:hover { background: var(--gray-bg); }
-.sn-nav-item.active { background: var(--brand-light); color: var(--brand); font-weight: 600; }
+.sn-nav-item.active { background: var(--brand-light); color: var(--brand-dark); font-weight: 600; }
 .sn-nav-ico { width: 18px; height: 18px; }
+.sn-nav-ico--svg { color: var(--brand); flex-shrink: 0; }
 .sn-nav-item.active .sn-badge { color: inherit; font-weight: 600; }
 .sn-cat-item {
   /* 左 14 + 点 10 + 间距 16：圆点中心对齐导航图标中心(19)，文字起点对齐导航文字(40) */
@@ -423,7 +425,7 @@ export default {
   border-radius: var(--radius-md); cursor: pointer; font-size: var(--fs-md); color: var(--text-1);
 }
 .sn-cat-item:hover { background: var(--gray-bg); }
-.sn-cat-item.active { background: var(--brand-light); color: var(--brand); }
+.sn-cat-item.active { background: var(--brand-light); color: var(--brand-dark); font-weight: 600; }
 .sn-cat-edit { border: 0; border-bottom: 1px solid var(--brand); background: none; flex: 1; font-size: var(--fs-md); }
 /* 回收站：常态保持灰，hover 才高亮红（危险语义） */
 /* 账户卡片（底部）：头像 + 用户名 + 同步 + 设置，替代原顶部用户行与三点菜单 */
@@ -562,8 +564,8 @@ export default {
       185x36 padding-left:39px 字号13px 底#f5f4f5 边1px #e7e7e7 圆角5px focus 边var(--brand) —— */
 .main-nav-search.sn-search {
   width: 100%; margin: 0 0 10px;
-  background-color: #f5f4f5;
-  border: 1px solid #e7e7e7;
+  background-color: var(--gray-bg);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   transition: border-color var(--dur-mid) cubic-bezier(.645,.045,.355,1);
 }
@@ -614,10 +616,11 @@ export default {
 }
 /* 分类行对齐导航几何（含容器自带 10px 缩进）：圆点中心对齐导航图标中心(19)，文字起点对齐导航文字(40) */
 .sn-cat-item { padding-left: var(--space-1); gap: var(--space-4); }
-.sn-nav-item:hover { background-color: rgba(233,237,237,.5); }
-.sn-cat-item:hover { background-color: rgba(233,237,237,.5); }
+.sn-nav-item:hover { background-color: var(--hover-bg); }
+.sn-cat-item:hover { background-color: var(--hover-bg); }
+/* Unify light & dark active nav styling with brand-tinted highlight matching Settings nav */
 .side-nav .sn-nav-item.active,
-.side-nav .sn-cat-item.active { background-color: #e9eded; color: var(--text-1); font-weight: 400; }
+.side-nav .sn-cat-item.active { background-color: var(--brand-light); color: var(--brand-dark); font-weight: 600; }
 /* ============ 分类文件夹层级（设计稿 todo-category__folder 族） ============ */
 .sn-cat-folder { font-weight: 500; position: relative; }
 .sn-cat-folder .folder-toggle-icon {
@@ -647,7 +650,7 @@ html[data-theme="dark"] .sn-nav-item:hover,
 html[data-theme="dark"] .sn-cat-item:hover { background-color: rgba(255,255,255,.06); }
 html[data-theme="dark"] .side-nav .sn-nav-item.active,
 html[data-theme="dark"] .side-nav .sn-cat-item.active {
-  background-color: var(--brand-light); color: var(--brand-bright, #35c2ae);
+  background-color: var(--brand-light); color: var(--brand-bright, #35c2ae); font-weight: 600;
 }
 /* 侧栏用户菜单 */
 
@@ -661,7 +664,7 @@ html[data-theme="dark"] .side-nav--collapsed .sn-weather { background: transpare
 .main-nav-search{position:relative;display:flex;align-items:center;justify-content:center;width:185px;height:36px;margin:0 0 8px}
 /* 搜索页单一对齐轴：标题/搜索框/结果行同左缘(容器缘,原 12px 标题内缩与 4px 行内缩已清) */
 .search-page .main-nav-search{margin:0}
-.main-nav-search__input{box-sizing:border-box;width:185px;height:36px;padding:0;padding-right:26px;padding-left:39px;font-weight:400;font-size: var(--fs-md);background-color:#f5f4f5;border:1px solid #e7e7e7;border-radius: var(--radius-sm);outline:none;opacity:1;transition:border-color var(--dur-mid) cubic-bezier(.645,.045,.355,1)}
+.main-nav-search__input{box-sizing:border-box;width:185px;height:36px;padding:0;padding-right:26px;padding-left:39px;font-weight:400;font-size: var(--fs-md);background-color:var(--gray-bg);border:1px solid var(--line-strong);border-radius: var(--radius-sm);outline:none;opacity:1;transition:border-color var(--dur-mid) cubic-bezier(.645,.045,.355,1)}
 .main-nav-search__input::placeholder{color:var(--text-4)}
 .main-nav-search__input:focus{border-color:var(--brand)}
 .main-nav-search__icon{position:absolute;top:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;width:20px;height:20px;margin:auto 10px auto 10px}

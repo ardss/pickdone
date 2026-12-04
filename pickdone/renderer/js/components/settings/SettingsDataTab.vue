@@ -47,7 +47,10 @@
       <div class="form-item">
         <div class="form-item__meta">
           <span class="form-item__label">{{ $t('statsE.SettingsModal.backUpNowLabel') }}</span>
-          <span class="tip">{{ autoBackupStatusLine + eventBackupFailSuffix }} · {{ $t('statsH.SettingsModal.backupRetentionTip', { n: st.autoBackupKeep || 10 }) }}</span>
+          <!-- Stacked lines, not one concatenated string: last-run status on line 1, retention
+               policy on line 2 (the ' · ' concat read as one run-on sentence). -->
+          <span class="tip">{{ autoBackupStatusLine + eventBackupFailSuffix }}</span>
+          <span class="tip">{{ $t('statsH.SettingsModal.backupRetentionTip', { n: st.autoBackupKeep || 10 }) }}</span>
         </div>
         <div class="form-item__control">
           <button type="button" class="mini" :disabled="backingUp" @click="runAutoBackupNow">{{ $t('statsE.SettingsModal.autoBackUpNowBtn') }}</button>
@@ -93,8 +96,8 @@
         </div>
       </div>
     </div>
-    <div class="form">
-      <div class="form-label">{{ $t('statsE.SettingsModal.dangerZone') }}</div>
+    <div class="form form--danger">
+      <div class="form-label form-label--danger">{{ $t('statsE.SettingsModal.dangerZone') }}</div>
       <div class="form-item danger-row">
         <span class="form-item__label">{{ $t('statsE.SettingsModal.restoreSnapshotLabel') }}</span>
         <div class="form-item__control">
@@ -128,10 +131,19 @@
          main keeps the DB closed and flips the boot file only after full verification. -->
     <el-dialog :model-value="relocating" :title="$t('statsE.SettingsModal.dataLocProgressTitle')" width="420px" :show-close="false" :close-on-click-modal="false" :close-on-press-escape="false">
       <el-progress :percentage="migratePct" :status="migratePct >= 100 ? 'success' : undefined" />
-      <p class="tip" style="margin-top:8px">{{ migratePhaseText }}</p>
+      <p class="tip migrate-phase-tip">{{ migratePhaseText }}</p>
     </el-dialog>
   </div>
 </template>
+
+<style>
+/* Local card styles (settings-ux lane B 2026-12-04): the danger-zone card gets its own visual
+   hierarchy (red-tinted border + red heading) so "危险区 / Danger zone" never reads as a
+   neutral card heading. The generic .form/.form-label grammar stays in settingsModal.css. */
+.form--danger { border-color: color-mix(in srgb, var(--danger) 35%, var(--line-strong)); }
+.form-label--danger { color: var(--danger) !important; }
+.migrate-phase-tip { margin-top: 8px; }
+</style>
 
 <script lang="ts">
 /** Data-management tab of the settings center: auto-backup config, export/import,
@@ -148,34 +160,7 @@ import { commit as commitCommand } from "../../utils/commandBus.js"
 import { SCHEMA_V, describeDegradedSegments } from '../../store/helpers/todoBackup.js'
 import { repeatRuleMetaKeys, ruleMapFromMetaRows, repeatRuleCell } from '../../utils/exportRepeatRules.js'
 import { invalidateEstimateCache } from '../../utils/tomatoEstimate.js'
-
-/** Restore = the user wants the backup's data to win. Live rows carry their backup-time
- *  updateTime + status:'sync', so LAN LWW instantly reverts the restore against any peer
- *  holding newer rows — LIVE rows are stamped dirty ('update') with a fresh updateTime so
- *  restored data wins. TOMBSTONES follow the Sync-14 doctrine implemented by the startup
- *  recovery path (src/main/dbRecovery.cjs restoreTodoRowsFromCriticalBackup): a restored
- *  tombstone KEEPS its backup deletedAt (epoch-oldest 1 when absent) and gets updateTime:1,
- *  so a peer that legitimately re-created the task after the backup wins the next LWW round.
- *  Stamping tombstones fresh (updateTime:now) used to make the UI restore win LWW and flip
- *  the peer's re-created task back to deleted — cross-device data loss.
- *  (Only todo rows carry the sync ledger; settings/category/habits restore via store commits.) */
-function restoreStampRow (row, now = null) {
-  if (!row || typeof row !== 'object') return row
-  const deleted = !!(row.delete || row.deleted)
-  return deleted
-    ? { ...row, delete: 1, deletedAt: row.deletedAt || 1, updateTime: 1 }
-    : { ...row, status: 'update', updateTime: now || Date.now() }
-}
-
-/** B2 (2026-09-26): filter/plan rows keep their backup-time updatedAt in the DB, and filterUpsert/
- *  planAddMany preserve explicit stamps — on a LAN-sync peer holding newer rows the restore lost
- *  LWW instantly. Re-stamp the row's updatedAt fresh (batched per restore) so restored rows win.
- *  filterUpsert's content no-op suppression keeps unchanged rows untouched; changed rows land
- *  fresh and win, matching the restore-wins semantics above. */
-function restoreStampLww (row, now) {
-  if (!row || typeof row !== 'object') return row
-  return { ...row, updatedAt: now }
-}
+import { restoreStampRow, restoreStampLww, SEG_LABEL_KEYS, displayPath } from './settingsDataRestore.js'
 
 /** metaState (2026-09-26): only these meta-key surfaces are restorable — same whitelist as the
  *  startup path (dbRecovery.META_RESTORE_PREFIXES) and the same families the collector
@@ -286,7 +271,7 @@ export default {
     async loadDataDir () {
       try {
         const info = await window.todoAPI.getDataLocationInfo()
-        this.dataDirShown = (info && info.currentDir) || ''
+        this.dataDirShown = displayPath((info && info.currentDir) || '')
         this.dataDirRedirected = !!(info && info.bootRedirect)
       } catch (e) {
         console.error('[settings] getDataLocationInfo failed:', e)
@@ -399,14 +384,14 @@ export default {
       try {
         const def = await window.todoAPI.getDefaultBackupDir()
         this.backupDirDefault = def
-        this.backupDirShown = this.st.backupDir || def
+        this.backupDirShown = displayPath(this.st.backupDir || def)
       } catch (e) {
         // [d21-A13] a failed lookup used to leave the display blank/stale silently. Fall back to
         // the stored setting value (so a configured dir still shows) and surface the failure with
         // the shared actionFailedMsg pattern — no silent blank state.
         console.error('[settings] getDefaultBackupDir failed:', e)
         this.backupDirDefault = ''
-        this.backupDirShown = this.st.backupDir || ''
+        this.backupDirShown = displayPath(this.st.backupDir || '')
         this.$message.warning(this.$t('statsH.main.actionFailedMsg') + ((e && e.message) || ''))
       }
     },
@@ -576,9 +561,14 @@ export default {
       return seg || {}
     },
     // H8 (2026-09-12): honest completion toast — every failed segment is named instead of a
-    // blanket "parse failed" after other segments already committed
+    // blanket "parse failed" after other segments already committed. Internal segment names
+    // ('planChips'/'metaState'/...) render as localized labels (see SEG_LABEL_KEYS).
+    segLabel (name) {
+      const k = SEG_LABEL_KEYS[name]
+      return k ? this.$t('statsE.SettingsModal.' + k) : name
+    },
     reportRestoreResult (n, failed) {
-      if (failed && failed.length) this.$message.error(this.$t('statsE.SettingsModal.restorePartialFail', { n, s: failed.join(', ') }))
+      if (failed && failed.length) this.$message.error(this.$t('statsE.SettingsModal.restorePartialFail', { n, s: (failed || []).map(f => this.segLabel(f)).join(', ') }))
       else this.$message.success(this.$t('statsH.SettingsModal.restoredCount', { n }))
     },
     /** Shared restore pipeline for both paths (auto-backup file and critical-state): per-segment
@@ -633,9 +623,12 @@ export default {
       // data surfaces are simply absent from the dump. Honesty surface, never a gate — the restore
       // itself is still a success; warn non-blocking after reportRestoreResult so the toast chain
       // stays intact. (Clean dumps and pre-Sync-13 backups: marker absent, nothing is shown.)
-      const degraded = describeDegradedSegments(b.degradedSegments)
-      if (degraded) {
-        console.warn('[settings] restore: backup was written with degraded collection — missing segments:', degraded)
+      const degradedRaw = describeDegradedSegments(b.degradedSegments)
+      if (degradedRaw) {
+        console.warn('[settings] restore: backup was written with degraded collection — missing segments:', degradedRaw)
+        // The toast localizes the raw segment names ('planState'/'metaState', see SEG_LABEL_KEYS);
+        // the dev log above keeps the exact keys for diagnosis.
+        const degraded = (Array.isArray(b.degradedSegments) ? b.degradedSegments : []).map(s => this.segLabel(s)).join(', ') || degradedRaw
         this.$message.warning(this.$t('statsE.SettingsModal.backupDegradedWarn', { s: degraded }))
       }
       this.$store.dispatch('_rt/refreshFromDb')

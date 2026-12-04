@@ -45,28 +45,28 @@ const barTemplate = barSrc.match(/<template>([\s\S]*)<\/template>/)[1]
 /* ===================== Task A: settings UX (source-level contracts) ===================== */
 
 test('[A1] settings search bar, left nav column, and tab panels have clean unified top rhythm', () => {
+  const nav = modalSrc.match(/\.settings-nav \{[\s\S]*?\}/)
+  assert.ok(nav, '.settings-nav sidebar rule found')
   const search = modalSrc.match(/\.settings-search \{[\s\S]*?\}/)
   assert.ok(search, '.settings-search rule found')
-  assert.match(search[0], /position:\s*sticky/)
-  const header = modalSrc.match(/\.modal--settings-center \.modal__header \{[^}]*\}/)
-  assert.ok(header, '.modal--settings-center .modal__header rule found')
-  assert.ok(!/padding: 20px 0 0/.test(header[0]), 'left column top padding no longer 20px')
+  const header = modalSrc.match(/\.settings-header \{[\s\S]*?\}/)
+  assert.ok(header, '.settings-header rule found')
   const panel = modalSrc.match(/\.tab-panel \{[^}]*\}/)
   assert.ok(panel, '.tab-panel rule found')
   assert.ok(!/--space-5/.test(panel[0]), 'tab panel top padding no longer the 20px token')
 })
 
-test('[A2] dead rules removed: 20px nav padding, 20px nth-child compensation, full-width underline ::after, 40px tab height', () => {
+test('[A2] dead el-tabs rules removed in favor of semantic .settings-nav__item navigation', () => {
   assert.ok(!/\.setting_tabs \.el-tabs__nav \{ padding-left: 20px !important; \}/.test(modalSrc),
-    'old 20px nav padding (overridden by the 6px rule) must go')
-  assert.ok(!/\.setting_tabs \.el-tabs__item:nth-child\(2\) \{ padding-left: 20px !important; \}/.test(modalSrc),
-    'old 20px nth-child(2) compensation (overridden by the 18px rule) must go')
-  assert.ok(!/\.setting_tabs \.el-tabs__item:last-child \{ padding-right: 20px !important; \}/.test(modalSrc),
-    'old 20px last-child compensation (overridden by the 18px rule) must go')
+    'old 20px nav padding must stay gone')
+  assert.ok(!/\.setting_tabs \.el-tabs__item:nth-child\(2\)/.test(modalSrc),
+    'old el-tabs nth-child compensation must stay gone')
+  assert.ok(!/\.setting_tabs \.el-tabs__item:last-child/.test(modalSrc),
+    'old el-tabs last-child compensation must stay gone')
   assert.ok(!/left: 20px; right: 20px; bottom: 0/.test(modalSrc),
-    'old full-width underline ::after (replaced by the left vertical bar) must go')
-  assert.ok(!/height: 40px; line-height: 40px;/.test(modalSrc), 'dead 40px tab height must go')
-  assert.match(modalSrc, /\.setting_tabs \.el-tabs__item\.is-active::after/)
+    'old full-width underline ::after must stay gone')
+  assert.ok(!/height: 40px; line-height: 40px;/.test(modalSrc), 'dead 40px tab height must stay gone')
+  assert.match(modalSrc, /\.settings-nav__item\.is-active/)
 })
 
 test('[A3] hints sit left-aligned under labels in .form-item__meta or wrap full-width inside .form-item__control', () => {

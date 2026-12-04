@@ -353,7 +353,7 @@ function mapDoorHttpError (status, body = null) {
       status: 503,
       code: 'DISABLED',
       action: null,
-      message: 'PickDone Capture Door is disabled (503): enable it in PickDone Settings -> Capture and try again.'
+      message: 'PickDone Capture Door is disabled (503): enable it in PickDone Settings -> Connections and try again.'
     }
   }
   if (status === 401) {
@@ -361,7 +361,7 @@ function mapDoorHttpError (status, body = null) {
       status: 401,
       code: 'UNAUTHORIZED',
       action: 'setKey',
-      message: 'PickDone rejected the access key (401): copy the key from PickDone Settings -> Capture and click "Set Key".'
+      message: 'PickDone rejected the access key (401): copy the key from PickDone Settings -> Connections and click "Set Key".'
     }
   }
   const detail = body && typeof body === 'object' && body.error ? ': ' + body.error : ''
@@ -404,7 +404,7 @@ function interpretHandoff (h, taskId = '') {
     return {
       ok: false,
       message: 'PickDone: handoff unavailable for task ' + id +
-        ' — the desktop answered nothing useful. Make sure PickDone is running, unlocked, and the Capture door is enabled (Settings -> Capture).'
+        ' — the desktop answered nothing useful. Make sure PickDone is running, unlocked, and the Capture door is enabled (Settings -> Connections).'
     }
   }
   const episodes = h.json && Array.isArray(h.json.episodes) ? h.json.episodes : []
@@ -503,8 +503,8 @@ async function probeDoorEndpoint (configuredEndpoint, fetchImpl = fetch, opts = 
     foreignOnConfigured,
     probedPorts,
     message: foreignOnConfigured
-      ? 'Port ' + configuredPort + ' on ' + hostname + ' is occupied by another program (missing X-PickDone-Door header) and no PickDone door was found on ports ' + startPort + '-' + endPort + '. Start PickDone and check Settings -> Capture.'
-      : 'PickDone desktop is not reachable at http://' + hostname + ':' + configuredPort + ' (probed ports ' + startPort + '-' + endPort + '). Start PickDone and enable Settings -> Capture.'
+      ? 'Port ' + configuredPort + ' on ' + hostname + ' is occupied by another program (missing X-PickDone-Door header) and no PickDone door was found on ports ' + startPort + '-' + endPort + '. Start PickDone and check Settings -> Connections.'
+      : 'PickDone desktop is not reachable at http://' + hostname + ':' + configuredPort + ' (probed ports ' + startPort + '-' + endPort + '). Start PickDone and enable Settings -> Connections.'
   }
 }
 

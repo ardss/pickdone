@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { CONNECT_MESSAGE_TYPE, isLoopbackPageSender, parseConnectRequest, handleExternalConnectMessage } from '../shared/external-connect.js'
+import { CONNECT_MESSAGE_TYPE, isLoopbackPageSender, parseConnectRequest, isValidAccessKey, handleExternalConnectMessage } from '../shared/external-connect.js'
 
 const KEY = 'a'.repeat(48)
 const ENDPOINT = 'http://127.0.0.1:7791/capture'
@@ -39,6 +39,17 @@ test('parseConnectRequest: a well-formed request passes with the normalized loop
   assert.equal(r.ok, true)
   assert.equal(r.endpoint, ENDPOINT)
   assert.equal(r.key, KEY)
+})
+
+test('isValidAccessKey: exactly 48 lowercase hex chars (the popup manual field reuses this gate)', () => {
+  assert.equal(isValidAccessKey(KEY), true)
+  assert.equal(isValidAccessKey('a'.repeat(47)), false, 'truncated key refused')
+  assert.equal(isValidAccessKey('a'.repeat(49)), false, 'overlong key refused')
+  assert.equal(isValidAccessKey(KEY.toUpperCase()), false, 'uppercase refused')
+  assert.equal(isValidAccessKey('z'.repeat(48)), false, 'non-hex refused')
+  assert.equal(isValidAccessKey(''), false)
+  assert.equal(isValidAccessKey(null), false)
+  assert.equal(isValidAccessKey(123), false)
 })
 
 test('parseConnectRequest: fail-closed on every problem class (never accepts a bad pair)', () => {

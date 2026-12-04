@@ -42,6 +42,7 @@
   --bg: #ffffff; /* 页面主底 */
   --panel: #ffffff; /* 面板/卡片底(深色由theme-dark覆写);原仅在theme-dark声明,浅色全靠fallback兜底=漂移温床 */
   --gray-bg: #f8f8f8;
+  --field-bg: var(--gray-bg);
   --hover-bg: #fbfbfb;
   --active-bg: #f6f6f6;
   --track-bg: var(--line);
@@ -69,6 +70,8 @@
   --tt-work-accent: var(--brand-dark); --tt-rest-accent: #fe9933; --tt-reached: #2e9e44; --tt-open: #0a6f62; --tt-reached: #1f7a33; /* 番茄条状态色,JS 内联引用;原 #0c8172/#2e9e44 在 #ebf2f3 条底上对比度不足(a11y) */
   --ok: #67c23a;
   --warn: #e6a23c;
+  --success: #1f7a33;
+  --warning: #b8721f;
   --tomato-bg: #ebf2f3;
   --sidebar-w: 250px;
   --panel-w: 360px;
@@ -980,7 +983,8 @@ blockquote { border-left: 3px solid var(--brand); padding-left: 12px; color: var
 
 
 
-.danger-row span:first-child { color: var(--danger); }
+/* Danger-zone styling lives on .form--danger / .form-label--danger / .danger-btn so inner controls
+   (like Element Plus <el-select> placeholders) never inherit red text. */
 
 
 

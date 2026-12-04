@@ -6,7 +6,9 @@
     <div class="form">
       <div class="form-label sync-section-head">
         <span>{{ $t('sync.section') }}</span>
-        <span class="tip sync-free-tip">{{ $t('sync.freeForever') }}</span>
+      </div>
+      <div class="form-item form-item--bare">
+        <div class="tip sync-section-sub">{{ $t('sync.freeForever') }}</div>
       </div>
       <div class="form-item">
         <div class="form-item__meta">
@@ -50,7 +52,7 @@
         <!-- This computer -->
         <div class="sync-device-card sync-device-card--self">
           <span class="sync-dot sync-dot--ok" :aria-label="$t('sync.onlineTip')"></span>
-          <span class="sync-device-icon" aria-hidden="true">💻</span>
+          <span class="sync-device-icon" aria-hidden="true"><app-icon name="monitor" :size="16"/></span>
           <span class="sync-device-name">{{ selfName }}</span>
           <span class="sync-type-pill">{{ $t('sync.thisDevice') }}</span>
         </div>
@@ -61,14 +63,14 @@
              the type pill shows the real phone/web kind instead of a blanket "Phone / Web". -->
         <div v-for="d in liveCrossDevices" :key="'cp:' + d.deviceId" class="sync-device-card" :data-device-id="d.deviceId">
           <span class="sync-dot" :class="crossDeviceFresh(d) ? 'sync-dot--ok' : 'sync-dot--off'" :aria-label="dotTipForCross(d)"></span>
-          <span class="sync-device-icon" aria-hidden="true">{{ crossDeviceKind(d) === 'web' ? '🌐' : '📱' }}</span>
+          <span class="sync-device-icon" aria-hidden="true"><app-icon :name="crossDeviceKind(d) === 'web' ? 'globe' : 'smartphone'" :size="16"/></span>
           <div class="sync-device-info">
             <div class="sync-device-title-row">
               <template v-if="aliasEditingId !== 'cp:' + d.deviceId">
                 <span class="sync-device-name">{{ d.label || d.deviceId }}</span>
                 <button class="mini sync-alias-btn"
                         :aria-label="$t('sync.aliasEdit')" :title="$t('sync.aliasEdit')"
-                        :disabled="busy" @click="startCrossAlias(d)"><app-icon name="edit" :size="11"/></button>
+                        :disabled="busy" @click="startCrossAlias(d)"><app-icon name="edit" :size="13"/></button>
               </template>
               <el-input v-else size="small" class="ctl-sm sync-alias-input"
                         maxlength="40" v-model="aliasDraft" :placeholder="$t('sync.aliasPh')"
@@ -78,7 +80,7 @@
               <span class="sync-type-pill">{{ crossDeviceTypeLabel(d) }}</span>
             </div>
             <span class="tip sync-device-meta">
-              {{ d.lastSeenAt ? $t('sync.lastSyncedAt', { time: relTime(d.lastSeenAt) }) : (d.pairedAt ? $t('sync.waitingFirstSync') : $t('sync.waitingFirstSync')) }}
+              {{ d.lastSeenAt ? $t('sync.lastSyncedAt', { time: relTime(d.lastSeenAt) }) : $t('sync.waitingFirstSync') }}
             </span>
           </div>
           <div class="sync-device-actions">
@@ -91,7 +93,7 @@
         <!-- Paired Desktop LAN peers -->
         <div v-for="p in peers" :key="'lan:' + p.deviceId" class="sync-device-card" :data-device-id="p.deviceId">
           <span class="sync-dot" :class="peerStatusInfo(p).dot" :title="dotTip(p)" :aria-label="dotTip(p)"></span>
-          <span class="sync-device-icon" aria-hidden="true">💻</span>
+          <span class="sync-device-icon" aria-hidden="true"><app-icon name="monitor" :size="16"/></span>
           <div class="sync-device-info">
             <div class="sync-device-title-row">
               <!-- 2026-12-04: standard name↔input swap (same pattern as SnCategoryItem/HabitView) —
@@ -100,7 +102,7 @@
                 <span class="sync-device-name">{{ peerDisplayName(p) }}</span>
                 <button class="mini sync-alias-btn"
                         :aria-label="$t('sync.aliasEdit')" :title="$t('sync.aliasEdit')"
-                        :disabled="busy" @click="startAlias(p)">✎</button>
+                        :disabled="busy" @click="startAlias(p)"><app-icon name="edit" :size="13"/></button>
               </template>
               <el-input v-else size="small" class="ctl-sm sync-alias-input"
                         maxlength="40" v-model="aliasDraft" :placeholder="$t('sync.aliasPh')"
@@ -142,7 +144,7 @@
           <div class="sync-group-label">{{ $t('sync.discoveredSection') }}<span class="tip sync-group-hint">{{ $t('sync.discoveredHint') }}</span></div>
           <div v-for="d in discovered" :key="d.deviceId" class="sync-device-card" :data-device-id="d.deviceId">
             <span class="sync-dot sync-dot--ok" :title="$t('sync.onlineTip')"></span>
-            <span class="sync-device-icon" aria-hidden="true">💻</span>
+            <span class="sync-device-icon" aria-hidden="true"><app-icon name="monitor" :size="16"/></span>
             <div class="sync-device-info">
               <span class="sync-device-name">{{ d.deviceName || d.deviceId }}</span>
               <span class="tip sync-device-meta">{{ d.host }} · {{ $t('sync.portLabel') }} {{ d.port }}</span>
@@ -159,19 +161,32 @@
 
     <!-- Browser & editor extensions (2026-12-04: the standalone Capture tab merged into the
          Connections tab as this second section, below the devices list). The same access key
-         serves BOTH the PickDone browser extension and the VS Code extension; drag-drop into
-         the window needs no setup. The primary button runs the one-click loopback handshake
-         (extensionConnect:connect -> /connect?n=... in the default browser); the manual
-         key/endpoint fields below stay as the fallback. -->
+         serves BOTH the PickDone browser extension and the VS Code extension. Primary area =
+         the service toggle + live status + the one-click loopback handshake button; a port
+         bind failure renders a localized error strip; the manual key/endpoint fields collapse
+         into a "manual setup (fallback)" details block so normal users see a clean card. -->
     <div class="form" ref="extensionsSection">
       <div class="form-label">{{ $t('sync.extensionsSection') }}</div>
+      <div class="form-item">
+        <div class="form-item__meta">
+          <span class="form-item__label">{{ $t('captureSettings.enableLabel') }}</span>
+          <span class="tip">{{ extDoorStatusText }}</span>
+        </div>
+        <div class="form-item__control">
+          <el-switch :model-value="extDoorEnabled" :disabled="extConnBusy" @change="toggleExtDoor"/>
+        </div>
+      </div>
       <div class="form-item form-item--bare">
         <div class="sync-ext-lead">
           <span class="tip">{{ $t('sync.extensionsLead') }}</span>
-          <button type="button" class="primary mini" @click="connectBrowserExtension">{{ $t('sync.connectExtensionBtn') }}</button>
+          <button type="button" class="primary mini-lg" :disabled="extConnBusy" @click="connectBrowserExtension">{{ $t('sync.connectExtensionBtn') }}</button>
         </div>
       </div>
-      <settings-capture-tab/>
+      <div class="sync-ext-error" v-if="extBindError" role="alert">{{ $t('sync.connectErrNotListening') }}</div>
+      <details class="capture-manual-details">
+        <summary>{{ $t('sync.captureManualTitle') }}</summary>
+        <settings-capture-tab ref="captureTab"/>
+      </details>
     </div>
 
     <SyncAdvancedDrawer
@@ -286,11 +301,12 @@ import SettingsCaptureTab from './SettingsCaptureTab.vue'
 import { syncCrossPlatformMethods } from './syncCrossPlatformMethods.js'
 import { syncLanPairMethods } from './syncLanPairMethods.js' // 2026-12-04 size split: LAN pairing flows
 import { syncRelayMethods } from './syncRelayMethods.js'
+import { syncDisplayMethods } from './syncDisplayMethods.js'
 
 const dbCallLoose = (op: string, params?: unknown) => (window.todoAPI.dbCall as unknown as (o: string, p?: unknown) => Promise<unknown>)(op, params)
 const syncPairRespond = (opts: { accept: boolean }) => dbCallLoose('syncPairRespond', opts)
 
-import { buildIncomingPairState, handlePairDialogKeydown, mapSyncFeedEvent, peerDotClass, peerPendingKind, capFeed, feedIcon, relTimeParts, securityVisible, peerFlushStalled, peerDisplayName, peerStatusInfo } from './sync-tab-helpers.js'
+import { buildIncomingPairState, handlePairDialogKeydown, mapSyncFeedEvent, peerPendingKind, capFeed, securityVisible, peerFlushStalled, peerDisplayName, peerStatusInfo } from './sync-tab-helpers.js'
 
 /** W16 (2026-10-28): sync version-gate structured codes → i18n copy. */
 const SYNC_GATE_NOTICE_KEYS: Record<string, string> = {
@@ -346,11 +362,26 @@ export default {
 
       // Self-hosted relay sync (Sync v2): sanitized adapter.status() snapshot + op-in-flight flag
       relayStatus: null,
-      relayBusy: false
+      relayBusy: false,
+
+      // Browser/editor extensions section: live capture-door status from extensionConnect:status
+      // (enabled flag, listener bind state) + the one-click connect in-flight flag.
+      extConn: null,
+      extConnBusy: false
     }
   },
   computed: {
     masterEnabled () { return !!(this.enabled || this.crossStatus.enabled) },
+    extDoorEnabled () { return !!(this.extConn && this.extConn.door && this.extConn.door.enabled) },
+    extBindError () {
+      const st = this.extConn
+      return (st && !st.listening && st.bindError) ? String(st.bindError) : ''
+    },
+    extDoorStatusText () {
+      if (!this.extConn) return ''
+      if (this.extBindError) return this.$t('sync.connectErrNotListening')
+      return this.extDoorEnabled ? this.$t('sync.extStatusOn') : this.$t('sync.extStatusOff')
+    },
     liveCrossDevices () { return (this.crossStatus.devices || []).filter(d => !d.revokedAt) },
     lanAddressChoices () {
       return Array.isArray(this.crossStatus.lanAddresses) ? this.crossStatus.lanAddresses : []
@@ -431,6 +462,7 @@ export default {
     ...syncCrossPlatformMethods,
     ...syncLanPairMethods,
     ...syncRelayMethods,
+    ...syncDisplayMethods, // 2026-12-04 size split: pure display formatters
     async forgetDeadPeer (p) {
       if (!p || !p.deviceId || this.busy) return
       this.busy = true
@@ -465,10 +497,6 @@ export default {
         this.loadConflictBackups()
       }
     },
-    dotClass (p) {
-      void this.relTick
-      return peerDotClass(p)
-    },
     peerDisplayName (p) { return peerDisplayName(p) },
     startAlias (p) {
       if (!p || !p.deviceId) return
@@ -498,48 +526,16 @@ export default {
         if (input) { input.focus(); if (typeof input.select === 'function') input.select() }
       })
     },
-    feedIcon (k) { return feedIcon(k) },
     isUnpairedByRemote (p) { return this.peerStatusInfo(p).labelKey === 'sync.unpairedByRemote' },
     isFlushStalled (p) { return peerFlushStalled(p) },
-    peerStatusLabel (p) {
-      void this.relTick
-      const info = this.peerStatusInfo(p)
-      if (!info || !info.labelKey) return ''
-      if (info.labelKey === 'sync.errorPrefix') return this.$t('sync.errorPrefix', { msg: String(p.lastError || '').slice(0, 60) })
-      if (info.labelKey === 'sync.hibernatingNotice') return this.$t('sync.hibernatingNotice', { n: info.retryInSec != null ? info.retryInSec : 0 })
-      return this.$t(info.labelKey)
-    },
     peerStatusInfo (p) {
       void this.relTick
       return peerStatusInfo(p)
-    },
-    dotTip (p) {
-      void this.relTick
-      if (p && p.lastError && p.lastErrorAt && (Date.now() - p.lastErrorAt) < 5 * 60 * 1000) return this.$t('sync.errTip')
-      return this.$t(p && p.online ? 'sync.onlineTip' : 'sync.offlineTip')
     },
     pendingBadge (p) {
       const kind = peerPendingKind(p && p.pendingCount)
       if (!kind) return ''
       return kind === 'behind' ? this.$t('sync.behindN', { n: p.pendingCount }) : this.$t('sync.synced')
-    },
-    feedLine (it) {
-      const kindKey = { push: 'sync.kindPush', pull: 'sync.kindPull', error: 'sync.kindError', pair: 'sync.kindPair', snapshot: 'sync.kindSnapshot' }[it.kind] || 'sync.kindPush'
-      const who = it.peer ? `${it.peer} · ` : ''
-      const detail = it.detail ? ` ${it.detail}` : ''
-      return `${this.$t(kindKey)} · ${who}${detail}`.trim()
-    },
-    relTime (ts) {
-      void this.relTick
-      const { n, unit } = relTimeParts(ts)
-      if (unit === 'now') return this.$t('sync.relJustNow')
-      return this.$t(unit === 'min' ? 'sync.relMinutes' : unit === 'hour' ? 'sync.relHours' : 'sync.relDays', { n })
-    },
-    fmt (ts) {
-      try { return window.dayjs ? window.dayjs(ts).format('HH:mm') : new Date(ts).toLocaleTimeString() } catch (e) { return '' }
-    },
-    fmtFull (ts) {
-      try { return window.dayjs ? window.dayjs(ts).format('YYYY-MM-DD HH:mm') : new Date(ts).toLocaleString() } catch (e) { return '' }
     },
     async refresh () {
       await this.refreshCross()
@@ -780,6 +776,7 @@ export default {
     this.loadConflictBackups()
     this.bindSyncEvents()
     this.startRelTicker()
+    this.refreshExtStatus()
   }
 }
 </script>

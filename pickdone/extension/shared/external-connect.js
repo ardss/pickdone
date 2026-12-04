@@ -20,6 +20,16 @@ export const CONNECT_MESSAGE_TYPE = 'pd-capture-connect'
 const KEY_RE = /^[0-9a-f]{48}$/
 
 /**
+ * Access-key shape check shared by the external-connect handshake and the popup's manual
+ * field: exactly 48 lowercase hex chars (the desktop mints crypto.randomBytes(24) hex).
+ * @param {string} key
+ * @returns {boolean}
+ */
+export function isValidAccessKey (key) {
+  return typeof key === 'string' && KEY_RE.test(key)
+}
+
+/**
  * The sender must be a plain web page on the loopback: http://127.0.0.1:<port>/... or
  * http://localhost:<port>/... . externally_connectable already restricts this at the
  * browser level; the check stays here as defense in depth (a compromised/odd sender

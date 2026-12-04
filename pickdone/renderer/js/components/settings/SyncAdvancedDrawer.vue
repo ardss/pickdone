@@ -17,7 +17,7 @@
     <div class="sync-collapse-head">
       <button type="button" class="sync-collapse-toggle" @click="conflictOpen = !conflictOpen">
         <span>{{ $t('sync.conflictSection') }} ({{ conflictBackups.length }})</span>
-        <span class="sync-collapse-caret">{{ conflictOpen ? '▾' : '▸' }}</span>
+        <app-icon class="sync-collapse-caret" :name="conflictOpen ? 'chevron-down' : 'chevron-right'" :size="14"/>
       </button>
     </div>
     <div v-if="conflictOpen" class="sync-conflict-list">
@@ -38,7 +38,7 @@
     <div class="sync-collapse-head">
       <button type="button" class="sync-collapse-toggle" @click="advancedOpen = !advancedOpen">
         <span>{{ $t('sync.advancedSection') }}</span>
-        <span class="sync-collapse-caret">{{ advancedOpen ? '▾' : '▸' }}</span>
+        <app-icon class="sync-collapse-caret" :name="advancedOpen ? 'chevron-down' : 'chevron-right'" :size="14"/>
       </button>
     </div>
     <div v-if="advancedOpen" class="sync-advanced-body">
@@ -73,7 +73,7 @@
         <div class="sync-collapse-head">
           <button type="button" class="sync-collapse-toggle" @click="quarantineOpen = !quarantineOpen">
             <span>{{ $t('sync.quarantineSection') }} ({{ quarantineCount }})</span>
-            <span class="sync-collapse-caret">{{ quarantineOpen ? '▾' : '▸' }}</span>
+            <app-icon class="sync-collapse-caret" :name="quarantineOpen ? 'chevron-down' : 'chevron-right'" :size="14"/>
           </button>
         </div>
         <div v-if="quarantineOpen" class="sync-conflict-list">
@@ -93,7 +93,7 @@
         <div class="sync-collapse-head">
           <button type="button" class="sync-collapse-toggle" @click="feedOpen = !feedOpen">
             <span>{{ $t('sync.activitySection') }}</span>
-            <span class="sync-collapse-caret">{{ feedOpen ? '▾' : '▸' }}</span>
+            <app-icon class="sync-collapse-caret" :name="feedOpen ? 'chevron-down' : 'chevron-right'" :size="14"/>
           </button>
         </div>
         <div class="sync-feed" v-if="feedOpen">
@@ -113,7 +113,7 @@
         <div class="sync-collapse-head">
           <button type="button" class="sync-collapse-toggle" @click="relayOpen = !relayOpen">
             <span>{{ $t('sync.relaySection') }}</span>
-            <span class="sync-collapse-caret">{{ relayOpen ? '▾' : '▸' }}</span>
+            <app-icon class="sync-collapse-caret" :name="relayOpen ? 'chevron-down' : 'chevron-right'" :size="14"/>
           </button>
         </div>
         <div v-if="relayOpen" class="sync-relay-body">
@@ -182,6 +182,25 @@
 /** Self-hosted relay sub-block validation reuses the shared endpoint rule (helpers are pure). */
 import { validateRelayForm, normalizeRelayEndpoint } from './syncRelayHelpers.js'
 
+/** localStorage key for the open/closed section state (2026-12-04: the drawer no longer
+ *  snaps shut on every settings reopen — the user's last layout persists). */
+const OPEN_STATE_STORAGE_KEY = 'syncAdvancedOpen'
+
+function loadSectionOpenState (): Record<string, boolean> {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(OPEN_STATE_STORAGE_KEY) : null
+    const parsed = raw ? JSON.parse(raw) : null
+    return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {}
+  } catch { return {} }
+}
+
+function saveSectionOpenState (state: Record<string, boolean>) {
+  try {
+    if (typeof localStorage === 'undefined') return
+    localStorage.setItem(OPEN_STATE_STORAGE_KEY, JSON.stringify(state))
+  } catch { /* storage unavailable: the collapse state just stays session-local */ }
+}
+
 export default {
   name: 'SyncAdvancedDrawer',
   props: {
@@ -210,16 +229,20 @@ export default {
   },
   emits: ['restore-conflict', 'toggle-local-only', 'copy', 'relay-docs', 'relay-save', 'relay-toggle', 'relay-sync', 'relay-forget'],
   data () {
+    // Open/closed state hydrates from localStorage so a reopened settings modal keeps the
+    // user's layout; every toggle persists the whole map back.
+    const open = loadSectionOpenState()
+    const bool = (k: string) => open[k] === true
     return {
-      securityOpen: false,
-      conflictOpen: false,
-      advancedOpen: false,
-      quarantineOpen: false,
-      feedOpen: false,
+      securityOpen: bool('securityOpen'),
+      conflictOpen: bool('conflictOpen'),
+      advancedOpen: bool('advancedOpen'),
+      quarantineOpen: bool('quarantineOpen'),
+      feedOpen: bool('feedOpen'),
       // Relay form drafts: hydrated from the saved config (never the secrets — the token is
       // write-only); relayDirty keeps typed-but-unsaved input from being clobbered by a
       // status refresh, and gates the inline validation message.
-      relayOpen: false,
+      relayOpen: bool('relayOpen'),
       relayShowToken: false,
       relayEndpoint: '',
       relayAccount: '',
@@ -261,6 +284,14 @@ export default {
     }
   },
   watch: {
+    // 2026-12-04: every collapsible section persists its open/closed state to localStorage
+    // (key: syncAdvancedOpen) so a reopened settings modal keeps the user's layout.
+    securityOpen (v) { this.persistOpenState('securityOpen', v) },
+    conflictOpen (v) { this.persistOpenState('conflictOpen', v) },
+    advancedOpen (v) { this.persistOpenState('advancedOpen', v) },
+    quarantineOpen (v) { this.persistOpenState('quarantineOpen', v) },
+    feedOpen (v) { this.persistOpenState('feedOpen', v) },
+    relayOpen (v) { this.persistOpenState('relayOpen', v) },
     relayStatus: {
       immediate: true,
       handler (st) {
@@ -271,6 +302,14 @@ export default {
     }
   },
   methods: {
+    /** Persist one section's open/closed flag into the shared localStorage map. */
+    persistOpenState (key: string, value: boolean) {
+      try {
+        const state = loadSectionOpenState()
+        state[key] = !!value
+        saveSectionOpenState(state)
+      } catch { /* never let layout persistence break the toggle */ }
+    },
     onRelaySave () {
       if (!this.relayFormOk || this.relayBusy) return
       this.relayDirty = false

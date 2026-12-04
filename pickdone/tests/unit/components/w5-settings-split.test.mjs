@@ -110,6 +110,10 @@ test('w5 SettingsModal split: parent slimmed and styles retained in the parent',
   assert.match(css, /\.sc-capture \{/)
   assert.match(css, /\.form-item \{/)
   assert.match(parent, /@import "\.\/settings\/settingsModal\.css";/)
-  assert.ok(!shortcutsTab.includes('<style'), 'shortcuts child must not carry styles')
-  assert.ok(!dataTab.includes('<style'), 'data child must not carry styles')
+  // settings-ux lane B (2026-12-04): the children may carry SMALL local fallback blocks for
+  // their own fix-specific styles, but never the generic grammar (that stays in the css file).
+  assert.ok(!shortcutsTab.includes('.form-item {'), 'shortcuts child must not re-declare the generic form grammar')
+  assert.match(shortcutsTab, /\.sc-capture\.is-unset/, 'shortcuts child pins its unset-keycap fallback locally')
+  assert.ok(!dataTab.includes('.form-item__control {'), 'data child must not re-declare the generic form grammar')
+  assert.match(dataTab, /\.form--danger[\s\S]*?\.form-label--danger/, 'data child pins its danger-card hierarchy locally')
 })

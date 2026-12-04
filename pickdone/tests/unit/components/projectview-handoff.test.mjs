@@ -48,6 +48,8 @@ test('ProjectHandoff reads only the read-only op; failure degrades to the empty 
 })
 
 test('filter defaults ON and lives in the component (renderer-side, never in the op)', () => {
+  assert.match(compSrc, /open: false/, 'handoff panel defaults collapsed')
+  assert.match(compSrc, /<div v-if="totalEpisodes > 0" class="proj-ho">/, 'empty project handoff hides cleanly without pushing tasks down')
   assert.match(compSrc, /episodesOnly: true/, "'tasks with episodes only' default on")
   assert.match(compSrc, /this\.episodesOnly \? this\.tasks\.filter\(r => r\.episodeCount > 0\) : this\.tasks/, 'filter applies to the fetched rows')
 })

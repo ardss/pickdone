@@ -23,7 +23,9 @@ const DRAWER = 'renderer/js/components/settings/SyncAdvancedDrawer.vue'
 const LAN_PAIR = 'renderer/js/components/settings/syncLanPairMethods.js'
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')
 const pureSrc = read(PURE)
-const src = [read(SFC), read(WIZARD), read(DRAWER), read(LAN_PAIR), pureSrc].join('\n')
+// display formatters moved to syncDisplayMethods.js (2026-12-04 size split of the SFC)
+const DISPLAY = 'renderer/js/components/settings/syncDisplayMethods.js'
+const src = [read(SFC), read(WIZARD), read(DRAWER), read(LAN_PAIR), read(DISPLAY), pureSrc].join('\n')
 
 function pureFns (names) {
   const m = pureSrc.match(/\/\/ \[component-fixes\] pure-start[^\n]*\n([\s\S]*?)\/\/ \[component-fixes\] pure-end/)

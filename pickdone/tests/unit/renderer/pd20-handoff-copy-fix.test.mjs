@@ -91,7 +91,7 @@ const SOURCES = [
   { level: 'L0', canonicalUri: 'jira://PD-20', title: 'handoff spec' },
   { level: 'L0', canonicalUri: 'github://pd20/slice', title: 'slice PR' }
 ]
-const TASK = { taskId: 42, title: '写周报' }
+const TASK = { taskId: 42, title: 'Weekly report' }
 
 function templateOf (sfcPath) {
   const src = fs.readFileSync(sfcPath, 'utf8')
@@ -144,6 +144,13 @@ async function mountWork ({ withProvider = true } = {}) {
   return {
     root, dbCalls, clipboardWrites,
     setClipboardFail: v => { clipboardFail = v },
+    expand: async () => {
+      const head = root.querySelector('.ep-work-head')
+      if (head && head.getAttribute('aria-expanded') !== 'true') {
+        head.click()
+        await Vue.nextTick()
+      }
+    },
     copyBtn: () => root.querySelector('.ep-work-copy'),
     section: () => root.querySelector('.ep-work-section'),
     copyState: () => root.querySelector('.ep-work-copy-state'),
@@ -155,6 +162,7 @@ test('[pd20][UI] clicking 复制 Handoff writes the REAL buildHandoff(episodes, 
   const { buildHandoff } = await import('../../../shared/handoff.mjs')
   const h = await mountWork({ withProvider: true })
   try {
+    await h.expand()
     const btn = h.copyBtn()
     assert.ok(btn, 'the copy button renders — the inject chain (host provide) must be complete')
     btn.click()
@@ -179,7 +187,7 @@ test('[pd20][UI] clicking 复制 Handoff writes the REAL buildHandoff(episodes, 
       'the text carries the real episode goals')
     assert.ok(written.includes('jira://PD-20') && written.includes('github://pd20/slice'),
       'the text carries the real canonicalUris from the linked sourceRefs')
-    assert.ok(written.includes('写周报') && written.includes('[42]'), 'the task record is in the text')
+    assert.ok(written.includes('Weekly report') && written.includes('[42]'), 'the task record is in the text')
 
     const state = h.copyState()
     assert.ok(state && state.textContent.includes('已复制到剪贴板'), 'user-visible success feedback shown')
@@ -189,6 +197,7 @@ test('[pd20][UI] clicking 复制 Handoff writes the REAL buildHandoff(episodes, 
 test('[pd20][UI] clipboard failure shows a user-visible failure message (no silent swallow)', async () => {
   const h = await mountWork({ withProvider: true })
   try {
+    await h.expand()
     h.setClipboardFail(true)
     const btn = h.copyBtn()
     assert.ok(btn, 'copy button renders')

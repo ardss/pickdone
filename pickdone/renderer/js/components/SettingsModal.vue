@@ -3,18 +3,8 @@
   <div class="modal-container modal-container--settings" @click="maskClickHide">
     <div class="modal-tablecloth modal-tablecloth--body" @click="maskClickHide">
       <div class="modal modal--settings modal--settings-center" role="dialog" aria-modal="true" :aria-label="$t('statsE.SettingsModal.settingsTitle')" @keydown.esc="close">
-        <div class="modal__header modal__header--header-no-padding">
-          <el-tabs v-model="tab" class="setting_tabs" tab-position="left">
-            <el-tab-pane v-for="t in tabs" :key="t[0]" :label="t[1]" :name="t[0]"/>
-          </el-tabs>
-          <button type="button" class="modal__close close-x" :title="$t('statsE.SettingsModal.closeBtn')" :aria-label="$t('statsE.SettingsModal.closeBtn')" @click="close"></button>
-        </div>
-
-        <div class="modal__body modal__body--body-no-padding settings-modal-body">
-          <!-- Settings search: filter across tabs (convention aligned with VS Code/TickTick).
-               Icon + input + clear live INSIDE one bordered box (same container-as-box convention
-               as the sidebar search in SideNav.vue): the icon sits before the placeholder and the
-               container carries the border + focus-within ring. -->
+        <!-- Left sidebar: semantic role=tab nav list (macOS/Linear pattern) + search + version -->
+        <nav class="settings-nav" :aria-label="$t('settings.settingsNavLabel')">
           <div class="settings-search">
             <div class="settings-search__box">
               <app-icon name="search" :size="14"/>
@@ -24,21 +14,36 @@
               <button v-if="searchQ" type="button" class="settings-search__clear close-x close-x--sm" :aria-label="$t('statsE.SettingsModal.clearSearch')" @click="clearSearch"></button>
             </div>
           </div>
+          <button v-for="t in tabs" :key="t[0]" type="button" role="tab" class="settings-nav__item"
+                  :class="{ 'is-active': !searching && tab === t[0] }" :aria-selected="!searching && tab === t[0]" :tabindex="tab === t[0] ? 0 : -1"
+                  @click="selectTab(t[0])" @keydown.up.prevent="moveNav(-1)" @keydown.down.prevent="moveNav(1)"
+                  @keydown.home.prevent="moveNav('home')" @keydown.end.prevent="moveNav('end')">
+            <app-icon :name="t[2]" :size="15" class="settings-nav__icon"/>
+            <span>{{ t[1] }}</span>
+          </button>
+          <div class="settings-nav__footer"><span class="settings-nav__version">v{{ appVersion }}</span></div>
+        </nav>
+        <!-- Right pane: 48px header (title + active-tab breadcrumb + close) + single scroll viewport -->
+        <div class="settings-main">
+          <header class="settings-header">
+            <span class="settings-header__title">{{ $t('statsE.SettingsModal.settingsTitle') }}</span>
+            <span class="settings-header__sep" aria-hidden="true">/</span>
+            <span class="settings-header__tab">{{ searching ? $t('statsE.SettingsModal.searchResultsTab') : activeTabLabel }}</span>
+            <button type="button" class="settings-header__close close-x" :title="$t('statsE.SettingsModal.closeBtn')" :aria-label="$t('statsE.SettingsModal.closeBtn')" @click="close"></button>
+          </header>
+          <div class="modal__body modal__body--body-no-padding settings-modal-body" @wheel.passive="onBodyWheel">
           <div v-if="searchEmpty" class="settings-search-empty">{{ $t('statsH.SettingsModal.searchEmpty') }}</div>
 
           <!-- General -->
           <div v-show="searching || tab==='general'" class="tab-panel">
             <div class="form">
-              <div class="form-label">{{ $t('statsE.SettingsModal.accountSection') }}</div>
+              <div class="form-label">{{ $t('statsE.SettingsModal.basicSection') }}</div>
               <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.usernameLabel') }}</span>
                 <div class="form-item__control">
                   <el-input size="small" class="ctl-md" maxlength="20" :aria-label="$t('statsE.SettingsModal.usernameLabel')"
                             :placeholder="$t('statsE.SettingsModal.enterToSaveHint')"
                             v-model="nameDraft" @keydown.enter="e => { if (e.isComposing || e.keyCode === 229) return; saveName() }" @blur="saveName"/>
                 </div></div>
-            </div>
-            <div class="form">
-              <div class="form-label">{{ $t('statsE.SettingsModal.basicSection') }}</div>
               <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.launchAtStartupLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.runWhenComputerStart" @change="v=>set({runWhenComputerStart:v})"/></div></div>
               <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.hideOnLaunchLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.hideMainWindowOnStartup" @change="v=>set({hideMainWindowOnStartup:v})"/></div></div>
               <div class="form-item"><span class="form-item__label" :title="$t('statsE.SettingsModal.closeToTrayHint')">{{ $t('statsE.SettingsModal.closeToTrayLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.closeActionMinimize !== false" :aria-label="$t('statsE.SettingsModal.closeToTrayLabel')" @change="v=>set({closeActionMinimize:v})"/></div></div>
@@ -50,11 +55,6 @@
                     <el-option v-for="l in langOptions" :key="l[0]" :label="l[1]" :value="l[0]"/>
                   </el-select>
                 </div></div>
-            </div>
-            <div class="form">
-              <div class="form-label">{{ $t('statsH.Onboarding.replayLabel') }}</div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsH.Onboarding.replayLabel2') }}</span>
-                <div class="form-item__control"><button class="mini" @click="replayOnboarding">{{ $t('statsH.Onboarding.replayBtn') }}</button></div></div>
             </div>
             <div class="form">
               <div class="form-label">{{ $t('statsE.SettingsModal.defaultsSection') }}</div>
@@ -71,11 +71,6 @@
                     <el-option v-for="c in $store.getters['category/roots']" :key="c.categoryId" :label="c.categoryName" :value="c.categoryId"/>
                   </el-select>
                 </div></div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.descLinesLabel') }}</span>
-                <div class="form-item__control form-item__control--slider">
-                  <el-slider size="small" class="ctl-slider" :min="1" :max="6" v-model="localDescLines" :format-tooltip="v => $t('statsE.SettingsModal.descLinesUnit', { n: v })" @change="v=>set({todoDescriptionDisplayLineNumber:v})" :aria-label="$t('statsE.SettingsModal.descLinesLabel')"/>
-                  <span class="tip ctl-slider__val">{{ $t('statsE.SettingsModal.descLinesUnit', { n: localDescLines }) }}</span>
-                </div></div>
               <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.notifyDurationLabel') }}</span>
                 <div class="form-item__control">
                   <el-radio-group size="small" :model-value="String(st.notificationTimeoutInterval)" @change="v=>set({notificationTimeoutInterval:+v})" :aria-label="$t('statsE.SettingsModal.notifyDurationLabel')">
@@ -84,15 +79,86 @@
                     <el-radio-button value="300000">{{ $t('statsE.SettingsModal.intervalFiveMin') }}</el-radio-button>
                   </el-radio-group>
                 </div></div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.maxRepeatGroupLabel') }}</span>
+              <div class="form-item"><span class="form-item__label">{{ $t('statsH.Onboarding.replayLabel2') }}</span>
+                <div class="form-item__control"><button type="button" class="mini" @click="replayOnboarding">{{ $t('statsH.Onboarding.replayBtn') }}</button></div></div>
+            </div>
+            <div class="form">
+              <div class="form-label">{{ $t('statsE.SettingsModal.securityPrivacySection') }}</div>
+              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.securityLockLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.enableSecurityLock" @change="onLockToggle"/></div></div>
+              <!-- J-audit 2026-10-22 P1: always render password row so a fresh user can set a password before enabling the lock -->
+              <div class="form-item">
+                <div class="form-item__meta">
+                  <span class="form-item__label">{{ $t('statsE.SettingsModal.lockPasswordLabel') }}</span>
+                  <span v-if="!st.securityLockPassword" class="tip">{{ $t('statsE.SettingsModal.lockNeedsPassword') }}</span>
+                </div>
+                <div class="form-item__control form-item__control--inline">
+                  <el-input size="small" class="ctl-md" show-password :aria-label="$t('statsE.SettingsModal.lockPasswordLabel')"
+                            :placeholder="st.securityLockPassword ? $t('statsE.SettingsModal.lockPasswordSetPh') : $t('statsE.SettingsModal.lockPasswordEmptyPh')"
+                            :model-value="lockPwDraft" @change="saveLockPassword($event)"/>
+                  <button v-if="st.enableSecurityLock" type="button" class="mini" @click="setLockTest">{{ $t('statsE.SettingsModal.lockNowBtn') }}</button>
+                </div></div>
+            </div>
+            <!-- Features: Projects, Dependency view, Work episodes, and Habit tracker (all ordinary feature switches) -->
+            <div class="form">
+              <div class="form-label">{{ $t('statsE.SettingsModal.featuresSection') }}</div>
+              <div class="form-item">
+                <div class="form-item__meta">
+                  <span class="form-item__label">{{ $t('statsE.SettingsModal.sProjectsLabel') }}</span>
+                  <span class="tip">{{ $t('statsE.SettingsModal.sProjectsTip') }}</span>
+                </div>
+                <div class="form-item__control"><el-switch :model-value="st.showProjectsModule === true" @change="v=>set({showProjectsModule:v})"/></div></div>
+              <div class="form-item">
+                <div class="form-item__meta">
+                  <span class="form-item__label">{{ $t('statsE.SettingsModal.sDeps') }}</span>
+                  <span class="tip">{{ $t('statsE.SettingsModal.sDepsTip') }}</span>
+                </div>
+                <div class="form-item__control"><el-switch :model-value="st.showDepsModule === true" @change="v=>set({showDepsModule:v})"/></div></div>
+              <div class="form-item">
+                <div class="form-item__meta">
+                  <span class="form-item__label">{{ $t('statsE.SettingsModal.sWork') }}</span>
+                  <span class="tip">{{ $t('statsE.SettingsModal.sWorkTip') }}</span>
+                </div>
+                <div class="form-item__control"><el-switch :model-value="st.workEpisode === true" @change="v=>set({workEpisode:v})"/></div></div>
+              <div class="form-item">
+                <div class="form-item__meta">
+                  <span class="form-item__label">{{ $t('statsE.SettingsModal.habitExperimentalLabel') }}</span>
+                  <span class="tip">{{ $t('statsE.SettingsModal.sHabitTip') }}</span>
+                </div>
+                <div class="form-item__control"><el-switch :model-value="st.showHabitModule === true" @change="v=>set({showHabitModule:v})"/></div></div>
+            </div>
+            <div class="form">
+              <div class="form-label">{{ $t('statsE.SettingsModal.devSection') }}</div>
+              <div class="form-item">
+                <div class="form-item__meta">
+                  <span class="form-item__label">{{ $t('statsE.SettingsModal.sDev') }}</span>
+                  <span class="tip">{{ $t('statsE.SettingsModal.devHint') }}</span>
+                </div>
+                <div class="form-item__control"><el-switch :model-value="st.developerMode === true" @change="v=>set({developerMode:v})"/></div></div>
+              <div v-show="st.developerMode === true">
+                <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.sTodayX') }}</span><div class="form-item__control"><el-switch :model-value="st.showTodayXModule === true" @change="v=>set({showTodayXModule:v})"/></div></div>
+                <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.maxRepeatGroupLabel') }}</span>
+                  <div class="form-item__control">
+                    <el-radio-group size="small" :model-value="st.maxRepeat" @change="v=>set({maxRepeat:v})" :aria-label="$t('statsE.SettingsModal.maxRepeatGroupLabel')">
+                      <el-radio-button v-for="o in ['1','2','3','5']" :key="o" :value="o">{{ o }}</el-radio-button>
+                    </el-radio-group>
+                  </div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Appearance & Display (Theme + List Display + Calendar Display + Sidebar Weather) -->
+          <div v-show="searching || tab==='appearance'" class="tab-panel">
+            <div class="form">
+              <div class="form-label">{{ $t('statsE.SettingsModal.themeSection') }}</div>
+              <div class="form-item" :data-search-alias="$t('statsE.SettingsModal.themeSearchAlias')"><span class="form-item__label">{{ $t('statsE.SettingsModal.colorModeLabel') }}</span>
                 <div class="form-item__control">
-                  <el-radio-group size="small" :model-value="st.maxRepeat" @change="v=>set({maxRepeat:v})" :aria-label="$t('statsE.SettingsModal.maxRepeatGroupLabel')">
-                    <el-radio-button v-for="o in ['1','2','3','5']" :key="o" :value="o">{{ o }}</el-radio-button>
+                  <el-radio-group size="small" :model-value="st.colorMode||'light'" @change="v=>set({colorMode:v})" :aria-label="$t('statsE.SettingsModal.colorModeLabel')">
+                    <el-radio-button v-for="o in enumOptions('colorMode')" :key="o.v" :value="o.v">{{ $t(o.l) }}</el-radio-button>
                   </el-radio-group>
                 </div></div>
             </div>
             <div class="form">
-              <div class="form-label">{{ $t('statsE.SettingsModal.formTaskList') }}</div>
+              <div class="form-label">{{ $t('statsE.SettingsModal.listDisplaySection') }}</div>
               <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.mainSortModeLabel') }}</span>
                 <div class="form-item__control">
                   <el-select size="small" :model-value="st.sortMode" @change="v=>set({sortMode:v})" class="ctl-md" :aria-label="$t('statsE.SettingsModal.mainSortModeLabel')">
@@ -118,6 +184,39 @@
                   <el-select size="small" :model-value="st.upcomingTodoRange" @change="v=>{set({upcomingTodoRange:v})}" class="ctl-sm" :aria-label="$t('statsE.SettingsModal.upcomingRangeLabel')">
                     <el-option v-for="o in enumOptions('upcomingTodoRange')" :key="o.v" :label="$t(o.l)" :value="o.v"/>
                   </el-select>
+                </div></div>
+              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.descLinesLabel') }}</span>
+                <div class="form-item__control form-item__control--slider">
+                  <el-slider size="small" class="ctl-slider" :min="1" :max="6" v-model="localDescLines" :format-tooltip="v => $t('statsE.SettingsModal.descLinesUnit', { n: v })" @change="v=>set({todoDescriptionDisplayLineNumber:v})" :aria-label="$t('statsE.SettingsModal.descLinesLabel')"/>
+                  <span class="tip ctl-slider__val">{{ $t('statsE.SettingsModal.descLinesUnit', { n: localDescLines }) }}</span>
+                </div></div>
+              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.checkboxFollowColorLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.isCompleteCheckboxColorFollow" @change="v=>set({isCompleteCheckboxColorFollow:v})"/></div></div>
+              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.subtaskProgressLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.isShowSubTask" @change="v=>set({isShowSubTask:v})"/></div></div>
+              <div class="form-item">
+                <div class="form-item__meta">
+                  <span class="form-item__label">{{ $t('statsE.SettingsModal.paperPlaneToggleLabel') }}</span>
+                  <span class="tip">{{ $t('statsE.SettingsModal.paperPlaneDesc') }}</span>
+                </div>
+                <div class="form-item__control">
+                  <el-switch :model-value="st.taskFlyAnimation !== false" @change="v=>set({taskFlyAnimation:v})"/>
+                </div></div>
+            </div>
+            <div class="form">
+              <div class="form-label">{{ $t('statsE.SettingsModal.calendarDisplaySection') }}</div>
+              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.weekStartLabel') }}</span>
+                <div class="form-item__control">
+                  <el-radio-group size="small" :model-value="st.weekStartDay" @change="v=>set({weekStartDay:v})" :aria-label="$t('statsE.SettingsModal.weekStartLabel')">
+                    <!-- value must be the stable enum mon/sun -->
+                    <el-radio-button value="mon">{{ $t('statsE.SettingsModal.weekStartMonday') }}</el-radio-button><el-radio-button value="sun">{{ $t('statsE.SettingsModal.weekStartSunday') }}</el-radio-button>
+                  </el-radio-group>
+                </div></div>
+              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.blurScheduleLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.isShowCalendarPrivacyMode" @change="v=>set({isShowCalendarPrivacyMode:v})"/></div></div>
+              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.dimUncompletedLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.isCalendarDimUncompleted" @change="v=>{set({isCalendarDimUncompleted:v})}"/></div></div>
+              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.fontSizeLabel') }}</span>
+                <div class="form-item__control">
+                  <el-radio-group size="small" :model-value="st.calendarFontSize" @change="v=>set({calendarFontSize:v})" :aria-label="$t('statsE.SettingsModal.fontSizeLabel')">
+                    <el-radio-button v-for="f in enumOptions('calendarFontSize')" :key="f.v" :value="f.v">{{ $t(f.l) }}</el-radio-button>
+                  </el-radio-group>
                 </div></div>
             </div>
             <div class="form">
@@ -150,136 +249,15 @@
                                :placeholder="$t('statsE.SettingsModal.cityAutoLocateHint')" :model-value="cityPath" @change="onCityPick"/>
                 </div></div>
             </div>
-            <div class="form">
-              <div class="form-label">{{ $t('statsE.SettingsModal.securityPrivacySection') }}</div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.securityLockLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.enableSecurityLock" @change="onLockToggle"/></div></div>
-              <!-- J-audit 2026-10-22 P1: the password row was v-if="st.enableSecurityLock" while
-                   onLockToggle refuses to enable the lock until a password exists — a fresh user
-                   could never reach the password input (guard demands it, the UI hid it). The row
-                   is always rendered now; "Lock now" stays gated on the enabled lock. -->
-              <div class="form-item">
-                <div class="form-item__meta">
-                  <span class="form-item__label">{{ $t('statsE.SettingsModal.lockPasswordLabel') }}</span>
-                  <span v-if="!st.securityLockPassword" class="tip">{{ $t('statsE.SettingsModal.lockNeedsPassword') }}</span>
-                </div>
-                <div class="form-item__control form-item__control--inline">
-                  <el-input size="small" class="ctl-md" show-password :aria-label="$t('statsE.SettingsModal.lockPasswordLabel')"
-                            :placeholder="st.securityLockPassword ? $t('statsE.SettingsModal.lockPasswordSetPh') : $t('statsE.SettingsModal.lockPasswordEmptyPh')"
-                            :model-value="lockPwDraft" @change="saveLockPassword($event)"/>
-                  <button v-if="st.enableSecurityLock" type="button" class="mini" @click="setLockTest">{{ $t('statsE.SettingsModal.lockNowBtn') }}</button>
-                </div></div>
-            </div>
-            <!-- Projects module toggle in its own section; Developer mode stays de-emphasized at the bottom -->
-            <div class="form">
-              <div class="form-label">{{ $t('statsE.SettingsModal.sProjects') }}</div>
-              <!-- [pd20 lane B 2026-11-07] Projects graduated: always-visible toggle, schema default ON; off keeps the entry hidden -->
-              <div class="form-item">
-                <div class="form-item__meta">
-                  <span class="form-item__label">{{ $t('statsE.SettingsModal.sProjectsLabel') }}</span>
-                  <span class="tip">{{ $t('statsE.SettingsModal.sProjectsTip') }}</span>
-                </div>
-                <div class="form-item__control"><el-switch :model-value="st.showProjectsModule === true" @change="v=>set({showProjectsModule:v})"/></div></div>
-            </div>
-            <!-- Features (2026-12-04 regroup): dependency view + work episodes are ordinary
-                 visible switches now (owner decision); only Today Lab + Habit stay behind
-                 developer mode -->
-            <div class="form">
-              <div class="form-label">{{ $t('statsE.SettingsModal.featuresSection') }}</div>
-              <div class="form-item">
-                <div class="form-item__meta">
-                  <span class="form-item__label">{{ $t('statsE.SettingsModal.sDeps') }}</span>
-                  <span class="tip">{{ $t('statsE.SettingsModal.sDepsTip') }}</span>
-                </div>
-                <div class="form-item__control"><el-switch :model-value="st.showDepsModule === true" @change="v=>set({showDepsModule:v})"/></div></div>
-              <div class="form-item">
-                <div class="form-item__meta">
-                  <span class="form-item__label">{{ $t('statsE.SettingsModal.sWork') }}</span>
-                  <span class="tip">{{ $t('statsE.SettingsModal.sWorkTip') }}</span>
-                </div>
-                <div class="form-item__control"><el-switch :model-value="st.workEpisode === true" @change="v=>set({workEpisode:v})"/></div></div>
-            </div>
-            <div class="form">
-              <div class="form-label">{{ $t('statsE.SettingsModal.devSection') }}</div>
-              <div class="form-item">
-                <div class="form-item__meta">
-                  <span class="form-item__label">{{ $t('statsE.SettingsModal.sDev') }}</span>
-                  <span class="tip">{{ $t('statsE.SettingsModal.devHint') }}</span>
-                </div>
-                <div class="form-item__control"><el-switch :model-value="st.developerMode === true" @change="v=>set({developerMode:v})"/></div></div>
-              <div v-show="st.developerMode === true">
-                <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.sTodayX') }}</span><div class="form-item__control"><el-switch :model-value="st.showTodayXModule === true" @change="v=>set({showTodayXModule:v})"/></div></div>
-                <!-- 2026-12-04 truthiness fix: schema default is false, so the switch must read
-                     `=== true` like its siblings — `!== false` showed ON while the sidebar entry
-                     was still hidden -->
-                <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.habitExperimentalLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.showHabitModule === true" @change="v=>set({showHabitModule:v})"/></div></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Appearance -->
-          <div v-show="searching || tab==='appearance'" class="tab-panel">
-            <div class="form">
-              <div class="form-label">{{ $t('statsE.SettingsModal.listDisplaySection') }}</div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.colorModeLabel') }}</span>
-                <div class="form-item__control">
-                  <el-radio-group size="small" :model-value="st.colorMode||'light'" @change="v=>set({colorMode:v})" :aria-label="$t('statsE.SettingsModal.colorModeLabel')">
-                    <el-radio-button v-for="o in enumOptions('colorMode')" :key="o.v" :value="o.v">{{ $t(o.l) }}</el-radio-button>
-                  </el-radio-group>
-                </div></div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.checkboxFollowColorLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.isCompleteCheckboxColorFollow" @change="v=>set({isCompleteCheckboxColorFollow:v})"/></div></div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.subtaskProgressLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.isShowSubTask" @change="v=>set({isShowSubTask:v})"/></div></div>
-              <div class="form-item">
-                <div class="form-item__meta">
-                  <span class="form-item__label">{{ $t('statsE.SettingsModal.paperPlaneToggleLabel') }}</span>
-                  <span class="tip">{{ $t('statsE.SettingsModal.paperPlaneDesc') }}</span>
-                </div>
-                <div class="form-item__control">
-                  <el-switch :model-value="st.taskFlyAnimation !== false" @change="v=>set({taskFlyAnimation:v})"/>
-                </div></div>
-            </div>
-          </div>
-
-          <!-- Calendar -->
-          <div v-show="searching || tab==='calendar'" class="tab-panel">
-            <div class="form">
-              <div class="form-label">{{ $t('statsE.SettingsModal.calendarDisplaySection') }}</div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.weekStartLabel') }}</span>
-                <div class="form-item__control">
-                  <el-radio-group size="small" :model-value="st.weekStartDay" @change="v=>set({weekStartDay:v})" :aria-label="$t('statsE.SettingsModal.weekStartLabel')">
-                    <!-- value must be the stable enum mon/sun: it was once bound to the translated label itself, storing "Monday" under the English UI -->
-                    <el-radio-button value="mon">{{ $t('statsE.SettingsModal.weekStartMonday') }}</el-radio-button><el-radio-button value="sun">{{ $t('statsE.SettingsModal.weekStartSunday') }}</el-radio-button>
-                  </el-radio-group>
-                </div></div>
-              <!-- B5 (daily 2026-09-25): the holiday-badges switch was removed — no renderer reads
-                   showHolidayMarkers to draw badges (CalendarView/DayDeck rendering was never
-                   implemented), so this control visibly did nothing. Re-add it together with the
-                   actual holiday-badge implementation. -->
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.blurScheduleLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.isShowCalendarPrivacyMode" @change="v=>set({isShowCalendarPrivacyMode:v})"/></div></div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.dimUncompletedLabel') }}</span><div class="form-item__control"><el-switch :model-value="st.isCalendarDimUncompleted" @change="v=>{set({isCalendarDimUncompleted:v})}"/></div></div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.fontSizeLabel') }}</span>
-                <div class="form-item__control">
-                  <el-radio-group size="small" :model-value="st.calendarFontSize" @change="v=>set({calendarFontSize:v})" :aria-label="$t('statsE.SettingsModal.fontSizeLabel')">
-                    <el-radio-button v-for="f in enumOptions('calendarFontSize')" :key="f.v" :value="f.v">{{ $t(f.l) }}</el-radio-button>
-                  </el-radio-group>
-                </div></div>
-            </div>
           </div>
 
           <!-- Shortcuts: key capture controls (child component, W5 wave 1; v-show stays here so tab switching/search visibility is unchanged) -->
           <settings-shortcuts-tab v-show="searching || tab==='shortcuts'" ref="shortcutsTab"/>
 
-          <!-- Pomodoro -->
+          <!-- Pomodoro (split into Focus & Goals + Alerts & Ambience) -->
           <div v-show="searching || tab==='tomato'" class="tab-panel">
             <div class="form">
-              <div class="form-label">{{ $t('statsE.SettingsModal.pomodoroSection') }}</div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.completionNotifyLabel') }}</span><div class="form-item__control"><el-switch :model-value="sEnableNoti" @change="setTomatoNoti"/></div></div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.completionSoundLabel') }}</span>
-                <div class="form-item__control form-item__control--inline">
-                  <el-select size="small" :model-value="st.completeSound || 'confirm1'" @change="v=>set({completeSound:v})" class="ctl-md">
-                    <el-option v-for="snd in confirmSoundOptions" :key="snd.id" :label="$t(snd.labelKey)" :value="snd.id"/>
-                  </el-select>
-                  <button class="mini" @click="previewCompleteSound">{{ $t('statsE.SettingsModal.soundPreviewBtn') }}</button>
-                </div></div>
+              <div class="form-label">{{ $t('statsE.SettingsModal.pomodoroFocusSection') }}</div>
               <div class="form-item">
                 <div class="form-item__meta">
                   <span class="form-item__label">{{ $t('statsE.SettingsModal.dailyGoalLabel') }}</span>
@@ -314,6 +292,20 @@
                 </div></div>
               <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.floatingWindowLabel') }}</span><div class="form-item__control"><el-switch :model-value="floatShown === null ? st.enableTomatoFloating !== false : floatShown" @change="setTomatoFloat"/></div></div>
               <div class="form-item">
+                <span class="form-item__label">{{ $t('statsE.SettingsModal.pomodoroPanelLabel') }}</span>
+                <div class="form-item__control"><button type="button" class="mini" @click="openPomodoroPanel">{{ $t('statsE.SettingsModal.openPanelBtn') }}</button></div></div>
+            </div>
+            <div class="form">
+              <div class="form-label">{{ $t('statsE.SettingsModal.pomodoroAudioSection') }}</div>
+              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.completionNotifyLabel') }}</span><div class="form-item__control"><el-switch :model-value="sEnableNoti" @change="setTomatoNoti"/></div></div>
+              <div class="form-item" :data-search-alias="$t('statsE.SettingsModal.soundSearchAlias')"><span class="form-item__label">{{ $t('statsE.SettingsModal.completionSoundLabel') }}</span>
+                <div class="form-item__control form-item__control--inline">
+                  <el-select size="small" :model-value="st.completeSound || 'confirm1'" @change="v=>set({completeSound:v})" class="ctl-md">
+                    <el-option v-for="snd in confirmSoundOptions" :key="snd.id" :label="$t(snd.labelKey)" :value="snd.id"/>
+                  </el-select>
+                  <button type="button" class="mini" @click="previewCompleteSound">{{ $t('statsE.SettingsModal.soundPreviewBtn') }}</button>
+                </div></div>
+              <div class="form-item">
                 <div class="form-item__meta">
                   <span class="form-item__label">{{ $t('statsE.SettingsModal.customSoundLabel') }}</span>
                   <span v-if="customAudioLabel" class="tip ctl-audio-name" :title="customAudioLabel">{{ customAudioLabel }}</span>
@@ -328,9 +320,6 @@
                              @change="v=>set({whiteNoiseVolume:+v/100})"/>
                   <span class="tip ctl-slider__val">{{ noiseVolumePct }}%</span>
                 </div></div>
-              <div class="form-item">
-                <span class="form-item__label">{{ $t('statsE.SettingsModal.pomodoroPanelLabel') }}</span>
-                <div class="form-item__control"><button type="button" class="mini" @click="openPomodoroPanel">{{ $t('statsE.SettingsModal.openPanelBtn') }}</button></div></div>
             </div>
           </div>
 
@@ -345,58 +334,48 @@
           </div>
           <!-- Data management tab (child component); the DOM order matches the tab order: tomato → sync → data → about -->
           <settings-data-tab v-show="searching || tab==='data'"/>
-          <!-- About / feedback (kept last in the DOM to match the visual tab order: ...tomato → data → about) -->
+          <!-- About & Feedback (consolidated: one App & Updates card + one Feedback & Diagnostics card) -->
           <div v-show="searching || tab==='about'" class="tab-panel">
             <div class="form">
-              <div class="form-label">{{ $t('statsE.SettingsModal.feedbackAboutSection') }}</div>
-              <div class="form-item"><span class="form-item__label">{{ $t('update.current') }}</span>
-                <div class="form-item__control">
-                  <span class="upd-version" v-if="updVersion">v{{ updVersion }}</span>
-                  <button class="mini" v-if="updActive" :disabled="updStatus === 'checking' || updStatus === 'downloading'" @click="checkUpdate">{{ $t('update.checkNow') }}</button>
-                  <span v-if="updStatus === 'downloading'" class="upd-hint">{{ $t('update.downloading') }} {{ updPercent }}%</span>
-                  <span v-else-if="updStatus === 'available'" class="upd-hint">{{ $t('update.available') }} v{{ updNewVersion }}</span>
-                  <span v-else-if="updStatus === 'error'" class="upd-hint">{{ updInfo && updInfo._feedMissing ? $t('update.feedMissing') : $t('update.failedReason', { msg: String((updInfo && updInfo.message) || '').slice(0, 120) }) }}</span>
-                  <button v-if="updStatus === 'available'" class="mini" @click="downloadNow">{{ $t('update.downloadNow') }}</button>
-                  <button v-else-if="updStatus === 'ready'" class="primary mini-lg" @click="restartToUpdate">{{ $t('update.restartNow') }}</button>
-                  <button class="mini" v-if="!updActive" @click="openReleases">{{ $t('update.openReleases') }}</button>
-                </div></div>
-              <div class="form-item" v-if="updActive"><span class="form-item__label">{{ $t('update.autoDownload') }}</span>
-                <div class="form-item__control"><el-switch :model-value="st.autoDownloadUpdates !== false" @change="v=>set({autoDownloadUpdates:v})"/></div></div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.feedbackLabel') }}</span>
-                <div class="form-item__control"><button class="mini" @click="feedback">{{ $t('statsE.SettingsModal.feedbackChannelsLabel') }}</button></div></div>
-              <div class="form-item"><span class="form-item__label">{{ $t('statsH.SettingsModal.logsLabel') }}</span>
-                <div class="form-item__control"><button class="mini" @click="openLogsDir">{{ $t('statsH.SettingsModal.openLogsDir') }}</button></div></div>
-            </div>
-            <div class="form">
-              <div class="form-label">{{ $t('statsE.SettingsModal.aboutLabel') }}</div>
+              <div class="form-label">{{ $t('statsE.SettingsModal.aboutAppSection') }}</div>
               <div class="form-item">
                 <div class="form-item__meta">
                   <span class="form-item__label">{{ $t('statsE.SettingsModal.aboutLead', { v: appVersion }) }}</span>
                   <span class="tip">{{ buildFingerprint }}</span>
                 </div>
+                <div class="form-item__control form-item__control--inline">
+                  <button type="button" class="mini" v-if="updActive" :disabled="updStatus === 'checking' || updStatus === 'downloading'" @click="checkUpdate">{{ $t('update.checkNow') }}</button>
+                  <button type="button" v-if="updStatus === 'available'" class="mini" @click="downloadNow">{{ $t('update.downloadNow') }}</button>
+                  <button type="button" v-else-if="updStatus === 'ready'" class="primary mini" @click="restartToUpdate">{{ $t('update.restartNow') }}</button>
+                  <button type="button" class="mini" v-if="!updActive" @click="openReleases">{{ $t('update.openReleases') }}</button>
+                </div></div>
+              <div class="form-item form-item--bare" v-if="updStatus === 'downloading' || updStatus === 'available' || updStatus === 'error'">
+                <span v-if="updStatus === 'downloading'" class="tip">{{ $t('update.downloading') }} {{ updPercent }}%</span>
+                <span v-else-if="updStatus === 'available'" class="tip">{{ $t('update.available') }} v{{ updNewVersion }}</span>
+                <span v-else-if="updStatus === 'error'" class="tip">{{ updInfo && updInfo._feedMissing ? $t('update.feedMissing') : $t('update.failedReason', { msg: String((updInfo && updInfo.message) || '').slice(0, 120) }) }}</span>
               </div>
-              <div class="form-item">
-                <div class="form-item__meta">
-                  <span class="form-item__label">{{ $t('statsE.SettingsModal.syncSurveyLabel') }}</span>
-                  <span class="tip">{{ $t('statsE.SettingsModal.syncSurveyTip') }}</span>
-                </div>
-                <div class="form-item__control">
-                  <button type="button" class="mini" @click="openSyncSettings">{{ $t('statsE.SettingsModal.syncManageBtn') }}</button>
-                </div>
-              </div>
+              <div class="form-item" v-if="updActive"><span class="form-item__label">{{ $t('update.autoDownload') }}</span>
+                <div class="form-item__control"><el-switch :model-value="st.autoDownloadUpdates !== false" @change="v=>set({autoDownloadUpdates:v})"/></div></div>
               <div class="form-item">
                 <span class="form-item__label">{{ $t('statsE.SettingsModal.aboutSiteLabel') }}</span>
                 <div class="form-item__control form-item__control--inline">
                   <button type="button" class="mini" @click="openOfficialSite">{{ $t('statsE.SettingsModal.aboutSiteBtn') }}</button>
                   <button type="button" class="mini" @click="openReleases">GitHub</button>
-                </div>
-              </div>
+                </div></div>
               <div class="form-item form-item--bare">
                 <div class="form-item__meta"><span class="tip">{{ $t('statsE.SettingsModal.aboutPrivacy') }}</span></div>
               </div>
             </div>
+            <div class="form">
+              <div class="form-label">{{ $t('statsE.SettingsModal.feedbackDiagSection') }}</div>
+              <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.feedbackLabel') }}</span>
+                <div class="form-item__control"><button type="button" class="mini" @click="feedback">{{ $t('statsE.SettingsModal.feedbackChannelsLabel') }}</button></div></div>
+              <div class="form-item"><span class="form-item__label">{{ $t('statsH.SettingsModal.logsLabel') }}</span>
+                <div class="form-item__control"><button type="button" class="mini" @click="openLogsDir">{{ $t('statsH.SettingsModal.openLogsDir') }}</button></div></div>
+            </div>
           </div>
 
+        </div>
         </div>
       </div>
     </div>
@@ -404,9 +383,11 @@
 </template>
 
 <script lang="ts">
-/** Settings center -- structure aligned with the reference: full-screen base-modal (modal-container/modal-tablecloth--body)
- *  + el-tabs.setting_tabs tabs in the header + .tab-panel>.form>.form-label+.form-item rows in the body.
- *  All feature bindings are preserved (visual rework only, no functional change). */
+/** Settings center -- industry settings-window shell (Linear/Notion/macOS System Settings pattern):
+ *  full-screen base-modal (modal-container/modal-tablecloth--body) split into a 200px sidebar
+ *  (search box + role=tab nav buttons + version label) and a right pane (48px header with the
+ *  dialog title + close button, then the single .settings-modal-body scroll viewport).
+ *  .tab-panel>.form>.form-label+.form-item rows in the body; all feature bindings preserved. */
 import { appVersion } from '../utils/core.js' // W31 P1: the template's {{ appVersion }} string comes from the computed below
 import { CONFIRM_SOUNDS, confirmUrl } from '../utils/mediaRegistry.js'
 import { SETTING_ENUMS } from '../store/settings.js'
@@ -422,9 +403,8 @@ import SettingsAiTab from './settings/SettingsAiTab.vue'
 import { filterSettingsPanels } from './settings/settingsSearch.js'
 import { resolveBuildFingerprint } from './settings/buildInfo.js' // structure-size ratchet: vite-define fingerprint resolver
 
-/** Legacy settings-tab keys that must land on the Connections tab: 'cross' (the old cross-platform
- *  tab merged into sync) and 'capture' (the standalone Capture tab merged into sync, 2026-12-04). */
-const LEGACY_SYNC_TAB_KEYS = ['cross', 'capture']
+/** Legacy settings-tab keys remapped after consolidation: 'cross'/'capture' -> 'sync', 'calendar' -> 'appearance'. */
+const LEGACY_TAB_MAP = { cross: 'sync', capture: 'sync', calendar: 'appearance' }
 
 export default {
   name: 'SettingsModal',
@@ -433,7 +413,7 @@ export default {
   data () {
     const initialTab = restoreSettingsTab()
     return {
-      tab: LEGACY_SYNC_TAB_KEYS.indexOf(initialTab) >= 0 ? 'sync' : initialTab, // legacy 'cross'/'capture' keys land on the Connections hub
+      tab: LEGACY_TAB_MAP[initialTab] || initialTab,
       searchQ: '',
       searching: false,
       searchEmpty: false,
@@ -450,7 +430,12 @@ export default {
   watch: {
     userName: { immediate: true, handler (v) { this.nameDraft = v } },
     // The tomato-tab re-read of the float's real visibility lives in floatToggleMixin's own watcher.
-    tab (v) { try { localStorage.setItem('settingsTab', v) } catch (e) { /* ignored */ } },
+    tab (v) {
+      try { localStorage.setItem('settingsTab', v) } catch (e) { /* ignored */ }
+      // Industry pattern (macOS/Linear): switching tabs resets the body scroll to top — opening a
+      // new tab at the old offset reads as "stuck". One scroll viewport: .settings-modal-body.
+      this.$nextTick(() => { const b = this.$el && this.$el.querySelector('.settings-modal-body'); if (b) b.scrollTop = 0 })
+    },
     // Allow external callers (e.g. inbound LAN pair-request toast or SideNav sync button) to
     // switch directly to Connections even when SettingsModal is ALREADY open on another tab.
     '$store.state.ui.settingsModalTargetTab' (target) {
@@ -479,10 +464,25 @@ export default {
       const u = this.$store.state.auth.user || {}
       return u.userNameDefault ? this.$t('statsA.core.offlineUser') : (u.userName || '')
     },
-    // 2026-12-04: the standalone Capture tab is GONE — its content renders as the extensions
-    // section inside the Connections (sync) tab; the 'capture' key stays reachable only as a
-    // legacy remap (resolveLegacyTab). Tab identity keys are persisted, so keys never rename.
-    tabs () { return [['general', this.$t('statsE.SettingsModal.generalTab')], ['appearance', this.$t('statsH.SettingsModal.tabAppearance')], ['calendar', this.$t('statsH.SettingsModal.tabCalendar')], ['shortcuts', this.$t('statsH.SettingsModal.tabShortcuts')], ['tomato', this.$t('statsH.SettingsModal.tabTomato')], ['ai', this.$t('aiSettings.tab')], ['sync', this.$t('sync.tab')], ['data', this.$t('statsH.SettingsModal.tabData')], ['about', this.$t('statsE.SettingsModal.aboutTab')]] },
+    // 8 balanced tabs (Calendar + List Display + Weather merged into Appearance & Display;
+    // Capture merged into Connections). Legacy keys remap via resolveLegacyTab.
+    tabs () {
+      return [
+        ['general', this.$t('statsE.SettingsModal.generalTab'), 'sliders'],
+        ['appearance', this.$t('statsH.SettingsModal.tabAppearance'), 'palette'],
+        ['shortcuts', this.$t('statsH.SettingsModal.tabShortcuts'), 'keyboard'],
+        ['tomato', this.$t('statsH.SettingsModal.tabTomato'), 'timer'],
+        ['ai', this.$t('aiSettings.tab'), 'sparkles'],
+        ['sync', this.$t('sync.tab'), 'plug'],
+        ['data', this.$t('statsH.SettingsModal.tabData'), 'database'],
+        ['about', this.$t('statsE.SettingsModal.aboutTab'), 'info']
+      ]
+    },
+    /** Header breadcrumb: the label of the active tab, rendered next to the "Settings" title. */
+    activeTabLabel () {
+      const cur = this.tabs.find(t => t[0] === this.tab)
+      return cur ? cur[1] : ''
+    },
     localDescLines: {
       get () { return this.st.todoDescriptionDisplayLineNumber },
       set (v) { this.set({ todoDescriptionDisplayLineNumber: v }) }
@@ -496,14 +496,30 @@ export default {
     this._isDestroyed = true
     if (this._updUn) { this._updUn(); this._updUn = null }
     if (this._maskTimer) clearTimeout(this._maskTimer)
+    if (this._searchMo) { this._searchMo.disconnect(); this._searchMo = null }
+    if (this._searchMoTimer) { clearTimeout(this._searchMoTimer); this._searchMoTimer = null }
     document.removeEventListener('click', this.maskClickHide)
   },
   methods: {
-    /* Legacy tab-key remap: 'cross' and 'capture' both land on the Connections ('sync') tab.
-       Kept as a method so the watch, mounted() and data() share ONE definition. */
-    resolveLegacyTab (t) { return LEGACY_SYNC_TAB_KEYS.indexOf(t) >= 0 ? 'sync' : t },
+    /* Legacy tab-key remap: 'cross'/'capture' -> 'sync', 'calendar' -> 'appearance'. */
+    resolveLegacyTab (t) { return LEGACY_TAB_MAP[t] || t },
     /* Replay onboarding — settings/settingsMisc.js (structure-size ratchet) */
     replayOnboarding () { return replayOnboarding(this) },
+    /* Sidebar navigation + roving-tabindex keyboard model (Up/Down/Home/End) */
+    selectTab (key) {
+      if (this.searching) this.clearSearch()
+      if (this.tab !== key) this.tab = key
+    },
+    moveNav (step) {
+      const n = this.tabs.length
+      if (!n) return
+      let i = this.tabs.findIndex(t => t[0] === this.tab)
+      i = step === 'home' ? 0 : step === 'end' ? n - 1 : Math.min(n - 1, Math.max(0, i + (step > 0 ? 1 : -1)))
+      if (this.tabs[i][0] !== this.tab) this.tab = this.tabs[i][0]
+      this.$nextTick(() => { const b = this.$el && this.$el.querySelector('.settings-nav__item.is-active'); if (b) b.focus() })
+    },
+    /* Passive wheel hook: nested scrollers keep default overscroll-behavior so Chromium chains to body natively */
+    onBodyWheel (e) { if (!e || !e.target || !e.target.closest || !e.target.closest('[data-scroll-nested]')) return },
     /* Settings search: filters setting rows across all tabs (aligned with the VS Code/TickTick settings-search convention).
        Implementation = DOM-level filtering: while searching, all tab panels are expanded and rows are matched on "label + control text + owning section";
        clearing restores the current tab view. The pure filtering core lives in settings/settingsSearch.js. */
@@ -558,6 +574,18 @@ export default {
           (e.target.classList.contains('modal-container') || e.target.classList.contains('modal-tablecloth'))) this.close()
     },
     bindMaskOnce () { this._maskTimer = setTimeout(() => { this._maskTimer = null; if (this._isDestroyed) return; document.addEventListener('click', this.maskClickHide) }, 300) },
+    /* Re-run filter (120ms debounce) when async rows mount while searching */
+    bindSearchMutationObserver () {
+      if (typeof MutationObserver === 'undefined') return
+      const body = this.$el && this.$el.querySelector('.settings-modal-body')
+      if (!body) return
+      this._searchMo = new MutationObserver(() => {
+        if (!this.searching || this._isDestroyed) return
+        if (this._searchMoTimer) clearTimeout(this._searchMoTimer)
+        this._searchMoTimer = setTimeout(() => { this._searchMoTimer = null; if (!this._isDestroyed && this.searching) this.applySearchFilter() }, 120)
+      })
+      this._searchMo.observe(body, { childList: true, subtree: true })
+    },
     saveName () {
       if (!String(this.nameDraft || '').trim()) this.nameDraft = this.userName // empty input does not save; echo the original name back
       // [W72-F1] an untouched draft holds the TRANSLATED default-user label ($t('statsA.core.offlineUser'));
@@ -713,6 +741,7 @@ export default {
     if (resolvedTarget && this.tabs.some(t => t[0] === resolvedTarget)) this.tab = resolvedTarget
     if (target) this.$store.commit('ui/consumeSettingsTargetTab')
     this.bindMaskOnce()
+    this.bindSearchMutationObserver()
     // [W72-F1] snapshot the mount-time name draft (the translated default label for an offline user):
     // a blur on an untouched field must not persist that label as a user rename
     this._nameDraftSnapshot = String(this.nameDraft || '').trim()

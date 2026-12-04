@@ -131,30 +131,63 @@ export const syncCrossPlatformMethods = {
       if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'start' })
     })
   },
+  /* Live capture-door status for the extensions section (toggle state, listening flag and
+     the bind error behind the localized error strip). Cheap boolean/status payload — no key. */
+  async refreshExtStatus () {
+    const api = typeof window !== 'undefined' ? window.extensionConnectAPI : null
+    if (!api || typeof api.status !== 'function') return
+    try {
+      const st = await api.status()
+      this.extConn = st || { door: { enabled: false, endpoint: null, port: null }, lastAuthAt: 0, listening: false, bindError: null }
+    } catch { /* bridge not ready */ }
+  },
+  /* Push a fresh read into the embedded capture rows (key/endpoint) after auto-enable. */
+  refreshEmbeddedCapture () {
+    const tab = this.$refs && this.$refs.captureTab
+    if (tab && typeof tab.refresh === 'function') tab.refresh()
+  },
+  async toggleExtDoor (v) {
+    if (this.extConnBusy) return
+    this.extConnBusy = true
+    try {
+      const tab = this.$refs && this.$refs.captureTab
+      if (tab && typeof tab.toggleCapture === 'function') await tab.toggleCapture(v)
+    } finally {
+      this.extConnBusy = false
+      this.refreshExtStatus()
+    }
+  },
   /* One-click extension connect (2026-12-04, loopback handshake): asks main for a
      nonce-gated loopback /connect URL (extensionConnect:connect) and opens it in the
-     default browser via todoAPI.openExternal. The handshake page pairs the fixed-id
-     browser extension with the capture door — nothing is registered on the system.
-     Errors surface as messages; the manual key/endpoint fields stay as fallback. */
+     default browser via todoAPI.openExternal. Main auto-enables the capture door first
+     (P0-1), so a disabled door never yields a dead connect page. Failures are mapped from
+     the MACHINE CODE (`r.code`) to localized keys — the raw English `r.error` is never
+     interpolated into toasts. The manual key/endpoint fields stay as fallback. */
   async connectBrowserExtension () {
     const api = typeof window !== 'undefined' ? window.extensionConnectAPI : null
     if (!api || typeof api.connect !== 'function') return
-    if (this._extConnBusy) return
-    this._extConnBusy = true
+    if (this.extConnBusy) return
+    this.extConnBusy = true
     try {
       const r = await api.connect()
-      if (!r || !r.ok) throw new Error(r && r.error ? r.error : 'extension connect failed')
+      if (!r || !r.ok) throw Object.assign(new Error('connect failed'), { code: (r && r.code) || 'door_not_listening' })
       if (!r.connectUrl || !window.todoAPI || typeof window.todoAPI.openExternal !== 'function') {
-        throw new Error(r.connectUrl ? 'openExternal unavailable' : 'no connect URL returned')
+        throw Object.assign(new Error('open failed'), { code: 'open_failed' })
       }
       await window.todoAPI.openExternal(r.connectUrl)
       this.$message && this.$message.success(this.$t('sync.connectExtensionDone'))
     } catch (e) {
-      this.$message && this.$message.error(
-        this.$t('sync.connectExtensionFail', { msg: String(e && e.message || e).slice(0, 120) })
-      )
+      const code = String((e && e.code) || '')
+      const key = code === 'door_not_listening'
+        ? 'sync.connectErrNotListening'
+        : (code === 'door_disabled' || code === 'secret_missing')
+            ? 'sync.connectErrDisabled'
+            : 'sync.connectErrGeneric'
+      this.$message && this.$message.error(this.$t(key))
     } finally {
-      this._extConnBusy = false
+      this.extConnBusy = false
+      this.refreshExtStatus()
+      this.refreshEmbeddedCapture()
     }
   },
   async startPcWizard () {

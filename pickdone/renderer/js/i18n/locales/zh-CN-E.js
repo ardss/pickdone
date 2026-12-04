@@ -34,7 +34,8 @@ export default {
       "devSection": "开发者模式",
       "sDev": "启用开发者模式",
       "devHint": "仅内部验证使用，实验功能入口在此开启。",
-      "habitExperimentalLabel": "习惯打卡（实验性 · 不建议日常使用）",
+      "habitExperimentalLabel": "习惯打卡",
+      "sHabitTip": "在侧边栏启用习惯打卡模块，支持手机与网页端同步打卡",
       "completionSoundLabel": "完成提示音",
       "soundChime": "清脆风铃",
       "soundSoftConfirm": "柔和确认",
@@ -46,6 +47,14 @@ export default {
       "sProjects": "项目",
       "sProjectsTip": "侧边栏显示项目入口；可在「管理分类」中将分类标记为项目",
       "featuresSection": "功能",
+      "themeSection": "主题",
+      "pomodoroFocusSection": "专注与目标",
+      "pomodoroAudioSection": "提醒与白噪音",
+      "searchResultsTab": "搜索结果",
+      "aboutAppSection": "软件与更新",
+      "feedbackDiagSection": "反馈与诊断",
+      "themeSearchAlias": "主题 浅色 深色 夜间 模式 theme dark light",
+      "soundSearchAlias": "风铃 铃声 提示音 chime bell sound",
       "sTodayX": "今日·实验（实验性 · 不建议日常使用）",
       "sDeps": "依赖视图",
       "sDepsTip": "为任务设置前置依赖，并在「今天」页与项目页展示任务依赖关系图",
@@ -64,8 +73,8 @@ export default {
       "yesLabel": "是",
       "exportedPrefix": "已导出：",
       "exportFailedMsg": "导出失败：",
-      "criticalBackupWrittenMsg": "备份已写入 userData/critical-state-backup.json",
-      "criticalRestoreConfirmMsg": "将从 critical-state-backup.json 合并恢复任务与设置数据：备份内的条目会覆盖当前数据，但备份之后新增的数据不会被删除。继续？",
+      "criticalBackupWrittenMsg": "紧急恢复快照已写入",
+      "criticalRestoreConfirmMsg": "将从紧急恢复快照合并恢复任务与设置数据：备份内的条目会覆盖当前数据，但备份之后新增的数据不会被删除。继续？",
       "backupFileNotFoundMsg": "未找到备份文件",
       "backupParseFailedMsg": "备份解析失败：",
       "emptyRecycleBinConfirm": "清空回收站？彻底删除后不可恢复！",
@@ -218,7 +227,7 @@ export default {
       "resetDefaultBtn": "恢复默认",
       "backUpNowLabel": "手动备份",
       "autoBackUpNowBtn": "立即备份",
-      "dataManagementSection": "数据管理",
+      "dataManagementSection": "导入与导出",
       "exportExcelLabel": "导出全部任务为 Excel",
       "exportXlsxBtn": "导出 xlsx",
       "exportXlsxTip": "仅供查看或留档（导出文件无法导回；导入支持滴答清单 / TickTick / Todoist 备份 CSV）",
@@ -244,7 +253,17 @@ export default {
       "autoRestoreLabel": "从自动备份恢复",
       "autoRestoreBtn": "恢复",
       "autoRestoreEmpty": "暂无自动备份",
-      "autoRestoreConfirm": "确认按所选自动备份合并恢复任务数据（{f}）？当前已有数据不会被删除。"
+      "autoRestoreConfirm": "确认按所选自动备份合并恢复任务数据（{f}）？当前已有数据不会被删除。",
+      "segSettings": "设置",
+      "segCategory": "分类",
+      "segHabits": "习惯",
+      "segTodo": "任务",
+      "segTomato": "专注记录",
+      "segFilters": "智能清单",
+      "segPlanChips": "排程块",
+      "segMetaState": "扩展数据",
+      "segEvtRows": "任务记录",
+      "segEvtMeta": "扩展数据"
 
     },
     "TodoItem": {
@@ -482,6 +501,34 @@ export default {
       "accountTimeOverlap": "该时段与同任务的其他记录重叠，请调整开始时间或时长",
       "accountDiscardConfirm": "台账有未保存的修改，确定放弃吗？",
       "scClearHint": "录制时按 Delete/Backspace 可清除该快捷键"
+    },
+
+    /* [settings-ux lane B 2026-12-04] AI 助手标签页新增文案（aiSettings 主命名空间归 master 分片，
+       本页新增键落在 statsE 前缀下以符合分片前缀纯度） */
+    "aiTab": {
+      "searchAlias": "AI 技能",
+      "uninstallConfirmTitle": "移除平台接入",
+      "uninstallConfirmMsg": "移除后，{name} 将无法再读取或操作你的待办清单（接入配置文件会一并删除）。确定移除？",
+      "actAdd": "新增",
+      "actEdit": "修改",
+      "actComplete": "完成",
+      "actUndo": "撤销",
+      "actDelete": "删除",
+      "actRestore": "恢复",
+      "actPurge": "彻底删除",
+      "actSubtask": "子任务",
+      "actTomato": "专注记录",
+      "actPlan": "排程",
+      "actCategory": "分类",
+      "actView": "智能清单",
+      "actMeta": "扩展数据",
+      "actSettings": "设置",
+      "actProject": "项目",
+      "actMilestone": "里程碑",
+      "actRepeat": "重复规则",
+      "actDeps": "依赖",
+      "actSync": "同步",
+      "actWrite": "写入"
     }
 
 

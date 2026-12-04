@@ -26,10 +26,15 @@ export const DEFAULT_SETTINGS = {
   maxRepeat: '2',
   showNoDate: true,
   showComplete: true,
-  developerMode: false, // developer mode: master gate for unfinished/structural experiments (today-x, habit)
+  developerMode: false, // developer mode: master gate for unfinished/structural experiments (today-x)
   showTodayXModule: false, // today experimental view (two-layer gate: developerMode && this)
   autoDownloadUpdates: true, // Auto-update: download in background when a new version is found (off = notify only; manual download on the settings page)
-  showHabitModule: false, // habit check-in module (two-layer gate: developerMode && this)
+  // [settings-ux lane B 2026-12-04] habit tracking PROMOTED off the developer-mode master gate
+  // (cross-platform habit sync is complete): the sidebar entry rides showHabitModule alone
+  // (nav-gate.js). The default stays FALSE — an opt-in Feature toggle (General → Features) so
+  // the habit entry does not clutter the sidebar for users who do not use it. An explicit
+  // stored value is never overridden by this default.
+  showHabitModule: false, // habit check-in module (own switch alone since promotion; no developerMode requirement)
   // [pd20 lane B 2026-11-07] graduated: projects rides its own switch alone (nav-gate.js) and
   // defaults ON so a cold-start new user sees the entry. Existing blobs that persist false keep
   // it hidden (an explicit preference is never force-overridden). The CLI mirror in

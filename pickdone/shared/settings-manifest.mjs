@@ -92,6 +92,9 @@ export const SETTINGS_MANIFEST = {
     // showProjectsModule mirrors renderer DEFAULT_SETTINGS (pd20 lane B 2026-11-07 graduation):
     // the CLI's settingsEffective reports the App-run default, so a stale false here would
     // contradict the visible Project entry on a fresh install.
+    // showHabitModule (settings-ux lane B 2026-12-04 promotion): rides its own switch alone in
+    // the App (no developerMode requirement), but the default stays FALSE — an opt-in Feature
+    // toggle, so the mirror keeps false in lockstep with DEFAULT_SETTINGS.
     developerMode: false, showTodayXModule: false, showHabitModule: false, showProjectsModule: true,
     // pd20 promotion (2026-12-04): showDepsModule graduated — mirrors renderer DEFAULT_SETTINGS
     // (default ON, own switch alone; no developerMode requirement), same lockstep convention as

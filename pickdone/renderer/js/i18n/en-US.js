@@ -2,7 +2,8 @@
 export default {
   "app": { "name": "PickDone" },
   "settings": {
-    "title": "Settings"
+    "title": "Settings",
+    "settingsNavLabel": "Settings categories"
   },
   "viewMore": {
     "titleMenu": "View options menu",
@@ -109,10 +110,16 @@ export default {
     "freeForever": "Direct over local Wi-Fi · free forever · no cloud",
     "section": "Device sync",
     "extensionsSection": "Browser & editor extensions",
-    "extensionsLead": "The same access key serves both the PickDone browser extension and the VS Code extension; dragging a page into the PickDone window needs no setup.",
+    "extensionsLead": "The PickDone browser extension and the VS Code extension share one access key — one click pairs them automatically.",
     "connectExtensionBtn": "One-click connect browser extension",
     "connectExtensionDone": "Opening the connect page in your browser — follow its steps to finish pairing.",
     "connectExtensionFail": "One-click connect failed: {msg}",
+    "connectErrNotListening": "The extension service is not listening — turn the service switch on and try again.",
+    "connectErrDisabled": "Could not enable the extension service — turn it on in Settings and try again.",
+    "connectErrGeneric": "One-click connect failed. Please try again later.",
+    "captureManualTitle": "Manual setup (fallback)",
+    "extStatusOn": "On — the browser extension and VS Code extension can reach this computer",
+    "extStatusOff": "Off",
     "enableLabel": "Enable multi-device sync",
     "enableTip": "Let your phone, web browser, and other computers on the same Wi-Fi sync directly with this computer.",
     "deviceNameLabel": "This computer's name",
@@ -308,12 +315,12 @@ export default {
     "relayStatusRunning": "Relay: running",
     "relayStatusStopped": "Relay: on (idle)",
     "relayLastError": "Relay error: {msg}",
-    "relayRemoteGateNote": "For safety, this build only accepts relays on loopback addresses (127.0.0.1/localhost). To sync through a remote relay, start the app the way the remote-relay section of the self-hosting guide describes.",
+    "relayRemoteGateNote": "Remote relay is not enabled in this build; use local network sync.",
     "relayErrEndpoint": "Enter a valid http(s) endpoint, e.g. https://relay.example.com",
     "relayErrHttpPublic": "Cleartext http:// is only allowed for loopback or private-LAN addresses — public hosts must use https://",
     "relayErrAccount": "Account may only contain letters, digits, dot, underscore and dash (max 128 characters)",
     "relayErrToken": "Token is too long (max 512 characters)",
-    "relayErrRemoteGate": "Non-loopback relays are locked in this build — start the app with TODO_RELAY_ALLOW_REMOTE=1 first",
+    "relayErrRemoteGate": "Remote relay is not enabled in this build; use local network sync.",
     "relaySavedMsg": "Relay configuration saved",
     "relaySaveFailMsg": "Saving the relay configuration failed",
     "relayEnabledMsg": "Relay sync turned on",
@@ -322,7 +329,7 @@ export default {
     "relaySyncFailMsg": "Relay round failed: {msg}"
   },
   "captureSettings": {
-    "enableLabel": "Enable browser capture",
+    "enableLabel": "Enable extension connection",
     "enableTip": "Let both the PickDone browser extension and the VS Code extension save web pages and selected text as tasks in one click. Local to this computer only, off by default.",
     "keyLabel": "Access key",
     "keyHint": "Paste this key into the browser extension or VS Code extension settings to authorize saving tasks.",
@@ -337,7 +344,7 @@ export default {
     "regenConfirmTitle": "Regenerate access key?",
     "regenConfirmMsg": "The current key will stop working immediately. You'll need to paste the new key into your browser extension or VS Code extension.",
     "regenDone": "New key generated — paste it into your browser extension or VS Code extension",
-    "howToTip": "Install the PickDone browser extension in Chrome or Edge (or the PickDone extension in VS Code), then paste the URL and key above; dragging a page into the PickDone window needs no setup."
+    "howToTip": "Fallback: paste the URL and key above into the browser extension or VS Code extension connection settings."
   },
   "aiSettings": {
     "tab": "AI Assistant",

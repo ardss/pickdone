@@ -36,6 +36,9 @@ const META_SECRET_KEY = '_captureEndpointSecret'
 /** Prefix marking an encrypted-at-rest secret (safeStorage blob, base64). */
 const SECRET_ENC_PREFIX = 'enc1:'
 
+/** Live bind state of the capture door listener (surfaces in connectStatus for the settings UI). */
+let doorListenState = { listening: false, bindError: null }
+
 /**
  * Resolve the safeStorage to use: an injected one wins (tests); otherwise Electron's, and
  * only when encryption is actually available (null → plaintext fallback).
@@ -165,8 +168,50 @@ function mintConnectNonce () {
 }
 
 /**
- * extensionConnect:status payload: the door's loopback endpoint state (NEVER the key)
- * plus the last successful key-handshake timestamp from the live server handle.
+ * P0-1 one-click fix: turn the capture door ON (enable meta + a minted secret + a live
+ * listener) so the desktop "一键连接浏览器扩展" button NEVER lands on a dead /connect page.
+ * Idempotent; every step fail-closed. Returns
+ *   { ok: true, info }                                   — door live, info = currentDoorInfo()
+ *   { ok: false, code, bindError? }  with code one of
+ *     'door_disabled'    — the enable meta write did not stick (closed db / bus failure)
+ *     'secret_missing'   — no access key could be minted or decrypted
+ *     'door_not_listening' — the HTTP listener never bound (bindError carries the reason)
+ */
+async function enableCaptureDoor () {
+  try {
+    if (readMeta(META_ENABLED_KEY) !== '1') writeMeta(META_ENABLED_KEY, '1')
+  } catch { /* fail closed below */ }
+  if (readMeta(META_ENABLED_KEY) !== '1') return { ok: false, code: 'door_disabled' }
+  const safeStorage = resolveSafeStorage(injectedSafeStorage)
+  try {
+    if (!decryptSecretValue(readMeta(META_SECRET_KEY), safeStorage)) {
+      // 48-hex key, same shape the settings tab mints (crypto.randomBytes(24))
+      const fresh = require('crypto').randomBytes(24).toString('hex')
+      writeMeta(META_SECRET_KEY, encryptSecretValue(fresh, safeStorage))
+    }
+  } catch { /* fail closed below */ }
+  if (!decryptSecretValue(readMeta(META_SECRET_KEY), safeStorage)) return { ok: false, code: 'secret_missing' }
+  // (Re)start the listener when it never bound or nothing is running. A fresh start() also
+  // resets doorListenState, so a past EADDRINUSE does not poison the retry.
+  if (!activeHandle || doorListenState.bindError) {
+    try { start({ safeStorage: injectedSafeStorage }) } catch { /* surfaced via doorListenState below */ }
+  }
+  const handle = activeHandle
+  if (handle && handle.ready && typeof handle.ready.then === 'function') {
+    try { await handle.ready } catch { /* bind failure recorded in doorListenState.bindError */ }
+  }
+  const info = currentDoorInfo()
+  if (!info) {
+    return { ok: false, code: 'door_not_listening', bindError: doorListenState.bindError }
+  }
+  return { ok: true, info }
+}
+
+/**
+ * extensionConnect:status payload: the door's loopback endpoint state (NEVER the key),
+ * the listener bind state (listening / bindError — the settings UI surfaces bind failures
+ * as a localized error strip instead of a dead button), plus the last successful
+ * key-handshake timestamp from the live server handle.
  */
 function connectStatus () {
   const info = currentDoorInfo()
@@ -174,7 +219,12 @@ function connectStatus () {
     ? { enabled: true, endpoint: info.endpoint, port: info.port }
     : { enabled: false, endpoint: null, port: null }
   const lastAuthAt = activeHandle && Number.isFinite(activeHandle.lastAuthAt) ? activeHandle.lastAuthAt : 0
-  return { door, lastAuthAt }
+  return {
+    door,
+    lastAuthAt,
+    listening: !!doorListenState.listening,
+    bindError: doorListenState.bindError
+  }
 }
 
 function start (opts = {}) {
@@ -218,13 +268,24 @@ function start (opts = {}) {
     isEnabled: () => readMeta(META_ENABLED_KEY) === '1',
     appVersion: (() => { try { return require('electron').app ? require('electron').app.getVersion() : '' } catch { return '' } })()
   }, opts))
+  doorListenState = { listening: false, bindError: null }
   if (handle && handle.ready && typeof handle.ready.then === 'function') {
     handle.ready.then(boundPort => {
       if (Number.isInteger(boundPort) && boundPort > 0) writeMeta(META_PORT_KEY, String(boundPort))
+      doorListenState = { listening: true, bindError: null }
       syncDoorFileNow() // publish (or clear) the door file with the ACTUAL bound port
-    }).catch(() => {})
+    }).catch(e => {
+      // P0-1 fix: a bind failure is no longer swallowed — the settings surface reads it
+      // through connectStatus().listening/bindError and shows a localized error strip.
+      doorListenState = {
+        listening: false,
+        bindError: String((e && (e.code || e.message)) || e || 'bind failed').slice(0, 120)
+      }
+      syncDoorFileNow()
+    })
   } else {
-    syncDoorFileNow() // injected handle without a ready promise (tests)
+    doorListenState = { listening: true, bindError: null } // injected handle without a ready promise (tests)
+    syncDoorFileNow()
   }
   activeHandle = handle
   return handle
@@ -247,6 +308,7 @@ module.exports = {
   currentDoorInfo,
   syncDoorFileNow,
   mintConnectNonce,
+  enableCaptureDoor,
   connectStatus,
   META_ENABLED_KEY,
   META_SECRET_KEY,

@@ -367,14 +367,24 @@ onUnmounted(() => {
 })
 
 // ---- Pull-to-refresh ----
+// Guarded: a drag-down gesture inside an open modal/editor sheet (task/project/episode
+// editor, conflict sheet) must NEVER trigger doSyncNow mid-edit — the sheet is an overlay
+// of the app shell, so the touch events bubble up from it.
 const ptrActive = ref(false)
 let ptrStartY = 0
-function ptrTouchStart(event) { ptrStartY = event.touches[0].clientY }
+function ptrOverlayOpen() {
+  return Boolean(editor.value || conflictSheet.value)
+}
+function ptrTouchStart(event) {
+  if (ptrOverlayOpen()) { ptrActive.value = false; return }
+  ptrStartY = event.touches[0].clientY
+}
 function ptrTouchMove(event) {
+  if (ptrOverlayOpen()) { ptrActive.value = false; return }
   ptrActive.value = window.scrollY <= 0 && event.touches[0].clientY - ptrStartY > 70
 }
 function ptrTouchEnd() {
-  if (!ptrActive.value) return
+  if (!ptrActive.value || ptrOverlayOpen()) { ptrActive.value = false; return }
   ptrActive.value = false
   if (syncCreds.value && online.value) doSyncNow()
   else action(refresh, { mutate: false })
@@ -394,7 +404,17 @@ const {
   bridgeClient,
   copy,
   locale,
-  error,
+  // Legacy read-only pairing gets clearer guidance: rewrite the shared token_bad_scope
+  // copy into the "re-pair in Desktop to get write access" message on its way into the
+  // error surface (the wrapped ref keeps every other message untouched).
+  error: {
+    get value () { return error.value },
+    set value (v) {
+      error.value = /token_bad_scope|此设备当前为「只读」|This device is set to Read-only/i.test(String(v))
+        ? copy.value.tokenBadScopeLegacy
+        : v
+    }
+  },
   projects,
   syncEndpoint,
   syncPayload,
@@ -642,7 +662,9 @@ const duration = episode => Math.max(1, Math.round((episode.endedAt - episode.st
 
           <PdActionButton class="primary-add" block @click="newTask"><span>＋</span> {{ copy.addTask }}</PdActionButton>
 
-          <HabitsCard v-if="habits.length" :habits="habits" :today-key="todayIsoKey" :copy="copy" @toggle="toggleHabit" />
+          <!-- Habits: a quiet empty state when paired with desktop but 0 habits exist;
+               un-paired devices keep the top of Today clean (no card at all). -->
+          <HabitsCard v-if="habits.length || syncCreds" :habits="habits" :today-key="todayIsoKey" :copy="copy" @toggle="toggleHabit" />
 
           <!-- Zone 1: Push Now -->
           <div class="zone-heading">

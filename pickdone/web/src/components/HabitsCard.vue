@@ -9,12 +9,65 @@ const props = defineProps({
 
 const emit = defineEmits(['toggle'])
 
+/** Frequency due check matching the desktop renderer (store/habits.js isDueOn):
+ *  daily | weekdays (Monday-based indexes, 0=Mon) | interval (every N days from createdAt). */
+function isDueOn (habit, dateKey) {
+  const f = (habit && habit.frequency) || { type: 'daily' }
+  if (!f.type || f.type === 'daily') return true
+  const d = new Date(dateKey + 'T12:00:00')
+  const mon0 = (d.getDay() + 6) % 7
+  if (f.type === 'weekdays') return (f.weekdays || []).includes(mon0)
+  if (f.type === 'interval') {
+    const created = new Date(habit.createdAt || Date.now())
+    created.setHours(12, 0, 0, 0)
+    const diff = Math.round((d.getTime() - created.getTime()) / 86400000)
+    return diff >= 0 && diff % (f.intervalN || 1) === 0
+  }
+  return true
+}
+
+const dueHabits = computed(() => props.habits.filter(h => isDueOn(h, props.todayKey)))
+
+// The "x / y checked in" summary counts DUE habits only — an off-day habit must not
+// inflate either side of the counter.
 const checkedCount = computed(() =>
-  props.habits.filter(h => Boolean(h?.records?.[props.todayKey])).length
+  dueHabits.value.filter(h => Boolean(h?.records?.[props.todayKey])).length
 )
 
-function isChecked(habit) {
+function isChecked (habit) {
   return Boolean(habit?.records?.[props.todayKey])
+}
+function isDue (habit) {
+  return isDueOn(habit, props.todayKey)
+}
+
+function habitColor (habit) {
+  return habit.color || 'var(--pd-brand)'
+}
+
+/** Contrasting check-icon color: dark glyph on light habit colors, white on dark ones
+ *  (a white check on a pale yellow dot used to be invisible). */
+function checkIconColor (color) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(color || ''))
+  if (!m) return '#fff'
+  const n = parseInt(m[1], 16)
+  const r = (n >> 16) & 255
+  const g = (n >> 8) & 255
+  const b = n & 255
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  return luminance > 186 ? '#1a1d21' : '#fff'
+}
+
+// One style object per state: borderColor always follows the habit color; a checked chip
+// additionally fills with the color (no duplicate borderColor branch).
+function chipStyle (habit) {
+  const color = habitColor(habit)
+  const style = { borderColor: color }
+  if (isChecked(habit)) {
+    style.background = color
+    style.color = checkIconColor(color)
+  }
+  return style
 }
 </script>
 
@@ -22,28 +75,29 @@ function isChecked(habit) {
   <section class="pd-card habits-card" :aria-label="t.habitsTitle">
     <div class="habits-card-head">
       <strong>{{ t.habitsTitle }}</strong>
-      <span class="habits-card-meta">{{ checkedCount }} / {{ habits.length }} {{ t.habitsDoneSummary }}</span>
+      <span v-if="habits.length" class="habits-card-meta">{{ checkedCount }} / {{ dueHabits.length }} {{ t.habitsDoneSummary }}</span>
     </div>
-    <ul class="habits-list">
+    <p v-if="!habits.length" class="habits-empty tip-line">{{ t.habitsEmpty }}</p>
+    <ul v-else class="habits-list">
       <li
         v-for="habit in habits"
         :key="habit.id"
         class="habit-row"
-        :class="{ 'is-checked': isChecked(habit) }"
+        :class="{ 'is-checked': isChecked(habit), 'is-not-due': !isDue(habit) }"
       >
         <button
           type="button"
           class="habit-toggle"
           :aria-pressed="isChecked(habit)"
-          :aria-label="(isChecked(habit) ? t.habitsChecked : t.habitsCheckIn) + ' ' + habit.name"
+          :aria-label="((isChecked(habit) ? t.habitsChecked : (isDue(habit) ? t.habitsCheckIn : t.habitsNotDue)) + ' ' + habit.name)"
           @click="emit('toggle', habit)"
         >
           <span
             class="habit-check"
-            :style="isChecked(habit) ? { background: habit.color || 'var(--pd-brand)', borderColor: habit.color || 'var(--pd-brand)' } : { borderColor: habit.color || 'var(--pd-brand)' }"
+            :style="chipStyle(habit)"
           >{{ isChecked(habit) ? '✓' : '' }}</span>
           <span class="habit-name">{{ habit.name }}</span>
-          <span class="habit-status">{{ isChecked(habit) ? t.habitsChecked : t.habitsCheckIn }}</span>
+          <span class="habit-status">{{ isChecked(habit) ? t.habitsChecked : (isDue(habit) ? t.habitsCheckIn : t.habitsNotDue) }}</span>
         </button>
       </li>
     </ul>
@@ -71,6 +125,11 @@ function isChecked(habit) {
   font-size: 12px;
   color: var(--pd-ink-2);
 }
+.habits-empty {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--pd-ink-2);
+}
 .habits-list {
   list-style: none;
   margin: 0;
@@ -81,6 +140,9 @@ function isChecked(habit) {
 }
 .habit-row {
   margin: 0;
+}
+.habit-row.is-not-due .habit-toggle {
+  opacity: 0.55;
 }
 .habit-toggle {
   width: 100%;

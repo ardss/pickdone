@@ -5,7 +5,7 @@
          tabindex="-1" ref="wizardDialog" @keydown.esc.stop.prevent="$emit('close')" @keydown.tab="onWizardTab">
       <div class="sync-wizard-head">
         <div class="sync-pair-dialog__title">{{ $t('sync.wizardTitle') }}</div>
-        <button type="button" class="sync-wizard-close" :aria-label="$t('sync.wizardClose')" @click="$emit('close')">×</button>
+        <button type="button" class="sync-wizard-close" :aria-label="$t('sync.wizardClose')" @click="$emit('close')"><app-icon name="x" :size="16"/></button>
       </div>
 
       <!-- Step 1: Pick device type. 2026-12-04: the browser/editor extensions are NOT a device
@@ -15,21 +15,21 @@
         <p class="tip sync-wizard-lead">{{ $t('sync.wizardPickPrompt') }}</p>
         <div class="sync-wizard-grid">
           <button type="button" class="sync-wizard-tile" @click="$emit('start-mobile', 'phone')">
-            <span class="sync-wizard-tile__icon" aria-hidden="true">📱</span>
+            <span class="sync-wizard-tile__icon" aria-hidden="true"><app-icon name="smartphone" :size="20"/></span>
             <span class="sync-wizard-tile__body">
               <strong>{{ $t('sync.wizardPhoneTitle') }}</strong>
               <span class="tip">{{ $t('sync.wizardPhoneDesc') }}</span>
             </span>
           </button>
           <button type="button" class="sync-wizard-tile" @click="$emit('start-mobile', 'web')">
-            <span class="sync-wizard-tile__icon" aria-hidden="true">🌐</span>
+            <span class="sync-wizard-tile__icon" aria-hidden="true"><app-icon name="globe" :size="20"/></span>
             <span class="sync-wizard-tile__body">
               <strong>{{ $t('sync.wizardWebTitle') }}</strong>
               <span class="tip">{{ $t('sync.wizardWebDesc') }}</span>
             </span>
           </button>
           <button type="button" class="sync-wizard-tile" @click="$emit('start-pc')">
-            <span class="sync-wizard-tile__icon" aria-hidden="true">💻</span>
+            <span class="sync-wizard-tile__icon" aria-hidden="true"><app-icon name="monitor" :size="20"/></span>
             <span class="sync-wizard-tile__body">
               <strong>{{ $t('sync.wizardPcTitle') }}</strong>
               <span class="tip">{{ $t('sync.wizardPcDesc') }}</span>
@@ -46,7 +46,7 @@
       <!-- Step 2a: Phone / Web pairing (auto-issued compact QR + 1-click Copy) -->
       <template v-else-if="wizardStep === 'mobile'">
         <div v-if="wizardPairedSuccess" class="sync-wizard-success">
-          <span class="sync-wizard-success__badge">✓</span>
+          <span class="sync-wizard-success__badge"><app-icon name="check" :size="20"/></span>
           <strong>{{ $t('sync.wizardSuccess') }}</strong>
           <div class="sync-pair-dialog__actions">
             <button type="button" class="primary mini" @click="$emit('close')">{{ $t('sync.wizardClose') }}</button>
@@ -172,7 +172,7 @@
         <div class="sync-collapse-head">
           <button type="button" class="sync-collapse-toggle" @click="manualOpen = !manualOpen">
             <span>{{ $t('sync.manualPairLabel') }}</span>
-            <span class="sync-collapse-caret">{{ manualOpen ? '▾' : '▸' }}</span>
+            <app-icon class="sync-collapse-caret" :name="manualOpen ? 'chevron-down' : 'chevron-right'" :size="14"/>
           </button>
         </div>
         <div v-if="manualOpen" class="sync-manual-box">

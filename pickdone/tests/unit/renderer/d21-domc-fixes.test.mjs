@@ -187,7 +187,7 @@ test('[A12] QuickAddPage stores, cancels and re-checks the 250ms auto-hide timer
 test('[A13] loadBackupDirDisplay falls back to the stored setting and surfaces the failure', () => {
   const src = read('renderer/js/components/settings/SettingsDataTab.vue').replace(/\r/g, '')
   const fn = methodSrc(src, 'async loadBackupDirDisplay')
-  assert.match(fn, /backupDirShown = this\.st\.backupDir \|\| ''/, 'stored setting is the fallback display value')
+  assert.match(fn, /backupDirShown = displayPath\(this\.st\.backupDir \|\| ''\)/, 'stored setting is the fallback display value (separator-normalized)')
   assert.match(fn, /statsH\.main\.actionFailedMsg/, 'failure is surfaced, not silent')
 })
 

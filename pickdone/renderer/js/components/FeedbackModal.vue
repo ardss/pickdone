@@ -3,10 +3,10 @@
   <!-- Modal visibility is driven by the parent's v-if; this transition is not actually animated -->
   <!-- [F3-UX] the fb-* form controls below are styled in the style block at the bottom of this file -->
 
-  <transition name="fade">
+  <transition name="modal-pop">
     <div class="modal-container" @click.self="close">
       <div class="modal-tablecloth" @click.self="close">
-        <div class="modal" role="dialog" aria-modal="true" :aria-label="$t('feedback.title')" style="width:460px;max-width:min(460px,92vw);max-height:88%" @keydown.esc="close">
+        <div class="modal modal--feedback" role="dialog" aria-modal="true" :aria-label="$t('feedback.title')" @keydown.esc="close">
           <!-- D14-A16: the X must announce "close", not the dialog title (TaskAccountModal pattern) -->
           <div class="modal__header"><span>{{ $t('feedback.title') }}</span><div class="modal__close close-x" role="button" tabindex="0" :aria-label="$t('feedback.close')" @click="close" @keydown.enter.prevent="close"></div></div>
           <div class="modal__body">
@@ -207,6 +207,13 @@ export default {
 /* [F3-UX] FeedbackModal had zero styling for its fb-* form controls (naked/unreadable modal).
    Visual language follows the app modal family (.mini / .modal__body controls): token-driven
    so both light and dark themes resolve via the shared --* variables. */
+.modal--feedback {
+  width: 460px; max-width: min(460px, 92vw); max-height: 88%;
+}
+.modal-pop-enter-active, .modal-pop-leave-active {
+  transition: opacity var(--dur-mid, .18s) ease;
+}
+.modal-pop-enter-from, .modal-pop-leave-to { opacity: 0; }
 .fb-type-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .fb-type-btn {
   border: 1px solid var(--line-strong); background: var(--panel, #fff); color: var(--text-2);

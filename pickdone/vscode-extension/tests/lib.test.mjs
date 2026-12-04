@@ -195,12 +195,12 @@ describe('HTTP error mapping (423, 503, 401)', () => {
     assert.match(err.message, /unlock/i)
   })
 
-  it('maps 503 Disabled with PickDone Settings -> Capture guidance', () => {
+  it('maps 503 Disabled with PickDone Settings -> Connections guidance', () => {
     const mapped = mapDoorHttpError(503, { error: 'capture endpoint is disabled' })
     assert.equal(mapped.status, 503)
     assert.equal(mapped.code, 'DISABLED')
     assert.match(mapped.message, /disabled/i)
-    assert.match(mapped.message, /Settings -> Capture/i)
+    assert.match(mapped.message, /Settings -> Connections/i)
   })
 
   it('maps 401 Unauthorized with one-click setKey action', () => {
@@ -279,7 +279,7 @@ describe('port-probe fallback (7789..7798 checking X-PickDone-Door: 1)', () => {
     assert.equal(res.foreignOnConfigured, false)
     assert.equal(res.probedPorts.length, 10)
     assert.match(res.message, /not reachable/i)
-    assert.match(res.message, /Settings -> Capture/i)
+    assert.match(res.message, /Settings -> Connections/i)
   })
 
   it('performDoorRequest never sends X-PickDone-Key to a foreign server on 7789 and succeeds on fallback port', async () => {

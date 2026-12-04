@@ -49,7 +49,7 @@
           <span v-if="workloadSummary.unestimated > 0" class="twb-unest">{{ $t('loadR.bandUnestimated', { n: workloadSummary.unestimated }) }}</span>
         </div>
         <!-- The timeline is shared by all three today-page views: planning context stays coherent across list/matrix/deck (finalized by user 2026-08-31) -->
-        <div v-if="viewMode==='deps' && settings.showDepsModule" class="today-list"><pd-dep-view/></div>
+        <div v-if="viewMode==='deps' && settings.showDepsModule" class="today-list"><pd-dep-view :project-filter="projFilter || null"/></div>
         <!-- [W8] an empty matrix must not render four empty drop quadrants (they read as broken
              UI and invite drags that have nothing to drop): same empty-state + create entry as
              the list view; MatrixGrid only mounts when there is something to quadrant -->

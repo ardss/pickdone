@@ -28,7 +28,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const read = p => readFileSync(path.join(ROOT, p), 'utf8')
 
 const modal = read('renderer/js/components/SettingsModal.vue')
-const dataTab = read('renderer/js/components/settings/SettingsDataTab.vue')
+// stamping helpers moved to settingsDataRestore.js (2026-12-04 size split); pins span both
+const dataTab = read('renderer/js/components/settings/SettingsDataTab.vue') + '\n' +
+  read('renderer/js/components/settings/settingsDataRestore.js')
 const scTab = read('renderer/js/components/settings/SettingsShortcutsTab.vue')
 const mainJs = read('renderer/js/main.js')
 const zhE = read('renderer/js/i18n/locales/zh-CN-E.js')

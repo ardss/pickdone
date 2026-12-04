@@ -1,20 +1,10 @@
 <template>
   <div class="sync-ext-fields">
     <!-- 2026-12-04: the standalone Capture tab was merged into the Connections tab. This component
-         now renders ONLY the field rows; it is embedded inside the "Browser & editor extensions"
-         section of SettingsSyncTab.vue (which owns the section shell + heading). -->
-    <!-- Capture endpoint rows (S4 browser-extension track, P0). DEFAULT OFF: the switch below
-         starts at false and nothing in the app exposes the endpoint until the user turns it on. -->
-    <div class="form-item">
-      <div class="form-item__meta">
-        <span class="form-item__label">{{ $t('captureSettings.enableLabel') }}</span>
-        <span class="tip">{{ $t('captureSettings.enableTip') }}</span>
-      </div>
-      <div class="form-item__control">
-        <el-switch :model-value="captureEnabled" :disabled="!loaded" @change="toggleCapture"/>
-      </div>
-    </div>
-
+         now renders ONLY the manual fallback rows (access key / endpoint / how-to); it is embedded
+         inside the collapsed "manual setup (fallback)" details of the "Browser & editor extensions"
+         section in SettingsSyncTab.vue, which owns the section shell, the enable toggle, the live
+         status and the one-click connect button. -->
     <!-- Key visible only while it exists in plaintext (just minted, or plaintext fallback).
          Once the main process has encrypted it at rest (safeStorage), the raw meta value is
          the 'enc1:' blob — shown as protected instead of ciphertext. -->
@@ -43,7 +33,7 @@
     <!-- Plaintext fallback notice: shown only when keyring storage is genuinely unavailable -->
     <div class="form-item form-item--bare" v-if="captureEnabled && plaintextFallback">
       <div class="form-item__meta">
-        <span class="tip capture-plaintext-warning">⚠ {{ $t('captureSettings.plaintextWarn') }}</span>
+        <span class="tip capture-plaintext-warning"><app-icon name="alert" :size="13"/> {{ $t('captureSettings.plaintextWarn') }}</span>
       </div>
     </div>
 
@@ -69,9 +59,12 @@
 <script lang="ts">
 /** Capture-endpoint settings rows (S4 browser-extension track). Embedded since 2026-12-04 in the
  *  Connections tab's "Browser & editor extensions" section (SettingsSyncTab.vue owns the section
- *  shell + heading). Talks to the machine-local meta
+ *  shell + heading, the enable toggle and the one-click connect button — it calls into
+ *  toggleCapture()/refresh() on this component through the ref). Talks to the machine-local meta
  *  rows directly: '_captureEndpointEnabled' / '_captureEndpointSecret' — both '_'-prefixed so
- *  they stay machine-local. The single import is the commandBus facade (asserted by contract tests). */
+ *  they stay machine-local. The single import is the commandBus facade (asserted by contract tests).
+ *  2026-12-04 UX fix: refresh() NO LONGER silently mints + writes a key on open — a key is only
+ *  minted when the user ENABLES the toggle (or clicks Regenerate), never as a read side effect. */
 import { commit } from '../../utils/commandBus.js'
 
 const META_ENABLED_KEY = '_captureEndpointEnabled'
@@ -119,6 +112,7 @@ export default {
   mounted () { this.refresh() },
   beforeUnmount () { if (this._copiedTimer) clearTimeout(this._copiedTimer) },
   methods: {
+    /** Read-only refresh: surfaces the stored state, NEVER writes a key as a side effect. */
     async refresh () {
       try {
         const rows = await window.todoAPI.getMetaMany([META_ENABLED_KEY, META_SECRET_KEY, META_PORT_KEY])
@@ -133,18 +127,12 @@ export default {
         this.storedEncrypted = raw.startsWith(SECRET_ENC_PREFIX)
         this.captureKey = this.storedEncrypted ? '' : raw
         this.justMinted = false
-        if (this.captureEnabled && !raw) {
-          const fresh = randomKey()
-          const toStore = await encryptForStorage(fresh)
-          this.captureKey = fresh
-          this.storedEncrypted = false
-          this.justMinted = true
-          await commit('meta', 'put', [META_SECRET_KEY, toStore])
-        }
       } finally {
         this.loaded = true
       }
     },
+    /** Enable/disable the service (called by the parent tab's toggle). Mints the access key
+     *  only here — on an explicit user enable — never on open. */
     async toggleCapture (v) {
       const prev = this.captureEnabled
       this.captureEnabled = !!v
@@ -225,5 +213,5 @@ export default {
   user-select: text;
   word-break: break-all;
 }
-.capture-plaintext-warning { color: #d98a2b !important; }
+.capture-plaintext-warning { color: var(--warning, #b8721f) !important; }
 </style>

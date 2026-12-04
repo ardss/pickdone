@@ -169,7 +169,7 @@ function activate (context) {
 
   context.subscriptions.push(vscode.commands.registerCommand('pickdone.setKey', async () => {
     const key = await vscode.window.showInputBox({
-      prompt: 'Paste the PickDone capture access key (Settings -> Capture). Stored in VS Code SecretStorage only.',
+      prompt: 'Paste the PickDone capture access key (Settings -> Connections). Stored in VS Code SecretStorage only.',
       password: true,
       ignoreFocusOut: true
     })
@@ -423,8 +423,10 @@ function activate (context) {
       }
       const webBase = String(vscode.workspace.getConfiguration('pickdone').get('webBase') || '').trim()
       if (!webBase) {
-        await vscode.env.clipboard.writeText(buildDeepLink('<pickdone-web-base>', taskId))
-        vscode.window.showInformationMessage('Set "pickdone.webBase" (web/PWA base URL) to open tasks in the browser; link copied: #/todo-list/task/' + taskId)
+        // No web base configured: never copy a broken literal "<pickdone-web-base>#/..." URL.
+        // Copy only the USEFUL part (the hash route) and tell the user how to finish setup.
+        await vscode.env.clipboard.writeText('#/todo-list/task/' + encodeURIComponent(String(taskId)))
+        vscode.window.showInformationMessage('Set "pickdone.webBase" (web/PWA base URL) to open tasks in the browser; hash link copied: #/todo-list/task/' + taskId)
         return
       }
       const uri = vscode.Uri.parse(buildDeepLink(webBase, taskId))

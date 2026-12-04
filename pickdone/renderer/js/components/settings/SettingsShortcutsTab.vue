@@ -10,7 +10,7 @@
         <div class="form-item">
           <span class="form-item__label">{{ sc.label }}</span>
           <div class="form-item__control form-item__control--inline">
-            <button type="button" class="sc-capture" :class="{listening: capturing===sc.key, conflict: hasConflict(sc.key)}"
+            <button type="button" class="sc-capture" :class="{listening: capturing===sc.key, conflict: hasConflict(sc.key), 'is-unset': !shortcutForm[sc.key]}"
                     tabindex="0"
                     @click="startCapture(sc.key, $event)" @blur="onCaptureBlur">
               <span class="sc-kbd">{{ capturing===sc.key ? $t('statsE.SettingsModal.scPressKey') : (shortcutsLoaded ? formatShortcut(shortcutForm[sc.key]) : $t('statsE.SettingsModal.loadingPlaceholder')) }}</span>
@@ -64,9 +64,16 @@ function isCommittableCapture (e, k) {
   return /^f\d{1,2}$/.test(k) || k === ' ' || k === 'space' || k === 'delete'
 }
 
-/** Display form: stored tokens stay lowercase except cmd → ⌘ (meta was previously invisible). */
+/** Display form: stored lowercase tokens render as Title Case keycaps — ctrl+n -> Ctrl+N,
+ *  alt+shift+t -> Alt+Shift+T, f5 -> F5 — and cmd -> ⌘ (meta was previously invisible).
+ *  Lowercase keycaps read as a raw config dump; the UI is a keyboard legend. */
+function titleCaseKeycap (t) {
+  if (/^f\d{1,2}$/.test(t)) return t.toUpperCase()
+  return t.charAt(0).toUpperCase() + t.slice(1)
+}
 function formatShortcutText (v) {
-  return v ? String(v).replace(/(^|\+)cmd(?=\+|$)/g, '$1⌘') : ''
+  if (!v) return ''
+  return String(v).split('+').map(t => (t === 'cmd' ? '⌘' : titleCaseKeycap(t))).join('+')
 }
 // [component-fixes] pure-end
 
@@ -231,3 +238,18 @@ export default {
   }
 }
 </script>
+
+<style>
+/* Local fallback (settings-ux lane B 2026-12-04): the generic .sc-capture base styles stay in
+   settings/settingsModal.css — only the keycap alignment + unset-state fallback live here.
+   Uniform 132px x 28px footprint so the right-hand "click to change" tip column aligns across
+   every row, and an unset binding renders clearly distinct (dashed, muted, italic) from the
+   solid bound keycap. `:not(.listening)` keeps the armed-capture highlight readable. */
+.sc-capture { min-width: 132px; height: 28px; }
+.sc-capture.is-unset:not(.listening) {
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-4, #c0c4cc);
+  font-style: italic;
+}
+</style>

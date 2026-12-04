@@ -145,8 +145,10 @@ html[data-theme="dark"] {
   --tt-open: #7da7f0;
   --tt-rest-accent: #f0a04e;
   --tt-reached: #6fd078;
-  --brand-focus-ring: rgba(147, 160, 245, .22);
-  --settings-sep: rgba(147, 160, 245, .16);
+  --brand-focus-ring: color-mix(in srgb, var(--brand-bright) 22%, transparent);
+  --success: #6fd078;
+  --warning: #f0a04e;
+  --field-bg: #2b323b;
   /* 暗底提亮品牌色(松石青原色在暗底偏暗,var(--brand-bright) 对 --gray-bg 对比达标) */
   --brand-bright: #35c2ae;
 }
