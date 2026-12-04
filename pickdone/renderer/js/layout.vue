@@ -113,12 +113,10 @@ export default {
     editVisible () { return this.$store.state.ui.rightSidebarTodoEdit.visible },
     editCollapsed () { return this.$store.state.ui.rightSidebarTodoEdit.collapsed },
     isToday () { return this.$route.name === 'todo-list-today' },
-    tomatoVisible () {
-      const st = this.$store.state.tomato
-      // Show full bar on Today; show slim bar on any other view whenever focus/rest is active OR a task is attached so Start is always reachable
-      if ((st.status && st.status !== 'default') || st.attachTodo) return true
-      return this.routeNav === 'today'
-    }
+    /** The bottom focus bar is a permanent shell element (owner decision 2026-12-05): it renders
+     *  on every route in the same full 72px form — no per-route/slim variants any more. Kept as a
+     *  computed so the template bindings (.app-shell--tomato / v-if) stay valid. */
+    tomatoVisible () { return true }
   },
 
   watch: {
@@ -208,6 +206,8 @@ export default {
 /* [W69-F1] moved here verbatim from DayDeck.vue's unscoped <style> block: layout owns the
    .app-shell markup, so its skeleton rule belongs in layout's own stylesheet — it previously
    only worked because DayDeck happened to be loaded in the same cascade.
-   position:relative：窄窗下绝对定位的 .edit-panel / .ep-rail 以此锚定（位于 25px 标题栏之下） */
-.app-shell { position: relative; display: flex; height: calc(100vh - 25px); margin-top: 25px; background: var(--bg, #fff); overflow-x: auto; overflow-y: hidden; }
+   position:relative：窄窗下绝对定位的 .edit-panel / .ep-rail 以此锚定（位于标题栏之下）。
+   The shell hangs below the custom title bar via --titlebar-h (defined by the title-bar owner;
+   32px fallback keeps the geometry sane if the variable is not defined yet). */
+.app-shell { position: relative; display: flex; height: calc(100vh - var(--titlebar-h, 32px)); margin-top: var(--titlebar-h, 32px); background: var(--bg, #fff); overflow-x: auto; overflow-y: hidden; }
 </style>

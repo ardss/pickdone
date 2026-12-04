@@ -1,8 +1,14 @@
 <template>
 
   <div class="view-page tagall-page">
-    <div class="page__header page__header--no-shadow"><h1>{{ $t('statsC.TagAll.title') }}</h1></div>
-    <div v-if="!tags.length" class="tagall-empty">{{ $t('statsC.TagAll.emptyHint') }}</div>
+    <div class="page__header">
+      <div class="title">
+        <div class="title__prepend">
+          <div class="title__text">{{ $t('statsC.TagAll.title') }}</div>
+        </div>
+      </div>
+    </div>
+    <empty-state v-if="!tags.length"><template #text>{{ $t('statsC.TagAll.emptyHint') }}</template></empty-state>
     <div v-else class="tagall-grid">
       <span v-for="t in tags" :key="t.name" class="ep-tag-chip tagall-chip" role="link" tabindex="0"
             @click="goTag(t.name)" @keydown.enter.prevent="goTag(t.name)">
@@ -18,9 +24,11 @@
  * Tags are virtually derived from #xxx in task text; this page aggregates all tags + occurrence counts; clicking opens that tag's TagView
  */
 import { extractTags } from '../utils/search.js'
+import EmptyState from '../components/EmptyState.vue'
 
 export default {
   name: 'TagAllView',
+  components: { EmptyState },
   computed: {
     tags () {
       const set = new Map()
@@ -47,5 +55,4 @@ export default {
 .tagall-chip { cursor: pointer; font-size: var(--fs-md); padding: var(--space-1) 12px; border-radius: 15px; }
 .tagall-chip:hover { color: var(--brand); }
 .tagall-count { font-style: normal; color: var(--text-3); font-size: var(--fs-xs); }
-.tagall-empty { padding-top: var(--space-5); font-size: var(--fs-md); color: var(--text-3); }
 </style>

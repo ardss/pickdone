@@ -1,16 +1,19 @@
 <template>
 
+  <!-- [2026-12-05] one identical bar on every route: the slim variant and the inline height/flex
+       style are gone — the 72px geometry now lives only in the .tomato-bar.tomato-timer CSS rule -->
   <div class="tomato-bar tomato-timer"
-       :style="slim ? 'height:40px;flex:0 0 40px;min-height:0' : 'height:72px;flex:0 0 72px;min-height:0'"
-       :class="[slim ? 'tomato-bar--slim' : '', {'tomato-timer--work': isWork, 'tomato-timer--rest': isRest}]">
+       :class="{'tomato-timer--work': isWork, 'tomato-timer--rest': isRest}">
     <div class="tomato-timer__status" aria-live="polite">
       <!-- [maint-0924 A9] status region is a live region: phase flips (focus->rest->idle) change the
            text below and get read out; the store side also announces explicit phase sentences -->
       <div class="tb-row">
         <template v-if="attachName">
           <app-icon name="link" :size="14" :style="{color: isRest ? 'var(--tt-rest-accent)' : isWork ? 'var(--danger-strong)' : 'var(--tt-work-accent)'}"/>
-          <!-- State-aware: paused / rest / focus / idle + attached -->
-          {{ isRest ? $t('statsE.TomatoBar.restAttach', { name: attachName }) : (isPaused ? ($t('statsE.TomatoBar.pausedStatus') + ' · ' + attachName) : (isWork ? $t('statsE.TomatoBar.workAttach', { name: attachName }) : $t('statsE.TomatoBar.readyPrefix') + attachName)) }}
+          <!-- State-aware: paused / rest / focus / idle + attached. Wrapped in a span so the
+               existing `.tomato-timer__status > div > span` ellipsis rule can truncate it when
+               the centred clock slides over this row on narrow windows. -->
+          <span>{{ isRest ? $t('statsE.TomatoBar.restAttach', { name: attachName }) : (isPaused ? ($t('statsE.TomatoBar.pausedStatus') + ' · ' + attachName) : (isWork ? $t('statsE.TomatoBar.workAttach', { name: attachName }) : $t('statsE.TomatoBar.readyPrefix') + attachName)) }}</span>
           <button type="button" class="tb-unlink"
                   :title="$t('statsE.TomatoBar.unlinkBtn')" :aria-label="$t('statsE.TomatoBar.unlinkPrefix') + attachName" @click="cancelAttach">
             <app-icon name="x" :size="11"/>
@@ -25,8 +28,10 @@
           <span>{{ statusText }}</span>
         </template>
       </div>
-      <!-- Only the inner span is clickable; no row-level cursor (a cursor here advertised a dead click area) -->
-      <div class="tb-row tb-row--harvest" v-if="!slim" style="display:flex;align-items:center;gap:8px">
+      <!-- Only the inner span is clickable; no row-level cursor (a cursor here advertised a dead click area).
+           The old inline display/align/gap style moved into the .tb-row--harvest rule (the 1040px
+           compaction may then lower the gap without an !important). -->
+      <div class="tb-row tb-row--harvest">
         <span role="button" tabindex="0" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px"
               :title="$t('statsE.TomatoBar.viewRecordsBtn')" :aria-label="$t('statsE.TomatoBar.viewRecordsBtn')" aria-haspopup="dialog"
               @click="showRecordList" @keydown="onRecordsKey">
@@ -41,8 +46,10 @@
         </button>
         <!-- W23：主界面白噪音入口（此前唯一入口在浮窗）——完整形态 today 视图 ♪ 按钮 + 上弹 chips；
              清单复用 utils/mediaRegistry.js NOISES，选中写 settings.whiteNoiseAudio（播放由 main.js
-             的全局 dispatcher 按专注状态自动 start/stop，与浮窗/设置页同一状态天然同步）。窄条不加。 -->
-        <div v-if="!slim" class="tb-noise" ref="noiseWrap">
+             的全局 dispatcher 按专注状态自动 start/stop，与浮窗/设置页同一状态天然同步）。
+             [2026-12-05] the bar is identical on every route now, so this entry is no longer
+             today-only (the old slim variant omitted it). -->
+        <div class="tb-noise" ref="noiseWrap">
           <button ref="noiseBtn" type="button" class="tb-noise-toggle" :class="{on: noiseOpen}"
                   :title="$t('statsB.TomatoFloatPage.noiseSection')" :aria-label="$t('statsB.TomatoFloatPage.noiseSection')"
                   :aria-expanded="noiseOpen ? 'true' : 'false'" aria-haspopup="menu"
@@ -108,8 +115,8 @@ export default {
     isRest () { return this.status === 'startRestTime' },
     isPaused () { return !!(this.s && this.s.paused && this.isRunning) },
     isRunning () { return this.status !== 'default' },
-    // Design-final: the full bar only appears on the today-todo view; other views show only a slim strip while focus/rest is running or a task is attached
-    slim () { return this.$route.name !== 'todo-list-today' },
+    // [2026-12-05] the route-dependent `slim` computed is gone: layout.vue mounts this bar on
+    // every route and the bar always renders the full 72px form (owner decision, uniform bar).
     clock () {
       // maint/d11-r4: single-source remaining seconds (store/tomato remainingSecOfState) — the
       // old inline copy drifted-able against the float window and panel
@@ -409,6 +416,7 @@ export default {
   top: 0;
   bottom: 0;
   right: 25px;
+  z-index: 3; /* above the centred clock (z2): buttons stay readable even if the clock strip reaches them */
   display: flex;
   align-items: center;
   gap: 8px;
@@ -428,27 +436,17 @@ export default {
   transition: border-color var(--dur-fast, .15s), color var(--dur-fast, .15s), background-color var(--dur-fast, .15s);
 }
 .tomato-timer__pause:hover { border-color: var(--brand); color: var(--brand); }
-.tomato-bar--slim .tomato-timer__pause { height: 24px; padding: 0 10px; font-size: var(--fs-sm); }
-.tomato-timer__play {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 138px;
-  height: 48px;
-  padding: 0 16px;
-  color: #fff;
-  font-weight: 400;
-  font-size: var(--fs-lg);
-  line-height: 21px;
-  white-space: nowrap;
-  background-color: var(--brand-dark);
-  border: none;
-  border-radius: var(--radius-ctl);
-  transition: all var(--dur-fast, .2s);
-}
-.tomato-timer__play:focus { outline: 0; box-shadow: 0 0 0 3px var(--brand-focus-ring); }
-.tomato-timer__play:hover { background-color: var(--brand-dark); }
-.tomato-timer__play:active { background-color: var(--brand-dark); }
+/* ===== Play-button phase colours (owner decision 2026-12-05) =====
+   Every fill is pinned at ≥0,2,0 specificity through the `.tomato-bar` ancestor so no other
+   single-class rule — ui-system.css's own `.tomato-timer__play { background-color: var(--brand) }`
+   being the live example — can out-rank a phase modifier via cascade order again.
+   Idle = brand teal (--brand-dark) | focusing = --danger-strong | resting = --tt-rest-accent.
+   The :focus/:focus-visible rules intentionally carry NO background-color so a focused button
+   keeps its phase fill. */
+.tomato-bar .tomato-timer__play { background-color: var(--brand-dark); }
+.tomato-bar .tomato-timer__play:hover { background-color: var(--brand-dark); }
+.tomato-bar .tomato-timer__play:active { background-color: var(--brand-dark); }
+.tomato-bar .tomato-timer__play:focus { outline: 0; box-shadow: 0 0 0 3px var(--brand-focus-ring); }
 .tomato-timer__play:before {
   display: block;
   width: 16px;
@@ -479,15 +477,15 @@ export default {
 .tb-unlink:hover { opacity: 1; }
 .tb-unlink:focus-visible { outline: 0; box-shadow: 0 0 0 3px var(--brand-focus-ring); }
 /* Focus active: red state, using the existing semantic danger palette (2026-11-18). */
-.tomato-timer__play--work { background-color: var(--danger-strong); }
-.tomato-timer__play--work:focus-visible { outline: 0; box-shadow: 0 0 0 3px var(--danger); }
-.tomato-timer__play--work:hover { background-color: var(--danger); }
-.tomato-timer__play--work:active { background-color: var(--danger-strong); }
+.tomato-bar .tomato-timer__play--work { background-color: var(--danger-strong); }
+.tomato-bar .tomato-timer__play--work:focus-visible { outline: 0; box-shadow: 0 0 0 3px var(--danger); }
+.tomato-bar .tomato-timer__play--work:hover { background-color: var(--danger); }
+.tomato-bar .tomato-timer__play--work:active { background-color: var(--danger-strong); }
 /* Rest phase: orange button, accent tier from --tt-rest-accent */
-.tomato-timer__play--rest { background-color: var(--tt-rest-accent); }
-.tomato-timer__play--rest:focus { outline: 0; box-shadow: 0 0 0 3px rgba(254,153,51,.25); }
-.tomato-timer__play--rest:hover { background-color: #f49033; }
-.tomato-timer__play--rest:active { background-color: #ea8633; }
+.tomato-bar .tomato-timer__play--rest { background-color: var(--tt-rest-accent); }
+.tomato-bar .tomato-timer__play--rest:focus { outline: 0; box-shadow: 0 0 0 3px rgba(254,153,51,.25); }
+.tomato-bar .tomato-timer__play--rest:hover { background-color: #f49033; }
+.tomato-bar .tomato-timer__play--rest:active { background-color: #ea8633; }
 /* ===== W23：主界面白噪音入口（完整形态 only；chips 上弹，形态对齐浮窗 tf-noise） ===== */
 .tb-noise { position: relative; display: inline-flex; }
 .tb-noise-toggle {
@@ -519,11 +517,16 @@ export default {
 html[data-theme="dark"] .tb-noise-pop { background: var(--panel); border-color: var(--line); }
 
 /* 大号青色计时数字：纯展示（番茄无暂停语义，129 行注释），不响应指针 */
+/* The opaque bar-coloured backing (light: --tomato-bg / dark: --panel, matching the live bar
+   fill in every theme) + side padding let the clock slide over the truncated status text at
+   920–1040px without any glyph mixing. */
 .tomato-timer__time {
   color: var(--brand-dark);
   font-weight: 600;
   font-size: 26px;
   line-height: 42px;
+  padding: 0 16px;
+  background-color: var(--tomato-bg);
   transition: all var(--dur-fast, .2s);
   font-variant-numeric: tabular-nums;
   letter-spacing: 1px;
@@ -531,13 +534,16 @@ html[data-theme="dark"] .tb-noise-pop { background: var(--panel); border-color: 
 }
 .tomato-timer__time--rest { color: #f93; }
 /* ====== 设计稿精确布局 ====== */
+/* The bar's full 72px geometry lives HERE only since 2026-12-05 (the old inline height/flex
+   style on the root and the 40px slim variant are gone — one identical bar on every route). */
 .tomato-bar.tomato-timer {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   height: 72px;
-  flex-shrink: 0;
+  flex: 0 0 72px;
+  min-height: 0;
   padding: 0 25px;
   background-color: var(--tomato-bg);
   transition: all var(--dur-fast, .2s);
@@ -555,8 +561,16 @@ html[data-theme="dark"] .tb-noise-pop { background: var(--panel); border-color: 
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .tomato-timer__status .tb-row + .tb-row { margin-top: 5px; }
+/* moved verbatim from the old inline style on the harvest row, so the 1040px compaction can
+   lower the gap without an !important (display/align still come from the .tb-row base rule) */
+.tomato-timer__status .tb-row--harvest { gap: 8px; }
+/* Centred clock sits ABOVE the status text (z1) but BELOW the action buttons (z3): when the
+   window is 920–1040px wide with the edit panel open, the clock can reach the truncated status
+   tail — its opaque bar-coloured background (see .tomato-timer__time) covers the tail cleanly
+   instead of mixing glyphs, and the buttons always stay readable/clickable. */
 .tomato-timer__center {
   position: absolute; top: 0; bottom: 0; right: 0; left: 0;
+  z-index: 2;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   pointer-events: none;
 }
@@ -573,30 +587,27 @@ html[data-theme="dark"] .tb-noise-pop { background: var(--panel); border-color: 
   border: none; border-radius: var(--radius-ctl); transition: all var(--dur-fast, .2s);
   display: flex; align-items: center; justify-content: center; gap: 8px;
 }
-/* —— 窄条变体：非今日视图专注/休息进行中的兜底形态（相位+倒计时+放弃，收成/白噪音/小窗已 v-if 收起） —— */
-.tomato-bar--slim { padding: 0 16px; }
-.tomato-bar--slim .tomato-timer__status { max-width: 46%; }
-.tomato-bar--slim .tomato-timer__time { font-size: 18px; line-height: 24px; }
-.tomato-bar--slim .tomato-timer__play { min-width: 108px; height: 24px; padding: 0 12px; font-size: var(--fs-sm); }
+/* [2026-12-05] the .tomato-bar--slim variant rules are gone with the slim mode itself; the
+   dead html[data-theme=dark] .tomato-bar.running rule (no .running class was ever on the
+   root) is gone too. */
 html[data-theme="dark"] .tomato-bar { background: var(--panel); }
-html[data-theme="dark"] .tomato-bar.running { background: var(--tomato-bg); }
 /* 番茄计时数字:--brand-dark 暗底对比不足 */
 html[data-theme="dark"] .tomato-timer__time { color: var(--brand-bright, #35c2ae); }
+/* dark bar fill is --panel (html[data-theme=dark] .tomato-bar above) — the clock backing follows it */
+html[data-theme="dark"] .tomato-timer__time { background-color: var(--panel); }
 /* 休息态暗色:米黄底/橙字在暗底刺眼,沿用 --work 暗色思路 -- 暖色低透明底 + 提亮暖橙文字 */
 html[data-theme="dark"] .tomato-timer--rest { background-color: rgba(254, 153, 51, .12); }
 html[data-theme="dark"] .tomato-timer__time--rest { color: #ffb066; }
 @media (max-width: 1040px) {
   .tomato-bar.tomato-timer { padding: 0 12px; }
   .tomato-timer__status { max-width: 35%; font-size: 12px; }
-  .tb-row--harvest { gap: 4px !important; }
+  /* same specificity as the base .tb-row--harvest rule, declared later — no !important needed */
+  .tomato-timer__status .tb-row--harvest { gap: 4px; }
   .tb-noise-cur { display: none; }
   .tb-float-toggle span { display: none; }
   .tomato-timer__actions { right: 12px; gap: 6px; }
   .tomato-timer__play { min-width: 102px; height: var(--ctl-h-lg); padding: 0 12px; font-size: 14px; }
   .tomato-timer__pause { height: var(--ctl-h-lg); padding: 0 10px; font-size: 13px; }
-}
-@media (max-width: 605px) {
-  .tomato-timer__time { margin-right: 0; }
 }
 @media print {
   .tomato-timer { display: none; }

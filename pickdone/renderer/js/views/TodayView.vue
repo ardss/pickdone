@@ -37,15 +37,16 @@
             </div>
           </template>
         </day-date-strip>
-        <!-- Persistent daily workload & capacity band (stays visible even when DayRail collapses) -->
+        <!-- Persistent planned-load band (stays visible even when DayRail collapses).
+             One number for the whole app (owner decision 2026-12-05): planned comes from the
+             shared loadWarn engine, the denominator is ALWAYS dailyTomatoTarget, and
+             dailyLoadWarnThreshold only drives the warning colour / the over-by chip. -->
         <div v-if="workloadSummary.visible" class="today-workload-band" :class="'today-workload-band--' + workloadSummary.level" role="status">
           <span class="twb-label">{{ workloadSummary.isOtherDay ? $t('loadR.bandLabelDay') : $t('loadR.bandLabel') }}</span>
           <span class="twb-meter" aria-hidden="true"><i class="twb-meter__fill" :style="{ width: workloadSummary.pct + '%' }"></i></span>
-          <span class="twb-nums">{{ $t('loadR.bandPlanned', { planned: workloadSummary.planned, cap: workloadSummary.effectiveCap }) }}</span>
-          <span v-if="workloadSummary.openCount === 0 && workloadSummary.planned > 0" class="twb-chip twb-chip--ok">{{ $t('loadR.bandAllDone') }}</span>
-          <span v-else-if="workloadSummary.planned === 0 && workloadSummary.unestimated > 0" class="twb-chip twb-chip--ok">{{ $t('loadR.bandNoEst') }}</span>
-          <span v-else-if="workloadSummary.overloadBy > 0" class="twb-chip twb-chip--danger">{{ $t('loadR.bandOverload', { n: workloadSummary.overloadBy }) }}</span>
-          <span v-else class="twb-chip" :class="'twb-chip--' + workloadSummary.level">{{ $t('loadR.bandRemaining', { n: workloadSummary.remaining }) }}</span>
+          <span class="twb-nums">{{ $t('loadR.bandPlanned', { planned: workloadSummary.planned, target: workloadSummary.target }) }}</span>
+          <span v-if="workloadSummary.allDone" class="twb-chip twb-chip--ok">{{ $t('loadR.bandAllDone') }}</span>
+          <span v-else-if="workloadSummary.overBy > 0" class="twb-chip" :class="{ 'twb-chip--danger': workloadSummary.level === 'danger' }">{{ $t('loadR.bandOverload', { n: workloadSummary.overBy }) }}</span>
           <span v-if="workloadSummary.unestimated > 0" class="twb-unest">{{ $t('loadR.bandUnestimated', { n: workloadSummary.unestimated }) }}</span>
         </div>
         <!-- The timeline is shared by all three today-page views: planning context stays coherent across list/matrix/deck (finalized by user 2026-08-31) -->
@@ -72,6 +73,7 @@ import { FMT } from '../utils/core.js'
 import { dayStart } from '../utils/todayBounds.js' // [w17] consumer-side dayStart() normalization for the list bucketing (same caliber as the deck)
 import { maybeRunTour } from '../utils/onboardingTours.js'
 import { getEstimate, ensureEstimate } from '../utils/tomatoEstimate.js'
+import { dayPlannedLoad } from '../utils/loadWarn.js' // unified planned-load engine (band + DayRail badge + project chip)
 /** Today's todos —— expired uncompleted (collapsed groups by date) + today + completed today.
  *  The former "recent todos" page was removed (finalized by user on 2026-08-29): expired tasks roll into this page as a hierarchy,
  *  the "roll to today?" prompt logic stays unchanged — choosing "no" keeps the original date, still visible in this page's expired group. */
@@ -208,40 +210,32 @@ export default {
       // bypassing the "completed tasks are immovable" contract (MatrixGrid's own guards back this up).
       return this.groups.flatMap(g => g.todos).filter(t => !t.complete)
     },
-    // Workload = what was planned for THIS day only: today's open tasks plus today's completed
-    // tasks. Overdue tasks from earlier days are a separate problem (they have their own groups)
-    // and must not inflate today's number. Same caliber as the shared engine web/mobile use:
-    // planned = sum of estimates (open + done), done = estimates of completed tasks.
+    // Unified planned-load band (owner decision 2026-12-05): ONE number for the whole app.
+    // planned = shared engine utils/loadWarn.js dayPlannedLoad — unfinished tasks only, a
+    // missing/0 estimate still counts as one tomato — fed with THIS day's groups only
+    // (today-today / today-done / day-sel / day-done; overdue groups are their own problem and
+    // stay out of the number, same caliber as the DayRail badge and the project load chip).
+    // The denominator is ALWAYS dailyTomatoTarget; dailyLoadWarnThreshold no longer caps the
+    // meter — it only turns the band red (and the over-by chip danger) when planned exceeds it.
+    // No "remaining" figure anymore: under target shows nothing extra, over target shows Over-by-n.
     workloadSummary () {
       const DAY_KEYS = ['today-today', 'today-done', 'day-sel', 'day-done']
       const todays = this.groups.filter(g => DAY_KEYS.includes(g.key)).flatMap(g => g.todos)
       const selTs = this.$store.state.ui.daySelectedTs
       const todayTs = +window.dayjs().startOf('day')
       const isOtherDay = !!(selTs && selTs !== todayTs)
-      const capacity = Math.max(1, Math.round(Number(this.settings.dailyTomatoTarget) || 8))
+      const target = Math.max(1, Math.round(Number(this.settings.dailyTomatoTarget) || 8))
       const rawWarn = Number(this.settings.dailyLoadWarnThreshold)
       const warnEnabled = Number.isFinite(rawWarn) ? rawWarn > 0 : true
-      const warnCap = warnEnabled ? Math.max(1, Math.round(rawWarn || 10)) : 0
-      // When load warnings are enabled, measure against the user's configured threshold (default 10)
-      // without clamping it down to dailyTomatoTarget; when disabled (0), display against capacity with no red/warn alert.
-      const effectiveCap = warnCap > 0 ? warnCap : capacity
-      let planned = 0
-      let doneUnits = 0
-      let unestimated = 0
-      let openCount = 0
-      for (const t of todays) {
-        ensureEstimate(t.taskId)
-        const est = Math.max(0, Math.round(Number(getEstimate(t.taskId)) || 0))
-        if (est > 0) planned += est
-        if (t.complete) { if (est > 0) doneUnits += est } else { openCount += 1; if (est === 0) unestimated += 1 }
-      }
-      const overloadBy = (warnEnabled && openCount > 0) ? Math.max(0, planned - effectiveCap) : 0
-      const remaining = Math.max(0, effectiveCap - planned)
-      const pct = Math.min(100, Math.round((planned / effectiveCap) * 100))
-      const level = (!warnEnabled || openCount === 0)
-        ? 'ok'
-        : (overloadBy > 0 ? 'danger' : (planned >= Math.ceil(effectiveCap * 0.85) && planned > 0 ? 'warn' : 'ok'))
-      return { openCount, planned, doneUnits, capacity, effectiveCap, remaining, overloadBy, unestimated, pct, level, isOtherDay, visible: todays.length > 0 }
+      const threshold = warnEnabled ? Math.max(1, Math.round(rawWarn || 10)) : 0
+      for (const t of todays) ensureEstimate(t.taskId)
+      const planned = dayPlannedLoad(todays, t => getEstimate(t.taskId))
+      const openCount = todays.reduce((n, t) => n + (t && !t.complete ? 1 : 0), 0)
+      const unestimated = todays.reduce((n, t) => n + (t && !t.complete && !(Number(getEstimate(t.taskId)) > 0) ? 1 : 0), 0)
+      const overBy = Math.max(0, planned - target)
+      const pct = Math.min(100, Math.round((planned / target) * 100))
+      const level = threshold > 0 && planned > threshold ? 'danger' : 'ok'
+      return { openCount, planned, unestimated, target, overBy, pct, level, isOtherDay, allDone: openCount === 0 && todays.length > 0, visible: todays.length > 0 }
     },
     deckTasks () {
       // The card view buckets across its ±30d window (extendable to the selected day), so it needs
@@ -355,9 +349,8 @@ export default {
   font-size: var(--fs-xs, 12px); color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
-.today-workload-band--warn {
-  border-color: color-mix(in srgb, var(--warn, #d98a2b) 45%, var(--line));
-}
+/* Warning colour is threshold-driven only (dailyLoadWarnThreshold): ok = default, danger = red.
+   The former --warn (amber at 85% of the old threshold cap) tier is gone with the unified model. */
 .today-workload-band--danger {
   border-color: color-mix(in srgb, var(--danger, #d94c45) 55%, var(--line));
   background: color-mix(in srgb, var(--danger, #d94c45) 8%, var(--panel, #fff));
@@ -365,12 +358,10 @@ export default {
 .twb-label { font-weight: 600; color: var(--text-1); white-space: nowrap; }
 .twb-meter { flex: 1 1 90px; max-width: 180px; height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .twb-meter__fill { display: block; height: 100%; border-radius: 999px; background: var(--brand); transition: width .22s ease; }
-.today-workload-band--warn .twb-meter__fill { background: var(--warn, #d98a2b); }
 .today-workload-band--danger .twb-meter__fill { background: var(--danger, #d94c45); }
 .twb-nums { font-weight: 600; color: var(--text-1); white-space: nowrap; }
 .twb-chip { padding: 1px 7px; border-radius: 999px; font-weight: 600; white-space: nowrap; }
 .twb-chip--ok { background: color-mix(in srgb, var(--brand) 14%, transparent); color: var(--brand); }
-.twb-chip--warn { background: color-mix(in srgb, var(--warn, #d98a2b) 16%, transparent); color: var(--warn, #d98a2b); }
 .twb-chip--danger { background: color-mix(in srgb, var(--danger, #d94c45) 16%, transparent); color: var(--danger, #d94c45); }
 .twb-unest { margin-left: auto; color: var(--text-3); white-space: nowrap; }
 </style>

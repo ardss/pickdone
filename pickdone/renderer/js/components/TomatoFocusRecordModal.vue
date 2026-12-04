@@ -498,7 +498,7 @@ html[data-theme="dark"] .tomato-record--open { background: #2a3038; }
 }
 .modal-tablecloth--body { left: 0; right: 0; top: 0; bottom: 0; }
 /* —— 设置中心：全屏式改为居中无边框卡片弹窗。
-      顶边从 25px 开始避开窗口标题栏（蓝色区域），卡片圆角+投影与内容脱钩 —— */
-.modal-container--settings { top: 25px; }
+      顶边从标题栏条下缘开始避开窗口标题栏，卡片圆角+投影与内容脱钩 —— */
+.modal-container--settings { top: var(--titlebar-h, 32px); }
 @keyframes tt-fade-in { from { opacity: 0; } to { opacity: 1; } }
 </style>

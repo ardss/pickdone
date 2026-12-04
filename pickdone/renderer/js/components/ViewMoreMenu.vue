@@ -22,8 +22,11 @@
       </div>
       <template v-for="(it,i) in otherItems" :key="i">
         <div v-if="it.sep" class="vm-sep"></div>
-        <div v-else class="vm-item" role="menuitemcheckbox" tabindex="0"
-             :class="{active:isActive(it)}" :aria-checked="isActive(it)&&!it.info ? 'true' : 'false'"
+        <!-- [unify-2026-12-05] cmd items are one-shot ACTIONS (e.g. the project detail menu:
+             rename / deadline / unproject), not settings toggles — role=menuitem (Space
+             activation allowlisted in main.js), no aria-checked/✓ state semantics -->
+        <div v-else class="vm-item" :role="it.cmd ? 'menuitem' : 'menuitemcheckbox'" tabindex="0"
+             :class="{active:isActive(it)}" :aria-checked="it.cmd ? null : (isActive(it)&&!it.info ? 'true' : 'false')"
              @click.stop="click(it)" @keydown="onItemKey(it, $event)">
           {{it.label}} <b v-if="isActive(it)&&!it.info">✓</b>
         </div>
@@ -69,6 +72,17 @@ const MENUS = {
     { labelKey: 'statsE.ViewMoreMenu.privacyBlurMenuItem', toggle: 'isShowCalendarPrivacyMode' }
     // [fix 2026-10-09] removed the dead "holiday badges" toggle: no consumer of showHolidayMarkers
     // exists (rendering was never implemented; the setting was removed from SettingsModal 2026-09-25)
+  ],
+  // [unify-2026-12-05] project detail page: the old proj-head el-dropdown "dots" menu (rename /
+  // deadline / clear deadline / unproject) moves to the standard layout-mounted ⋮ (same mount as
+  // today/category). Items carry `cmd` — one-shot actions relayed to the page view via the
+  // `todo:view-cmd` window event (same decoupling channel as `todo:focus-quickadd`); ProjectView
+  // listens and runs its existing methods. Labels reuse the page's own i18n keys.
+  'todo-list-project': [
+    { labelKey: 'statsB.ProjectView.rename', cmd: 'project-rename' },
+    { labelKey: 'statsB.ProjectView.setDeadline', cmd: 'project-deadline' },
+    { labelKey: 'statsB.ProjectView.clearDeadline', cmd: 'project-deadline-clear' },
+    { labelKey: 'statsB.ProjectView.unproject', cmd: 'project-unproject' }
   ]
   // The todo box has no menu: sorting/order/categories are already provided by the header toolbar dropdown, another copy in the menu would be pure duplication
 }
@@ -160,6 +174,11 @@ export default {
         this.$store.commit('settings/updateSettings', { [it.toggle]: !this.$store.state.settings[it.toggle] })
       } else if (it.group === 'sort') {
         this.$store.commit('settings/updateSettings', { sortMode: SORT_VALUE[it.labelKey] })
+      } else if (it.cmd) {
+        // [unify-2026-12-05] action item: relay to the page view over the window bus (the menu
+        // lives in layout.vue, the handler lives in the routed view — same decoupling channel
+        // as `todo:focus-quickadd`). The owning page guards on its own route name.
+        window.dispatchEvent(new CustomEvent('todo:view-cmd', { detail: { cmd: it.cmd } }))
       }
       // [R13] same focus-return close path as Escape (item activation used to strand focus)
       this.closeMenu()

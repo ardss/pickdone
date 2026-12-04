@@ -8,7 +8,8 @@
           <div class="title__text"> {{ $t('statsC.RecycleBin.title') }} </div>
         </div>
         <div class="title__append">
-          <el-button v-if="list.length" type="danger" size="small" @click="clearAll"> {{ $t('statsC.RecycleBin.clear') }} </el-button>
+          <!-- [unify-2026-12-05] standard .mini.danger button grammar (was el-button danger small) -->
+          <button v-if="list.length" type="button" class="mini danger" @click="clearAll"> {{ $t('statsC.RecycleBin.clear') }} </button>
           <span v-if="list.length" class="rc-count">{{ $t('statsC.RecycleBin.count', { n: list.length }) }}</span>
         </div>
       </div>
@@ -64,7 +65,7 @@
  * Structure aligned with the project baseline render function + RecycleBinItem (reuses .todo-box-list-item classes, component scope):
  *   todo-page-layout > .page__header > .title
  *     .title__prepend: i.icon-prepend (recycle bin icon) + .title__text
- *     .title__append: [when non-empty] el-button(danger, mini) to clear all
+ *     .title__append: [when non-empty] .mini.danger button to clear all + row count
  *   body: [empty] .empty "no schedules"; [non-empty] .todo-list > .todo-box-list-item*
  * Item = recycle bin item component: .__container (.__content + .__tools>.btn-group pill group)
  *   first, then .__prepend (.datetime date suffix: gray when undated / red when overdue, right-aligned); earlier versions had no category dot

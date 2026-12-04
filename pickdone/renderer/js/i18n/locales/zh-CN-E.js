@@ -195,7 +195,7 @@ export default {
       "pomodoroSection": "番茄钟",
       "completionNotifyLabel": "完成提醒通知",
       "dailyGoalLabel": "每日番茄目标",
-      "harvestGoalHint": "番茄条显示「收成/目标」，按自己的节奏设",
+      "harvestGoalHint": "收成条与今日计划条共用的分母，按自己的节奏设",
       "floatingWindowLabel": "桌面悬浮窗",
       "focusLengthLabel": "专注时长（分钟）",
       "panelSyncHint": "与番茄面板实时同步",

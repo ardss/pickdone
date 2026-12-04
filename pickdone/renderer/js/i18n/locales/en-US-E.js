@@ -195,7 +195,7 @@ export default {
       "pomodoroSection": "Pomodoro",
       "completionNotifyLabel": "Completion notification",
       "dailyGoalLabel": "Daily pomodoro goal",
-      "harvestGoalHint": "Bar shows harvest/goal — set your own pace",
+      "harvestGoalHint": "Denominator of both the harvest bar and the today plan bar — set your own pace",
       "floatingWindowLabel": "Desktop floating window",
       "focusLengthLabel": "Focus length (min)",
       "panelSyncHint": "Synced live with the tomato panel",

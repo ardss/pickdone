@@ -200,7 +200,14 @@ function createWindowManager (ctx) {  const {
             const b = document.createElement('div')
             b.id = 'test-env-badge'
             b.textContent = 'TEST'
-            b.style.cssText = 'position:fixed;top:0;left:0;z-index:99999;background:#f2a63b;color:#fff;font:bold 11px/1 sans-serif;padding:4px 8px;border-radius:0 0 6px 0;pointer-events:none;letter-spacing:1px'
+            // Inside the 32px title-bar strip, just right of the brand block (SideNav draws the
+            // brand over the strip's left var(--sidebar-w) section). Left offset lives in the
+            // stylesheet (not inline) so the :has() rule can pull it to the 48px collapsed rail.
+            b.style.cssText = 'position:fixed;top:0;height:var(--titlebar-h, 32px);display:flex;align-items:center;z-index:99999;background:#f2a63b;color:#fff;font:bold 11px/1 sans-serif;padding:0 8px;border-radius:0 6px 6px 0;pointer-events:none;letter-spacing:1px'
+            const st = document.createElement('style')
+            st.id = 'test-env-badge-style'
+            st.textContent = '#test-env-badge{left:calc(var(--sidebar-w, 250px) + 8px)}body:has(.side-nav--collapsed) #test-env-badge{left:56px}'
+            document.head.appendChild(st)
             document.body.appendChild(b)
           }
           document.title = ${JSON.stringify(i18n.mt('appName'))} + ${JSON.stringify(' [TEST]' + multiSuffix)}

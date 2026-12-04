@@ -74,13 +74,10 @@
 }
 .proj-ms__add:hover { color: var(--brand); background: var(--brand-light); }
 .proj-ms__empty { margin-top: var(--space-2); font-size: var(--fs-xs); color: var(--text-3); }
-/* 项目详情页编辑件：⋯菜单、截止日徽标、色板、截止旗标 */
+/* Project detail editing pieces: deadline badge, palette, deadline flag.
+   [unify-2026-12-05] the .proj-head__menu dots rules were removed with the el-dropdown dots
+   button — the "more" entry is now the standard layout-mounted ⋮ (ViewMoreMenu). */
 .proj-head__title { position: relative; }
-.proj-head__menu {
-  margin-left: 6px; padding: 3px 6px; border-radius: var(--radius-sm);
-  color: var(--text-3); transition: all var(--t-fast);
-}
-.proj-head__menu:hover { color: var(--brand); background: var(--brand-light); }
 .proj-head__dl {
   font-size: var(--fs-xs); font-weight: 600; color: var(--brand-dark);
   padding: 2px 8px; border-radius: var(--radius-pill); background: var(--brand-light);

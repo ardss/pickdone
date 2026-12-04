@@ -55,6 +55,7 @@
   --z-panel: 800;      /* 右编辑栏/抽屉（799-900） */
   --z-modal: 1500;     /* 设置类半屏弹窗 */
   --z-titlebar: 2000;  /* 自绘标题栏 */
+  --titlebar-h: 32px;  /* 标题栏条高（Windows 11 caption 几何；WinControls 条高与 app-shell 顶部偏移共用此值） */
   --z-notify: 3000;    /* 全局通知 */
   --z-overlay: 3500;   /* 整屏模态遮罩(介于通知与查看菜单/右键菜单之间,防止模态被通知盖住) */
   --z-viewmenu: 4500;  /* 查看更多菜单 */
@@ -185,7 +186,7 @@ textarea { font-family: inherit; }
 /* ============ 侧边栏（设计稿 main-nav） ============ */
 .side-nav {
   width: var(--sidebar-w); flex-shrink: 0; display: flex; flex-direction: column;
-  border-right: 1px solid var(--line); background: var(--panel, #fff); padding: 12px 10px 10px;
+  border-right: 1px solid var(--line); background: var(--panel, #fff); padding: 8px 10px 10px; /* 顶距 8px：品牌行已上移进标题栏条(32px),首行紧跟条下缘,8px 为统一节奏 */
   overflow: hidden;
 }
 

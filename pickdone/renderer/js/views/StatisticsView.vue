@@ -2,10 +2,12 @@
 
   <div class="view-page stat-page">
     <div class="page">
-      <div class="page__header page__header--no-shadow">
+      <div class="page__header">
         <div class="title">
           <div class="title__prepend">
-            <i class="icon-prepend"></i>
+            <!-- [unify-2026-12-05] the empty i.icon-prepend placeholder became the nav's own
+                 app-icon (registry.js: statistics -> app-icon:chart), same as CompletedView -->
+            <app-icon name="chart" :size="20"/>
             <div class="title__text"> {{ $t('statsA.StatisticsView.pageTitle') }} </div>
           </div>
           <div class="title__append">

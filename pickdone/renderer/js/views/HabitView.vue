@@ -1,10 +1,9 @@
 <template>
 
   <div class="page habit-page">
-    <div class="page__header page__header--no-shadow">
+    <div class="page__header">
       <div class="title">
         <div class="title__prepend"><div class="title__text">{{ $t('statsB.HabitView.title') }}</div></div>
-        <div class="title__append"></div>
       </div>
     </div>
     <div class="page__main page__main--flow-top">

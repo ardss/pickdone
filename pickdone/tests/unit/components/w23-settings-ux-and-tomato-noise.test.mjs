@@ -15,7 +15,8 @@
  *       no label slot, control left-aligned instead of dangling at the right edge.
  *
  * Task B (TomatoBar noise entry):
- *  [B1] the full (today-view) bar renders a ♪ noise toggle; the slim variant does not.
+ *  [B1] the bar renders its ♪ noise toggle identically on every route (since 2026-12-05 the
+ *       bar is a uniform 72px strip on all routes; the old today-only/slim split is gone).
  *  [B2] clicking the toggle opens the chip popover (none + NOISES from mediaRegistry).
  *  [B3] picking a chip writes settings.whiteNoiseAudio via the settings/update action and closes
  *       the popover; a failed write ({ok:false}) keeps it open (same contract as the float page).
@@ -161,16 +162,14 @@ function mountBar ({ routeName = 'todo-list-today', whiteNoiseAudio = '', update
 
 const q = (vm, sel) => vm.$el.querySelector(sel)
 
-test('[B1] the full (today-view) bar renders the ♪ noise toggle; the slim variant does not', () => {
-  const { vm } = mountBar()
-  try {
-    assert.ok(q(vm, '.tb-noise-toggle'), 'noise toggle rendered on todo-list-today')
-    assert.match(q(vm, '.tb-noise-toggle').getAttribute('aria-expanded'), /false/)
-  } finally { vm.$.appContext.app.unmount() }
-  const slim = mountBar({ routeName: 'stats-view' })
-  try {
-    assert.equal(q(slim.vm, '.tb-noise-toggle'), null, 'slim variant must not render the noise toggle')
-  } finally { slim.vm.$.appContext.app.unmount() }
+test('[B1] the bar renders the ♪ noise toggle identically on every route (no slim variant)', () => {
+  for (const routeName of ['todo-list-today', 'stats-view']) {
+    const mounted = mountBar({ routeName })
+    try {
+      assert.ok(q(mounted.vm, '.tb-noise-toggle'), `noise toggle rendered on ${routeName}`)
+      assert.match(q(mounted.vm, '.tb-noise-toggle').getAttribute('aria-expanded'), /false/)
+    } finally { mounted.vm.$.appContext.app.unmount() }
+  }
 })
 
 test('[B2] clicking the toggle opens the chip popover: none chip + the NOISES registry entries', async () => {

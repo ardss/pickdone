@@ -16,17 +16,9 @@
           <el-option v-for="s in statusOptions" :key="s" :value="s" :label="$t(statusKey(s))"/>
         </el-select>
         <em class="proj-head__pct">{{stats.progress}}%</em>
-        <el-dropdown trigger="click" @command="cmd => cmd && cmd()">
-          <button class="proj-head__menu" :title="$t('statsB.ProjectView.settingsTip')" :aria-label="$t('statsB.ProjectView.settingsTip')"><app-icon name="dots" :size="15"/></button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item :command="renameProject">{{ $t('statsB.ProjectView.rename') }}</el-dropdown-item>
-              <el-dropdown-item :command="setDeadline">{{ deadlineTs ? $t('statsB.ProjectView.changeDeadline') : $t('statsB.ProjectView.setDeadline') }}</el-dropdown-item>
-              <el-dropdown-item v-if="deadlineTs" :command="clearDeadline" divided>{{ $t('statsB.ProjectView.clearDeadline') }}</el-dropdown-item>
-              <el-dropdown-item :command="removeFromProject" divided>{{ $t('statsB.ProjectView.unproject') }}</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        <!-- [unify-2026-12-05] the el-dropdown "dots" menu moved to the standard layout-mounted ⋮
+             (ViewMoreMenu MENUS['todo-list-project'], same mount as today/category pages); the four
+             actions come back over the todo:view-cmd window bus (see mounted) -->
       </div>
       <div class="proj-head__bar"><i :style="{width: stats.progress + '%', background: cat.categoryColor || 'var(--brand)'}"></i></div>
       <div class="proj-head__meta">
@@ -245,10 +237,26 @@ export default {
         } catch { /* keep current view state */ }
       })
     }
+    // [unify-2026-12-05] the project "dots" menu moved into the standard layout ⋮ (ViewMoreMenu
+    // MENUS['todo-list-project']); its action items come back over this window bus event. Guarded
+    // by route name so a stale event can never act on a different page.
+    this._onViewCmd = (e) => {
+      if (this.$route.name !== 'todo-list-project') return
+      const map = {
+        'project-rename': this.renameProject,
+        'project-deadline': this.setDeadline,
+        'project-deadline-clear': this.clearDeadline,
+        'project-unproject': this.removeFromProject
+      }
+      const fn = e && e.detail && map[e.detail.cmd]
+      if (fn) fn()
+    }
+    window.addEventListener('todo:view-cmd', this._onViewCmd)
   },
   beforeUnmount () {
     if (this._boardRo) this._boardRo.disconnect()
     window.removeEventListener('resize', this.measureBoard)
+    window.removeEventListener('todo:view-cmd', this._onViewCmd)
     if (this._offTodosChanged) { try { this._offTodosChanged() } catch { /* already off */ } }
   },
   watch: {
@@ -556,6 +564,10 @@ export default {
       }
     },
     async clearDeadline () {
+      // [unify-2026-12-05] the ⋮ menu shows this entry unconditionally (the old el-dropdown hid
+      // it when no deadline was set): without this guard the entry would be a fake-success toast
+      // no-op on projects without a deadline.
+      if (!this.deadlineTs) return
       try {
         await this.$store.dispatch('projectV2/update', { projectId: this.projectId, patch: { deadline: 0 } })
         this.deadlineTs = 0

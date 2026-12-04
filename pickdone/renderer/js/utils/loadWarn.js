@@ -1,7 +1,14 @@
-/** Per-day schedule-load evaluation (v0.2 load warning).
- *  Single math source shared by the Today capacity band and project-panel load badges.
- *  Pure functions only: callers pass the task subset they consider "planned for the day"
- *  (Today page = today's + overdue incomplete; project badge = that project's tasks scheduled today). */
+/** Per-day schedule-load evaluation (v0.3, unified planned-load model — owner decision 2026-12-05).
+ *  Single math source for every "planned today" figure: the Today page's top band, the DayRail
+ *  header warn badge and the project-overview load chip all render dayPlannedLoad output.
+ *  Semantics: UNFINISHED tasks of the day only (complete/deleted rows are skipped) and each task
+ *  costs max(1, round(estimate)) — a missing/0 estimate still consumes one slot. Pure functions:
+ *  callers pass the task subset they consider "planned for the day" — the Today band passes its
+ *  day's groups (today-today / today-done / day-sel / day-done; overdue/expired groups are NOT
+ *  part of the day's plan), the DayRail badge passes views.todayTodoList, the project chip passes
+ *  that project's tasks scheduled today. dailyTomatoTarget is the display denominator everywhere;
+ *  dailyLoadWarnThreshold (0 = off) only drives over-threshold warnings (loadLevel), never the
+ *  denominator. */
 
 /** Sum of estimated tomatoes over incomplete tasks. estimateOf(task) is injected by the caller
  *  (utils/tomatoEstimate getEstimate(task.id)); a task with a missing/0 estimate still consumes

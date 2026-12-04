@@ -120,10 +120,15 @@ test('F7-6: manual record modal mints a salted mintTomatoId, not the unsalted ge
 test('F7-7: TomatoBar transitions are token-driven and the named 放弃 button stays', () => {
   assert.ok(!/transition:[^;]*\.2s(?![,;]*\s*var)/.test(TOMATO_BAR.replace(/var\(--dur-[^)]*\)/g, '')),
     'no hardcoded .2s durations remain outside token fallbacks')
-  assert.ok(!/transition: all \.2s/.test(TOMATO_BAR), 'all six all-.2s sites are gone')
-  assert.equal((TOMATO_BAR.match(/var\(--dur-fast, \.2s\)/g) || []).length, 6,
-    'the six former .2s sites use the --dur-fast token (hover/显隐 tier)')
-  assert.match(TOMATO_BAR, /放弃/, 'the confirm dialog keeps its named 放弃 button')
+  assert.ok(!/transition: all \.2s/.test(TOMATO_BAR), 'no bare all-.2s transition sites remain')
+  // [re-anchor 2026-12-05] the duplicated old 48px .tomato-timer__play block was removed with the
+  // slim mode (its transition was one of the six token sites); five live sites remain.
+  assert.equal((TOMATO_BAR.match(/var\(--dur-fast, \.2s\)/g) || []).length, 5,
+    'the remaining .2s sites use the --dur-fast token (hover/显隐 tier)')
+  // [re-anchor 2026-12-05] the 放弃 label only ever lived in the deleted slim-variant CSS comment
+  // (the dialog copy comes from i18n keys) — the live anchor for "abandon keeps its confirm" is
+  // the openTomatoAbandon wiring.
+  assert.match(TOMATO_BAR, /commit\('ui\/openTomatoAbandon'\)/, 'the abandon action still opens the confirm dialog')
 })
 
 /* F7-8: viewsDirty on remove */

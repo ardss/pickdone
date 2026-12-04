@@ -1,6 +1,16 @@
 <template>
 
   <div class="page tag-page">
+    <!-- [unify-2026-12-05] standard page header: tag icon + the #tag name (the sidebar's tag
+         identity), same .title grammar as TodoBoxView/CompletedView -->
+    <div class="page__header">
+      <div class="title">
+        <div class="title__prepend">
+          <app-icon name="tag" :size="20"/>
+          <div class="title__text">#{{ tag }}</div>
+        </div>
+      </div>
+    </div>
     <div class="page__main page__main--flow-top">
       <empty-state v-if="!groups.length"><template #text>{{ $t('statsC.Tag.empty') }}</template></empty-state>
       <div v-else class="todo-list-item-group-list">

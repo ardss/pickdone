@@ -66,12 +66,17 @@ test('fix3: every role= in ViewMoreMenu.vue is covered by the main.js Space allo
   assert.ok(allowlisted.length >= 8, `allowlist looks complete: ${allowlisted.join(',')}`)
 
   const menuSrc = read('renderer/js/components/ViewMoreMenu.vue')
+  // [unify-2026-12-05] non-sort items bind :role dynamically now: one-shot action items
+  // (project detail menu) are role=menuitem, settings toggles stay menuitemcheckbox. Both
+  // tokens must exist and both must stay covered by the main.js Space allowlist.
   const roles = [...menuSrc.matchAll(/role="([a-z]+)"/g)].map(x => x[1])
+  const dynRoles = [...menuSrc.matchAll(/it\.cmd \? '([a-z]+)' : '([a-z]+)'/g)].flatMap(x => [x[1], x[2]])
   assert.ok(roles.includes('menuitemradio'), 'ViewMoreMenu still uses menuitemradio (kept for aria-checked semantics)')
-  assert.ok(roles.includes('menuitemcheckbox'), 'ViewMoreMenu still uses menuitemcheckbox')
+  assert.ok(dynRoles.includes('menuitemcheckbox'), 'ViewMoreMenu still uses menuitemcheckbox (toggle items)')
+  assert.ok(dynRoles.includes('menuitem'), 'ViewMoreMenu action items use role=menuitem')
   // Container/landmark roles never carry tabindex and are never Space-activation targets.
   const containerRoles = new Set(['menu', 'group'])
-  for (const r of roles.filter(r => !containerRoles.has(r))) {
+  for (const r of [...roles, ...dynRoles].filter(r => !containerRoles.has(r))) {
     assert.ok(allowlisted.includes(r), `role="${r}" in ViewMoreMenu is not covered by the main.js allowlist`)
   }
 })

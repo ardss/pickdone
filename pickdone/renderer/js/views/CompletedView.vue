@@ -53,7 +53,8 @@
             <transition-group name="listfade" tag="div">
               <div v-for="t in g.todos" :key="t.taskId" class="done-row-orig row-btn-row">
                 <todo-item :todo="t" :show-date-badge="true"/>
-                <button class="row-btn" @click.stop="undo(t)">{{ $t('statsC.Completed.btnUndo') }}</button>
+                <!-- [unify-2026-12-05] standard .mini grammar; the .row-btn overrides below keep the bare text-button look -->
+                <button class="mini row-btn" @click.stop="undo(t)">{{ $t('statsC.Completed.btnUndo') }}</button>
               </div>
             </transition-group>
           </div>

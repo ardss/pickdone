@@ -1,6 +1,16 @@
 <template>
 
   <div class="page category-page" :key="catId">
+    <!-- [unify-2026-12-05] standard page header: the list identity the sidebar shows (color dot +
+         name), same .title grammar as TodoBoxView/CompletedView -->
+    <div class="page__header">
+      <div class="title">
+        <div class="title__prepend">
+          <span class="sn-dot" :class="{ none: !cat }" :style="{ borderColor: cat && cat.categoryColor, background: cat && cat.categoryColor }"></span>
+          <div class="title__text">{{ cat ? cat.categoryName : $t('statsG.SideNav.uncategorized') }}</div>
+        </div>
+      </div>
+    </div>
     <div class="page__main page__main--flow-top">
       <empty-state v-if="!groups.length"><template #text>{{ $t('statsI.CategoryView.empty') }}</template></empty-state>
       <div v-else class="todo-list-item-group-list">
@@ -41,6 +51,9 @@ export default {
   },
   computed: {
     catId () { return Number(this.$route.params.id) || 0 },
+    // [unify-2026-12-05] header identity: the live category (null for id -1 / soft-deleted /
+    // unknown ids -> the header falls back to the uncategorized label, same split as inCat)
+    cat () { return this.$store.getters['category/byId'](this.catId) },
     settings () { return this.$store.state.settings },
     todayTs () { return this.$store.state.todo.todayTimestamp },
     inCat () {
