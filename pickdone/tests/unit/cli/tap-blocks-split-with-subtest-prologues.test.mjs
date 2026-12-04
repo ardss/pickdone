@@ -78,3 +78,35 @@ test('renumber is NOT a no-op on real-shaped blocks (W93 F4 bug class)', () => {
   assert.match(out[0][1], /^not ok 1 /)
   assert.match(out[2][1], /^ok 3 /)
 })
+
+// W94 F4: a SECOND consecutive top-level '# Subtest:' line used to OVERWRITE the prologue
+// array, silently dropping the first subtest's name from the block's provenance.
+test('two consecutive top-level Subtest prologues BOTH survive into the next block', () => {
+  const tap = [
+    'TAP version 13',
+    '# Subtest: tests/unit/cli/alpha.test.mjs',
+    '# Subtest: tests/unit/cli/alpha.test.mjs > nested suite',
+    'ok 1 - tests/unit/cli/alpha.test.mjs',
+    '  ---',
+    '  duration_ms: 1.0',
+    '  ...',
+    '# Subtest: tests/unit/cli/beta.test.mjs',
+    'not ok 2 - tests/unit/cli/beta.test.mjs',
+    '  ---',
+    '  duration_ms: 2.0',
+    '  ...',
+    '1..2',
+    '# tests 2',
+    '# pass 1',
+    '# fail 1',
+  ].join('\n')
+  const { blocks } = splitTapBlocks(tap)
+  assert.equal(blocks.length, 2)
+  // BOTH prologue lines of the first block are preserved, in order
+  assert.equal(blocks[0][0], '# Subtest: tests/unit/cli/alpha.test.mjs')
+  assert.equal(blocks[0][1], '# Subtest: tests/unit/cli/alpha.test.mjs > nested suite')
+  assert.match(resultLine(blocks[0]), /^ok 1 /)
+  // a single-prologue block is untouched by the append behavior
+  assert.deepEqual(blocks[1], ['# Subtest: tests/unit/cli/beta.test.mjs', 'not ok 2 - tests/unit/cli/beta.test.mjs', '  ---', '  duration_ms: 2.0', '  ...'])
+  assert.equal(isNotOkBlock(blocks[1]), true)
+})

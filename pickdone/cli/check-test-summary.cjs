@@ -212,6 +212,12 @@ if (arg) {
   const withCoverage = process.argv.includes('--with-coverage')
   const core = process.argv.includes('--core')
   let affectedDirs = null
+  // W94 F4: a 'full' verdict (unmapped surface / unreadable change set) means the run IS the
+  // ~983-file core tier. Forwarding the 60-file commit budget on that wide path reproduced the
+  // W93-F4 defect on the fallback route: run-all hit --max-files, printed DEFERRED, exited 0 —
+  // the gate went green with ZERO tests run. The budget exists to protect genuinely SCOPED
+  // runs; a wide run must actually run.
+  let wideScope = false
   if (process.argv.includes('--affected')) {
     // W93 F4: --range=<oldrev>..<newrev> — push-time scoping source. At pre-push the index
     // is clean (`git diff --cached` empty), so the staged source always failed wide to
@@ -236,6 +242,7 @@ if (arg) {
       affectedDirs = verdict.dirs
       console.log(`[check-test-summary] affected scope: ${verdict.reason}`)
     } else {
+      wideScope = true
       console.log(`[check-test-summary] affected scope unavailable → full core tier (${verdict.reason})`)
     }
   }
@@ -250,8 +257,10 @@ if (arg) {
   if (cov.dirs) extra.push(`--dirs=${cov.dirs.join(',')}`)
   // --max-files=N (2026-11-20 commit-speed): forward the commit-stage pool budget to run-all.
   // Forwarded only when the caller asked for it, so check:all / coverage runs stay unlimited.
+  // W94 F4: NOT forwarded on the wide path (verdict 'full') — see wideScope above.
   const maxFiles = (/^--max-files=(\d+)$/.exec(process.argv.find(a => a.startsWith('--max-files='))) || [])[1]
-  if (maxFiles && !withCoverage) extra.push(`--max-files=${maxFiles}`)
+  const { forwardsCommitBudget } = require('./check-test-scope.cjs')
+  if (forwardsCommitBudget({ maxFiles, withCoverage, verdict: wideScope ? 'full' : 'scoped' })) extra.push(`--max-files=${maxFiles}`)
   const runOnce = tapPath => {
     const fd = fs.openSync(tapPath, 'w')
     // run-all is streaming now: the tap file grows live, so a hung/budget-killed run leaves

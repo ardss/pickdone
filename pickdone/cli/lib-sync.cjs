@@ -5,6 +5,19 @@
  */
 const dayjs = require('dayjs')
 
+// W94 F4: strict numeric-flag validation (mirror cli/lib-repeat.cjs intFlag). `--port abc`
+// and `--timeout abc` used to fall back SILENTLY to defaults — the success line then echoed
+// a port that was never user-confirmed, and a mistyped timeout quietly became 90s/60s. A
+// bare flag or non-integer is now a USAGE CliError BEFORE anything is written. `null`
+// return = flag absent (caller applies its documented default).
+const strictInt = (name, raw, lib) => {
+  if (raw === undefined || raw === false) return null
+  if (raw === true) throw new lib.CliError(`--${name} needs a numeric value`, 'USAGE')
+  const s = String(raw).trim()
+  if (!/^\d+$/.test(s)) throw new lib.CliError(`--${name} must be an integer; got "${raw}"`, 'USAGE')
+  return parseInt(s, 10)
+}
+
 module.exports = async function runSync ({ opts, lib, emit }) {
       const [op] = opts._
       const fmtRound = v => (v ? dayjs(v).format('MM-DD HH:mm') : 'never')
@@ -30,7 +43,12 @@ module.exports = async function runSync ({ opts, lib, emit }) {
       if (op === 'pair') {
         const host = opts.host != null && opts.host !== true ? String(opts.host) : null
         if (!host) throw new lib.CliError('usage: sync pair --host <ip|host> [--port N] [--timeout S]  (--timeout default 90s; the responder confirm window is 60s)', 'USAGE')
-        const port = parseInt(opts.port, 10) > 0 ? parseInt(opts.port, 10) : undefined
+        // W94 F4: strict validation — `--port abc` used to become `undefined` (engine default)
+        // silently; a bad value now fails as USAGE before any sync command is written.
+        const portRaw = strictInt('port', opts.port, lib)
+        if (portRaw != null && (portRaw < 1 || portRaw > 65535)) throw new lib.CliError(`--port must be 1..65535; got ${portRaw}`, 'USAGE')
+        const port = portRaw != null ? portRaw : undefined
+        const timeoutSec = strictInt('timeout', opts.timeout, lib)
         // Also print our own pairing code: the peer can alternatively pair with the manual-code
         // flow (`sync pair-respond --code <code>`), useful when nobody can touch the responder.
         const codeSeq = lib.writeSyncCmd({ action: 'pairing-code' })
@@ -47,7 +65,7 @@ module.exports = async function runSync ({ opts, lib, emit }) {
         if (ownCode && !opts.json) console.log(`pairing code ${ownCode} (valid 10 min) — peer may alternatively run: sync pair-respond --code ${ownCode}`)
         else if (ownCode && opts.json) console.error(`pairing code ${ownCode} (valid 10 min) — peer may alternatively run: sync pair-respond --code ${ownCode}`)
         const seq = lib.writeSyncCmd({ action: 'pair', host, port })
-        const timeoutMs = Math.max(15, parseInt(opts.timeout, 10) || 90) * 1000
+        const timeoutMs = Math.max(15, timeoutSec != null ? timeoutSec : 90) * 1000
         const ack = await lib.waitForSyncAck(seq, timeoutMs)
         if (!ack) throw new lib.CliError('sync pair failed: App is not running, or the peer did not confirm within ' + Math.round(timeoutMs / 1000) + 's (its confirm window is 60s; re-run to retry)', 'APP_NOT_RUNNING')
         if (!ack.ok) throw new lib.CliError('sync pair failed: ' + (ack.error || 'unknown'), 'SYNC_ERROR')
@@ -60,8 +78,9 @@ module.exports = async function runSync ({ opts, lib, emit }) {
       if (op === 'pair-respond') {
         const code = opts.code != null && opts.code !== true ? String(opts.code) : null
         if (code && !/^\d{6}$/.test(code)) throw new lib.CliError('--code must be exactly 6 digits', 'USAGE')
+        const timeoutSecR = strictInt('timeout', opts.timeout, lib)
         const seq = lib.writeSyncCmd({ action: 'pair-respond', code, accept: opts.reject !== true })
-        const timeoutMs = Math.max(15, parseInt(opts.timeout, 10) || 60) * 1000
+        const timeoutMs = Math.max(15, timeoutSecR != null ? timeoutSecR : 60) * 1000
         const ack = await lib.waitForSyncAck(seq, timeoutMs)
         if (!ack) throw new lib.CliError('sync pair-respond failed: App is not running or did not consume the command', 'APP_NOT_RUNNING')
         if (!ack.ok) throw new lib.CliError('sync pair-respond failed: ' + (ack.error || 'unknown'), 'SYNC_ERROR')
@@ -161,6 +180,9 @@ module.exports = async function runSync ({ opts, lib, emit }) {
           const rootKey = opts['root-key'] != null && opts['root-key'] !== true ? String(opts['root-key']) : null
           const enrollment = opts.enrollment != null && opts.enrollment !== true ? String(opts.enrollment) : null
           if (!account || !baseUrl) throw new lib.CliError('usage: sync relay enable --account <id> --base-url <origin> [--root-key <64hex>] [--enrollment <secret>]  (remote relay also needs TODO_RELAY_ALLOW_REMOTE=1)', 'USAGE')
+          // W94 F4: the advertised <64hex> contract is now enforced — a malformed root key
+          // used to ride through unvalidated to the App (and the relay) as-is.
+          if (rootKey !== null && !/^[0-9a-fA-F]{64}$/.test(rootKey)) throw new lib.CliError('--root-key must be exactly 64 hex characters', 'USAGE')
           const seq = lib.writeSyncCmd({ action: 'relay-enable', account, baseUrl, rootKey, enrollment })
           const ack = await lib.waitForSyncAck(seq)
           if (!ack) throw new lib.CliError('sync relay enable failed: App is not running or did not consume the command', 'APP_NOT_RUNNING')

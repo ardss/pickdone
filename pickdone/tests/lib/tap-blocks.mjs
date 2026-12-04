@@ -25,7 +25,10 @@ export const splitTapBlocks = tap => {
       cur = [...prologue, line]
       prologue = []
     } else if (/^# Subtest/.test(line) && !/^\s/.test(line)) {
-      prologue = [line]
+      // W94 F4: APPEND, don't overwrite. A second consecutive top-level '# Subtest:' line
+      // used to REPLACE the prologue array, silently dropping the first subtest's name from
+      // the block's provenance. Consecutive prologue lines all ride into the next block.
+      prologue.push(line)
     } else if (/^1\.\.\d+/.test(line) || (/^# (pass|fail|cancel|skip|tests|suites|cancelled|skipped|todo|duration_ms)/.test(line))) {
       if (cur) { blocks.push(cur); cur = null }
       prologue = []

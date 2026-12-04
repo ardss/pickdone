@@ -172,13 +172,45 @@ function rangeFiles (range) {
   }
 }
 
+// W94 F4: the ADDED-only view of the pushed range. rangeFiles() is ACMR (the scoping source
+// needs modified/renamed files), but the wave-name hard block must only judge GENUINELY NEW
+// files — the documented contract (see the WAVE block above) is that modified/renamed
+// EXISTING wave-named test files are never flagged. The old range path handed every range
+// file to waveNameViolations labeled 'A', so pushing a commit that merely EDITED a legacy
+// wave-named test was over-blocked at push time. Same git shape as rangeFiles, but with
+// --diff-filter=A, and fed to waveNameViolations as raw `status\tpath` lines so the SAME
+// pure status filter (status === 'A') that guards the staged path guards this one too.
+function rangeAddedNameStatus (range) {
+  if (!range || !/^[\x21-\x7e]+$/.test(String(range))) return null
+  try {
+    const out = execFileSync('git', ['-c', 'core.quotePath=false', 'diff', '--name-status', '--diff-filter=A', String(range)], {
+      cwd: ROOT, encoding: 'utf8', env: gitEnv(),
+    })
+    return out.split(/\r?\n/).filter(Boolean)
+  } catch {
+    return null
+  }
+}
+
 // W93 F4: the wave-name hard block also rides the pushed range at push time — the staged
 // check (`git diff --cached`) is blind there (empty index), so a NEW wave-named test file
-// could reach the remote unchallenged through the tier-2 gate.
+// could reach the remote unchallenged through the tier-2 gate. W94 F4: sources the ADDED
+// set only (--diff-filter=A via rangeAddedNameStatus); modified/renamed existing wave
+// files ride through untouched, matching the staged-path contract.
 function rangeWaveViolations (range) {
-  const files = rangeFiles(range)
-  if (!files) return []
-  return waveNameViolations(files.map(f => ['A', f]))
+  const entries = rangeAddedNameStatus(range)
+  if (!entries) return []
+  return waveNameViolations(entries)
+}
+
+// W94 F4: whether the caller may forward the commit-stage pool budget (--max-files) to
+// run-all. The budget only protects genuinely SCOPED runs; on a 'full' verdict (unmapped
+// surface / unreadable change set) the run IS the whole core tier, and a forwarded budget
+// turns it into DEFERRED-exit-0 — a green gate with zero tests run. Pure + exported so the
+// budget contract is pinnable without spawning the tier.
+function forwardsCommitBudget ({ maxFiles, withCoverage, verdict }) {
+  if (!maxFiles || withCoverage) return false
+  return verdict === 'scoped'
 }
 
 // CLI-only: the require.main path may accept explicit staged names from ITS OWN argv.
@@ -343,4 +375,4 @@ if (require.main === module) {
   process.exit(0)
 }
 
-module.exports = { scopeFor, stagedFiles, stagedFilesFromGit, stagedFilesFromArgv, rangeFiles, rangeWaveViolations, SURFACE_MAP, DOCS_ONLY, versionOnlyChange, waveNameViolations, stagedWaveViolations, WAVE_TEST_NAME_RE }
+module.exports = { scopeFor, stagedFiles, stagedFilesFromGit, stagedFilesFromArgv, rangeFiles, rangeAddedNameStatus, rangeWaveViolations, forwardsCommitBudget, SURFACE_MAP, DOCS_ONLY, versionOnlyChange, waveNameViolations, stagedWaveViolations, WAVE_TEST_NAME_RE }

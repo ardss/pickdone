@@ -9,7 +9,7 @@
  *   Suite membership is directory-level: tests/unit/**, tests/integration/**, tests/visual/**;
  *   files kept at the tests/ root (npm-script / check-all entrypoints) count as integration.
  */
-import { existsSync, readdirSync, readFileSync, writeSync } from 'node:fs'
+import { existsSync, readdirSync, writeSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -614,6 +614,7 @@ const recordFlake = async entries => {
 // (isNotOkBlock) instead of b[0], which blinded keptNotOk/notOkInRetry/renumber and
 // bypassed the fail-closed keptNotOk===0 guard (silent fake green on un-retried failures).
 import { splitTapBlocks, isNotOkBlock, renumber } from './lib/tap-blocks.mjs'
+import { hasFlakeLedgerHistory } from './lib/flake-ledger.mjs'
 const blockFile = block => {
   const m = /(?:^|\n)\s*location: '?([^'\r\n]+)'?/.exec(block.join('\n'))
   if (!m) return null
@@ -638,15 +639,10 @@ if (r.status !== 0 && !r.error && r.stdout) {
     // never-seen failure is treated as deterministic and retried immediately — a genuinely
     // broken suite no longer burns a fixed 30s per gate run on its way to a red it will
     // reach anyway (the retry itself still runs in both cases, unchanged).
-    const flakeSuspects = (() => {
-      try {
-        const ledger = JSON.parse(readFileSync(FLAKE_LEDGER, 'utf8'))
-        if (!Array.isArray(ledger)) return []
-        const names = new Set(failedFiles.map(f => path.basename(f)))
-        return ledger.some(e => Array.isArray(e?.files) &&
-          e.files.some(x => names.has(path.basename(String(x)))))
-      } catch { return false } // no ledger yet -> no history -> no settle
-    })()
+    // W94 F4: extracted to tests/lib/flake-ledger.mjs — the corrupt-ledger branch used to
+    // answer [] (truthy), so a corrupt flake ledger paid the 30s settle on every gate run;
+    // every non-healthy answer is now the boolean false (see the module's contract note).
+    const flakeSuspects = hasFlakeLedgerHistory(FLAKE_LEDGER, failedFiles)
     if (flakeSuspects) {
       console.error('[run-all] failed file(s) have flake-ledger history (load-band class) — 30s settle before retry')
       await new Promise(r2 => setTimeout(r2, 30000))

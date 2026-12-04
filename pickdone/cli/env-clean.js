@@ -118,7 +118,16 @@ function collectTargets ({ all = false, appRoot }) {
       targets.push({ p: full, label: '测试日志产物' })
     }
   } catch { /* no artifacts dir — nothing to sweep */ }
-  targets.push({ p: path.join(appRoot, '.dev-data'), label: '开发数据目录(.dev-data)' })
+  // W94 F4: `.dev-data` used to be pushed UNCONDITIONALLY — cleanEnv rmSync's it recursive,
+  // so a LIVE dev App's data dir could be deleted mid-session. Same staleness guard as every
+  // other family above: a recently modified (in-use) .dev-data is skipped; only one that has
+  // been quiet for longer than STALE_MS is collected.
+  try {
+    const devData = path.join(appRoot, '.dev-data')
+    if (Date.now() - fs.statSync(devData).mtimeMs >= STALE_MS) {
+      targets.push({ p: devData, label: '开发数据目录(.dev-data)' })
+    }
+  } catch { /* no .dev-data — nothing to sweep */ }
   // cli-3: `--all` was a dead flag (collected but never consulted). It now means exactly one
   // thing: include the pickdone-backups repo-tree leak in the cleanup pass.
   if (all) targets.push({ p: path.join(appRoot, 'pickdone-backups'), label: '仓库残留备份泄漏(pickdone-backups)' })
