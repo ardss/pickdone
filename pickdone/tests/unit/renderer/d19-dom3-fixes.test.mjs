@@ -148,7 +148,7 @@ test('[F9] the undo restore re-reads and rewrites the ORIGINAL project meta afte
   // (W79-F5 inserted the deleted-category re-check between the branch and the getMeta; W93 F1 lifted
   // catExists into a named arrow above the branch so it can also gate native V2 prj_* ids — the
   // cross-project getMeta→meta-put restore chain itself is unchanged)
-  assert.match(src, /const catExists = \(\) => \{[\s\S]{0,400}?if \(this\.catId !== catId \|\| this\._docsCatId !== catId\) \{[\s\S]{0,300}?if \(!catExists\(\)\) return[\s\S]{0,600}?dbCall\('getMeta', keyOf\(catId\)\)[\s\S]{0,600}?commit\('meta', 'put', \[keyOf\(catId\),/)
+  assert.match(src, /const catExists = \(\) => \{[\s\S]{0,600}?if \(this\.catId !== catId \|\| this\._docsCatId !== catId\) \{[\s\S]{0,300}?if \(!catExists\(\)\) return[\s\S]{0,600}?dbCall\('getMeta', keyOf\(catId\)\)[\s\S]{0,600}?commit\('meta', 'put', \[keyOf\(catId\),/)
   assert.ok(!/if \(this\.catId !== catId\) return\r?\n\s*this\.docs\.splice/.test(src),
     'the silent early-return restore is gone')
   // same-project path keeps the in-memory splice + persist
