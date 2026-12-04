@@ -16,8 +16,6 @@ const { runCategory, runTag, runProjects, runProject, runMilestone, runView } = 
 const { runSubtask, runAttachment, runSettings, runPlan, runRepeat } = require('./lib-schedule.cjs')
 const { runWork } = require('./lib-work.cjs') // pd20 P0-4: agent same-source work interface (context/episodes/handoff/add-episode/add-source)
 const dayjs = require('dayjs')
-const fs = require('fs')
-const path = require('path')
 // Single source: the App package version (CLI ships inside the same package)
 const CLI_VERSION = require('../package.json').version
 const RELEASES_API = 'https://api.github.com/repos/ardss/pickdone/releases/latest'
