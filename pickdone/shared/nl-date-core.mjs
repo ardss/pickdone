@@ -264,6 +264,13 @@ function parseChineseNaturalDate (text, base, cnFullFormat = 'YYYY年M月D日') 
  *  mixed CJK+English dispatch; the CLI had NO equivalent, so am/pm time inputs parsed in the App
  *  but not the CLI. Both consumers now call this shared peel (renderer: verbatim replacement;
  *  CLI: peel before the Chinese core, then apply the extracted clock time).
+ *  [W94 F3] the bare H:MM branch now carries the [W88 F1] conservative guard the renderer's
+ *  local copy had: digit boundaries (?<!\d)(?!\d) so an illegal numeric run ("明天 25:00") can no
+ *  longer re-anchor the hour group to "5:00", and the [W76 F5] time-context keyword window so a
+ *  bare H:MM measurement ("比赛回放 ended 2:45") is not booked as a reminder time. The CJK date
+ *  words the Chinese core accepts are in the keyword set so legit "周五 15:00" phrasing keeps
+ *  working; an unmatchable token falls back hasTime:false and the caller's Chinese core keeps it
+ *  visible in restText. W93 return contract preserved ({h, min, hasTime, text}).
  *  Returns {h, min, hasTime, text} where text is the input minus the phrase. */
 function peelEnglishTime (text) {
   const m12 = text.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i)
@@ -276,9 +283,14 @@ function peelEnglishTime (text) {
     if (!pm && h === 12) h = 0
     return { h, min, hasTime: true, text: text.replace(m12[0], '').trim() }
   }
-  const m24 = text.match(/([01]?\d|2[0-3]):([0-5]\d)/)
+  const m24 = text.match(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/)
   if (m24) {
-    return { h: parseInt(m24[1], 10), min: parseInt(m24[2], 10), hasTime: true, text: text.replace(m24[0], '').trim() }
+    const near = text.slice(Math.max(0, m24.index - 32), m24.index + m24[0].length + 16)
+    const hasTimeCtx = /\b(?:at|today|tonight|tomorrow|yesterday)\b|[上下]?午|早上?|晚上?|中午|凌晨|深夜|今晚|明晚|点半|\d{1,2}[点时]/.test(near)
+    const hasDateWord = /\b(?:today|tonight|tomorrow|yesterday|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)\b|\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b|\d{4}\s*年|[今明后]天|大后天|周[一二三四五六日天末]|星期|礼拜|\d{1,2}\s*月|\d{1,2}\s*[日号]|\d+天[后前]/.test(text)
+    if (hasTimeCtx || hasDateWord) {
+      return { h: parseInt(m24[1], 10), min: parseInt(m24[2], 10), hasTime: true, text: text.replace(m24[0], '').trim() }
+    }
   }
   return { h: 0, min: 0, hasTime: false, text }
 }

@@ -26,6 +26,11 @@ const { tombstoneStamps, tombstoneId, positiveMs } = require('../tombstone') // 
 // role-less callers were the human plain-note round-trip all along).
 const KNOWN_ROLES = new Set(['human', 'agent', 'qa'])
 exports.isKnownRole = r => KNOWN_ROLES.has(String(r))
+// [W94 F3] actorType (the android G2 provenance naming) is a closed family too, matching the
+// role doctrine above and the header: every current writer mints 'agent' (the agent-worked
+// handoff round); out-of-family values are a caller bug and store NULL, never fabricated.
+const KNOWN_ACTOR_TYPES = new Set(['agent'])
+exports.isKnownActorType = t => KNOWN_ACTOR_TYPES.has(String(t))
 
 // ---- work_episodes ----
 exports.episodePut = (db, ep = {}) => {
@@ -39,7 +44,7 @@ exports.episodePut = (db, ep = {}) => {
   // semantics; a put is an id-referenced upsert, so an explicit NULL on an existing row also
   // clears a stale value verbatim. role additionally respects the integ KNOWN_ROLES family
   // (out-of-family value stores NULL — never fabricated; same-id put can CORRECT a role).
-  const actorType = ep.actorType != null && String(ep.actorType) !== '' ? String(ep.actorType) : null
+  const actorType = KNOWN_ACTOR_TYPES.has(String(ep.actorType)) ? String(ep.actorType) : null
   const role = KNOWN_ROLES.has(String(ep.role)) ? String(ep.role) : null
   db.prepare(`INSERT INTO work_episodes (id, taskId, startedAt, endedAt, note, actorType, role, deleted, deletedAt, updatedAt)
     VALUES (@id,@taskId,@startedAt,@endedAt,@note,@actorType,@role,0,0,@updatedAt)
@@ -178,6 +183,10 @@ exports.queryEpisodesByCategory = (db, categoryId) => {
   // pd20 P1 (2026-11-06): the full per-project episode stream (beyond the recent-8 rollup)
   // feeds the lightweight timeline view. The rows were already fetched; the cap only bounds
   // the wire shape of a pathological project, it is not a pagination contract.
+  // [W94 F3] the comment claimed a bound the code never enforced — timeline grew unbounded
+  // with the project's episode count. Cap at the most recent 1000 entries (rows arrive
+  // newest-first, so the slice keeps the latest).
+  const TIMELINE_WIRE_CAP = 1000
   for (const row of notes) {
     if (!latest.has(row.taskId)) latest.set(row.taskId, row)
     const f = parseNoteFields(row.note)
@@ -199,7 +208,7 @@ exports.queryEpisodesByCategory = (db, categoryId) => {
       lastNextAction: f.nextAction
     }
   })
-  return { tasks, recent, timeline }
+  return { tasks, recent, timeline: timeline.slice(0, TIMELINE_WIRE_CAP) }
 }
 
 // ---- source_refs ----

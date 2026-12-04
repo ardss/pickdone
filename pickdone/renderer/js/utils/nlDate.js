@@ -6,7 +6,7 @@ import { FMT } from './core.js'
  * branch and the Chinese/English dispatch.
  */
 import { dayjs } from './core.js'
-import { parseChineseNaturalDate } from '../../../shared/nl-date-core.mjs'
+import { parseChineseNaturalDate, peelEnglishTime } from '../../../shared/nl-date-core.mjs'
 import { mmToHHmm } from './tomatoShared.js'
 
 /** English NL parsing:
@@ -298,36 +298,6 @@ export function parseNaturalDate (text, base = dayjs()) {
   return parseChineseNaturalDate(raw, base, FMT.cnFull)
 }
 
-/** Extract an English time phrase (3pm / 3:30pm / 15:00) from mixed CJK text,
- * returning {h, min, hasTime, text} where text is the input minus the phrase. */
-function peelEnglishTime (text) {
-  const m12 = text.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i)
-  if (m12) {
-    let h = parseInt(m12[1], 10)
-    const min = m12[2] != null ? parseInt(m12[2], 10) : 0
-    const pm = /pm/i.test(m12[3])
-    if (pm && h < 12) h += 12
-    if (!pm && h === 12) h = 0
-    return { h, min, hasTime: true, text: text.replace(m12[0], '').trim() }
-  }
-  // [W88 F1] the bare H:MM branch now carries the same [W76 F5] conservative guard the
-  // pure-English branch has (line ~51): a bare H:MM in mixed CJK+English text is often a
-  // measurement, not a reminder time ("比赛回放 ended 2:45" booked a tomorrow-02:45 reminder
-  // and stripped the token from the title). Only treat it as a time-of-day when a time-context
-  // keyword sits near it, or a date word accompanies it — the CJK date words the Chinese core
-  // accepts are added to the English keyword set so legit "周五 15:00" phrasing keeps working.
-  // The digit boundaries (?<!\d)(?!\d) additionally stop the hour group from silently
-  // re-anchoring inside a longer illegal run ("明天 25:00 meet" used to match "5:00" → booked
-  // tomorrow 05:00 and left a mangled "明天 2 meet" title); an unmatchable token now falls to
-  // the Chinese core, whose own illegal-time give-up keeps it visible in restText.
-  const m24 = text.match(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/)
-  if (m24) {
-    const near = text.slice(Math.max(0, m24.index - 32), m24.index + m24[0].length + 16)
-    const hasTimeCtx = /\b(?:at|today|tonight|tomorrow|yesterday)\b|[上下]?午|早上?|晚上?|中午|凌晨|深夜|今晚|明晚|点半|\d{1,2}[点时]/.test(near)
-    const hasDateWord = /\b(?:today|tonight|tomorrow|yesterday|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)\b|\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b|\d{4}\s*年|[今明后]天|大后天|周[一二三四五六日天末]|星期|礼拜|\d{1,2}\s*月|\d{1,2}\s*[日号]|\d+天[后前]/.test(text)
-    if (hasTimeCtx || hasDateWord) {
-      return { h: parseInt(m24[1], 10), min: parseInt(m24[2], 10), hasTime: true, text: text.replace(m24[0], '').trim() }
-    }
-  }
-  return { h: 0, min: 0, hasTime: false, text }
-}
+// peelEnglishTime is single-sourced in shared/nl-date-core.mjs (W94 F3): the former local copy
+// (with the W88 F1 conservative guard, now merged into the shared peel) is consumed via the
+// import above — renderer and CLI share the exact same English-time contract.

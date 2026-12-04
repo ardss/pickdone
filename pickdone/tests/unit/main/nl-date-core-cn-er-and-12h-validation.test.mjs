@@ -33,5 +33,10 @@ test('nl-date-core: peelEnglishTime preserves valid 12h and 24h parsing', () => 
   assert.deepEqual(peelEnglishTime('12am task'), { h: 0, min: 0, hasTime: true, text: 'task' })
   assert.deepEqual(peelEnglishTime('12pm task'), { h: 12, min: 0, hasTime: true, text: 'task' })
   assert.deepEqual(peelEnglishTime('3:30pm review'), { h: 15, min: 30, hasTime: true, text: 'review' })
-  assert.deepEqual(peelEnglishTime('15:45 deploy'), { h: 15, min: 45, hasTime: true, text: 'deploy' })
+  // W94 F3: the bare H:MM branch now carries the merged W88 F1 conservative guard — a bare
+  // H:MM without a time-context keyword or date word is a measurement, not a clock time,
+  // so a CONTEXT anchor is required for the 24h case (the 12h am/pm branch keeps matching
+  // bare, its phrase is self-identifying)
+  assert.deepEqual(peelEnglishTime('明天 15:45 deploy'), { h: 15, min: 45, hasTime: true, text: '明天  deploy' })
+  assert.equal(peelEnglishTime('15:45 deploy').hasTime, false, 'a bare context-free H:MM stays unconsumed (W88 guard)')
 })
