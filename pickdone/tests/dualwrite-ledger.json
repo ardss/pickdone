@@ -15,6 +15,10 @@
   "authority": "local-only",
   "note": "设置页签记忆,单机UI偏好"
  },
+ "renderer/js/components/settings/SyncAdvancedDrawer.vue::syncAdvancedOpen": {
+  "authority": "local-only",
+  "note": "连接页「高级与诊断」各折叠区展开态,单机UI偏好,无跨端同步义务"
+ },
  "renderer/js/components/SideNav.vue::sidebarCollapsed": {
   "authority": "local-only",
   "note": "侧栏折叠UI偏好"
