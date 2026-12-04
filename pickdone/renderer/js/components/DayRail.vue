@@ -112,6 +112,7 @@ import { dayPlannedLoad, loadLevel } from '../utils/loadWarn.js'
 import { getEstimate } from '../utils/tomatoEstimate.js'
 import { mmToHHmm } from '../utils/tomatoShared.js'
 import { today0, dayShift } from '../utils/todayBounds.js'
+import { crossDayMovePatch } from '../utils/crossDayMove.js'
 import { roleButtonActivate } from '../utils/roleButtonKey.js' // [D18-DOM3] Space+Enter button activation
 import { broadcastHoverTask } from '../utils/hoverLink.js' // [W62 F1] drive TodoItem row highlights as local state (no store-wide re-render)
 import { migratePlansShape, collectUsedPlanIds, bucketPlansByHour, applyDropToPlans, collectPruneKeepKeys, prunePlansInPlace } from './day-rail/plans.js' // structure-size ratchet: pure chip helpers
@@ -385,9 +386,13 @@ export default {
         const dayTs = new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0).getTime()
         const slotTs = new Date(parts[0], parts[1] - 1, parts[2], h, 0, 0, 0).getTime()
         if (t.todoTime !== slotTs || t.dayStart !== dayTs) {
+          const startOf = x => +dayjs(x).startOf('day')
+          const patch = crossDayMovePatch(t, dayTs, startOf)
+          patch.todoTime = slotTs
+          patch.status = 'update'
           this.$store.dispatch('todo/updateTodoFields', {
             taskId,
-            patch: { dayStart: dayTs, todoTime: slotTs, status: 'update' }
+            patch
           }).catch(() => { /* best-effort calendar timeblock sync */ })
         }
       }

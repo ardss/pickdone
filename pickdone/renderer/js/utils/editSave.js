@@ -114,7 +114,9 @@ export function createSaveQueue (store, opts) {
     for (const queued of entries || []) {
       if (!queued || !Object.keys(queued.patch || {}).length) continue
       const cur = pending[String(queued.taskId)]
-      setPending(queued.taskId, cur ? Object.assign({}, cur.patch, queued.patch) : queued.patch)
+      // Newer pending edits must win over an older failed dispatch (mirror restore() above);
+      // non-conflicting fields from the failed dispatch still survive for retry.
+      setPending(queued.taskId, cur ? Object.assign({}, queued.patch, cur.patch) : queued.patch)
     }
   }
 
@@ -268,6 +270,7 @@ export function createSaveQueue (store, opts) {
     timer = null
     pending = {}
     dirty = {}
+    dirtyOwner = null
   }
 
   return {
@@ -299,31 +302,43 @@ export function createSaveQueue (store, opts) {
 export function createPersistProbe (pendingEntries, { delayMs = 2000, backoffBaseMs = 2000, backoffMaxMs = 30000, flush = null } = {}) {
   let timer = null
   let unconfirmedStreak = 0
-  const reprobe = (taskId, onVerdict) => {
+  let epoch = 0
+  const reprobe = (taskId, onVerdict, gen) => {
+    if (gen !== epoch) return
     if (timer) { clearTimeout(timer); timer = null }
     const queued = pendingEntries()
     const stillQueued = taskId != null && queued.some(en => en && en.params && en.params.taskId === taskId)
     if (!stillQueued) unconfirmedStreak = 0
     if (stillQueued) console.warn('[edit-panel] save unconfirmed: row still in safeUpsert pending queue, taskId=' + taskId)
     onVerdict(!!stillQueued, taskId)
+    if (gen !== epoch) return
     if (stillQueued && flush) {
       const wait = Math.min(backoffBaseMs * Math.pow(2, unconfirmedStreak), backoffMaxMs)
       unconfirmedStreak += 1
       timer = setTimeout(() => {
         timer = null
+        if (gen !== epoch) return
         let r = null
         try { r = flush() } catch (e) { console.error('[edit-panel] persist auto-retry flush threw:', e) }
-        Promise.resolve(r).catch(() => {}).then(() => { reprobe(taskId, onVerdict) })
+        Promise.resolve(r).catch(() => {}).then(() => {
+          if (gen !== epoch) return
+          reprobe(taskId, onVerdict, gen)
+        })
       }, wait)
     }
   }
   return {
     /** Cancel a pending probe / retry (panel unmount / a newer save supersedes it). */
-    cancel () { if (timer) { clearTimeout(timer); timer = null } },
+    cancel () {
+      epoch += 1
+      if (timer) { clearTimeout(timer); timer = null }
+      unconfirmedStreak = 0
+    },
     /** Schedule the probe for `taskId`; `onVerdict(stillQueued, taskId)` fires per probe round. */
     schedule (taskId, onVerdict) {
       this.cancel()
-      timer = setTimeout(() => { timer = null; reprobe(taskId, onVerdict) }, delayMs)
+      const gen = epoch
+      timer = setTimeout(() => { timer = null; reprobe(taskId, onVerdict, gen) }, delayMs)
     }
   }
 }

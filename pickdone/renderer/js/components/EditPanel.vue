@@ -77,7 +77,6 @@
         <ep-dependencies ref="depBlock" :task="e" @patch="patchPreds"/>
       </div>
       <ep-work ref="workBlock" v-if="$store.state.settings.workEpisode === true" :task-id="(e && e.taskId) || 0" :task-title="(e && e.title) || ''"/>
-
       <ep-tags :tags="taskTags" @add="addTag" @remove="removeTag"/>
 
       <!-- W21 split: banner markup in editpanel/EditPanelBinBanner.vue; restoreFromBin (and its [w20] flush contract) stays below -->
@@ -138,6 +137,7 @@
 
       <ep-attachments :img-list="imgList" :file-list="fileList"
                       @preview="previewImg=$event" @remove="removeFile"/>
+
 
       <div class="ep-flex"></div>
 
@@ -419,6 +419,9 @@ export default {
     /** F3: manual "刷新" from the remote-updated notice — the user chose to take the peer copy. */
     refreshFromStore () {
       this.remoteStale = false
+      this.saveFailed = false
+      if (this._save) this._save.discardPending()
+      if (this._probe) this._probe.cancel()
       this.hydrate(true)
     },
     /* ===== Repeat: modals + group-count query (impl: edit-panel/repeat.js) ===== */

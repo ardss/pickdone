@@ -63,6 +63,22 @@ export async function stripRestoreDependencyCycle ({ dispatch, state }, taskId, 
   return false
 }
 
+/** Collect all live milestone owner ids across legacy categories and Project V2 records so purge
+ *  never leaves phantom taskIds in `projectMilestones:<id>` (both numeric category ids and native
+ *  `prj_<uuid>` ids). */
+function milestoneOwnerIds (rootState) {
+  const ids = new Set()
+  for (const c of (((rootState && rootState.category) || {}).list || [])) {
+    if (c && !c.delete && c.categoryId != null) ids.add(c.categoryId)
+  }
+  for (const p of (((rootState && rootState.projectV2) || {}).projects || [])) {
+    if (!p || p.deleted === true) continue
+    if (p.projectId) ids.add(p.projectId)
+    if (p.legacyCategoryId != null) ids.add(p.legacyCategoryId)
+  }
+  return [...ids]
+}
+
 export async function purgeIdsCore ({ commit, dispatch, rootState, state }, ids) {
     // Discrete op: break the 400ms undo merge so following edits don't fuse into the purge step
     commit('historyBreakMerge')
@@ -96,12 +112,12 @@ export async function purgeIdsCore ({ commit, dispatch, rootState, state }, ids)
     // W80-F4: the purged rows' project-v2 membership keys die here too (see dropTaskProjectKeys)
     if (done.length) await dropTaskProjectKeys(done)
     if (done.length) {
-      // D17: scrub across ALL live categories, not just the purged rows' own ones — a milestone of
-      // ANOTHER project category may link the purged id (CLI parity: cli/lib.js scans every key).
-      const purgedCatIds = [...new Set((((rootState && rootState.category) || {}).list || []).filter(c => c && !c.delete).map(c => c.categoryId))]
+      // D17 + Project V2: scrub across ALL live categories AND native Project V2 projects —
+      // a milestone of another category or V2 project may link the purged id.
+      const purgedOwnerIds = milestoneOwnerIds(rootState)
       commit('hardRemove', done)
-      // D5 (2026-09-20): scrub the purged ids from `projectMilestones:<catId>` taskIds (shared with purgeAllRecycle).
-      await scrubMilestonesForPurged(purgedCatIds, done)
+      // D5 (2026-09-20): scrub the purged ids from `projectMilestones:<ownerId>` taskIds (shared with purgeAllRecycle).
+      await scrubMilestonesForPurged(purgedOwnerIds, done)
       // F2 2026-10-19: purge must not leave dangling predecessors — surviving rows (incl. bin rows,
       // which restore verbatim) referencing a purged id get that entry stripped via updateTodoFields.
       await stripPurgedPredecessors({ dispatch, state }, done)
@@ -146,10 +162,10 @@ export async function purgeAllRecycleCore ({ commit, dispatch, rootState, state 
     try { pruneEstimatesForPurged(ids) } catch {}
     // W80-F4: parity with purgeIds — the whole bin's membership keys die with the rows
     await dropTaskProjectKeys(ids)
-    // Round-3 P1/D17: the bulk path once skipped the milestone scrub — ALL live categories (cross-category links), CLI parity.
-    const purgedCatIds = [...new Set((((rootState && rootState.category) || {}).list || []).filter(c => c && !c.delete).map(c => c.categoryId))]
+    // Round-3 P1/D17 + Project V2: scrub ALL live categories AND native Project V2 projects (CLI parity).
+    const purgedOwnerIds = milestoneOwnerIds(rootState)
     commit('hardRemove', ids)
-    await scrubMilestonesForPurged(purgedCatIds, ids)
+    await scrubMilestonesForPurged(purgedOwnerIds, ids)
     // F2 2026-10-19: same dangling-predecessor strip as purgeIds (survivors = live rows only here).
     await stripPurgedPredecessors({ dispatch, state }, ids)
     // Same resurrect guard as purgeIds: rows + files + snapshots are gone, undo must not cross this

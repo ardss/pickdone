@@ -100,6 +100,7 @@ import { taskContextMenu } from '../utils/taskMenu.js'
 import { moveWithUndo } from '../utils/confirm.js'
 import { crossDayMovePatch, crossDayRevertPatch } from '../utils/crossDayMove.js' // [R4] shared reminder re-anchoring invariant
 import * as dayPlans from '../utils/dayPlans.js'
+import { enqueueChipSync } from '../store/helpers/planChips.js'
 import { localDayKey } from '../../../shared/date-key.mjs'
 import { ensureFullCalendar } from '../utils/lazy-script.js'
 // Locale-aware format helpers + FullCalendar options builder (extracted verbatim — structure-size ratchet)
@@ -379,15 +380,34 @@ export default {
       patch.todoTime = ts
       const revert = crossDayRevertPatch(t, patch)
       const dayKey = localDayKey(dayTs)
+      const origDayKey = t.dayStart ? localDayKey(t.dayStart) : null
       const mm = String(hour).padStart(2, '0') + ':00'
       let chipUndo = null
-      const syncChip = async () => {
+      const preDays = new Map()
+      const snapPreMoveChips = async () => {
         try {
           const all = await dayPlans.allPlans()
-          const dayMap = all && all[dayKey]
-          const existing = dayMap && Array.isArray(dayMap[t.taskId]) && dayMap[t.taskId][0]
+          for (const [d, byTask] of Object.entries(all || {})) {
+            const arr = byTask && byTask[t.taskId]
+            if (!Array.isArray(arr)) continue
+            for (const c of arr) { if (c && c.id) preDays.set(c.id, c.day || d) }
+          }
+        } catch { /* best-effort pre-move day capture */ }
+      }
+      const syncChip = () => enqueueChipSync(t.taskId, async () => {
+        try {
+          const all = await dayPlans.allPlans()
+          const targetMap = all && all[dayKey]
+          let existing = targetMap && Array.isArray(targetMap[t.taskId]) && targetMap[t.taskId][0]
+          let foundDay = dayKey
+          if (!(existing && existing.id) && origDayKey && origDayKey !== dayKey) {
+            const origMap = all && all[origDayKey]
+            const origExisting = origMap && Array.isArray(origMap[t.taskId]) && origMap[t.taskId][0]
+            if (origExisting && origExisting.id) { existing = origExisting; foundDay = origDayKey }
+          }
           if (existing && existing.id) {
-            chipUndo = { kind: 'update', id: existing.id, day: existing.day || dayKey, mm: existing.mm }
+            const preDay = existing.day || preDays.get(existing.id) || (foundDay !== dayKey ? foundDay : (origDayKey || dayKey))
+            chipUndo = { kind: 'update', id: existing.id, day: preDay, mm: existing.mm }
             await dayPlans.updateChip(existing.id, dayKey, mm)
           } else {
             const newId = 'cal_' + t.taskId + '_' + Date.now().toString(36)
@@ -396,26 +416,32 @@ export default {
           }
           window.dispatchEvent(new Event('day-plans-changed'))
         } catch { /* best-effort day rail mirror */ }
-      }
-      const revertChip = async () => {
+      })
+      const revertChip = () => enqueueChipSync(t.taskId, async () => {
         if (!chipUndo) return
         try {
           if (chipUndo.kind === 'remove' && typeof dayPlans.removeChips === 'function') {
             await dayPlans.removeChips([chipUndo.id])
-          } else if (chipUndo.kind === 'update' && typeof dayPlans.updateChip === 'function') {
+          } else if (chipUndo.kind === 'update' && (revert.dayStart || preDays.has(chipUndo.id)) && typeof dayPlans.updateChip === 'function') {
             await dayPlans.updateChip(chipUndo.id, chipUndo.day, chipUndo.mm)
           }
           window.dispatchEvent(new Event('day-plans-changed'))
         } catch { /* best-effort rollback */ }
-      }
+      })
+      let applyReady = Promise.resolve()
       moveWithUndo(this, {
         label: this.$t('statsJ.CalendarView.movedTo', { d: fmtDate(dayjs(ts)) + ' ' + dayjs(ts).format('HH:mm') }),
-        apply: async () => {
-          const r = await this.$store.dispatch('todo/updateTodoFields', { taskId: t.taskId, patch })
-          syncChip()
-          return r
+        apply: () => {
+          applyReady = (async () => {
+            await enqueueChipSync(t.taskId, snapPreMoveChips)
+            const r = await this.$store.dispatch('todo/updateTodoFields', { taskId: t.taskId, patch })
+            await syncChip()
+            return r
+          })()
+          return applyReady
         },
         revert: async () => {
+          await applyReady.catch(() => {})
           const r = await this.$store.dispatch('todo/updateTodoFields', { taskId: t.taskId, patch: revert })
           await revertChip()
           return r
