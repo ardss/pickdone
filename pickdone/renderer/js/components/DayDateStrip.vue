@@ -1,7 +1,8 @@
 <template>
 
   <div class="day-strip">
-    <button class="ds-arrow" :title="$t('statsD.DayDateStrip.prevDay')" :aria-label="$t('statsD.DayDateStrip.prevDay')" @click="shift(-1)">‹</button>
+    <button class="ds-arrow ds-arrow--prev" :title="$t('statsD.DayDateStrip.prevDay')" :aria-label="$t('statsD.DayDateStrip.prevDay')" @click="shift(-1)">‹</button>
+    <span class="ds-days">
     <template v-for="d in days" :key="d.ts">
       <i v-if="d.newMonth" class="ds-mseam" aria-hidden="true"></i>
       <button class="ds-day" :class="{sel:d.isSel, today:d.isToday, dim:d.dim}" :aria-current="d.isSel ? 'date' : null" @click="pickDay(d.ts)">
@@ -12,7 +13,8 @@
         <i v-if="d.hol" class="ds-hol" :class="'ds-hol--' + d.hol.kind" :title="d.hol.tip" aria-hidden="true">{{ d.hol.text }}</i>
       </button>
     </template>
-    <button class="ds-arrow" :title="$t('statsD.DayDateStrip.nextDay')" :aria-label="$t('statsD.DayDateStrip.nextDay')" @click="shift(1)">›</button>
+    </span>
+    <button class="ds-arrow ds-arrow--next" :title="$t('statsD.DayDateStrip.nextDay')" :aria-label="$t('statsD.DayDateStrip.nextDay')" @click="shift(1)">›</button>
 
     <!-- Date label: click to open the calendar (replaces the standalone 📅 button); "back to today" only appears when not today -->
     <span class="ds-label" :class="{on:showCal}" role="button" tabindex="0" :title="$t('statsD.DayDateStrip.selectDate')"
@@ -227,51 +229,68 @@ export default {
 
 }
 </script>
-<style>.ds-arrow { border: 0; background: none; color: var(--text-3); font-size: var(--fs-lg); padding: 0 2px; }
-.ds-arrow:hover { color: var(--brand); }
+<style>
+/* Layout (2026-12-04 UI system pass): one flat toolbar row, no box —
+     [‹ ›] [date title, opens the calendar] ···· [week: weekday over number ×7] [locate today] [#append]
+   The DOM keeps its historical order (arrows, days, label, locate); `order` below arranges it.
+   Weekday and selected date are shown ONCE each (the title no longer repeats the weekday). */
+.day-strip { display: flex; }
+.ds-arrow {
+  width: 22px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-ctl, 6px); background: none;
+  color: var(--text-3); font-size: var(--fs-lg); line-height: 1; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; order: 0;
+}
+.ds-arrow--next { margin-right: 2px; }
+.ds-arrow:hover { color: var(--brand); background: var(--gray-bg); }
+.ds-label { order: 1; margin-right: 0; }
+/* the week sits centred in the free space between the title and the right-hand tools */
+.ds-days { order: 2; display: inline-flex; align-items: center; gap: var(--space-1); margin: 0 auto; }
+.ds-today-ico { order: 3; }
+.day-strip > .pd-view-seg { order: 4; }
 .ds-day {
-  min-width: 40px; height: 28px; border-radius: var(--radius-md); border: 0; background: none;
-  font-size: var(--fs-base); color: var(--text-1); display: inline-flex; align-items: center; justify-content: center;
+  position: relative; min-width: 40px; height: 42px; padding: 3px 0 1px; box-sizing: border-box;
+  border-radius: var(--radius-ctl, 6px); border: 0; background: none;
+  font-size: var(--fs-base); color: var(--text-1);
+  display: inline-flex; flex-direction: column-reverse; align-items: center; justify-content: center; gap: 1px;
 }
 .ds-day:hover { background: var(--gray-bg); }
-.ds-day.sel { background: var(--brand); color: #fff; font-weight: 600; box-shadow: 0 2px 8px rgba(15, 157, 143, .35); }
-/* 思路A(用户定稿):单行紧凑——数字+周几横排,28px 与右端视图切换齐平,日期条从56px降到44px */
-.ds-day { gap: var(--space-1); }
+/* selected = brand tint + brand text (the one selected-state grammar of the UI system), never a glow */
+.ds-day.sel { background: var(--brand-light); color: var(--brand-text); font-weight: 600; }
 .ds-num { line-height: 1; display: inline-flex; align-items: center; font-variant-numeric: tabular-nums; }
-.ds-wd { font-size: var(--fs-2xs); line-height: 1; color: var(--text-3); }
-.ds-day.sel .ds-wd { color: rgba(255, 255, 255, .9); }
-.ds-today-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--brand); margin-left: 3px; }
+.ds-wd { font-size: 11px; line-height: 1; color: var(--text-3); }
+.ds-day.sel .ds-wd { color: var(--brand-text); }
+.ds-today-dot { position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%); width: 4px; height: 4px; border-radius: 50%; background: var(--brand); }
 /* Statutory-holiday micro marker (off/work): plain colored glyph at weekday size, no
    background — one notch weaker than the month-grid badge. Existing tokens only (root-level
    dark mappings in theme-dark.css); on the selected (brand) state both whiten together. */
 .ds-hol { font-style: normal; font-size: var(--fs-2xs); line-height: 1; margin-left: 2px; }
 .ds-hol--off { color: var(--danger); }
 .ds-hol--work { color: var(--text-3); }
-.ds-day.sel .ds-hol--off, .ds-day.sel .ds-hol--work { color: rgba(255, 255, 255, .9); }
+.ds-day.sel .ds-hol--off, .ds-day.sel .ds-hol--work { color: var(--brand-text); }
 .ds-day.today:not(.sel) { color: var(--brand); font-weight: 600; }
 .ds-day.today:not(.sel) .ds-wd { color: var(--brand); }
-.ds-day.sel .ds-today-dot { background: #fff; }
+.ds-day.sel .ds-today-dot { background: var(--brand-text); }
 /* 跨月/跨年周:月份边界 1px 分缝 + 非选中月整格淡显(与日历弹窗补位日变灰同一语言) */
 .ds-mseam { width: 1px; height: 16px; background: var(--line, #e7e9ee); margin: 0 2px; flex-shrink: 0; }
 /* 跨月淡显改实色中灰(opacity .5 混合后对比度不达标,a11y axe color-contrast);周名与数字同规则(ds-wd 为实际 DOM 类名,先前选择器笔误周名永不置灰) */
 .ds-day.dim:not(.sel) .ds-num, .ds-day.dim:not(.sel) .ds-wd { color: var(--text-3); }
+/* Date title: the one place the selected date is spelled out; click / hover opens the calendar popover */
 .ds-label {
-  display: inline-flex; align-items: center; gap: var(--space-1); margin-left: var(--space-2);
-  font-size: var(--fs-md); font-weight: 600; color: var(--text-1);
-  padding: 4px 10px; border-radius: var(--radius-md); cursor: pointer; transition: all var(--dur-fast);
+  display: inline-flex; align-items: center; gap: 6px; margin-left: var(--space-1);
+  font-size: var(--fs-base); font-weight: 600; color: var(--text-1); line-height: 1; white-space: nowrap;
+  height: 28px; padding: 0 8px; border-radius: var(--radius-ctl, 6px); cursor: pointer; transition: all var(--dur-fast);
 }
 .ds-label:hover, .ds-label.on { background: var(--gray-bg); color: var(--brand); }
 .ds-label svg { stroke: currentColor; }
-.ds-label { cursor: pointer; }
-/* 定位今天：常驻图标钮(28px 方,与日期格同高)——今天=品牌色高亮,非今天=灰、点击跳回;宽度恒定,布局零偏移 */
+/* Locate today: constant-width icon button — tinted while the selected day is today, grey otherwise */
 .ds-today-ico {
-  width: 24px; height: 24px; align-self: center; margin-left: 2px; flex-shrink: 0;
+  width: 28px; height: 28px; align-self: center; margin-left: 4px; flex-shrink: 0; order: 3;
   display: inline-flex; align-items: center; justify-content: center;
-  border: 0; border-radius: var(--radius-md); background: none; color: var(--text-3); cursor: pointer;
+  border: 0; border-radius: var(--radius-ctl, 6px); background: none; color: var(--text-3); cursor: pointer;
   transition: color var(--dur-fast), background-color var(--dur-fast);
 }
 .ds-today-ico:hover { color: var(--brand); background: var(--brand-light); }
-.ds-today-ico.on { color: #fff; background: var(--brand); }
+.ds-today-ico.on { color: var(--brand-text); background: var(--brand-light); }
 .ds-cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-2); }
 .ds-cal-head button { border: 0; background: none; color: var(--text-3); font-size: var(--fs-base); cursor: pointer; padding: 2px 6px; }
 .ds-cal-head b { font-size: var(--fs-md); color: var(--text-1); }
@@ -284,7 +303,7 @@ export default {
 .ds-cal-cell:hover { background: var(--gray-bg); }
 .ds-cal-cell.out { color: var(--text-4); }
 .ds-cal-cell.today { border: 1px solid var(--brand); }
-.ds-cal-cell.sel { background: var(--brand); color: #fff; }
+.ds-cal-cell.sel { background: var(--brand-light); color: var(--brand-text); font-weight: 600; }
 /* [W8] keyboard parity: popover date cells and header nav buttons are focusable but had no
    visible focus ring (mouse-only hover feedback) */
 .ds-cal-cell:focus-visible,

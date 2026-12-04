@@ -152,9 +152,9 @@ export default {
       "holidayWork": "班",
       "holidayOffTip": "法定节假日",
       "holidayWorkTip": "调休上班",
-      "labelPattern": "{m}月{d}日 {w}",
+      "labelPattern": "{m}月{d}日",
       "calTitle": "{y}年{m}月",
-      "labelPatternYear": "{y}年{m}月{d}日 {w}"
+      "labelPatternYear": "{y}年{m}月{d}日"
 
     },
     "RepeatModal": {

@@ -1,6 +1,12 @@
 <template>
 
   <div class="today-x">
+    <div class="page__header tx-pagehead">
+      <div class="title">
+        <div class="title__prepend"><div class="title__text">{{ $t('statsH.layout.navTodayX') }}</div></div>
+        <div class="title__append"></div>
+      </div>
+    </div>
     <div class="tx-flow">
       <div class="tx-toolbar">
         <day-date-strip/>
@@ -81,38 +87,39 @@ import TodoGroups from '../components/TodoGroups.vue'
 const nowHm = ts => dayjs(ts).format('HH:mm')
 
 const X_CSS = `
-.today-x{display:flex;gap:16px;align-items:flex-start;padding:0 4px 20px}
+.today-x{display:flex;flex-wrap:wrap;gap:0 16px;align-items:flex-start;padding:0 4px 20px}
+.tx-pagehead{flex:0 0 100%;margin:0 -4px 12px}
 .tx-flow{flex:1;min-width:0}
 .tx-toolbar{display:flex;align-items:center;gap:10px;margin-bottom:10px}
 .tx-toolbar .day-strip{flex:1;margin-bottom:0}
-.tx-drawer-btn{border:1px solid var(--brand);color:var(--brand);background:none;border-radius:8px;padding:7px 12px;font-size:12px;cursor:pointer;white-space:nowrap;flex-shrink:0}
-.tx-drawer-btn:hover,.tx-drawer-btn.on{background:var(--brand);color:#fff}
-.tx-sec{display:flex;justify-content:space-between;align-items:center;margin:16px 2px 8px;font-size:11px;color:var(--text-3);letter-spacing:.5px}
-.tx-cnt{background:var(--gray);border-radius:8px;padding:0 7px;font-size:10px}
+.tx-drawer-btn{height:28px;border:1px solid var(--brand);color:var(--brand);background:none;border-radius:var(--radius-ctl,6px);padding:0 12px;font-size:12px;cursor:pointer;white-space:nowrap;flex-shrink:0}
+.tx-drawer-btn:hover,.tx-drawer-btn.on{background:var(--brand-light);color:var(--brand-text);border-color:var(--brand)}
+.tx-sec{display:flex;justify-content:space-between;align-items:center;margin:16px 2px 8px;font-size:12px;font-weight:600;color:var(--text-2)}
+.tx-cnt{background:var(--gray);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:500;color:var(--text-2)}
 .tx-clock{font-variant-numeric:tabular-nums}
-.tx-now{background:linear-gradient(135deg,var(--brand),var(--brand-dark));border-radius:14px;padding:18px 20px;color:#fff;display:flex;gap:24px;align-items:center;box-shadow:var(--shadow)}
+.tx-now{background:linear-gradient(135deg,var(--brand),var(--brand-dark));border-radius:var(--radius-lg,10px);padding:18px 20px;color:#fff;display:flex;gap:24px;align-items:center;box-shadow:none}
 .tx-now--idle{background:var(--panel);border:1px dashed var(--line);box-shadow:none;color:var(--text-3)}
 .tx-now__main{flex:1;min-width:0}
-.tx-now__tag{font-size:11px;opacity:.9}
+.tx-now__tag{font-size:12px;opacity:.9}
 .tx-now__title{font-size:19px;font-weight:700;margin-top:6px}
 .tx-now__meta{display:flex;gap:14px;margin-top:8px;font-size:12px;opacity:.92}
 .tx-now__side{text-align:center;flex-shrink:0}
 .tx-now__timer{font-size:40px;font-weight:700;font-variant-numeric:tabular-nums}
 /* 专注进行中：主操作是"放弃专注"，必须显式红——此前是 18% 黑压在绿色渐变卡上，视觉仍是墨绿，
    用户反馈"开始专注后按钮一直还是绿的"（U03）。hover 再压深一档保留点击反馈。 */
-.tx-giveup{margin-top:10px;background:var(--danger-strong, #d9534f);color:#fff;border:0;border-radius:9px;padding:8px 18px;font-size:12px;cursor:pointer}
+.tx-giveup{margin-top:10px;background:var(--danger-strong, #d9534f);color:#fff;border:0;border-radius:var(--radius-ctl,6px);height:28px;padding:0 18px;font-size:12px;cursor:pointer}
 .tx-giveup:hover{background:var(--danger, #e9484d)}
 .tx-now__idle{font-size:13px;margin-top:6px}
-.tx-settled{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.tx-settled{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-lg,10px);padding:10px 14px}
 .tx-settled__row{display:flex;align-items:center;gap:9px;font-size:12px;color:var(--text-2);padding:3px 0}
 .tx-settled__time{color:var(--text-4);font-variant-numeric:tabular-nums;flex-shrink:0}
 .tx-settled__dot{width:5px;height:5px;border-radius:50%;background:var(--brand);flex-shrink:0}
 .tx-chips{display:flex;gap:8px;flex-wrap:wrap}
-.tx-chip{background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:5px 10px;font-size:11.5px;color:var(--text-3)}
+.tx-chip{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12px;color:var(--text-3)}
 .tx-tasks{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px 0}
 .tx-now__timer--idle{opacity:.5}
 .tx-rest-note{margin-top:10px;font-size:12px;opacity:.9}
-.tx-startbtn{border:0;background:var(--panel, #fff);color:var(--brand-dark);font-weight:600;border-radius:9px;padding:9px 20px;font-size:12px;cursor:pointer}
+.tx-startbtn{border:0;background:var(--panel, #fff);color:var(--brand-dark);font-weight:600;border-radius:var(--radius-ctl,6px);height:32px;padding:0 20px;font-size:13px;cursor:pointer}
 .tx-startbtn:hover{background:var(--brand-light);color:var(--brand-dark)}
 .tx-empty{padding:8px 2px;font-size:12px;color:var(--text-4)}
 /* Collapsed drawer keeps its inner content out of the Tab chain: visibility:hidden (delayed so the width transition finishes before it clips) */

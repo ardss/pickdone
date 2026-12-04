@@ -12,7 +12,7 @@ export const NAV_ITEMS = [
   { route: 'todo-list-completed', path: '/todo-list/completed', navKey: 'completed', icon: 'app-icon:check', labelKey: 'statsH.layout.navCompleted' },
   { route: 'todo-list-statistics', path: '/todo-list/statistics', navKey: 'statistics', icon: 'app-icon:chart', labelKey: 'statsE.SideNav.insightsNav' },
   { route: 'todo-list-habit', path: '/todo-list/habit', navKey: 'habit', icon: 'app-icon:repeat', labelKey: 'statsE.SideNav.habitsNav' },
-  { route: 'todo-list-projects', path: '/todo-list/projects', navKey: 'projects', icon: 'app-icon:book', labelKey: 'statsE.SideNav.projectsNav' }
+  { route: 'todo-list-projects', path: '/todo-list/projects', navKey: 'projects', icon: 'app-icon:flag', labelKey: 'statsE.SideNav.projectsNav' }
 ]
 
 /** Routes outside the main nav that still have their own page header title (search/completed/recycle bin etc.) */

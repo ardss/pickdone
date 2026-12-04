@@ -152,9 +152,9 @@ export default {
       "holidayWork": "Work",
       "holidayOffTip": "Statutory holiday",
       "holidayWorkTip": "Make-up workday",
-      "labelPattern": "{w}, {m}/{d}",
+      "labelPattern": "{m}/{d}",
       "calTitle": "{m}/{y}",
-      "labelPatternYear": "{w}, {m}/{d}/{y}"
+      "labelPatternYear": "{m}/{d}/{y}"
 
     },
     "RepeatModal": {

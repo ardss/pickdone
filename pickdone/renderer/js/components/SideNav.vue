@@ -34,7 +34,7 @@
     </div>
 
     <nav class="sn-navs">
-      <div v-for="n in filteredNavOrder" :key="n" class="sn-nav-item" role="link" tabindex="0" :title="collapsed ? navLabel(n) : navHint(n)"
+      <div v-for="n in filteredNavOrder" :key="n" class="sn-nav-item" :data-nav="n" role="link" tabindex="0" :title="collapsed ? navLabel(n) : navHint(n)"
            :aria-label="navAria(n)"
            :class="{active: $route.name===n || (n==='todo-list-projects' && $route.name==='todo-list-project')}"
            :aria-current="$route.name===n ? 'page' : null"

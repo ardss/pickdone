@@ -124,8 +124,56 @@
 .sn-sync { color: var(--text-3); display: inline-flex; align-items: center; }
 .sn-sync.spinning, .sn-sync--done { color: var(--brand-dark); }
 
-/* ---------- Sidebar icons: one stroke family, neutral at rest, brand when active ---------- */
-.sn-nav-ico--svg { color: var(--text-3); }
-.sn-nav-item:hover .sn-nav-ico--svg { color: var(--text-1); }
+/* ---------- Sidebar icons: one stroke family, each view keeps its own hue (owner request
+   2026-12-04: a little colour distinction reads faster than an all-grey rail); the active row
+   still uses the single brand-tint selected state, only the text takes the brand colour ---------- */
+.sn-nav-ico--svg { flex-shrink: 0; }
+.sn-nav-item[data-nav="todo-list-today"] .sn-nav-ico--svg { color: #d97706; }
+.sn-nav-item[data-nav="todo-list-today-x"] .sn-nav-ico--svg { color: var(--brand); }
+.sn-nav-item[data-nav="todo-list-calendar"] .sn-nav-ico--svg { color: #ea580c; }
+.sn-nav-item[data-nav="todo-list-todo-box"] .sn-nav-ico--svg { color: #2563eb; }
+.sn-nav-item[data-nav="todo-list-completed"] .sn-nav-ico--svg { color: #16a34a; }
+.sn-nav-item[data-nav="todo-list-statistics"] .sn-nav-ico--svg { color: #7c3aed; }
+.sn-nav-item[data-nav="todo-list-habit"] .sn-nav-ico--svg { color: #db2777; }
+.sn-nav-item[data-nav="todo-list-projects"] .sn-nav-ico--svg { color: #4f46e5; }
+.sn-nav-item.active { color: var(--brand-dark); }
 .sn-nav-item.active .sn-nav-ico--svg { color: var(--brand-dark); }
+html[data-theme="dark"] .sn-nav-item[data-nav="todo-list-today"] .sn-nav-ico--svg { color: #fbbf24; }
+html[data-theme="dark"] .sn-nav-item[data-nav="todo-list-calendar"] .sn-nav-ico--svg { color: #fb923c; }
+html[data-theme="dark"] .sn-nav-item[data-nav="todo-list-todo-box"] .sn-nav-ico--svg { color: #60a5fa; }
+html[data-theme="dark"] .sn-nav-item[data-nav="todo-list-completed"] .sn-nav-ico--svg { color: #4ade80; }
+html[data-theme="dark"] .sn-nav-item[data-nav="todo-list-statistics"] .sn-nav-ico--svg { color: #a78bfa; }
+html[data-theme="dark"] .sn-nav-item[data-nav="todo-list-habit"] .sn-nav-ico--svg { color: #f472b6; }
+html[data-theme="dark"] .sn-nav-item[data-nav="todo-list-projects"] .sn-nav-ico--svg { color: #818cf8; }
+html[data-theme="dark"] .sn-nav-item.active { color: var(--brand-bright); }
 html[data-theme="dark"] .sn-nav-item.active .sn-nav-ico--svg { color: var(--brand-bright); }
+
+/* ---------- Collapsed rail: search is a tool above the views, not a view ----------
+   The bare glyph used to sit off-centre (translate 2px) with a different rhythm than the nav
+   cells, so it read as one more destination. Same 40px cell as the nav, centred, and a hairline
+   separates it from the view list. */
+.side-nav--collapsed .sn-search { margin-bottom: var(--space-2); }
+.side-nav--collapsed .sn-search .app-icon--search { width: 18px; height: 18px; opacity: 1; transform: none; }
+.side-nav--collapsed .sn-navs { margin-top: 0; padding-top: 9px; border-top: 1px solid var(--line); }
+
+/* ---------- Habit page: add rows with a fixed-width control cluster, quiet destructive actions ----------
+   The frequency select used to flex to half the row (a two-word option in a 700px box); the
+   delete button sat red on every row of an otherwise calm page. It now appears on hover / focus. */
+.habit-add { margin-bottom: 16px; }
+.habit-add-input { padding: 0 10px; }
+.habit-add-input::placeholder { color: var(--text-4); }
+select.habit-add-input {
+  appearance: none; -webkit-appearance: none; padding-right: 26px; cursor: pointer;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8f98' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M6 9l6 6 6-6'/></svg>");
+  background-repeat: no-repeat; background-position: right 8px center; background-size: 12px;
+}
+.habit-add .habit-freq-select { flex: 0 0 140px; width: 140px; min-width: 0; }
+.moment-add input[type="date"] { flex: 0 0 150px; }
+.moment-add select.habit-add-input { flex: 0 0 104px; }
+.habit-card .habit-del,
+.moment-item > .mini.danger { opacity: 0; transition: opacity var(--dur-fast); }
+.habit-card:hover .habit-del, .habit-card .habit-del:focus-visible,
+.moment-item:hover > .mini.danger, .moment-item > .mini.danger:focus-visible { opacity: 1; }
+@media (hover: none) {
+  .habit-card .habit-del, .moment-item > .mini.danger { opacity: 1; }
+}
