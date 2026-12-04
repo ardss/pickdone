@@ -181,6 +181,15 @@ function checkFile (file) {
       isReexport = true
     }
     if (!spec) continue
+    // Side-effect style imports (`import './ui-system.css'`) are bundler stylesheet assets, not
+    // JS modules: they have no export surface and cannot be acorn-parsed. Existence is still
+    // checked (a missing stylesheet is a silent style loss), the edge just ends there.
+    if (/\.(css|s[ac]ss|less)(\?.*)?$/.test(spec)) {
+      if (!resolveImport(file, spec).external && !resolveImport(file, spec).file) {
+        errors.push(`${path.relative(ROOT, file)}: 样式表导入目标不存在 "${spec}"`)
+      }
+      continue
+    }
     const r = resolveImport(file, spec)
     if (r.external) {
       // STATIC bare imports still need the alias (no bundler in this architecture).

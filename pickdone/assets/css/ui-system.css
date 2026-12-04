@@ -7,8 +7,8 @@
                no shadow)
      accent  : one selected-state treatment (brand tint + brand text), shadows only on
                floating layers
-   Loaded LAST (main.js) so equal-specificity rules win by order; more specific component
-   rules keep theirs. Tokens stay in base.css / theme-dark.css.
+   Imported LAST (main.js) so equal-specificity rules win by cascade order; more specific
+   component rules keep theirs. Tokens stay in base.css / theme-dark.css.
    ========================================================================== */
 
 :root {
