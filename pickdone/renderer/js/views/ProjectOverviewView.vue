@@ -1,9 +1,16 @@
 <template>
 
   <div class="page projects-page">
-    <div class="proj-toolbar">
-      <span class="proj-toolbar__tip">{{ $t('statsB.ProjectsView.toolbarTip') }}</span>
-      <button class="proj-new-btn" @click="createProject"><app-icon name="plus" :size="12"/> {{ $t('statsB.ProjectsView.newProject') }}</button>
+    <!-- Common page header (2026-12-04): the explanatory tagline is gone — a page does not
+         need to describe itself, and the primary action belongs in the title bar like every
+         other list page. -->
+    <div class="page__header page__header--no-shadow">
+      <div class="title">
+        <div class="title__prepend"><div class="title__text">{{ $t('statsE.SideNav.projectsNav') }}</div></div>
+        <div class="title__append">
+          <button class="mini primary proj-new-btn" @click="createProject"><app-icon name="plus" :size="12"/> {{ $t('statsB.ProjectsView.newProject') }}</button>
+        </div>
+      </div>
     </div>
     <div class="page__main page__main--flow-top">
       <!-- Status filter chips (client-side filter; default All) -->
@@ -58,15 +65,16 @@
       </div>
       <!-- 过滤无结果 ≠ 真没项目:区分文案 + 一键清除筛选出口;filter=all 仍走原有"暂无项目"空态 -->
       <!-- A legacy project with a damaged category name is still a project record.
-           It must be visible without inventing a replacement name or reassigning tasks. -->
-      <section v-if="unresolvedLegacyProjects.length" class="proj-recovery" aria-label="Legacy project recovery">
-        <h3 class="proj-recovery__title">{{ $t('statsB.ProjectsView.recoveryTitle', { n: unresolvedLegacyProjects.length }) }}</h3>
-        <p class="proj-recovery__explain">{{ $t('statsB.ProjectsView.recoveryExplain') }}</p>
-        <details v-for="p in unresolvedLegacyProjects" :key="String(p.id)" class="proj-recovery__entry">
-          <summary>{{ $t('statsB.ProjectsView.recoveryItem', { id: p.id, count: p.tasks.length, open: p.tasks.filter(t => !t.complete).length }) }}</summary>
+           It must be visible without inventing a replacement name or reassigning tasks.
+           Presented as "unnamed projects": no internal IDs, no integrity lecture — the user
+           only needs the task count and one action, "name it". Records without tasks are kept
+           in the DOM (recovery pin) but not shown: there is nothing for the user to act on. -->
+      <section v-if="unnamedCount" class="proj-recovery" aria-label="Unnamed projects">
+        <h3 class="proj-recovery__title">{{ $t('statsB.ProjectsView.recoveryTitle', { n: unnamedCount }) }}</h3>
+        <details v-for="p in unresolvedLegacyProjects" v-show="p.tasks.length" :key="String(p.id)" class="proj-recovery__entry">
+          <summary>{{ $t('statsB.ProjectsView.recoveryItem', { count: p.tasks.length, open: p.tasks.filter(t => !t.complete).length }) }}</summary>
           <button type="button" class="proj-recovery__recover" @click.stop="recoverLegacy(p.id)">{{ $t('statsB.ProjectsView.recoveryRename') }}</button>
-          <p v-if="!p.tasks.length" class="proj-recovery__empty">{{ $t('statsB.ProjectsView.recoveryEmpty') }}</p>
-          <div v-else class="proj-recovery__tasks">
+          <div class="proj-recovery__tasks">
             <button v-for="t in p.tasks" :key="t.taskId" type="button" class="proj-recovery__task" :title="t.taskContent" @click="openRecoveredTask(t)">{{ t.taskContent }}</button>
           </div>
         </details>
@@ -86,6 +94,7 @@
         </template>
         <template #action>
           <button v-if="filter !== 'all' && projects.length" type="button" class="proj-filter__clear" @click="filter = 'all'">{{ $t('projQ.clearFilter') }}</button>
+          <button v-else type="button" class="mini primary" @click="createProject"><app-icon name="plus" :size="12"/> {{ $t('statsB.ProjectsView.newProject') }}</button>
         </template>
       </empty-state>
     </div>
@@ -151,6 +160,8 @@ export default {
         .map(id => ({ id, tasks: tasks.filter(t => String(t.categoryId) === id) }))
         .sort((a, b) => b.tasks.length - a.tasks.length)
     },
+    /** unnamed projects the user can act on (legacy records that still hold tasks) */
+    unnamedCount () { return this.unresolvedLegacyProjects.filter(p => p.tasks.length).length },
     loadThreshold () { return Number(this.$store.state.settings.dailyLoadWarnThreshold) || 0 },
     projects () {
       const today0 = this.$store.state.todo.todayTimestamp || +dayjs().startOf('day')
@@ -349,12 +360,7 @@ html[data-theme="dark"] .proj-card { background: rgba(255, 255, 255, .03); }
   padding: 12px 28px 0;
 }
 .proj-toolbar__tip { font-size: var(--fs-xs); color: var(--text-3); }
-.proj-new-btn {
-  margin-left: auto; display: inline-flex; align-items: center; gap: 5px;
-  font-size: var(--fs-sm); color: #fff; background: var(--brand);
-  padding: 5px 12px; border-radius: var(--radius-sm); transition: background var(--t-fast);
-}
-.proj-new-btn:hover { background: var(--brand-dark); }
+.proj-new-btn { display: inline-flex; align-items: center; gap: 5px; }
 /* 进度环（项目卡片右上角，进度=任务完成比） */
 .proj-ring__track { fill: none; stroke: var(--track-bg); stroke-width: 3.4; }
 .proj-ring__fill { fill: none; stroke-width: 3.4; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 16px 16px; transition: stroke-dashoffset var(--t-slow); }

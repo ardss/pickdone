@@ -81,17 +81,14 @@ export default {
     "ProjectsView": {
       "archivedTitle": "Archived projects ({n})",
       "archivedRestore": "Restore project",
-      "recoveryRename": "Confirm original name and recover",
-      "recoveryPrompt": "Enter the verified original project name. IDs and tasks are unchanged.",
+      "recoveryRename": "Name it",
+      "recoveryPrompt": "Give this project a name",
       "recoveryFailed": "Project recovery failed",
-      "recoveryTitle": "Projects awaiting recovery ({n})",
-      "recoveryExplain": "These project names are damaged, but their original IDs and task links remain. Expand to inspect and open tasks. No names are guessed and no tasks are reclassified.",
-      "recoveryItem": "Original project ID {id} · {count} tasks ({open} unfinished)",
-      "recoveryEmpty": "No linked tasks; original project record is preserved for investigation.",
-      "toolbarTip": "Projects help you push one thing forward: see progress, focus time and overdue items",
+      "recoveryTitle": "Unnamed projects ({n})",
+      "recoveryItem": "{count} tasks ({open} unfinished)",
       "newProject": "New Project",
       "promptTitle": "New Project",
-      "promptText": "A project collects tasks like a list, and shows progress and focus time here",
+      "promptText": "Project name",
       "nameRequired": "Project name cannot be empty",
       "created": "Project \"{name}\" created",
       "createFailed": "Failed to create project \"{name}\" (concurrent change) — please try again",
@@ -107,7 +104,7 @@ export default {
       "deadlineTip": "Target completion date {d}",
       "startedOn": "Started {d}",
       "nextMsTip": "Next milestone",
-      "empty": "No projects yet — click \"New Project\" at the top right, or mark an existing category as a project in Manage Categories"
+      "empty": "No projects yet"
     },
     "ProjectDocs": {
       "new": "New doc",

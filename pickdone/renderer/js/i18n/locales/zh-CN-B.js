@@ -80,17 +80,14 @@ export default {
     ProjectsView: {
       archivedTitle: '已归档项目（{n}）',
       archivedRestore: '恢复项目',
-      recoveryRename: '确认原项目名称并恢复',
-      recoveryPrompt: '请输入已确认的原项目名称；原 ID 和任务不会改变。',
+      recoveryRename: '命名',
+      recoveryPrompt: '给这个项目起个名字',
       recoveryFailed: '项目恢复失败',
-      recoveryTitle: '待恢复项目记录（{n}）',
-      recoveryExplain: '这些项目的原始名称损坏，但项目 ID 和关联任务仍在。展开可查看并打开任务；不自动猜测名称，也不改变任务分类。',
-      recoveryItem: '原项目 ID {id} · {count} 条任务（未完成 {open}）',
-      recoveryEmpty: '没有关联任务；原项目记录保留待核查。',
-      toolbarTip: '项目用于集中推进一件事：看到进度、专注投入与逾期',
+      recoveryTitle: '未命名项目（{n}）',
+      recoveryItem: '{count} 个任务（未完成 {open}）',
       newProject: '新建项目',
       promptTitle: '新建项目',
-      promptText: '项目会像一个清单一样收纳任务，并在这里看到进度与专注投入',
+      promptText: '项目名称',
       nameRequired: '项目名不能为空',
       created: '项目「{name}」已创建',
       createFailed: '项目「{name}」创建失败（并发变更），请重试',
@@ -106,7 +103,7 @@ export default {
       deadlineTip: '目标完成日 {d}',
       startedOn: '{d} 开始',
       nextMsTip: '下一个里程碑',
-      empty: '还没有项目——点右上角「新建项目」，或在管理分类中将已有分类设为项目'
+      empty: '还没有项目'
     },
     ProjectDocs: {
       new: '新建文档',

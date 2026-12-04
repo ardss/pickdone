@@ -177,3 +177,14 @@ select.habit-add-input {
 @media (hover: none) {
   .habit-card .habit-del, .moment-item > .mini.danger { opacity: 1; }
 }
+
+/* ---------- Sidebar trash count: a small corner badge, not a pill over the glyph ----------
+   The shared .sn-badge is a 12px pill with 7px side padding; on a 22px icon button a two-digit
+   count was wider than the icon and hid it entirely (owner report 2026-12-04: "40 遮住了回收箱").
+   14px dot, capped at 99+ in the template, neutral so it does not read as an alert. */
+.sn-account-trash .sn-badge {
+  top: -4px; right: -7px; margin: 0; padding: 0 3px; min-width: 14px; height: 14px; line-height: 14px;
+  text-align: center; font-size: 10px; font-weight: 600; color: #fff; background: var(--text-3);
+  border-radius: 999px; box-shadow: 0 0 0 1.5px var(--gray-bg);
+}
+html[data-theme="dark"] .sn-account-trash .sn-badge { box-shadow: 0 0 0 1.5px var(--panel); }

@@ -23,7 +23,7 @@
               @click="$emit('recycle')" @keydown.enter.prevent="$emit('recycle')"
               @dragover="$emit('trash-dragover', $event)" @dragleave="$emit('trash-dragleave')" @drop.prevent="$emit('trash-drop')">
         <app-icon name="trash" :size="14"/>
-        <em v-if="recycleCount" class="sn-badge">{{ recycleCount }}</em>
+        <em v-if="recycleCount" class="sn-badge" :title="$t('statsG.SideNav.recycleBinBtn') + ' ' + recycleCount">{{ recycleCount > 99 ? '99+' : recycleCount }}</em>
       </button>
       <!-- 自有 class，不复用 .sn-account-gear：六个活体 UI 测试用
            `.sn-account-gear:not(.sn-account-trash)` 点"设置"，复用一个已存在的类会让
