@@ -440,7 +440,11 @@ export default {
           // row once it becomes readable again — a double count. Confirmed-deletion pruning
           // behavior is preserved.
           for (const ck of [...prevCovered, ...newlyCounted]) {
-            if (!entries[ck] && folded[ck] && confirmedGone.has(ck)) delete folded[ck]
+            // Terminal in exactly two shapes: the shared index aged the key out this init
+            // (confirmedGone), or the key is not in the shared index AT ALL (owner compaction
+            // removed it — its absence is a deletion, never a U2 null-read). A key still in the
+            // index with a null read keeps its guard (retry next init).
+            if (!entries[ck] && folded[ck] && (confirmedGone.has(ck) || !keys.includes(ck))) delete folded[ck]
           }
         }
         // U9b: compact own old deltas into the per-device subtotal for peers (their values are

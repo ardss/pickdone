@@ -1,8 +1,10 @@
 /* W96 F2 regression suite.
  * Covered findings:
- *   #1 records-merge uncheck-vs-check-in same-millisecond tie: the filter used `>=`, so an exact
- *      tie DELETED the check-in even though the adjacent comment says the later check-in (later
- *      intent) must survive. Now `>` — tie keeps the check-in; strictly-newer tombstones still win.
+ *   #1 records-merge uncheck-vs-check-in arbitration — TRIAGE-ADJUDICATED: the W96 F2 ">" probe
+ *      was reverted; the W8 `>=` tie is deliberate (a same-ms check-in + un-check resolves toward
+ *      the un-check, the later intent, and keeps a stampless legacy peer from resurrecting the
+ *      day — w8-store F2.5 pins both halves). This suite pins the adjudicated contract: strictly-
+ *      newer check-in survives, strictly-newer tombstone and the tie drop the check-in.
  *   #2 external-db-watch settings hot-sync: the resync trigger is now the watermark advance alone
  *      (settingsResyncDecision). Rows-advance while the db.settingsState blob is absent is a
  *      recognized 'await_blob' trigger (baseline kept, blob re-read next tick, hot-apply once the
@@ -33,14 +35,14 @@ const makeMetaGc = require_(path.join(root, 'src', 'main', 'db', 'meta-gc.cjs'))
 
 /* ---------------- Finding: same-ms un-check vs check-in tie ---------------- */
 
-test('filterUncheckedDays keeps the check-in on an exact same-millisecond tie', () => {
+test('filterUncheckedDays drops the check-in on an exact same-millisecond tie (adjudicated >= tie)', () => {
   const habit = {
     records: { '2026-01-02': true },
     recordsAt: { '2026-01-02': 1700000000000 },
     uncheckedAt: { '2026-01-02': 1700000000000 }
   }
   const out = filterUncheckedDays(habit)
-  assert.equal(out.records['2026-01-02'], true, 'tie must keep the later-intent check-in')
+  assert.equal(out.records['2026-01-02'], undefined, 'tie resolves toward the un-check (the later intent)')
 })
 
 test('filterUncheckedDays still drops a check-in whose tombstone is strictly newer', () => {
@@ -63,12 +65,16 @@ test('filterUncheckedDays keeps a check-in written after the un-check', () => {
   assert.equal(out.records['2026-01-02'], true)
 })
 
-test('mergeHabitRecords end-to-end: same-ms tie across devices keeps the check-in', () => {
+test('mergeHabitRecords end-to-end: same-ms tie across devices drops the check-in; a strictly-newer peer check-in survives', () => {
   const t = 1700000000000
   const incoming = [{ id: 'h1', records: {}, recordsAt: {}, uncheckedAt: { '2026-01-02': t } }]
   const local = [{ id: 'h1', records: { '2026-01-02': true }, recordsAt: { '2026-01-02': t }, uncheckedAt: {} }]
   const merged = mergeHabitRecords(incoming, local)
-  assert.equal(merged[0].records['2026-01-02'], true)
+  assert.equal(merged[0].records['2026-01-02'], undefined, 'tie -> un-check wins')
+  const later = [{ id: 'h1', records: { '2026-01-02': true }, recordsAt: { '2026-01-02': t + 1 }, uncheckedAt: {} }]
+  const localTomb = [{ id: 'h1', records: {}, recordsAt: {}, uncheckedAt: { '2026-01-02': t } }]
+  const merged2 = mergeHabitRecords(later, localTomb)
+  assert.equal(merged2[0].records['2026-01-02'], true, 'check-in stamped after the un-check survives')
 })
 
 /* ---------------- Finding: settingsResyncDecision ---------------- */

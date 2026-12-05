@@ -53,17 +53,18 @@ export function unionUncheckedAt (incoming, local) {
   return out
 }
 
-/** [W8 fix] inbound-record filter for the un-check tombstones: a day's union-max'd check-in is
- *  dropped when its tombstone is STRICTLY NEWER than the check-in's own write time
- *  (`recordsAt[day]`). A check-in written AFTER the un-check survives its stale tombstone —
- *  and on an exact same-millisecond tie (W96 F2: the comparison used `>=`, which deleted the
- *  check-in and contradicted this comment) the LATER INTENT wins: the check-in survives. */
+/** [W8 fix, W96-adjudicated] inbound-record filter for the un-check tombstones: a day's union-max'd check-in is
+ *  dropped when its tombstone is NEWER THAN OR EQUAL TO the check-in's own write time
+ *  (`recordsAt[day]`). A check-in written strictly AFTER the un-check survives its stale tombstone.
+ *  The >= tie is deliberate (W96 triage reverted a brief ">" probe): a same-millisecond check-in
+ *  + un-check resolves toward the un-check — the later intent — which also keeps a stampless
+ *  legacy peer copy from resurrecting the day (w8-store F2.5 pins both halves). */
 export function filterUncheckedDays (habit) {
   if (!habit || !habit.uncheckedAt || typeof habit.uncheckedAt !== 'object') return habit
   const at = plainMap(habit.recordsAt)
   for (const day of Object.keys(habit.uncheckedAt)) {
     if (habit.records && habit.records[day] !== undefined &&
-        (Number(habit.uncheckedAt[day]) || 0) > (Number(at[day]) || 0)) {
+        (Number(habit.uncheckedAt[day]) || 0) >= (Number(at[day]) || 0)) {
       delete habit.records[day]
     }
   }
