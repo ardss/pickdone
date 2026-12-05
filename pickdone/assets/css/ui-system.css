@@ -283,3 +283,19 @@ html[data-theme="dark"] .todo-list-item-group { box-shadow: none; }
 .view-head { align-items: center; padding: 8px 22px 6px; }
 .view-head .qa-inputwrap { height: var(--ctl-h-lg); }
 .view-head .qa-input { height: 30px; padding: 0 12px; font-size: var(--fs-sm); }
+
+/* ---------- One gutter for the whole main column (owner report 2026-12-05) ----------
+   Before: the quick-add field sat 22px from the sidebar, the plan band 19px, the time rail
+   0px (flush against the sidebar), and the right-hand view switch 16px further right than
+   the field above it. Now every row shares two edges: main-column left + --gutter and
+   main-column right - -gutter. */
+:root { --gutter: 16px; }
+.view-head { padding: 8px var(--gutter) 6px; }
+.view-page { padding: 0 var(--gutter) 24px; }
+.page__header { padding-left: var(--gutter); padding-right: var(--gutter); }
+.today-v1 .today-body { padding-left: var(--gutter); padding-right: var(--gutter); }
+.today-v1 .today-body > .day-rail { margin-left: 0; margin-right: 0; }
+.today-v1 .today-body > .today-main { margin-left: var(--gutter); padding-left: 0; }
+/* The statistics page nests its header inside the padded page; pull it out to full bleed like
+   every other list page, so its title block starts on the same gutter line. */
+.stat-page .page__header { margin-left: calc(-1 * var(--gutter)); margin-right: calc(-1 * var(--gutter)); }
