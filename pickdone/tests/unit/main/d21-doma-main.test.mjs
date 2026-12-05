@@ -140,8 +140,11 @@ test('D21: rowPut honors an explicit updatedAt like rowPutMany (finding 11)', ()
   // W83 F3 (2026-11-25): the settings W37 monotonic guard (same caliber as filters.filterUpsert)
   // narrows D21 finding 11 — an explicit stamp is honored only when it is >= the guard (now);
   // an OLD stamp (12345 epoch) falls back to the guard instead of rewinding the row's LWW age.
-  schema.rowPut({ key: 'k', value: { a: 1 }, updatedAt: Date.now() + 30000 })
-  assert.equal(captured[2], Date.now() + 30000, 'sync-applied explicit stamp >= the guard must win')
+  // The stamp is captured once: two Date.now() calls a millisecond apart made this assertion
+  // fail on its own (expected ...099, actual ...098) while the row carried the right value.
+  const futureStamp = Date.now() + 30000
+  schema.rowPut({ key: 'k', value: { a: 1 }, updatedAt: futureStamp })
+  assert.equal(captured[2], futureStamp, 'sync-applied explicit stamp >= the guard must win')
   schema.rowPut({ key: 'k', value: { a: 3 }, updatedAt: 12345 })
   const guarded = Date.now()
   assert.ok(captured[2] >= guarded && captured[2] < guarded + 5000, 'an old explicit stamp lands at the W37 guard, never verbatim')
