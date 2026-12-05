@@ -50,7 +50,16 @@ export const V1_CSS = `
 .day-rail .dr-slot { display: flex; gap: 8px; align-items: flex-start; padding: 1px 0 1px 18px; min-height: 20px; flex: 1 0 auto; border-radius: 7px; }
 /* Current-hour whole-block highlight (user-finalized: row-level; second round: whole block gets a plain weak background, drop the left bar — the bar made the highlight read as two elements; dashed form abandoned, dashes already belong to the drop-target language) */
 .day-rail .dr-slot.now { background: color-mix(in srgb, var(--brand, #0f9d8f) 8%, transparent); }
-.day-rail .dr-slot.over { outline: 1.5px dashed var(--brand); outline-offset: -1.5px; background: var(--brand-light, #e2f4f1); }
+.day-rail .dr-slot.over { background: var(--brand-light, #e2f4f1); }
+/* Drop feedback (owner report 2026-12-05): the dashed outline on a 20px row was easy to miss.
+   The rail itself switches to an accepting state, the hovered hour becomes a solid tinted band
+   with its time label in brand colour, and a ghost chip names the task about to land there. */
+.day-rail.armed { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-focus-ring, rgba(15,157,143,.18)); }
+.day-rail.armed .dr-head { border-bottom-color: var(--brand); }
+.day-rail.armed .dr-head span { color: var(--brand-text); font-weight: 600; }
+.day-rail .dr-slot.over { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: 7px; }
+.day-rail .dr-slot.over .dr-h { color: var(--brand-text); font-weight: 700; }
+.day-rail .dr-drop-ghost { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--brand); background: var(--panel, #fff); color: var(--brand-text); border-radius: 6px; padding: 1px 6px; font-size: 10.5px; line-height: 1.5; }
 .day-rail .dr-h { width: 34px; text-align: right; font-style: normal; font-size: 11.5px; color: var(--text-3, #6d7278); font-variant-numeric: tabular-nums; line-height: 18px; flex-shrink: 0; }
 .day-rail .dr-h--now { color: var(--brand-text, #0a6f62); font-weight: 600; }
 .day-rail .dr-cells { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

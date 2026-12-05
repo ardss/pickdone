@@ -1,6 +1,6 @@
 <template>
 
-  <aside class="day-rail" :class="{ collapsed: railCollapsed }" :style="{ width: railCollapsed ? '48px' : '236px', padding: railCollapsed ? '26px 4px 10px' : '14px 12px 16px' }" :aria-label="$t('statsG.DayRail.label')" :title="railCollapsed ? $t('statsG.DayRail.label') : ''"
+  <aside class="day-rail" :class="{ collapsed: railCollapsed, armed: dragOverHour >= 0 }" :style="{ width: railCollapsed ? '48px' : '236px', padding: railCollapsed ? '26px 4px 10px' : '14px 12px 16px' }" :aria-label="$t('statsG.DayRail.label')" :title="railCollapsed ? $t('statsG.DayRail.label') : ''"
          v-bind="railCollapsed ? { role: 'button', tabindex: 0, 'aria-label': $t('statsG.DayRail.foldAria') } : {}"
          @click="onRailClick" @keydown="onRailKey">
     <!-- Collapsed = whole rail is the expand button. Expanded = clicking blank areas (padding/slot gaps/hour labels) also collapses, so the gesture is symmetric; clicks on interactive content (fact segments, plan chips, entry card, the fact axis itself, controls) pass through untouched. While a pomodoro is running the rail never collapses on blank clicks (user-finalized 2026-09-06: the running block must stay visible). -->
@@ -9,7 +9,7 @@
          :aria-label="$t('statsG.DayRail.foldAria')" @click.stop="toggleRail" @keydown.enter.prevent="toggleRail">
       <div class="dr-head__text">
         <b>{{ headLabel }}</b>
-        <span>{{ $t('statsG.DayRail.hint') }}</span>
+        <span>{{ dropPreview ? $t('statsG.DayRail.dropHint', { t: dropPreview.time }) : $t('statsG.DayRail.hint') }}</span>
         <!-- Schedule-load warning (v0.2): same task selection the capacity band documents (today's + overdue incomplete), so the warning and the band can never disagree. Threshold 0 = 'off' -> no warning UI. -->
         <span v-if="loadWarn.active" class="dr-load-warn" :title="loadWarn.tip" :aria-label="loadWarn.tip">{{ loadWarn.badge }}</span>
       </div>
@@ -69,6 +69,7 @@
            @dragover.prevent="onDragOver(h,$event)" @dragleave="onDragLeave(h)" @drop="onDrop(h,$event)">
         <i class="dr-h" :class="{ 'dr-h--now': isNow(h) }">{{ hourLabel(h) }}</i>
         <div class="dr-cells">
+          <span v-if="dragOverHour===h && dropPreview" class="dr-drop-ghost" aria-hidden="true">{{ dropPreview.name || $t('statsG.DayRail.dropHere') }}</span>
           <div v-for="p in (plansByHour[h]||[])" :key="'p-'+p.planId" class="dr-plan" draggable="true"
                :class="{'pd-is-active': isActivePlan(p), 'pd-is-dim': hoverTaskId && p.taskId !== hoverTaskId, 'pd-is-done': p.done }"
                :title="$t('statsG.DayRail.planTip')"
@@ -115,6 +116,7 @@ import { mmToHHmm } from '../utils/tomatoShared.js'
 import { today0, dayShift } from '../utils/todayBounds.js'
 import { crossDayMovePatch } from '../utils/crossDayMove.js'
 import { roleButtonActivate } from '../utils/roleButtonKey.js' // [D18-DOM3] Space+Enter button activation
+import { getDraggingTask } from '../utils/dragTask.js'
 import { broadcastHoverTask } from '../utils/hoverLink.js' // [W62 F1] drive TodoItem row highlights as local state (no store-wide re-render)
 import { migratePlansShape, collectUsedPlanIds, bucketPlansByHour, applyDropToPlans, collectPruneKeepKeys, prunePlansInPlace } from './day-rail/plans.js' // structure-size ratchet: pure chip helpers
 import { V1_CSS } from './day-rail/v1Css.js' // structure-size ratchet: injected V1 styles
@@ -136,7 +138,7 @@ export default {
   // [F4] LS read is try-wrapped (repo convention: stub hosts / blocked storage fall back to the default false instead of throwing inside data())
   data () {
     let rc = false; try { rc = localStorage.getItem('dayRailCollapsed') === '1' } catch (e) { /* storage-disabled host: default false, no data() throw */ }
-    return { plans: {}, dragOverHour: -1, dragOverSeg: null, axisPx: null, entryDraft: null, activePlanId: null, nowH: new Date().getHours(), nowTs: Date.now(), railCollapsed: rc, focusInputMax: FOCUS_INPUT_MAX_MINUTES }
+    return { plans: {}, dragOverHour: -1, dragTaskId: '', dragOverSeg: null, axisPx: null, entryDraft: null, activePlanId: null, nowH: new Date().getHours(), nowTs: Date.now(), railCollapsed: rc, focusInputMax: FOCUS_INPUT_MAX_MINUTES }
   },
   async mounted () {
     injectV1Style()
@@ -180,7 +182,7 @@ export default {
     this._disposeRailFold = watchRailWidth(this, v => this.setRailCollapsed(v))
     // [F3-UX] Esc during a drag cancels the drop: the drop-target highlight (dragOverHour) used to survive until another dragover because only the success path (onDrop) cleared it
     window.addEventListener('keydown', this._onDragEsc = e => {
-      if (e.key === 'Escape') { this.dragOverHour = -1; this._dragPlan = null }
+      if (e.key === 'Escape') { this.dragOverHour = -1; this._dragPlan = null; this.dragTaskId = '' }
     })
   },
   beforeUnmount () {
@@ -218,6 +220,15 @@ export default {
     /* Selected day as a day-start ts — the project-wide bucketing caliber (dayStart/todoTime are day-anchored ms timestamps); the `today` string computed stays for the date-keyed plans map */
     selDayStart () { void this.nowTs; return +dayjs(this.selTs).startOf('day') },
     hoverTaskId () { return this.$store.state.ui.hoverTaskId },
+    /* Drop preview (owner report 2026-12-05: the old feedback was a 1.5px dashed outline on a 20px
+       hour row). While a task is dragged over an hour, that row shows the task name in a ghost
+       chip and the rail header says what a release will do. */
+    dropPreview () {
+      if (this.dragOverHour < 0) return null
+      const t = this.taskById.get(this.dragTaskId)
+      const name = t && (t.taskContent || '').trim()
+      return { time: this.hourLabel(this.dragOverHour), name: name || '' }
+    },
     /* Entry card's owning-task candidates: today's (including due-today) incomplete first */
     cardTop () {
       if (!this.entryDraft) return '0%'
@@ -355,12 +366,16 @@ export default {
       e.preventDefault()
       e.dataTransfer.dropEffect = 'move'
       this.dragOverHour = h
+      // list row dragged in: the id is published by TodoItem on dragstart (unreadable from dataTransfer here)
+      const id = getDraggingTask()
+      if (id) this.dragTaskId = id
     },
     onDragLeave (h) { if (this.dragOverHour === h) this.dragOverHour = -1 },
     /* List row dragged in -> lands on the hour of the drop point; dragging the same task in again = append one more estimated pomodoro instance (one task can have multiple chips) */
     onDrop (h, e) {
       e.preventDefault()
       this.dragOverHour = -1
+      this.dragTaskId = ''
       const taskId = e.dataTransfer.getData('text/plain')
       if (!taskId) return
       const t = this.taskById.get(taskId)
@@ -400,6 +415,7 @@ export default {
     /* Drag within the rail to reschedule (instance-level: carries idx so drop moves instead of appending) */
     onChipDragStart (e, p) {
       this._dragPlan = p
+      this.dragTaskId = p.taskId
       e.dataTransfer.effectAllowed = 'move'
       e.dataTransfer.setData('text/plain', p.taskId)
     },
@@ -410,7 +426,7 @@ export default {
       this.onDrop(h, e)
     },
     // [F3-UX] dragend fires on cancel/drop-outside too: clear the highlight there, not just the plan
-    onChipDragEnd () { this._dragPlan = null; this.dragOverHour = -1 },
+    onChipDragEnd () { this._dragPlan = null; this.dragOverHour = -1; this.dragTaskId = '' },
     removePlan (p) {
       // [W51-F1] Capture the day ONCE at entry: `this.today` is a computed over ui.daySelectedTs, and
       // the undo closures below fire up to 5s later — a day switch inside the undo window used to make

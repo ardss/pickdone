@@ -82,6 +82,8 @@ export default {
       label: '今日时间轴',
       foldAria: '折叠/展开时间轴',
       hint: '拖到这里安排时间',
+      dropHint: '松开，安排到 {t}',
+      dropHere: '放在这一小时',
       focus: '专注',
       rest: '休息',
       planTip: '拖动调整时间；× 移除',

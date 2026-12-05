@@ -82,6 +82,8 @@ export default {
       label: 'Today timeline',
       foldAria: 'Collapse/expand timeline',
       hint: 'Drag here to schedule',
+      dropHint: 'Release to schedule at {t}',
+      dropHere: 'Drop on this hour',
       focus: 'Focus',
       rest: 'Break',
       planTip: 'Drag to reschedule, × to remove',

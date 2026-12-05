@@ -145,6 +145,7 @@ import WinBindBadge from './WinBindBadge.vue' // [win-bind T8] bound-window chip
 // utils/hoverLink and only the rows whose flag flips re-render. Visible behavior unchanged
 // (DayRail still owns the hover source of truth and broadcasts it here).
 import { registerHoverRow, unregisterHoverRow } from '../utils/hoverLink.js'
+import { setDraggingTask } from '../utils/dragTask.js' // lets drop targets preview the drop (time rail)
 
 // Module-level drag-in-progress flag: a document.querySelector('.td-item.dragging') on every
 // dragover is O(document); this is set on dragstart and cleared on dragend/drop.
@@ -346,6 +347,7 @@ export default {
       }
       e.dataTransfer.effectAllowed = 'move'
       e.dataTransfer.setData('text/plain', this.todo.taskId)
+      setDraggingTask(this.todo.taskId)
       this.dragging = true
       dragActive = true
       dragStartedAt = performance.now() // [QA r1-P1] baseline: an Escape seen before this drag is not this drag's cancel
@@ -364,6 +366,7 @@ export default {
     onDragLeave () { this.$el.classList.remove('drag-above', 'drag-below') },
     onDragEnd (e) {
       this.$el.classList.remove('drag-above', 'drag-below'); this.dragging = false; dragActive = false; dragSortBlocked = false
+      setDraggingTask('')
       // [win-bind T8] dragend fires on the source row after ANY native-dnd release, including
       // outside this window (no drop event arrives then, so reorder is naturally skipped).
       // Release OUTSIDE the window bounds = bind intent; inside (or Esc-drag-back) keeps the
