@@ -304,3 +304,38 @@ html[data-theme="dark"] .todo-list-item-group { box-shadow: none; }
 /* The statistics page nests its header inside the padded page; pull it out to full bleed like
    every other list page, so its title block starts on the same gutter line. */
 .stat-page .page__header { margin-left: calc(-1 * var(--gutter)); margin-right: calc(-1 * var(--gutter)); }
+
+/* ---------- Fixed columns in the right-hand cluster of a task row (owner report 2026-12-05) ----------
+   The cluster is content-sized and grows leftward, so a row that got a time ("今天 21:00") pushed
+   its timer button and delete button away from the columns of the rows above and below. Three
+   fixed columns now, from the right: delete (24px) | timer capsule (button flush next to delete,
+   ledger chip grows leftward) | date slot (right-aligned, fixed width). */
+.td-item .td-right > .td-datetime {
+  order: -1; flex: 0 0 88px; width: 88px; min-width: 0; text-align: right;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.td-item .td-right > .td-tom { flex-direction: row-reverse; }
+.td-item .td-right > .td-tom .td-tom__count { padding: 0 7px 0 5px; border-left: 0; border-right: 1px solid var(--line); }
+
+/* ---------- Other rows where a conditional control moved its neighbours (audit 2026-12-05) ---------- */
+/* Edit panel: the deadline / reminder clear chip keeps its slot when there is nothing to clear */
+.ep-remind-clear.ghost { visibility: hidden; pointer-events: none; }
+/* Todo-box toolbar: a long category name widened its dropdown and pushed the sort / order
+   dropdowns left (the title row is space-between) */
+.title__append .dropdown-select__label { max-width: 160px; min-width: 0; }
+.title__append .dropdown-select__label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Habit cards: the check circle only exists on habits due today, so names started 36px further
+   in on those cards; the circle now hangs in a reserved gutter and every name shares one x */
+.habit-card__head { position: relative; padding-left: 36px; }
+.habit-card__head .habit-check { position: absolute; left: 0; }
+/* Habit month pager: the "today" chip only exists off the current month and dragged the centred
+   ‹ month › group sideways; it now hangs at the right edge of the row */
+.habit-cal-nav { position: relative; }
+.habit-cal-nav .habit-cal-today { position: absolute; right: 0; }
+/* Project cards: "started on" floated to the right edge only on cards without a deadline */
+.proj-card__meta .proj-card__start { margin-left: 0; }
+/* Project page header: a long project name overflowed the title row instead of truncating */
+.proj-head__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Focus bar: the resume button only exists while paused and shoved the main button sideways;
+   it now hangs to the left of it, so the main button keeps its x */
+.tomato-timer__actions .tomato-timer__pause { position: absolute; right: 100%; margin-right: 8px; }

@@ -8,7 +8,7 @@
     </span>
     <span class="ml-auto"></span>
     <transition name="fade">
-      <b v-if="task.remindTs>0" class="ep-remind-clear close-x close-x--sm" :title="$t('statsJ.EditPanel.clearReminder')" role="button" tabindex="0"
+      <b class="ep-remind-clear close-x close-x--sm" :class="{ ghost: !(task.remindTs>0) }" :title="$t('statsJ.EditPanel.clearReminder')" role="button" :tabindex="task.remindTs>0 ? 0 : -1" :aria-hidden="task.remindTs>0 ? null : 'true'"
          :aria-label="$t('statsJ.EditPanel.clearReminder')" @click.stop="clearRemind" @keydown.enter.prevent.stop="clearRemind"></b>
     </transition>
   </div>

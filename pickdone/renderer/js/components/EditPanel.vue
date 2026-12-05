@@ -123,7 +123,8 @@
           {{ e&&e.deadlineTs ? fmtMd(e.deadlineTs) : $t('statsJ.EditPanel.pickDueDate') }}
         </span>
         <!-- [D17-DOM4] ARIA button pattern on the deadline clear chip: Enter/Space both activate (had NO keydown at all) -->
-        <b v-if="e&&e.deadlineTs" class="ep-remind-clear close-x" role="button" tabindex="0" :title="$t('statsJ.EditPanel.clearDueDate')" :aria-label="$t('statsJ.EditPanel.clearDueDate')" @click.stop="fieldPatch('deadlineTs',0)" @keydown="onDeadlineClearKey"></b>
+        <!-- Always rendered (hidden without a deadline): inserting it used to push the date pill ~24px off the panel edge (owner report 2026-12-05) -->
+        <b class="ep-remind-clear close-x" :class="{ ghost: !(e&&e.deadlineTs) }" role="button" :tabindex="e&&e.deadlineTs ? 0 : -1" :aria-hidden="e&&e.deadlineTs ? null : 'true'" :title="$t('statsJ.EditPanel.clearDueDate')" :aria-label="$t('statsJ.EditPanel.clearDueDate')" @click.stop="fieldPatch('deadlineTs',0)" @keydown="onDeadlineClearKey"></b>
         <el-date-picker ref="deadlinePick" size="small" value-format="x" type="date"
                         style="width:0;height:0;border:0;padding:0;position:absolute;opacity:0" class="ep-deadline-pick"
                         :aria-label="$t('statsJ.EditPanel.setDeadline')" popper-class="ep-date-popper"

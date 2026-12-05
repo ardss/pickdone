@@ -27,7 +27,11 @@
             </svg>
           </span>
           <span class="matrix-task__text" :class="{ 'matrix-task__text--done': isComplete(t) }">{{ t.taskContent || $t('statsA.MatrixGrid.noTitle') }}</span>
-          <button v-if="!isComplete(t)" class="mt-act mt-act--tomato" :class="{on: isAttached(t)}"
+          <!-- Rendered on completed rows too, as a hidden placeholder: dropping it moved the due
+               label and the delete button one column left on exactly those rows (owner report
+               2026-12-05) -->
+          <button class="mt-act mt-act--tomato" :class="{on: isAttached(t), ghost: isComplete(t)}" :disabled="isComplete(t)"
+                  :tabindex="isComplete(t) ? -1 : 0" :aria-hidden="isComplete(t) ? 'true' : null"
                   :title="$t('statsE.TodoItem.togglePomodoroFocus')" :aria-label="$t('statsE.TodoItem.togglePomodoroFocus')"
                   @mousedown.stop @click.stop="toggleTomato(t)">
             <app-icon name="timer" :size="13"/>
@@ -311,5 +315,11 @@ export default {
 
 
 
-.matrix-task__due { font-size: var(--fs-xs); color: var(--text-3); flex-shrink: 0; transition: opacity .15s; }
+/* Fixed columns at the right of a matrix card (owner report 2026-12-05): timer | due (fixed
+   slot, right-aligned) | delete, so the buttons share one x on every card of the quadrant */
+.matrix-task .mt-act--tomato.ghost { visibility: hidden; pointer-events: none; }
+.matrix-task__due {
+  font-size: var(--fs-xs); color: var(--text-3); flex: 0 0 52px; transition: opacity .15s;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right;
+}
 </style>

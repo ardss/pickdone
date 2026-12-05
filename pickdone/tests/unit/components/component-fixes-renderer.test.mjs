@@ -107,8 +107,12 @@ test('EditPanel: Esc exemption list covers all top-level overlays', () => {
 
 test('EditPanel: deadline clear button has an aria-label (parity with reminder clear)', () => {
   const src = read('renderer/js/components/EditPanel.vue')
-  const m = src.match(/<b v-if="e&&e\.deadlineTs"[^>]*>/)
+  // 2026-12-05: the chip is always rendered (a hidden placeholder without a deadline) so the
+  // date pill keeps its x; the label is required either way and the hidden state must leave
+  // the tab order
+  const m = src.match(/<b class="ep-remind-clear close-x"[^>]*>/)
   assert.ok(m && m[0].includes(':aria-label="$t(\'statsJ.EditPanel.clearDueDate\')"'), 'deadline clear lacks aria-label')
+  assert.ok(m && m[0].includes(':tabindex="e&&e.deadlineTs ? 0 : -1"'), 'hidden placeholder must not be focusable')
 })
 
 test('TomatoBar: active focus uses semantic red while idle stays brand green', () => {

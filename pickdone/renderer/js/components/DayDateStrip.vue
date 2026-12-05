@@ -233,8 +233,14 @@ export default {
 /* Layout (2026-12-04 UI system pass): one flat toolbar row, no box —
      [‹ ›] [date title, opens the calendar] [today, only off today] ···· [week ×7] ···· [#append]
    The DOM keeps its historical order (arrows, days, label, locate); `order` below arranges it.
-   Weekday and selected date are shown ONCE each (the title no longer repeats the weekday). */
-.day-strip { display: flex; }
+   Weekday and selected date are shown ONCE each (the title no longer repeats the weekday).
+   Three fixed zones (owner report 2026-12-05): the week is pinned to the exact centre of the row,
+   so nothing that changes on the left (a longer date, the "today" button appearing) or on the
+   right (a hidden view button, a project name) can move it. Below 840px of column width the row
+   is too narrow for three zones and the week goes back into the flow (see the container query). */
+.day-strip { display: flex; position: relative; }
+/* spacer between the week and the right-hand tools: pushes them flush right */
+.day-strip::after { content: ''; order: 3; margin-left: auto; }
 .ds-arrow {
   width: 22px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-ctl, 6px); background: none;
   color: var(--text-3); font-size: var(--fs-lg); line-height: 1; cursor: pointer;
@@ -244,8 +250,14 @@ export default {
 .ds-arrow:hover { color: var(--brand); background: var(--gray-bg); }
 .ds-label { order: 1; margin-right: 0; }
 .ds-today-btn { order: 1; }
-/* the week sits centred in the free space between the title and the right-hand tools */
-.ds-days { order: 2; display: inline-flex; align-items: center; gap: var(--space-1); margin: 0 auto; }
+/* the week is centred on the row itself, independent of both tool clusters */
+.ds-days {
+  order: 2; display: inline-flex; align-items: center; gap: var(--space-1);
+  position: absolute; left: 50%; transform: translateX(-50%);
+}
+@container (max-width: 840px) {
+  .ds-days { position: static; transform: none; margin: 0 auto; }
+}
 .day-strip > .pd-view-seg { order: 4; }
 .ds-day {
   position: relative; min-width: 40px; height: 42px; padding: 3px 0 1px; box-sizing: border-box;
