@@ -352,12 +352,16 @@ if (maxFilesArg && +maxFilesArg > 0 && files.length > +maxFilesArg) {
   // W87-F3: the "equivalent command" must reproduce the ACTUAL selection — without --suite it
   // ran a different (usually larger) pool than the deferred one; --suite is reconstructed here
   // exactly as it was parsed (--suite=<comma-joined>).
-  // W96 F3: --tier was previously reconstructed as `--tier=core` even for tier-LESS runs. A
-  // tier-less run (and --tier=deep with --dirs) selects DEEP_FILES members via --dirs alone;
-  // re-emitting --tier=core re-routes those deep files out of the core pool, so the "equivalent"
-  // command matched ZERO or fewer files than the deferred run. Carry the actual tier resolution:
-  // only re-emit --tier when one was actually passed.
-  const deferredCmd = `node tests/run-all.mjs${tierArg ? ` --tier=${tierArg}` : ''}${suites.length ? ` --suite=${suites.join(',')}` : ''}${dirsArg ? ` --dirs=${dirsArg}` : ''}`
+  // W96 F3 (triage-corrected): --tier was previously reconstructed as `--tier=core` even for
+  // tier-LESS runs; carrying the raw tierArg alone over-corrected — a tier-less pool with NO deep
+  // members (the common --suite=unit deferral) must re-emit --tier=core, else the re-run pool
+  // grows by the deep files the deferred run never ran (the W87 mismatch, reintroduced backwards).
+  // Faithful contract: an explicit tierArg carries verbatim; a tier-less pool re-emits
+  // --tier=core only when it contains no DEEP_FILES member (exact), otherwise tier-free (a safe
+  // superset — never smaller than what was deferred).
+  const hasDeepMember = files.some(f => DEEP_FILES.has(path.basename(f)))
+  const tierReemit = tierArg || (!dirsArg && !hasDeepMember ? 'core' : '')
+  const deferredCmd = `node tests/run-all.mjs${tierReemit ? ` --tier=${tierReemit}` : ''}${suites.length ? ` --suite=${suites.join(',')}` : ''}${dirsArg ? ` --dirs=${dirsArg}` : ''}`
   console.error(`[run-all] DEFERRED: 选中 ${files.length} 个测试文件 > --max-files=${maxFilesArg}（提交门禁预算）`)
   console.error(`[run-all]           本地全量：npm run check:core   |   push 后 CI 也会跑全量`)
   console.error(`[run-all]           等价命令：${deferredCmd}`)

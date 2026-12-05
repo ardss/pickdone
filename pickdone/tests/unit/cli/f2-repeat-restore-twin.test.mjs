@@ -81,8 +81,13 @@ test('f2: completion renewal skips a day whose instance the user soft-deleted (r
 test('f2: lib.addTodo with a repeatId also skips a binned twin on the target day', () => {
   const D = +dayjs().add(5, 'day').startOf('day')
   seed({ taskContent: 'f2 add binned', repeatId: 'r_f2add', todoTime: D, delete: true, deletedAt: Date.now(), status: 'delete', version: 0 })
-  const r = lib.addTodo({ content: 'f2 add probe', date: dayjs(D).format('YYYY-MM-DD'), repeatId: 'r_f2add' })
-  assert.equal(r, null, 'red before the fix: the deleted:0 pre-check alone created a duplicate live instance')
+  // W96 re-anchor: the binned-twin skip used to be a silent null return (no caller consumed
+  // it — importEvents dereferenced the result and mis-reported rollback); the same safety
+  // intent (never re-mint the deliberately deleted day) now throws loudly instead.
+  assert.throws(() => lib.addTodo({ content: 'f2 add probe', date: dayjs(D).format('YYYY-MM-DD'), repeatId: 'r_f2add' }),
+    e => e.code === 'DUPLICATE_IN_RECYCLE_BIN', 'red before the fix: the deleted:0 pre-check alone created a duplicate live instance')
+  const live = db.call('queryTodos', { deleted: 0, repeatId: 'r_f2add' })
+  assert.equal(live.length, 0, 'no live instance is re-minted for the binned day')
 })
 
 /* ---------- [F2-3] delete detaches a focus-bound task ---------- */
