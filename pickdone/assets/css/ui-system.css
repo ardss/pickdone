@@ -276,19 +276,10 @@ html[data-theme="dark"] .todo-list-item-group { box-shadow: none; }
 .ep-sub-x:hover { color: var(--danger); }
 .tx-cnt { background: var(--gray-bg); }
 
-/* ---------- Title row: quick add lives in the title bar ----------
-   Three stacked bars (title bar, quick-add row, date strip) pushed the first content
-   100px down on pages with quick add and 40px on pages without. The quick-add row now
-   sits inside the 32px title strip, right of the brand, left of the caption buttons. */
-.view-head {
-  position: fixed; top: 0; left: calc(var(--sidebar-w) + 8px); right: 150px;
-  height: var(--titlebar-h); z-index: calc(var(--z-titlebar) + 1);
-  display: flex; align-items: center; gap: 8px; padding: 0; background: transparent;
-  -webkit-app-region: no-drag;
-}
-body:has(.side-nav--collapsed) .view-head { left: 56px; }
-.view-head .qa-wrap { flex: 1; min-width: 0; display: flex; }
-.view-head .qa-inputwrap { height: 26px; border-radius: var(--radius-ctl); }
-.view-head .qa-input { height: 24px; padding: 0 10px; font-size: var(--fs-sm); }
-.view-head .qa-date-chip { height: 22px; margin-right: 8px; }
-.view-head .view-more-btn, .view-head .ep-expand { height: 26px; width: 26px; }
+/* ---------- Quick add: the content area's own row, one compact height ----------
+   Owner decision 2026-12-05: the caption row holds the window buttons only. Quick add stays
+   the first row of the content area (as before) but at the 28px control height instead of a
+   46px field with 16px of padding above it. */
+.view-head { align-items: center; padding: 8px 22px 6px; }
+.view-head .qa-inputwrap { height: var(--ctl-h-lg); }
+.view-head .qa-input { height: 30px; padding: 0 12px; font-size: var(--fs-sm); }

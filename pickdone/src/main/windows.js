@@ -200,13 +200,13 @@ function createWindowManager (ctx) {  const {
             const b = document.createElement('div')
             b.id = 'test-env-badge'
             b.textContent = 'TEST'
-            // Inside the 32px title-bar strip, just right of the brand block (SideNav draws the
-            // brand over the strip's left var(--sidebar-w) section). Left offset lives in the
-            // stylesheet (not inline) so the :has() rule can pull it to the 48px collapsed rail.
-            b.style.cssText = 'position:fixed;top:0;height:var(--titlebar-h, 32px);display:flex;align-items:center;z-index:99999;background:#f2a63b;color:#fff;font:bold 11px/1 sans-serif;padding:0 8px;border-radius:0 6px 6px 0;pointer-events:none;letter-spacing:1px'
+            // The caption row holds the window buttons only (owner decision 2026-12-05), so the
+            // TEST badge sits at the bottom-left corner above the focus bar, over the sidebar's
+            // lower list — never in the caption row and never over the edit panel.
+            b.style.cssText = 'position:fixed;left:6px;bottom:84px;display:flex;align-items:center;z-index:99999;background:#f2a63b;color:#fff;font:bold 11px/1 sans-serif;padding:4px 8px;border-radius:6px;pointer-events:none;letter-spacing:1px'
             const st = document.createElement('style')
             st.id = 'test-env-badge-style'
-            st.textContent = '#test-env-badge{left:calc(var(--sidebar-w, 250px) + 8px)}body:has(.side-nav--collapsed) #test-env-badge{left:56px}'
+            st.textContent = ''
             document.head.appendChild(st)
             document.body.appendChild(b)
           }

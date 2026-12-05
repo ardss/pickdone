@@ -493,18 +493,10 @@ export default {
 /* 折叠态（48px 图标栏）：品牌行只留 mark，指示符隐藏，点击任意位置展开 */
 .side-nav--collapsed .sn-brand__text { display: none; }
 .side-nav--collapsed .sn-collapse-btn { display: none; }
-/* ==================== 侧边栏品牌头部（拾事 PickDone）——已并入标题栏条 ==================== */
-/* Owner decision 2026-12-05: the brand row moved INTO the 32px title-bar strip (WinControls
-   draws the full-width strip; this block overlays its left section). position:fixed escapes
-   .side-nav's overflow:hidden clip. Expanded: padding-left 10px keeps the mark on the nav icon
-   column (x=10); width tracks the sidebar so it follows collapse/expand. z-index above the strip (--z-titlebar) keeps the brand clickable; no-drag opt-out. */
-.sn-brand {
-  position: fixed; top: 0; left: 0; z-index: calc(var(--z-titlebar) + 1);
-  width: var(--sidebar-w); height: var(--titlebar-h);
-  display: flex; align-items: center; gap: 10px; padding: 0 12px 0 10px;
-  background: transparent; -webkit-app-region: no-drag;
-  transition: background var(--dur-fast), width .2s cubic-bezier(.2,.8,.2,1); /* width mirrors .side-nav's collapse/expand */
-}
+/* ==================== 侧边栏品牌头部（拾事 PickDone） ==================== */
+/* Owner decision 2026-12-05 (revised): the window-caption row holds the caption buttons only —
+   no brand, no other controls. The brand row is back in the sidebar's flow as its first row. */
+.sn-brand { display: flex; align-items: center; gap: 10px; padding: 14px 12px 10px 0; }
 /* 用户定稿：图标本体直接展示（30px 满幅），不再垫蓝色底块 */
 .sn-brand__mark {
   width: 30px; height: 30px; flex-shrink: 0;
@@ -513,10 +505,10 @@ export default {
 .sn-brand__name { font-size: var(--fs-lg); font-weight: 700; color: var(--text-1); line-height: 1.2; }
 .sn-brand__en { font-size: var(--fs-2xs); letter-spacing: 2.5px; text-transform: uppercase; color: var(--text-3); }
 /* ==================== 折叠态退化（搜索→纯图标 / 天气→纯图标 / 底部⚙设置） ==================== */
-/* 折叠态统一图标格：栏内边距收窄到 4px，天气/搜索/导航项/底部齿轮均为 40×40 正方形格（用户定稿：hover 高亮必须是方形）；品牌标已上移进标题栏条，折叠时在 48px rail 内居中（图标列中心同为 x=24） */
-.side-nav--collapsed { display: flex; flex-direction: column; padding: 8px 4px 10px; }
-/* 旧 .sn-navs margin-top:17px 高度差补偿随品牌行出流（position:fixed）一并移除 */
-.side-nav--collapsed .sn-brand { width: 48px; padding: 0; justify-content: center; }
+/* 折叠态统一图标格：栏内边距收窄到 4px，天气/搜索/导航项/底部齿轮均为 40×40 正方形格（用户定稿：hover 高亮必须是方形）；品牌行是侧栏第一行，折叠时在 48px rail 内居中 */
+.side-nav--collapsed { display: flex; flex-direction: column; padding: 12px 4px 10px; }
+.side-nav--collapsed .sn-brand { height: 40px; padding: 0; justify-content: center; margin-bottom: var(--space-2); }
+.side-nav--collapsed .sn-navs { margin-top: 17px; }
 .side-nav--collapsed .sn-weather { height: 40px; padding: 0; justify-content: center; margin-bottom: var(--space-2); }
 /* 8px 与品牌行下距同节奏(2026-08-31 用户反馈两段间距不一) */
 
