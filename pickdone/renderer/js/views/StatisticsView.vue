@@ -341,7 +341,7 @@ export default {
     },
     review () { return composeReview(this.metrics) },
     achievements () {
-      void this.nowTick; return buildAchievements({ todos: this.todoList, records: this.tomatoRecordList }) // [w27] midnight dep — bare dayjs() froze past midnight, splitting from the KPI (nowTick) caliber
+      void this.nowTick; return buildAchievements({ todos: this.todoList, records: this.tomatoRecordList, today: this.nowTick }) // [w27+w96] midnight dep — bare dayjs() froze past midnight, splitting from the KPI (nowTick) caliber
     },
     shareDate () { return dayjs().format(FMT.cnFull) },
     /** Compact data shared by share cards */
