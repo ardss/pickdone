@@ -114,15 +114,16 @@ const runCollectRanges = stdin => {
 const ZERO = '0000000000000000000000000000000000000000'
 
 test('collect_push_ranges: single resolvable branch ref yields exactly that range (W93 behavior kept)', () => {
-  const r = runCollectRanges('RESOLV-OLD NEWAAA refs/heads/main')
+  const r = // real pre-push stdin is four fields: <local ref> <local sha> <remote ref> <remote sha>
+  runCollectRanges('refs/heads/main NEWAAA refs/heads/main RESOLV-OLD')
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.out, 'RESOLV-OLD..NEWAAA')
 })
 
 test('collect_push_ranges: ALL resolvable branch refs are collected — the loop no longer breaks after the first', () => {
   const r = runCollectRanges([
-    'RESOLV-OLD1 NEW1AAA refs/heads/main',
-    'RESOLV-OLD2 NEW2AAA refs/heads/feature/x'
+    'refs/heads/main NEW1AAA refs/heads/main RESOLV-OLD1',
+    'refs/heads/feature/x NEW2AAA refs/heads/feature/x RESOLV-OLD2'
   ].join('\n'))
   assert.equal(r.status, 0, r.stderr)
   const ranges = r.out.trim().split(' ').filter(Boolean)
@@ -133,13 +134,24 @@ test('collect_push_ranges: ALL resolvable branch refs are collected — the loop
 
 test('collect_push_ranges: deletes (zero newrev) are skipped; tags count; unresolvable oldrev falls back to @{u}', () => {
   const r = runCollectRanges([
-    'RESOLV-OLD1 ' + ZERO + ' refs/heads/deleted-branch',
-    'RESOLV-OLD2 NEW2AAA refs/tags/v9.9',
-    'NOPE-OLD NEW3AAA refs/heads/new-branch',
-    'RESOLV-OLD4 NEW4AAA refs/heads/dev'
+    'refs/heads/deleted-branch ' + ZERO + ' refs/heads/deleted-branch RESOLV-OLD1',
+    'refs/tags/v9.9 NEW2AAA refs/tags/v9.9 RESOLV-OLD2',
+    'refs/heads/new-branch NEW3AAA refs/heads/new-branch ' + ZERO,
+    'refs/heads/dev NEW4AAA refs/heads/dev RESOLV-OLD4'
   ].join('\n'))
   assert.equal(r.status, 0, r.stderr)
   assert.equal(r.out.trim(), 'RESOLV-OLD2..NEW2AAA @{u}..NEW3AAA RESOLV-OLD4..NEW4AAA')
+})
+
+/* 2026-12-05 owner report ("改一行也要跑全量"): the loop read three fields, so the "old" end of
+   the range was the local ref NAME and every push compared the branch with its own new tip — an
+   empty diff, and the scoping stage fell wide to the full core tier every time. With the real
+   four-field stdin the old end must be the REMOTE sha. */
+test('collect_push_ranges: the range runs from the remote sha to the local sha, never branch..tip', () => {
+  const r = runCollectRanges('refs/heads/feat/x LOCALSHA refs/heads/feat/x RESOLV-REMOTE')
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.out.trim(), 'RESOLV-REMOTE..LOCALSHA')
+  assert.ok(!/feat\/x\.\./.test(r.out), 'a ref name must never be the start of the range')
 })
 
 /* ---------- 3. run-all: --max-files=0 USAGE + faithful deferred command ---------- */

@@ -9,7 +9,7 @@
  *   Suite membership is directory-level: tests/unit/**, tests/integration/**, tests/visual/**;
  *   files kept at the tests/ root (npm-script / check-all entrypoints) count as integration.
  */
-import { existsSync, readdirSync, writeSync } from 'node:fs'
+import { existsSync, readdirSync, writeSync, mkdirSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -52,6 +52,22 @@ if (process.argv.includes('--cleanup')) {
 const appRoot = process.env.GATE_META_APP_ROOT
   ? path.resolve(process.env.GATE_META_APP_ROOT)
   : path.join(dir, '..')
+// Test scratch lives on the app drive, not in the system %TEMP% (owner report 2026-12-05: the
+// repo sits on a drive with hundreds of GB free, yet every test built its throwaway databases
+// under C:\...\Temp; a full tier squeezed that system drive below the app's own 512 MB floor and
+// relocation tests failed on "insufficient free space"). Children read os.tmpdir(), so pointing
+// TEMP/TMP here (before any spawn) redirects them all. PICKDONE_TEST_TMP=<dir> overrides the
+// location, PICKDONE_TEST_TMP=0 keeps the system temp (CI runners with a fast scratch disk).
+if (process.env.PICKDONE_TEST_TMP !== '0' && !process.env.GATE_META_APP_ROOT) {
+  const testTmp = process.env.PICKDONE_TEST_TMP
+    ? path.resolve(process.env.PICKDONE_TEST_TMP)
+    : path.join(appRoot, 'tests', '.artifacts', 'tmp')
+  try {
+    if (!process.env.PICKDONE_TEST_TMP) mkdirSync(testTmp, { recursive: true })
+    process.env.TEMP = testTmp
+    process.env.TMP = testTmp
+  } catch { /* unwritable override: fall back to the system temp rather than fail the run */ }
+}
 // Live-Electron tests spawn their own instance (~30-60s each) and depend on the shared 5175
 // host's runtime state — they stay out of the quick regression (and out of pre-commit, which
 // must never be hostage to dev-host state); each runs as a dedicated check:all ③ live stage.

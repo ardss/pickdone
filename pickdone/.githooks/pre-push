@@ -15,17 +15,23 @@
 collect_push_ranges () {
   ZERO=0000000000000000000000000000000000000000
   RANGES=""
-  while read -r oldrev newrev refname; do
-    # Skip deletes (newrev = zeros) and non-branch/tag refs
-    [ -z "$newrev" ] && continue
-    [ "$newrev" = "$ZERO" ] && continue
-    case "$refname" in refs/heads/*|refs/tags/*) ;; *) continue ;; esac
-    if [ "$oldrev" != "$ZERO" ] && git rev-parse --verify --quiet "$oldrev" >/dev/null 2>&1; then
-      RANGES="$RANGES $oldrev..$newrev"
+  # git feeds pre-push four fields per line: <local ref> <local sha> <remote ref> <remote sha>
+  # (git docs, githooks "pre-push"). The loop used to read three ("oldrev newrev refname"), so
+  # "oldrev" was the local ref NAME and the range came out as <branch>..<new tip> — HEAD against
+  # itself, an EMPTY diff on every push. The scoping stage then saw no files and failed wide, so
+  # each push ran the full 1210-file core tier (owner report 2026-12-05). The unit of risk is
+  # what the remote has (remote sha) → what it will have (local sha).
+  while read -r lref lsha rref rsha; do
+    # Skip deletes (local sha = zeros) and non-branch/tag refs
+    [ -z "$lsha" ] && continue
+    [ "$lsha" = "$ZERO" ] && continue
+    case "$rref" in refs/heads/*|refs/tags/*) ;; *) continue ;; esac
+    if [ "$rsha" != "$ZERO" ] && [ -n "$rsha" ] && git rev-parse --verify --quiet "$rsha" >/dev/null 2>&1; then
+      RANGES="$RANGES $rsha..$lsha"
     else
-      # oldrev is zeros (new branch) or unresolvable in this repo (shallow fetch):
+      # remote sha is zeros (new branch) or unknown in this repo (shallow fetch):
       # fall back to the upstream delta for the new tip.
-      RANGES="$RANGES @{u}..$newrev"
+      RANGES="$RANGES @{u}..$lsha"
     fi
   done
   echo "$RANGES"
