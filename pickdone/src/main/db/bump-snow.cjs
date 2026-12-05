@@ -40,9 +40,14 @@ module.exports = function makeBumpSnow ({ getDb, stmts, selfSyncAuthor, pruneSno
         return { ok: true, minutes: m }
       })
       const out = tr()
-      // Prune outside the bump transaction (best-effort, never fails the bump); lives in
-      // db-meta-gc.cjs with the other snowDedup key-family helpers.
-      try { pruneSnowDedupPastCap() } catch { /* best-effort */ }
+      // W96 F2 (finding 4c): the ok:false asymmetry above is INTENTIONAL — when the bump misses
+      // (changes=0, reason 'deleted'/'missing') the dedup fence is NOT installed, so a retry with
+      // the same dedupKey can still succeed once the row is restored/recreated. Conversely the
+      // deduped:true replay short-circuits before any write. Both are no-ops for the ledger, so
+      // (finding 3) the per-bump dedup-key prune is skipped on them: it only makes sense after a
+      // bump that actually wrote a fence row. Prune outside the bump transaction (best-effort,
+      // never fails the bump); lives in db-meta-gc.cjs with the other snowDedup key-family helpers.
+      try { if (out.ok && !out.deduped) pruneSnowDedupPastCap() } catch { /* best-effort */ }
       return out
     }
     const r = stmts.bumpSnow.run({ taskId, minutes: m, now: Date.now(), author: selfSyncAuthor() })

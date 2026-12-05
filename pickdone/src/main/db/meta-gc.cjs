@@ -59,11 +59,14 @@ module.exports = (getDb) => ({
   },
   // bumpSnow's per-bump prune (runs OUTSIDE the bump transaction; legacy '1' stamps cast to epoch
   // 0 and age out). W33: with ALL keys young the age-based DELETE matches 0 rows — prune the
-  // oldest excess by stamp ASC so the cap always converges.
+  // oldest excess by stamp ASC so the cap always converges. W96 F2: the age-based DELETE used a
+  // `key LIKE 'snowDedup:%'` pattern (full-table scan, exactly what SNOW_RANGE's ordered bounds
+  // exist to avoid — see the SNOW_RANGE comment above); it now uses the same range predicate so
+  // the key index does the B-tree scan.
   pruneSnowDedupPastCap () {
     const n = getDb().prepare(`SELECT COUNT(*) n FROM meta ${SNOW_RANGE}`).get().n
     if (n > 0) {
-      getDb().prepare("DELETE FROM meta WHERE key LIKE 'snowDedup:%' AND CAST(value AS INTEGER) < ?")
+      getDb().prepare(`DELETE FROM meta ${SNOW_RANGE} AND CAST(value AS INTEGER) < ?`)
         .run(Date.now() - SNOW_DEDUP_MAX_AGE_MS)
     }
     const nAfterAge = getDb().prepare(`SELECT COUNT(*) n FROM meta ${SNOW_RANGE}`).get().n

@@ -58,6 +58,27 @@ function seedTomatoWatermark ({ getMeta, deleteMeta }) {
   })
 }
 
+/** W96 F2: pure decision for one poll tick of the CLI settings hot-sync (unit-tested without
+ *  Electron). The watermark `at` is max(blob._savedAt, settings_rows max(updatedAt)) — the row
+ *  watermark folded in by the C14 fix (2026-09-24). The old gate `doc && at > lastSettingsSavedAt`
+ *  was blind to a ROWS-ONLY advance: while the db.settingsState blob is absent (deleted / blob
+ *  write not yet landed / poisoned-and-removed), settings changes landing as settings_rows
+ *  advanced the row watermark but nothing recognized the change as a resync trigger. The decision
+ *  now TRIGGERS on any watermark advance; the blob is re-read if present, and:
+ *  - 'push'             — blob present, normal path: diff + hot-apply (existing semantics kept).
+ *  - 'absorb_baseline'  — blob present, first parse after a poisoned boot seed: absorb, no push.
+ *  - 'await_blob'       — watermark advanced while the blob is ABSENT: no doc exists to diff, so
+ *    nothing is pushed and the baseline is deliberately NOT advanced — the next tick re-reads,
+ *    and the moment a blob appears (rawS != lastSettingsRaw) the still-advanced watermark
+ *    re-detects the change and hot-applies it. The blob-present comparison semantics
+ *    (at > lastSettingsSavedAt) are unchanged.
+ *  - 'idle'             — no advance, nothing to do. */
+function settingsResyncDecision ({ hasDoc, poisonedSeed, at, lastSettingsSavedAt }) {
+  if (!((Number(at) || 0) > (Number(lastSettingsSavedAt) || 0))) return 'idle'
+  if (!hasDoc) return 'await_blob'
+  return poisonedSeed ? 'absorb_baseline' : 'push'
+}
+
 function createExternalDbWatch (deps) {
   const {
     app, log, dbm, fixUtil, extWatchGate, nextWatchBaseline, scheduler,
@@ -281,7 +302,11 @@ function createExternalDbWatch (deps) {
           const maxRow = Number(dbm.call('settingsRowsMaxUpdated')) || 0
           if (maxRow > at) at = maxRow
         } catch { /* rows unavailable (legacy lib) → fall back to the _savedAt-only watermark */ }
-        if (doc && at > lastSettingsSavedAt) {
+        // W96 F2: the resync TRIGGER is the watermark advance alone (rows advance even while the
+        // blob is absent is a recognized trigger — see settingsResyncDecision); doc presence only
+        // selects WHAT the tick does with the trigger (push/absorb vs await_blob).
+        const decision = settingsResyncDecision({ hasDoc: !!doc, poisonedSeed: settingsSeedPoisoned, at, lastSettingsSavedAt })
+        if (decision === 'push' || decision === 'absorb_baseline') {
           // Poisoned-boot absorption (fix 2026-10-06): the FIRST successful parse after a corrupt
           // boot seed is a baseline, not a change — absorb doc + watermark without pushing
           // (pre-boot rows must not fire a full-settings hot-apply broadcast).
@@ -513,4 +538,4 @@ function createExternalDbWatch (deps) {
   return api
 }
 
-module.exports = { createExternalDbWatch, seedTomatoWatermark, CLI_SLOT_ABANDON_TTL_MS, stopLatestDbWatch, restartLatestDbWatch }
+module.exports = { createExternalDbWatch, seedTomatoWatermark, settingsResyncDecision, CLI_SLOT_ABANDON_TTL_MS, stopLatestDbWatch, restartLatestDbWatch }

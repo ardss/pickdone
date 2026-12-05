@@ -95,6 +95,10 @@ exports.statsByDay = (db, { from, to }) => {
   // JS, next to the planned bucketing that already does this correctly.)
   // P3 2026-09-23 完成日口径对齐(与渲染端 metrics.js doneTsOf 一致): completedAt=0 的历史/异常完成行
   // 按 updateTime 兜底落日 — 旧行 `completedAt > 0` 把这类行从所有完成日统计里永久剔除,App 侧却计入
+  // W96 F2 (documented hazard, KNOWN CALIBER DECISION): the completedAt=0 → updatedAt fallback
+  // means a LEGACY row's completion DAY follows every subsequent edit — each edit re-stamps
+  // updatedAt, so the row migrates to the edit's day in these stats ("edit-follows" hazard).
+  // Accepted as a known caliber trade-off for legacy/abnormal rows, not a bug to silently change.
   // W57 F2: the completion side keeps the FULL-MILLISECOND caliber like the planned side — the old
   // SQL `/1000` integer division truncated the completion timestamp to whole seconds, a W35-caliber
   // split point (sub-second completions lost their ms before the JS day bucketing).

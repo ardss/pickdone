@@ -193,6 +193,13 @@ export function mergeTomatoRows(local, remote) {
     return { row: c >= 0 ? local : remote }
   }
   if (local.focusDuration !== remote.focusDuration) {
+    // KNOWN PRODUCT-SEMANTICS DECISION (W25-family merge doctrine, adjudicated and held for
+    // 拍板/backlog — do NOT "fix" casually): winner selection IGNORES the succeed flag. An
+    // ABANDONED peer row (succeed=0) with a longer focusDuration can therefore flip a completed
+    // record's succeed=1 → 0, and stats-ops' `WHERE succeed=1` aggregation then silently drops
+    // that day's focus. This is a documented trade-off of "prefer MORE focus duration" billing
+    // (over-record rather than under-record), not an accident. A succeed-flag participation fix
+    // was explicitly rejected / deferred pending product sign-off.
     return local.focusDuration > remote.focusDuration ? { row: local } : { row: remote }
   }
   const c = compareRecency(local, remote)

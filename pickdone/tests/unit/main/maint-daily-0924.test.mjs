@@ -348,6 +348,11 @@ test('C14: hot-sync watermark covers settings_rows row updatedAt (source anchor)
   assert.match(src, /const maxRow = Number\(dbm\.call\('settingsRowsMaxUpdated'\)\) \|\| 0/, 'the aggregate result feeds the watermark')
   assert.match(src, /if \(maxRow > at\) at = maxRow/, 'row MAX(updatedAt) raises the watermark above the blob stamp')
   assert.ok(!src.includes("dbm.call('settingsRowsAll')"), 'the full settings_rows scan is gone from the hot poll')
-  assert.match(src, /if \(doc && at > lastSettingsSavedAt\)/, 'the diff gate compares the combined watermark, not the blob stamp alone')
+  // Re-anchored W96 F2: the gate moved into the pure settingsResyncDecision — the trigger is the
+  // combined watermark advance alone (blob absent + rows advance is a recognized 'await_blob'
+  // trigger); doc presence only selects push/absorb vs await-blob. Behavior tests live in
+  // tests/unit/lan-sync/records-merge-w96.test.mjs.
+  assert.match(src, /const decision = settingsResyncDecision\(/, 'the resync trigger is the pure combined-watermark decision')
+  assert.ok(!src.includes('if (doc && at > lastSettingsSavedAt)'), 'the blob-presence conjunction no longer gates the resync')
   assert.ok(!/const at = \(doc && doc\._savedAt\) \|\| 0\s*\n\s*if \(at > lastSettingsSavedAt\)/.test(src), 'the blob stamp alone no longer gates the diff')
 })
