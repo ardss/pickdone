@@ -55,7 +55,7 @@ const Comp = loadSFC('renderer/js/views/TodayView.vue', {
   unestimatedCount,
   roleButtonActivate: () => () => {},
   ddMenuKey: () => {},
-  TodoGroups: {}, DayDateStrip: {}, MatrixGrid: {}, DayDeck: {}, DepView: {}, DayRail: {}, EmptyState: {}
+  TodoGroups: {}, DayDateStrip: {}, MatrixGrid: {}, DayDeck: {}, DepView: {}, DayRail: {}, EmptyState: {}, QuickAdd: {}
 })
 
 function ctxWith (groups, settings) {

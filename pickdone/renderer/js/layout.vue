@@ -7,8 +7,11 @@
     <win-controls/>
     <side-nav/>
     <section class="main-col">
-      <div class="view-head" v-if="showQuickAdd">
-        <quick-add class="qa-wrap"/>
+      <!-- Owner report 2026-12-05: on the Today page the time rail runs the full height of the
+           column, so quick add belongs to the list column next to it (rendered by TodayView). The
+           shell row stays there only for the collapsed-edit-panel expand button. -->
+      <div class="view-head" v-if="showQuickAdd && (!isToday || (editVisible && editCollapsed))">
+        <quick-add v-if="!isToday" class="qa-wrap"/>
         <!-- Right-panel expand button (the old collapsed thin strip ep-rail moved here; Notion/Linear-style top-right panel toggle) -->
         <button v-if="editVisible && editCollapsed" class="view-more-btn ep-expand" :title="$t('statsH.layout.expandEditPanel')" :aria-label="$t('statsH.layout.expandEditPanel')" @click="$store.commit('ui/expandEdit')">
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3.5 L5 8 L10 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>

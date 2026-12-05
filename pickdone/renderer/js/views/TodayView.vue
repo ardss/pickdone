@@ -4,6 +4,8 @@
     <div class="today-body">
       <day-rail/>
       <div class="today-main">
+        <!-- Quick add is the first row of this column (the time rail beside it runs from the very top) -->
+        <div class="view-head today-qa"><quick-add class="qa-wrap"/></div>
         <!-- Option A (user-finalized): view switch folded into the right end of the date strip, saving a separate toolbar row -->
         <day-date-strip>
           <template #append>
@@ -87,6 +89,7 @@ import DayDeck from '../components/DayDeck.vue'
 import DepView from '../components/DepView.vue'
 import DayRail from '../components/DayRail.vue'
 import EmptyState from '../components/EmptyState.vue'
+import QuickAdd from '../components/QuickAdd.vue'
 import { roleButtonActivate } from '../utils/roleButtonKey.js' // [A9] Space+Enter button activation
 import { ddMenuKey } from '../utils/dd-menu.js' // [W8] shared dd-menu listbox keyboard contract
 
@@ -103,7 +106,7 @@ function pickViewMode (saved, wantsMatrix, depsAllowed) {
 
 export default {
   name: 'TodayView',
-  components: { TodoGroups, DayDateStrip, EmptyState, PdMatrixGrid: MatrixGrid, PdDayDeck: DayDeck, PdDepView: DepView, DayRail },
+  components: { TodoGroups, DayDateStrip, EmptyState, QuickAdd, PdMatrixGrid: MatrixGrid, PdDayDeck: DayDeck, PdDepView: DepView, DayRail },
   data () {
     // View selection persistence: keep the last used view across refresh/restart (fall back to list on missing/invalid value)
     let saved = null
@@ -347,11 +350,13 @@ export default {
    flex order, so it sat beside the date label on the left and grew with the selected project's
    name, moving everything on the row. Fixed width now; a long name truncates inside it. */
 .pd-proj-filter { flex-shrink: 0; order: 5; }
-.pd-proj-filter .dropdown-select__label { width: 120px; box-sizing: border-box; }
-.pd-proj-cur { flex: 0 1 auto; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-proj-filter .dropdown-select__label { width: 120px; box-sizing: border-box; justify-content: flex-end; }
+/* Content hugs the right edge like the view switch next to it: owner report 2026-12-05 */
+.pd-proj-cur { flex: 0 1 auto; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Project color dot inside the dropdown options (same dot language as the row badges) */
 .pd-proj-opt-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
 /* Persistent daily workload & capacity band */
+.view-head.today-qa { padding: 0 0 6px; }
 .today-workload-band {
   display: flex; align-items: center; gap: 10px; flex-wrap: nowrap;
   /* owner report 2026-12-05: same left/right edges as the strip above and the list below (the
