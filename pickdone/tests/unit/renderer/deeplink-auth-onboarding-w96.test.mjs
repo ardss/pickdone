@@ -29,7 +29,7 @@ function installBridge () {
     }
   }
 }
-const uninstallBridge = () => { delete globalThis.window.todoAPI }
+
 
 function makeCtx (user) {
   const state = { user: { ...user } }
@@ -118,8 +118,8 @@ const DAY = 86400000
 test('buildAchievements streak honors an injected today anchor', () => {
   const anchor = new Date('2026-06-10T12:00:00').getTime()
   const todos = [
-    { complete: 1, completedAt: anchor - 1 * DAY }, // yesterday relative to the anchor
-    { complete: 1, completedAt: anchor - 2 * DAY }  // the day before
+    { complete: 1, completedAt: anchor - Number(DAY) }, // yesterday relative to the anchor
+    { complete: 1, completedAt: anchor - 2 * Number(DAY) }  // the day before
   ]
   const ach = buildAchievements({ todos, records: [], today: anchor })
   assert.equal(ach.totals.streak, 2, 'streak counted back from the injected anchor')

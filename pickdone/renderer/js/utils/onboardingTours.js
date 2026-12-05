@@ -282,7 +282,7 @@ export function runJourney (force = false) {
     // no-mask drag stage, intercept pointers, and a stale "Next" click re-fires stageDrag
     // (duplicate banner + a second poll race).
     if (drv) { const d = drv; drv = null; advancing = true; try { d.destroy() } catch (e) { /* empty */ } advancing = false }
-    const b = journeyBanner(tt(T('jDragBanner')), tt(T('jSkipStep')), () => { removeJourneyBanners(); stageFocus() })
+    journeyBanner(tt(T('jDragBanner')), tt(T('jSkipStep')), () => { removeJourneyBanners(); stageFocus() })
     watch = pollCapped(() => !!document.querySelector('.day-rail .pd-task-item'), () => { removeJourneyBanners(); stageFocus() })
   }
   // Stage B: select the sample task (wait for the row-end tomato to render first, then attach the active listener)
