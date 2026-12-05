@@ -295,7 +295,12 @@ html[data-theme="dark"] .todo-list-item-group { box-shadow: none; }
 .page__header { padding-left: var(--gutter); padding-right: var(--gutter); }
 .today-v1 .today-body { padding-left: var(--gutter); padding-right: var(--gutter); }
 .today-v1 .today-body > .day-rail { margin-left: 0; margin-right: 0; }
-.today-v1 .today-body > .today-main { margin-left: var(--gutter); padding-left: 0; }
+.today-v1 .today-body > .today-main { margin-left: 0; padding-left: 0; }
+/* The body already carries a 20px column gap; one gutter replaces it (the 16px margin above used
+   to stack on top of it = 36px). Owner report 2026-12-05: with the rail collapsed to a 48px bar
+   that gap wasted a third of the rail's width, so the folded state tightens it. */
+.pd-view-page.today-v1 .today-body { column-gap: var(--gutter); }
+.pd-view-page.today-v1 .today-body:has(> .day-rail.collapsed) { column-gap: 8px; }
 /* The statistics page nests its header inside the padded page; pull it out to full bleed like
    every other list page, so its title block starts on the same gutter line. */
 .stat-page .page__header { margin-left: calc(-1 * var(--gutter)); margin-right: calc(-1 * var(--gutter)); }
