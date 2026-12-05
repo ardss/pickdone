@@ -50,7 +50,13 @@ export default {
     }
   },
   computed: {
-    catId () { return Number(this.$route.params.id) || 0 },
+    // `Number(x) || 0` collapsed NaN to 0, making the isNaN guard in inCat dead: a garbage
+    // id like /category/abc silently rendered the uncategorized list. Keep NaN as NaN so the
+    // guard is live (non-numeric ids take the uncategorized/no-category branch).
+    catId () {
+      const n = Number(this.$route.params.id)
+      return Number.isNaN(n) ? NaN : n
+    },
     // [unify-2026-12-05] header identity: the live category (null for id -1 / soft-deleted /
     // unknown ids -> the header falls back to the uncategorized label, same split as inCat)
     cat () { return this.$store.getters['category/byId'](this.catId) },

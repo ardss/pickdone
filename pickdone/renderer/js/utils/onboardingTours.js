@@ -188,6 +188,11 @@ function journeyBanner (text, skipLabel, onSkip) {
   document.body.appendChild(el)
   return el
 }
+// Remove EVERY journey banner: a stale banner from a re-fired stage must never survive a
+// stage transition or teardown (querySelector alone left duplicates behind).
+function removeJourneyBanners () {
+  document.querySelectorAll('.tour-journey-banner').forEach(el => { try { el.remove() } catch (e) { /* empty */ } })
+}
 export function runJourney (force = false) {
   if (!force && seenMap().journey) return false
   const factory = driverFactory()
@@ -254,8 +259,7 @@ export function runJourney (force = false) {
     ending = true
     clearWatch()
     if (drv) { try { drv.destroy() } catch (e) { /* empty */ } drv = null }
-    const b = document.querySelector('.tour-journey-banner')
-    if (b) b.remove()
+    removeJourneyBanners()
     // ✕/跳过/超时安全出口/完成页全部汇聚于此:回收用户没收养的示例任务
     cleanupJourneySeed()
   }
@@ -271,8 +275,15 @@ export function runJourney (force = false) {
   }
   // Stage C: drag to schedule (no-mask banner; auto-advances when the task lands on the rail; "skip this step" also works)
   const stageDrag = () => {
-    const b = journeyBanner(tt(T('jDragBanner')), tt(T('jSkipStep')), () => { b.remove(); stageFocus() })
-    watch = pollCapped(() => !!document.querySelector('.day-rail .pd-task-item'), () => { b.remove(); stageFocus() })
+    // Same reentry guard as singleStep/stagePick: this stage is reached both via the
+    // singleStep advancing relay (driver already destroyed by onDestroy) and directly from
+    // the stagePick active-listener (stagePick's popover driver still alive). Destroy any
+    // surviving driver here — without it the stale popover+overlay stay on screen during the
+    // no-mask drag stage, intercept pointers, and a stale "Next" click re-fires stageDrag
+    // (duplicate banner + a second poll race).
+    if (drv) { const d = drv; drv = null; advancing = true; try { d.destroy() } catch (e) { /* empty */ } advancing = false }
+    const b = journeyBanner(tt(T('jDragBanner')), tt(T('jSkipStep')), () => { removeJourneyBanners(); stageFocus() })
+    watch = pollCapped(() => !!document.querySelector('.day-rail .pd-task-item'), () => { removeJourneyBanners(); stageFocus() })
   }
   // Stage B: select the sample task (wait for the row-end tomato to render first, then attach the active listener)
   const stagePick = () => {

@@ -73,7 +73,7 @@ const FAMILIES = [
   }
 ]
 
-export function buildAchievements ({ todos, records }) {
+export function buildAchievements ({ todos, records, today } = {}) {
   // Full totals
   let doneTotal = 0
   const byDay = new Map()
@@ -102,10 +102,14 @@ export function buildAchievements ({ todos, records }) {
     const start = focusStartedAtOf(r.tomatoId) || end
     if (new Date(start).getHours() < 9) earlyCount++
   })
-  // Current streak (today being unfinished doesn't break it; counting continues from yesterday)
+  // Current streak (today being unfinished doesn't break it; counting continues from yesterday).
+  // `today` anchor: callers thread a reactive timestamp (todo.todayTimestamp, same pattern as
+  // the FilterView/CompletedView midnight fixes) so an open statistics page recomputes the
+  // streak window after midnight. Unthreaded callers fall back to Date.now() (old behavior).
+  const todayTs = Number(today) || Date.now()
   let streak = 0
-  for (let i = byDay.has(dayjs().format(FMT.date)) ? 0 : 1; i < 3650; i++) {
-    if (byDay.has(dayjs(dayShift(Date.now(), -i)).format(FMT.date))) streak++
+  for (let i = byDay.has(dayjs(todayTs).format(FMT.date)) ? 0 : 1; i < 3650; i++) {
+    if (byDay.has(dayjs(dayShift(todayTs, -i)).format(FMT.date))) streak++
     else break
   }
   const dayPeak = Math.max(0, ...byDay.values())

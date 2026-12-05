@@ -14,21 +14,27 @@ export default {
   name: 'TaskDeepLinkView',
   data () { return { missing: false } },
   mounted () { this.open() },
+  // Unmount race guard (same pattern as CalendarView's beforeUnmount/_destroyed): a late
+  // poll round that lands after the view is gone must NOT commit ui/openEdit or replace
+  // the route — the user has already navigated elsewhere.
+  beforeUnmount () { this._destroyed = true },
   methods: {
     async open () {
       const id = String(this.$route.params.id || '')
       for (let i = 0; i < 10 && !this.missing; i++) {
+        if (this._destroyed) return
         let rows = []
         try { rows = await window.todoAPI.dbCall('queryTodos', { deleted: 0 }) || [] } catch { rows = [] }
         const t = rows.find(x => x.taskId === id)
         if (t) {
+          if (this._destroyed) return
           this.$store.commit('ui/openEdit', t)
           this.$router.replace('/todo-list/today')
           return
         }
         await new Promise(r => setTimeout(r, 500))
       }
-      this.missing = true
+      if (!this._destroyed) this.missing = true
     }
   }
 }
