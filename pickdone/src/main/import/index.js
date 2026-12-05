@@ -264,8 +264,24 @@ function rowsToItems (text, format) {
   const roots = []
   for (const it of all) {
     const parent = it.parentKey && byTaskId[it.parentKey]
-    if (parent && parent !== it) (parent.subs = parent.subs || []).push({ text: it.title, checked: it.done })
-    else roots.push(it)
+    if (parent && parent !== it) {
+      // W96 F4 (W77 F2 #5 twin): a child row's own due/notes/tags/reminder/priority cannot
+      // survive the sub model ({text, checked}) — the Todoist indent branch counts the loss
+      // honestly, this branch used to drop it SILENTLY. Flag each unrepresentable field so
+      // importItems counts the loss into report.skipped with a reason.
+      const lost = []
+      if (it.due) lost.push('date')
+      if (it.notes) lost.push('notes')
+      if (it.tags && it.tags.length) lost.push('tags')
+      if (it.reminder) lost.push('reminder')
+      if (it.priority) lost.push('priority')
+      const subs = parent.subs || (parent.subs = [])
+      // `lost` is attached ONLY when non-empty: plain child rows keep the exact
+      // {text, checked} shape existing consumers (and the dedup write path) pin.
+      const sub = { text: it.title, checked: it.done }
+      if (lost.length) sub.lost = lost
+      subs.push(sub)
+    } else roots.push(it)
   }
   return roots
 }
