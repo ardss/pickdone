@@ -11,8 +11,12 @@ module.exports = ({ CliError, dayjs, nlDate }) => {
   function parseDate (s, nowArg) {
     if (s == null || s === '') return 0
     const str = String(s).trim().toLowerCase()
-    // Explicitly accept only 13-digit ms timestamps (avoids a 12-digit seconds value being parsed as ms → 1970)
-    if (/^[+-]?\d{13}$/.test(str)) return parseInt(str, 10) // timestamp
+    // Explicitly accept only bare 13-digit ms timestamps (avoids a 12-digit seconds value being parsed as ms → 1970).
+    // W96 F3: the sign-prefixed form `[+-]?\d{13}` was poison — `-123…` parsed to a pre-1970 instant
+    // nobody asked for, and `+173…` collided with the relative-offset family (`+3d`) instead of erroring.
+    // Sign-prefixed digit soup is now a USAGE error via the normal parse fallthrough below; bare
+    // 13-digit timestamps keep working.
+    if (/^\d{13}$/.test(str)) return parseInt(str, 10) // timestamp
     const now = nowArg != null ? dayjs(nowArg) : dayjs()
     // [C1 #1] out-of-range HH:mm must be REJECTED, not carried over by dayjs (.hour(25) silently
     // rolls into the next day — App-side nlDate rejects h>23, so the CLI accepting it split the

@@ -239,7 +239,15 @@ if (process.argv.includes('--all')) {
 const hits = []
 for (const p of files) {
   if (IGNORE_FILES.test(p)) continue
-  hits.push(...scanFile(p, require('fs').readFileSync(p, 'utf8')))
+  // W96 F3 TOCTOU: the statSync guard above (:211) closed the stat→scan window, but the bare
+  // readFileSync still crashed with a raw ENOENT when the file vanished between that stat and
+  // this read (parallel-lane deletes). Tolerant-read pattern: skip with a note, keep scanning.
+  let text
+  try { text = require('fs').readFileSync(p, 'utf8') } catch (e) {
+    if (e && e.code === 'ENOENT') { console.error('[i18n 扫描] 文件在读入前消失，跳过: ' + p); continue }
+    throw e
+  }
+  hits.push(...scanFile(p, text))
 }
 
 if (hits.length) {

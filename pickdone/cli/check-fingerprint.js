@@ -60,7 +60,15 @@ function scanFile (p) {
   // merely contained those strings (e.g. check-fingerprint-notes.js, SOURCES.md.bak) —
   // a whole fingerprint blind spot with the gate staying green.
   if (f === 'check-fingerprint.js' || f === 'SOURCES.md') return
-  const text = fs.readFileSync(p, 'utf8')
+  // W96 F3 TOCTOU: walk produced the path, but the bare readFileSync crashed the whole gate
+  // with a raw ENOENT when the file vanished between walk and read (parallel-lane deletes).
+  // Tolerant-read pattern (same family as the W21/W28 walker fixes): skip the vanished file
+  // with a note instead of crashing the gate on it.
+  let text
+  try { text = fs.readFileSync(p, 'utf8') } catch (e) {
+    if (e && e.code === 'ENOENT') { console.error(`[指纹扫描] 文件在读入前消失，跳过: ${p}`); return }
+    throw e
+  }
   for (const [re, label] of RULES) {
     const m = text.match(re)
     if (m) hits.push({ file: path.relative(ROOT, p), label, snippet: text.slice(Math.max(0, m.index - 30), m.index + 50).replace(/\n/g, ' ') })

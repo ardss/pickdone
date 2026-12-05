@@ -220,7 +220,14 @@ function addTodo ({ content, desc, date, reminder, category, difficulty, priorit
     if (Array.isArray(existing) && existing.length) return existing[0]
     // [F2 2026-10-17 renewal dedupe includes the recycle bin, renderer parity: store/todo.js addTodo pre-check] a twin the user soft-deleted on the SAME rid+day blocks the generation — the deleted:0 pre-check alone re-minted a deliberately removed day.
     const binned = db.call('queryTodos', { deleted: 1, repeatId, dayStartFrom: targetDay, dayStartTo: targetDay })
-    if (Array.isArray(binned) && binned.length) return null
+    // W96 F3: this used to `return null` (silent skip). importEvents dereferences the result
+    // (t.taskId) → TypeError, and its catch path then mis-reported a never-created row as
+    // "could NOT be rolled back". No caller consumes the null (cli/pickdone.js:289, importEvents,
+    // mcp-server) — a loud CliError is the honest contract: the user must restore or purge the
+    // binned twin before the rid+day can be re-minted.
+    if (Array.isArray(binned) && binned.length) throw new CliError(
+      'repeat instance blocked: a twin of this repeat (' + repeatId + ') for the same day is in the recycle bin — restore it or delete it permanently before re-adding',
+      'DUPLICATE_IN_RECYCLE_BIN')
   }
   // Insert sort unified on renderer nextSort semantics (F3 2026-09-21): side follows newTodoDefaultSort; the ±32 jitter keeps concurrent identical sorts distinct.
   const targetDay = todoTime ? +dayjs(todoTime).startOf('day') : 0
@@ -703,6 +710,11 @@ async function importEvents (events, { onProgress = () => {} } = {}) {
         createTime: e.date + ' ' + e.start
       })
       seen.add(key)
+      // W96 F3: harden the rollback contract — a falsy row (never possible now that addTodo
+      // throws instead of returning null, but kept as a guard) must abort BEFORE createdTaskId
+      // is set, so the catch path can never call deleteTodo(null) → TASK_NOT_FOUND and
+      // mis-report a never-created row as "could NOT be rolled back".
+      if (!t || !t.taskId) throw new CliError('import event "' + e.title + '": addTodo returned no task row', 'BAD_EVENT')
       createdTaskId = t.taskId
       createdKey = key
       createdIds.push(t.taskId)

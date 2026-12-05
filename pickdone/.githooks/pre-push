@@ -10,6 +10,31 @@
 #
 # Stage order: the fast demoted static gates first (cheap, they fail in seconds), then the
 # unit stage. If any static gate is red the unit pool never spawns.
+# W96 F3 multi-ref collection (see the 2/2 section for rationale) — defined up front so the
+# testability seam below can expose it without sourcing the gate bodies.
+collect_push_ranges () {
+  ZERO=0000000000000000000000000000000000000000
+  RANGES=""
+  while read -r oldrev newrev refname; do
+    # Skip deletes (newrev = zeros) and non-branch/tag refs
+    [ -z "$newrev" ] && continue
+    [ "$newrev" = "$ZERO" ] && continue
+    case "$refname" in refs/heads/*|refs/tags/*) ;; *) continue ;; esac
+    if [ "$oldrev" != "$ZERO" ] && git rev-parse --verify --quiet "$oldrev" >/dev/null 2>&1; then
+      RANGES="$RANGES $oldrev..$newrev"
+    else
+      # oldrev is zeros (new branch) or unresolvable in this repo (shallow fetch):
+      # fall back to the upstream delta for the new tip.
+      RANGES="$RANGES @{u}..$newrev"
+    fi
+  done
+  echo "$RANGES"
+}
+# Testability seam: PRE_PUSH_LIB_ONLY=1 sources this file from the regression suite to
+# exercise collect_push_ranges() against a stubbed `git` on PATH, without running any gate.
+case "${PRE_PUSH_LIB_ONLY-}" in
+  1) return 0 2>/dev/null || exit 0 ;;
+esac
 cd "$(git rev-parse --show-toplevel)/pickdone" || { echo "  ✗ pickdone directory not found"; exit 1; }
 
 echo "[pre-push] 1/2 demoted static gates (version consistency / tokens / css freeze / boot order / esm graph)"
@@ -34,24 +59,25 @@ echo "[pre-push] 2/2 unit stage (core tier, affected scope, pool budget 60 files
 # stdin refs (oldrev..newrev). Fallbacks: the upstream delta (@{u}..HEAD), then
 # origin/main..HEAD. If NO range can be resolved, the stage runs WITHOUT --range — which
 # fails wide to the full tier exactly as before (safe default preserved).
-ZERO=0000000000000000000000000000000000000000
+#
+# W96 F3: the loop used to `break` after the FIRST resolvable branch ref, so a multi-ref
+# push (e.g. `git push origin main feature/x`) scoped --affected to the first ref's range
+# only — the second branch's changes were silently outside the tested scope. All resolvable
+# refs are now collected. A SINGLE range keeps the exact W93 behavior; MULTIPLE ranges
+# cannot be expressed as one --range token (the downstream scoping pipeline is single-range
+# and whitespace-free), so a multi-ref push fails WIDE to the full core tier — a deliberate
+# superset of any per-ref union, never a silent under-scope.
+PUSH_RANGES=$(collect_push_ranges)
+set -- $PUSH_RANGES
 PUSH_RANGE=""
-while read -r oldrev newrev refname; do
-  # Skip deletes (newrev = zeros) and non-branch refs
-  [ "$newrev" = "$ZERO" ] && continue
-  case "$refname" in refs/heads/*|refs/tags/*) ;; *) continue ;; esac
-  if ! [ "$oldrev" = "$ZERO" ]; then
-    if git rev-parse --verify --quiet "$oldrev" >/dev/null 2>&1; then
-      PUSH_RANGE="$oldrev..$newrev"
-      break
-    fi
-  fi
-  # oldrev is zeros (new branch) or unresolvable in this repo (shallow fetch):
-  # fall back to the upstream delta for the new tip.
-  PUSH_RANGE="@{u}..$newrev"
-  break
-done
-if [ -z "$PUSH_RANGE" ]; then
+MULTI_REF_WIDE=0
+if [ $# -eq 1 ]; then
+  PUSH_RANGE="$1"
+elif [ $# -gt 1 ]; then
+  echo "[pre-push] $# pushed ranges (multi-ref push) — no single --range can cover the union, failing WIDE to the full core tier"
+  MULTI_REF_WIDE=1
+fi
+if [ -z "$PUSH_RANGE" ] && [ "$MULTI_REF_WIDE" -ne 1 ]; then
   if git rev-parse --verify --quiet "@{u}" >/dev/null 2>&1; then
     PUSH_RANGE="@{u}..HEAD"
   elif git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then

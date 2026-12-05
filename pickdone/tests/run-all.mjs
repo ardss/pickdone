@@ -341,12 +341,23 @@ else if (dirsArg) console.error(`[run-all] scope: ${files.length} file(s)${tierN
 // carries a machine-readable marker that check-test-summary turns into a note instead of a green
 // "0 tests passed", and CI on push still runs the full pool.
 const maxFilesArg = (/^--max-files=(\d+)$/.exec(process.argv.find(a => a.startsWith('--max-files='))) || [])[1]
+if (maxFilesArg && +maxFilesArg === 0) {
+  // W96 F3: `--max-files=0` used to be silently IGNORED (+maxFilesArg > 0 is false → no cap, no
+  // deferral) — a caller asking for a zero-file budget got the whole pool instead. A cap of zero
+  // can never run anything: it is invalid USAGE, not a no-op.
+  console.error('✗ [run-all] --max-files=0 is invalid USAGE — a cap of zero can never run any file; omit the flag or pass a positive count')
+  process.exit(1)
+}
 if (maxFilesArg && +maxFilesArg > 0 && files.length > +maxFilesArg) {
   // W87-F3: the "equivalent command" must reproduce the ACTUAL selection — without --suite it
   // ran a different (usually larger) pool than the deferred one; --suite is reconstructed here
-  // exactly as it was parsed (--suite=<comma-joined>). (--tier narrowing to core when none was
-  // passed remains a known, loud property of deferral; --suite is now faithful.)
-  const deferredCmd = `node tests/run-all.mjs --tier=${tierArg || 'core'}${suites.length ? ` --suite=${suites.join(',')}` : ''}${dirsArg ? ` --dirs=${dirsArg}` : ''}`
+  // exactly as it was parsed (--suite=<comma-joined>).
+  // W96 F3: --tier was previously reconstructed as `--tier=core` even for tier-LESS runs. A
+  // tier-less run (and --tier=deep with --dirs) selects DEEP_FILES members via --dirs alone;
+  // re-emitting --tier=core re-routes those deep files out of the core pool, so the "equivalent"
+  // command matched ZERO or fewer files than the deferred run. Carry the actual tier resolution:
+  // only re-emit --tier when one was actually passed.
+  const deferredCmd = `node tests/run-all.mjs${tierArg ? ` --tier=${tierArg}` : ''}${suites.length ? ` --suite=${suites.join(',')}` : ''}${dirsArg ? ` --dirs=${dirsArg}` : ''}`
   console.error(`[run-all] DEFERRED: 选中 ${files.length} 个测试文件 > --max-files=${maxFilesArg}（提交门禁预算）`)
   console.error(`[run-all]           本地全量：npm run check:core   |   push 后 CI 也会跑全量`)
   console.error(`[run-all]           等价命令：${deferredCmd}`)
