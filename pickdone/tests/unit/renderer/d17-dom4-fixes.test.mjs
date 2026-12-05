@@ -90,10 +90,10 @@ test('[F3] tip popover migrated to the CompletedView fixed pattern (click trigge
 
 /* ---------- [F4] postpone toast announces the real destination ---------- */
 
-test('[F4] TodoItem.moveDay and taskMenu postpone use movedTo with the actual target date', () => {
-  const item = read('renderer/js/components/TodoItem.vue')
-  assert.match(item, /offset === 1 \? this\.\$t\('statsJ\.TodoItem\.movedTo', \{ d: dayjs\(target\)\.format\(FMT\.cnDate\) \}\) : this\.\$t\('statsJ\.TodoItem\.movedToToday'\)/,
-    'TodoItem postpone toast carries the real destination date (movedToTomorrow was false for non-overdue tasks)')
+test('[F4] taskMenu postpone uses movedTo with the actual target date', () => {
+  // [W95] TodoItem.moveDay was a dead duplicate of taskMenu's postpone (zero production callers)
+  // and has been deleted; the real context-menu path carries the toast contract alone. Behavior
+  // coverage of the postpone path lives in taskmenu-postpone-day-move.test.mjs.
   const menu = read('renderer/js/utils/taskMenu.js')
   assert.match(menu, /offset === 0 \? 'statsJ\.TodoItem\.movedToToday' : 'statsJ\.TodoItem\.movedTo', \{ d: dayjs\(target\)\.format\(FMT\.cnDate\) \}\)/,
     'taskMenu postpone toast carries the real destination date')

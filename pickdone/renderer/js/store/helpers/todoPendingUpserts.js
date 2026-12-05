@@ -3,7 +3,7 @@
  * the settings date-range resolver. No behavior change — code moved verbatim.
  */
 import { commit as commitCommand } from '../../utils/commandBus.js'
-import { rangeDays } from '../../utils/core.js'
+import { rangeDays, dayjs } from '../../utils/core.js'
 
 // ---- DB write pending queue (mirrors tomato.js's _pendingLedger): a failed task upsert stays queued and replays on the next quit flush, so a transient IPC/db failure can't silently drop a task edit ----
 const _pendingUpserts = []
@@ -80,9 +80,12 @@ export function classifyReplayFailure (err, entry) {
  *  the durably-present winner via the same queryTodos filter addTodo uses, and adopt (or drop). */
 export async function adoptDuplicateWinnerRow (params) {
   if (!params || !params.repeatId) return null
+  // [W95] dayjs via the core.js module export (its own window/globalThis resolver), not the bare
+  // `window.dayjs` UMD read: in a window-less host the unique-violation flush path used to throw
+  // a ReferenceError here and the adoption logged a failure instead of resolving the winner row.
   const targetDay = params.dayStart != null && params.dayStart !== 0
     ? params.dayStart
-    : (params.todoTime ? +(window.dayjs(params.todoTime).startOf('day')) : 0)
+    : (params.todoTime ? +(dayjs(params.todoTime).startOf('day')) : 0)
   if (!targetDay) return null
   const existing = await window.todoAPI.dbCall('queryTodos', { deleted: 0, repeatId: params.repeatId, dayStartFrom: targetDay, dayStartTo: targetDay })
   return Array.isArray(existing) && existing.length ? existing[0] : null

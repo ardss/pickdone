@@ -511,40 +511,11 @@ export default {
         : this.todo.taskId
       this.$store.dispatch('tomato/attach', attach)
     },
-    // Right-click quick day move: change the date to yesterday/today (dayStart is derived by updateTodoFields)
-    // [maint-0925 A1] single patch source: goes through crossDayMovePatch like the drag path, so a
-    // task scheduled at 14:30 keeps its 14:30 after "postpone to tomorrow" and its reminder is not
-    // orphaned on the old day (the hand-written { todoTime: target } patch used to wipe both).
-    moveDay (offset) {
-      const cur = this.rawOf()
-      // [w17] base prefers the task's own dayStart: a PURE-DATE task (dayStart in the future, no
-      // todoTime) "+1 day" used to be Math.max-pulled back to tomorrow (direction inverted) because
-      // the base defaulted to bare today, ignoring the scheduled date.
-      const base = cur.dayStart
-        ? dayjs(cur.dayStart)
-        : (cur.todoTime ? dayjs(cur.todoTime) : dayjs().startOf('day'))
-      const target = offset === 0
-        ? +dayjs().startOf('day')
-        // Postpone: at least to tomorrow; unexpired tasks are pushed forward from their original date
-        : Math.max(+dayjs().add(offset, 'day').startOf('day'), +base.add(offset, 'day').startOf('day'))
-      const startOf = ts => +dayjs(ts).startOf('day')
-      const patch = crossDayMovePatch(cur, target, startOf)
-      const revertPatch = crossDayRevertPatch(cur, patch)
-      moveWithUndo(this, {
-        // [D17-DOM4] honest copy: the postpone target is max(today+1, base+1), so for a task not
-        // scheduled today it lands on ITS next day, not "tomorrow" — announce the real date
-        // (reuses the existing movedTo key with date interpolation; movedToToday stays accurate)
-        label: offset === 1 ? this.$t('statsJ.TodoItem.movedTo', { d: dayjs(target).format(FMT.cnDate) }) : this.$t('statsJ.TodoItem.movedToToday'),
-        apply: () => this.$store.dispatch('todo/updateTodoFields', {
-          taskId: cur.taskId,
-          patch: { ...patch, status: 'update' }
-        }),
-        revert: () => this.$store.dispatch('todo/updateTodoFields', {
-          taskId: cur.taskId,
-          patch: { ...revertPatch, status: 'update' }
-        })
-      })
-    },
+    // [W95] moveDay (right-click quick day move) removed: it had zero production callers — the
+    // context menu routes day moves through utils/taskMenu.js postpone (single patch source via
+    // crossDayMovePatch, same as the drag path below). The dead duplicate only stayed alive via a
+    // source-regex pin; the real path is behavior-tested in
+    // tests/unit/renderer/taskmenu-postpone-day-move.test.mjs.
     openEdit () {
       const raw = this.rawOf()
       // Clicking an already-selected item = toggle collapse/expand (clicking the same item while collapsed must expand it again)

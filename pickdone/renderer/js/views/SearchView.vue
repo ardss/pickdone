@@ -258,6 +258,10 @@ export default {
     // F-C6 clear button: bypass the debounce — clearing must take effect immediately
     clearQ () {
       clearTimeout(this._qTimer); this._qTimer = null
+      // [w33] echo write: the store is committed to '' right below, so the qText assignment that
+      // follows must mark the echo flag — otherwise the watcher schedules a redundant 180ms
+      // same-value setSearch (the exact redundant commit the echo guard exists to prevent).
+      this._qEcho = true
       this.qText = ''
       this.$store.commit('todo/setSearch', '')
     }

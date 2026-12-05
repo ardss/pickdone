@@ -63,15 +63,10 @@ test('A1 taskMenu right-click move: patch carries the translated reminderTime (a
   assert.deepEqual(patch.reminderExtra, [newDay + (at('2026-09-10', 9) - oldDay)])
 })
 
-test('A1 TodoItem.moveDay path: static anchor — moveDay builds its patch via crossDayMovePatch + matching revert', () => {
-  const src = read('renderer/js/components/TodoItem.vue')
-  const m = src.match(/moveDay \(offset\) \{[\s\S]*?\n {4}\},/)
-  assert.ok(m, 'moveDay method found')
-  const body = m[0]
-  assert.match(body, /crossDayMovePatch\(cur, target, startOf\)/, 'moveDay uses the shared patch builder')
-  assert.match(body, /crossDayRevertPatch\(cur, patch\)/, 'revert restores exactly what the patch touched')
-  assert.doesNotMatch(body, /patch: \{ todoTime: target/, 'hand-written { todoTime: target } patch is gone')
-})
+// [W95] the TodoItem.moveDay static-anchor test was removed: moveDay was a dead duplicate of
+// taskMenu's postpone (zero production callers) and has been deleted; the single production
+// day-move path (taskMenu, plus the drag path) is pinned below and behavior-tested in
+// taskmenu-postpone-day-move.test.mjs.
 
 test('A1 taskMenu move path: static anchor — no hand-written todoTime-only patch remains', () => {
   const src = read('renderer/js/utils/taskMenu.js')

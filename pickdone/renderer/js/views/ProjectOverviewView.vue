@@ -138,7 +138,9 @@ function projectStats (list, today0) {
     focusMinutes: live.reduce((s, t) => s + (t.estimate || 0), 0),
     startedAt: isFinite(started) ? started : 0,
     lastActivity: done.reduce((m, t) => Math.max(m, t.completedAt || 0), 0),
-    overdue: live.filter(t => !t.complete && t.dayStart > 0 && t.dayStart < (today0n || today0)).length
+    // [W85 F1] same dayStart caliber as the load chip below: a drifted (non-midnight) dayStart row
+    // of today must count as planned-today, not overdue — normalize both compare sides.
+    overdue: live.filter(t => !t.complete && t.dayStart > 0 && dayStart(t.dayStart) < dayStart(today0n || today0)).length
   }
 }
 
@@ -203,7 +205,7 @@ export default {
       return this.filter === 'all' ? this.projects : this.projects.filter(p => p.status === this.filter)
     }
   },
-  created () { this.$store.dispatch('projectV2/refresh').then(() => this.reloadEvidence()).catch(() => {}) },
+  created () { this._evAlive = true; this.$store.dispatch('projectV2/refresh').then(() => this.reloadEvidence()).catch(() => {}) },
   mounted () {
     if (window.todoAPI && window.todoAPI.onTodosChanged) {
       this._offTodosChanged = window.todoAPI.onTodosChanged(() => {
@@ -212,9 +214,14 @@ export default {
       })
     }
   },
-  beforeUnmount () { if (this._offTodosChanged) this._offTodosChanged() },
+  beforeUnmount () { this._evAlive = false; if (this._offTodosChanged) this._offTodosChanged() },
   methods: {
     async reloadEvidence () {
+      // Sequence token (same pattern as DepView.loadPos / WeatherWidget._shapeSeq): reloadEvidence
+      // fires from BOTH created() and the onTodosChanged broadcast; overlapping invocations could
+      // resolve out of order and let the older snapshot land last (stale evidence cards). Each
+      // continuation only commits if it is still the newest invocation and the component is alive.
+      const seq = this._evSeq = (this._evSeq || 0) + 1
       const projects = this.$store.getters['projectV2/all']
       const patch = {}
       await Promise.all(projects.map(async project => {
@@ -226,6 +233,7 @@ export default {
         ])
         patch[project.projectId] = { milestones, episodes }
       }))
+      if (seq !== this._evSeq || !this._evAlive) return
       this.projectEvidence = patch
     },
     /* [A9] status pill button: Space joins Enter, stopped so the card's open activation doesn't double-fire */
