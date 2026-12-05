@@ -128,9 +128,9 @@ test('[F12] hide() persists the close marker; show()/undock() clear it — every
   assert.equal(tomatoFloat.isUserClosed(), false, 'undock() clears the marker (tray path, no renderer involved)')
   // marker must survive a process restart by construction: it lives in the DB meta table,
   // which is exactly what the renderer auto-show gate reads via todo-db:call getMeta.
-  assert.equal(db.call('getMeta', 'tomatoFloatClosedByUser'), null, 'marker is stored under the meta key the gate reads')
+  assert.equal(db.call('getMeta', 'sync.tomatoFloatClosedByUser'), null, 'marker is stored under the meta key the gate reads (W52 F2a sync.* migration)')
   tomatoFloat.hide()
-  assert.equal(db.call('getMeta', 'tomatoFloatClosedByUser'), '1', 'closed marker is a real DB row, not in-memory state')
+  assert.equal(db.call('getMeta', 'sync.tomatoFloatClosedByUser'), '1', 'closed marker is a real DB row, not in-memory state')
   tomatoFloat.show()
 })
 

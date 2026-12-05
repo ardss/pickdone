@@ -33,7 +33,7 @@ const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')
 
 const itemSrc = read('renderer/js/components/TodoItem.vue')
 const quickSrc = read('renderer/js/components/QuickAdd.vue')
-const floatSrc = read('renderer/js/views/TomatoFloatPage.vue')
+const floatSrc = read('renderer/js/views/TomatoFloatPage.vue') + read('renderer/js/views/tomatoFloatComputed.js') // computeds extracted (size ratchet)
 
 /* ---------- bug 1: TodoItem cross-midnight stale computeds ---------- */
 

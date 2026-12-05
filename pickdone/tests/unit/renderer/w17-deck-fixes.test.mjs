@@ -93,18 +93,21 @@ test('DayRail selTs depends on nowTs so a ts=0 selection survives midnight', () 
   assert.match(selTs, /void this\.nowTs/, 'selTs must add the same reactive nowTs dependency as today/selDayStart')
 })
 
-/* ---------- bug 3: TodoItem moveDay dayStart base ---------- */
+/* ---------- bug 3: postpone dayStart base ---------- */
+/* [W95] re-anchored from TodoItem.moveDay (dead duplicate, deleted) to the single production
+   path: taskMenu.js's postpone — same semantics (base prefers the task's own dayStart, target
+   is at least tomorrow). Behavior tests: taskmenu-postpone-day-move.test.mjs. */
 
-test('moveDay bases the postpone on dayStart first (pure-date future task keeps direction)', () => {
-  const src = read('renderer/js/components/TodoItem.vue')
-  const mdFrom = src.indexOf('moveDay (offset)')
+test('postpone bases the move on dayStart first (pure-date future task keeps direction)', () => {
+  const src = read('renderer/js/utils/taskMenu.js')
+  const mdFrom = src.indexOf('const move = (offset)')
   const md = src.slice(mdFrom, src.indexOf('const startOf', mdFrom))
-  assert.match(md, /cur\.dayStart\s*\?\s*dayjs\(cur\.dayStart\)/, 'base prefers the task dayStart over bare today')
+  assert.match(md, /cur\.dayStart\s*\?\s*dayjs\(cur\.dayStart\)\.startOf\('day'\)/, 'base prefers the task dayStart over bare today')
 })
 
-test('moveDay postpone semantics stay at-least-tomorrow (max of wall-clock offset and base offset)', () => {
-  const src = read('renderer/js/components/TodoItem.vue')
-  const mdFrom = src.indexOf('moveDay (offset)')
+test('postpone semantics stay at-least-tomorrow (max of wall-clock offset and base offset)', () => {
+  const src = read('renderer/js/utils/taskMenu.js')
+  const mdFrom = src.indexOf('const move = (offset)')
   const md = src.slice(mdFrom, src.indexOf('const startOf', mdFrom))
   assert.match(md, /Math\.max\(\+dayjs\(\)\.add\(offset, 'day'\)\.startOf\('day'\), \+base\.add\(offset, 'day'\)\.startOf\('day'\)\)/)
 })

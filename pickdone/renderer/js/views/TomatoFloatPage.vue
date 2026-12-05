@@ -19,6 +19,9 @@
         </div>
         <div class="tomato__beads" :aria-label="$t('statsB.TomatoFloatPage.beadsAria')">
           <i v-for="k in beadsTotal" :key="k" :class="{done: k <= beadsDone}"></i>
+          <!-- [W72-F1] target > 12 with done >= 12 filled every bead = looked like goal reached;
+               numeric (i18n-free) overflow suffix keeps the uncapped count visible -->
+          <span v-if="beadsOverflow" class="tomato__beads-ov">{{ beadsOverflow }}</span>
         </div>
       </div>
 
@@ -92,8 +95,8 @@
         <div v-if="abandoning" class="tf-abandon" @pointerdown.stop>
           <div class="tf-abandon__q">{{ working ? $t('statsB.TomatoFloatPage.giveUpFocusTitle') : $t('statsB.TomatoFloatPage.giveUpRestTitle') }}</div>
           <div class="tf-abandon__actions">
-            <button type="button" class="mini danger" @click="confirmAbandon">{{ $t('statsB.TomatoFloatPage.giveUp') }}</button>
             <button type="button" class="mini primary" @click="cancelAbandon">{{ $t('statsB.TomatoFloatPage.continueBtn') }}</button>
+            <button type="button" class="mini danger" @click="confirmAbandon">{{ $t('statsB.TomatoFloatPage.giveUp') }}</button>
           </div>
         </div>
       </transition>
@@ -108,9 +111,7 @@
  *  minimize / close(abandon+reset) / ⋮ task menu / ♪ noise (menus share the temp window-enlargement
  *  mechanism; browser debug host: widget-preview). Never pop a native dialog on a transparent frameless
  *  window — Windows paints a system title bar onto the host. */
-import { formatMMSS, focusedElapsedSec, focusedMinutesText } from '../utils/tomatoShared.js'
-import { NOISES } from '../utils/mediaRegistry.js'
-import { remainSecOfAnnounce } from '../store/helpers/tomatoAnnounceShared.js'
+import { tomatoFloatComputed } from './tomatoFloatComputed.js' // format/focused helpers moved with the computeds
 import { remainingSecOfState } from '../store/tomato.js'
 import { pruneRemoteAnnounces } from '../store/tomatoAnnounce.js'
 // Drag/dblclick methods (pure relocation — spread into `methods` below)
@@ -120,7 +121,7 @@ import { roleButtonActivate } from '../utils/roleButtonKey.js' // [maint/d23 FIX
 
 /** The browser debug host shim's todoAPI carries a version stamp; the real preload does not */
 function isPreviewHost () {
-  return !window.todoAPI || window.todoAPI.version === '0.1.0-browser-shim'
+  return !window.todoAPI || String(window.todoAPI.version || '').endsWith('-browser-shim')
 }
 export default {
   name: 'TomatoFloatPage',
@@ -144,88 +145,7 @@ export default {
     abandoning () { this.syncPanel(); if (this._ghostTimer) { clearTimeout(this._ghostTimer); this._ghostTimer = null } this._ghostTimer = setTimeout(() => { this._ghostTimer = null; this.flushGhost() }, 260) } // [w33 P3] handle stored (d21-A15): re-entry inside the window clears the previous timer, unmount teardown clears it — erase after the tf-pop 0.18s transition finishes
   },
   computed: {
-    working () { return !!(this.st && this.st.status === 'startTomatoTime') },
-    resting () { return !!(this.st && this.st.status === 'startRestTime') },
-    /** Remote running focus (live announce) — touches this.st so the 1s refresh re-derives it. */
-    remoteRun () { void this.st; return this.$store.getters['tomatoAnnounce/primaryRunning'] },
-    remoteClock () { void this.st; return formatMMSS(remainSecOfAnnounce(this.$store.getters['tomatoAnnounce/primaryRunning'])) },
-    clock () {
-      if (this.remaining == null) return '--:--'
-      return formatMMSS(this.remaining)
-    },
-    /* J3 (2026-10-22 journey audit): the old ❚❚ glyph promised a pause that does not exist
-       (pomodoro has no pause — user-finalized); the running knob's real action is the give-up
-       confirm, so it wears a stop glyph. ▶ stays the idle "start" affordance. */
-    knobIcon () { return (this.working || this.resting) ? '■' : '▶' },
-    // A13: formula single-sourced in utils/tomatoShared.js focusedMinutesText
-    focusedMinText () {
-      const s = this.st
-      if (!this.working || !s || !s.startedAt) return '0'
-      return focusedMinutesText(s.startedAt)
-    },
-    /* During abandon confirm the big digits switch to a forward-counting "focused for" —
-       the user's decision quantity shown as live data instead of static small text */
-    displayClock () {
-      if (this.abandoning && this.working && this.st && this.st.startedAt) {
-        return formatMMSS(focusedElapsedSec(this.st.startedAt, this.now))
-      }
-      return this.clock
-    },
-    phaseText () {
-      if (this.abandoning && this.working) return this.$t('statsB.TomatoFloatPage.focusMinShort', { n: this.focusedMinText })
-      if (this.working) return this.$t('statsP.TomatoFloatPage.phaseFocus')
-      if (this.resting) return this.$t('statsP.TomatoFloatPage.phaseRest')
-      return this.$t('statsP.TomatoFloatPage.phaseReady')
-    },
-    /* Ring arc remaining ratio 0-100 (ready = full ring); pathLength=100 draws directly by percentage */
-    ringPct () {
-      const s = this.st || {}; if (this.remaining == null) return 100 // [w19] same first-frame null guard as clock() — a starting pomodoro used to flash an empty 0% ring
-      if (this.working) {
-        const total = (s.tomatoTime || 25) * 60
-        return Math.max(0, Math.min(100, this.remaining / total * 100))
-      }
-      if (this.resting) {
-        const total = (s.restTime || 5) * 60
-        return Math.max(0, Math.min(100, this.remaining / total * 100))
-      }
-      return 100
-    },
-    /* Idle (ready) state: the ✕ corner button closes the floater — nothing to reset at a full ring */
-    isIdle () { return !!(this.st && this.st.status === 'default') },
-    /* Ready = menu footer is "start now"; running = footer is "clear attachment" */
-    canPickTask () { return this.isIdle },
-    /* Today's pomodoro beads: done = completed today, total = daily target (capped 8–12 to prevent overflow) */
-    beadsDone () { return Math.min(this.st ? (this.st.todayTomatoCount || 0) : 0, this.beadsTotal) },
-    beadsTotal () {
-      const target = (this.$store.state.settings && this.$store.state.settings.dailyTomatoTarget) || 8
-      return Math.min(Math.max(Number(target) || 8, 1), 12)
-    },
-    attachName () { return (this.st && this.st.attachTodo) ? this.st.attachTodo.taskContent : '' },
-    /* White noise sound list: first item = no playback (''), shared with the main window's settings.whiteNoiseAudio */
-    noiseChips () {
-      return [{ id: '', label: this.$t('statsB.TomatoFloatPage.noiseNone') }]
-        .concat(NOISES.map(n => ({ id: n.id, label: this.$t(n.labelKey) })))
-    },
-    noiseCurrent () { return (this.$store.state.settings.whiteNoiseAudio || '') },
-    /* Today's todo candidates (same pool as TomatoBar.attachCandidates). D14-A7: shared builder so
-    the slice cap and the truncation notice read the same pool. W9 (2026-10-26): the pool is a computed Array — tasks/tasksTruncated below read it as a property; a method-style call crashed the ⋮ task menu render with "not a function". */
-    taskPool () {
-      const root = this.$store.state.todo || {}
-      let list = (root.views && root.views.todayTodoList) || []
-      if (!list.length) {
-      // F4: compare against t.dayStart (store/todo.js caliber); the old 8-digit `YYYYMMDD` never equaled it.
-        const today = window.dayjs ? +window.dayjs().startOf('day') : 0
-        list = (root.todoList || []).filter(t => t && !t.delete && t.dayStart === today)
-      }
-      return list.filter(t => t && !t.complete)
-    },
-    tasks () {
-      return this.taskPool.slice(0, 30)
-    },
-    /* D14-A7: was the pool bigger than the 30-item render cap? Drives the truncation notice. W9: property access, same mis-invocation trap as tasks() above */
-    tasksTruncated () {
-      return this.taskPool.length > 30
-    }
+    ...tomatoFloatComputed,
   },
   methods: {
     read () { return this.$store.state.tomato },
@@ -235,9 +155,11 @@ export default {
       const id = this.remoteRun && this.remoteRun.attachTodoId
       const root = this.$store.state.todo || {}
       const live = id && (root.todoList || []).some(t => t && t.taskId === id && !t.delete)
-      const EP = window.ElementPlus
       if (!live) {
-        if (EP && EP.ElMessage) EP.ElMessage({ type: 'warning', message: this.$t('statsD.TomatoPanel.remoteTodoMissing'), duration: 4000, showClose: true })
+        // $message wrapper (installToastBelowChrome) keeps the toast single-source and offset
+        // below the chrome; raw ElMessage bypassed it (W78-F2). Cosmetic in the float window.
+        const m = this.$message
+        if (m) m({ type: 'warning', message: this.$t('statsD.TomatoPanel.remoteTodoMissing'), duration: 4000, showClose: true })
         return
       }
       if (window.todoAPI && window.todoAPI.showMainFromFloat) window.todoAPI.showMainFromFloat()
@@ -407,7 +329,16 @@ export default {
       if (this.noiseOpen) this.closeNoisePanel()
     }
     window.addEventListener('keydown', this._onKey)
-    this._iv = setInterval(() => this.refresh(), 500)
+    this._onVis = () => {
+      if (!document.hidden) this.refresh()
+    }
+    document.addEventListener('visibilitychange', this._onVis)
+    // Refresh at 1000ms only when visible (or actively counting down) to avoid hammering
+    // transparent-window D3D11 compositor repaints every 500ms while idle/hidden.
+    this._iv = setInterval(() => {
+      if (document.hidden && this.status === 'default') return
+      this.refresh()
+    }, 1000)
     // Route enforcement: the float window may only stay on __tomato-float (abnormal navigation would render the whole app in the tiny window)
     this._routeGuard = () => {
       if (this.$route.name !== '__tomato-float') {
@@ -421,6 +352,7 @@ export default {
     clearInterval(this._iv); if (this._ghostTimer) { clearTimeout(this._ghostTimer); this._ghostTimer = null } // [w33 P3] abandoning watcher's deferred flushGhost
     if (this._onStorage) window.removeEventListener('storage', this._onStorage)
     if (this._onKey) window.removeEventListener('keydown', this._onKey)
+    if (this._onVis) document.removeEventListener('visibilitychange', this._onVis)
     if (this._unAfterEach) this._unAfterEach()
     this.stopDrag()
     document.documentElement.classList.remove('widget-transparent')
@@ -462,9 +394,8 @@ export default {
   flex-direction: column;
   min-height: 0;
   padding: 8px 10px 10px;
-  /* 与卡片同款玻璃白（勿用 var(--panel)：暗色主题下会变成深灰，和玻璃卡不协调） */
-  background: rgba(255,255,255,.88); /* 玻璃白 */
-  backdrop-filter: blur(10px);
+  /* Solid frosted surface instead of backdrop-filter blur: avoids Windows D3D11 GPU readback texture leaks on transparent windows */
+  background: rgba(255,255,255,.96); /* 玻璃白 */
   border-radius: var(--radius-lg);
   box-shadow: 0 1px 3px 0 rgba(0,0,0,.1), 0 1px 2px 0 rgba(0,0,0,.06);
   animation: tt-fade-in .15s ease both;
@@ -514,11 +445,6 @@ html[data-theme="dark"] .tf-menu__tick { color: var(--brand-bright, #35c2ae); }
 html[data-theme="dark"] .tf-menu__empty { color: rgba(232,237,241,.4); }
 html[data-theme="dark"] .tf-menu__bare { border-color: rgba(255,255,255,.16); color: rgba(232,237,241,.7); }
 html[data-theme="dark"] .tf-menu__bare:hover { border-color: var(--brand-bright, #35c2ae); color: #7fd0c7; }
-/* ⋮ 菜单内：白噪音选择区（音色 chips 实时切换，全局派发器即时生效） */
-.tf-menu__noise { padding-top: 6px; border-top: 1px solid rgba(120, 130, 140, .18); }
-.tf-menu__noise-label { font-size: 9px; color: var(--text-3, #9aa0a6); margin-bottom: 4px; }
-.tf-menu__noise .tf-menu__item { font-size: 10px; padding: 4px 8px; }
-.tf-menu__noise .tf-menu__item--on, .tf-menu__noise .tf-menu__item--on:hover { background: rgba(15, 157, 143, .12); }
 /* 放弃面板精简后 86px 原尺寸即可容纳：卡片不再生长（用户实测「空间够就不用变大」） */
 
 /* 浮窗角钮图标 · mask+currentColor（旧固定灰底图在深色卡面对比不足；mask 走形状 alpha、
@@ -629,8 +555,6 @@ html.widget-preview .tomato--expand-menu { width: 240px; height: 320px; }
 }
 /* 遮罩层已删（用户定稿只要卡片本身）：tf-abandon 即弹窗卡片，绝对居中。
    translate 属性负责居中位移，transform 只做过渡缩放，两者互不打架 */
-.tf-abandon__title { font-size: 11px; font-weight: 600; color: var(--text-1, #2b2f33); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tf-abandon__meta { flex-shrink: 0; font-size: 9px; color: var(--text-3, #9aa0a6); }
 .tf-abandon {
   position: absolute;
   inset: 0;
@@ -669,8 +593,7 @@ html.widget-preview .tomato--expand-noise { width: 240px; height: 320px; }
   flex-direction: column;
   min-height: 0;
   padding: 8px 10px 10px;
-  background: rgba(255,255,255,.88); /* 玻璃白 */
-  backdrop-filter: blur(10px);
+  background: rgba(255,255,255,.96); /* 玻璃白 */
   border-radius: var(--radius-lg);
   box-shadow: 0 1px 3px 0 rgba(0,0,0,.1), 0 1px 2px 0 rgba(0,0,0,.06);
 }
@@ -773,6 +696,8 @@ html[data-theme="dark"] .tomato__task-x { color: rgba(232,237,241,.5); }
 html[data-theme="dark"] .tomato__task-x:hover { background: rgba(255,255,255,.1); color: #e8edf1; }
 html[data-theme="dark"] .tomato__beads i { background: rgba(53,194,174,.22); }
 html[data-theme="dark"] .tomato__beads i.done { background: var(--brand-bright, #35c2ae); }
+/* [W72-F1] overflow suffix next to a full capped bead row ("12+") */
+.tomato__beads-ov { margin-left: 4px; font-size: 11px; opacity: .75; font-variant-numeric: tabular-nums; }
 /* Remote running focus chip (LAN sync announce, display-only) */
 .tomato__remote { font-size: 11px; color: var(--brand, #35c2ae); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 /* P2 (2026-09-19 UX review): dark-mode token follows the file's neighboring dark overrides

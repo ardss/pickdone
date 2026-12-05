@@ -97,6 +97,27 @@ function parseSummary (tap) {
   return { pass, fail, skip, cancelled, plan: planM ? Number(planM[1]) : undefined }
 }
 
+// W82-F4 (2026-11-25): the DEFERRED marker (`# DEFERRED N files (max M)`) is only
+// authoritative in a stream that has NO TAP plan line at all — which is exactly how run-all
+// produces it (the deferred branch prints the marker to stdout and exits BEFORE running any
+// test, so no `1..N` ever follows). The old `/^# DEFERRED/m` scan over the WHOLE stream let
+// any test's console.log print a marker-shaped line into a normal test-bearing stream and
+// bypass every fail/skip check with exit 0. Now: a plan line anywhere ⇒ not a deferred
+// stream ⇒ the marker is ordinary output and the gate falls through to parseSummary's
+// plan-anchored verification; no plan ⇒ the marker must still appear in the terminal region
+// (tail window), not buried mid-stream.
+const DEFERRED_TAIL_LINES = 5
+function parseDeferred (tap) {
+  const lines = tap.split(/\r?\n/)
+  const hasPlan = lines.some(l => /^1\.\.\d+\s*$/.test(l))
+  if (hasPlan) return null
+  for (let i = Math.max(0, lines.length - DEFERRED_TAIL_LINES); i < lines.length; i++) {
+    const m = /^# DEFERRED (\d+) files \(max (\d+)\)\s*$/.exec(lines[i])
+    if (m) return { files: Number(m[1]), max: Number(m[2]) }
+  }
+  return null
+}
+
 function red (msg, tapFile) {
   console.error(`✗ [check-test-summary] ${msg}`)
   if (tapFile) {
@@ -166,7 +187,7 @@ function resolveCoverageScope ({ withCoverage, core, affectedDirs }) {
   }
 }
 
-module.exports = { parseSummary, resolveCoverageScope, UNIT_POOL_DIRS }
+module.exports = { parseSummary, parseDeferred, resolveCoverageScope, UNIT_POOL_DIRS }
 
 function main () {
 // Only a non-flag argument is a TAP-file path; flags (--with-coverage) are options
@@ -191,9 +212,28 @@ if (arg) {
   const withCoverage = process.argv.includes('--with-coverage')
   const core = process.argv.includes('--core')
   let affectedDirs = null
+  // W94 F4: a 'full' verdict (unmapped surface / unreadable change set) means the run IS the
+  // ~983-file core tier. Forwarding the 60-file commit budget on that wide path reproduced the
+  // W93-F4 defect on the fallback route: run-all hit --max-files, printed DEFERRED, exited 0 —
+  // the gate went green with ZERO tests run. The budget exists to protect genuinely SCOPED
+  // runs; a wide run must actually run.
+  let wideScope = false
   if (process.argv.includes('--affected')) {
-    const { scopeFor } = require('./check-test-scope.cjs')
-    const verdict = scopeFor() // no args: reads git staged set itself
+    // W93 F4: --range=<oldrev>..<newrev> — push-time scoping source. At pre-push the index
+    // is clean (`git diff --cached` empty), so the staged source always failed wide to
+    // 'full' with the 60-file max → run-all emitted "# DEFERRED N files" and exited 0:
+    // the gate was accepted with ZERO tests run on every clean push. The hook now passes
+    // the pushed commit range here; an unresolvable range fails wide exactly as before.
+    const rangeArg = (process.argv.find(a => a.startsWith('--range=')) || '').slice('--range='.length) || null
+    const { scopeFor, stagedWaveViolations, rangeFiles, rangeWaveViolations } = require('./check-test-scope.cjs')
+    // lane1 M2: the wave-name block rides every consumer of the staged scope, not just the
+    // direct check-test-scope CLI gate — a NEW wave-named test file must not slip through a
+    // tier that happens to skip the scoping script.
+    const waveHits = rangeArg ? rangeWaveViolations(rangeArg) : stagedWaveViolations()
+    if (waveHits.length) {
+      red(`新增测试文件命中工单波次命名(拒绝入库):\n  ${waveHits.join('\n  ')}\n  断言须写入被测领域的领域测试文件;静态契约写入 .contracts.mjs`)
+    }
+    const verdict = rangeArg ? scopeFor(rangeFiles(rangeArg)) : scopeFor() // no args: reads git staged set itself
     if (verdict.verdict === 'skip') {
       console.log(`✓ [check-test-summary] SKIPPED: ${verdict.reason}`)
       process.exit(0)
@@ -202,6 +242,7 @@ if (arg) {
       affectedDirs = verdict.dirs
       console.log(`[check-test-summary] affected scope: ${verdict.reason}`)
     } else {
+      wideScope = true
       console.log(`[check-test-summary] affected scope unavailable → full core tier (${verdict.reason})`)
     }
   }
@@ -216,15 +257,20 @@ if (arg) {
   if (cov.dirs) extra.push(`--dirs=${cov.dirs.join(',')}`)
   // --max-files=N (2026-11-20 commit-speed): forward the commit-stage pool budget to run-all.
   // Forwarded only when the caller asked for it, so check:all / coverage runs stay unlimited.
+  // W94 F4: NOT forwarded on the wide path (verdict 'full') — see wideScope above.
   const maxFiles = (/^--max-files=(\d+)$/.exec(process.argv.find(a => a.startsWith('--max-files='))) || [])[1]
-  if (maxFiles && !withCoverage) extra.push(`--max-files=${maxFiles}`)
+  const { forwardsCommitBudget } = require('./check-test-scope.cjs')
+  if (forwardsCommitBudget({ maxFiles, withCoverage, verdict: wideScope ? 'full' : 'scoped' })) extra.push(`--max-files=${maxFiles}`)
   const runOnce = tapPath => {
     const fd = fs.openSync(tapPath, 'w')
     // run-all is streaming now: the tap file grows live, so a hung/budget-killed run leaves
     // diagnostics instead of a 0-byte mystery.
     const r = spawnSync(process.execPath, ['tests/run-all.mjs', ...extra], {
       cwd: toLocalPath(path.join(__dirname, '..')),
-      stdio: ['ignore', fd, fd], // TAP 输出全量落盘,失败时回放尾部
+      // W84 F4(2026-11-25): stderr 必须走诊断输出(父进程 stderr),不能与 TAP 同 fd——
+      // 否则 run-all 迟到的 stderr 行若形如 `# fail 0` 会落进 tap 文件、顶掉真实摘要
+      // (伪造通道:摘要消费方解析的 TAP 通道被注入)。
+      stdio: ['ignore', fd, 2], // TAP 输出全量落盘,失败时回放尾部
     })
     fs.closeSync(fd)
     return r
@@ -257,10 +303,16 @@ const tap = fs.readFileSync(tapFile, 'utf8')
 // 2026-11-20 commit-speed: --max-files 让 run-all 在池超预算时打出 DEFERRED 标记并 exit 0。
 // 这里必须显式识别它——否则 TAP 里 0 条用例会被读成"plan 缺失/空摘要"的一次假绿或假红。
 // 它是**明示的推迟**，不是跳过：run-all 已打印等价命令，check:all / CI 仍跑全池。
-const deferred = /^# DEFERRED (\d+) files \(max (\d+)\)/m.exec(tap)
+const deferred = parseDeferred(tap)
 if (deferred) {
-  console.log(`⏭ [check-test-summary] 本次提交未跑单测：受影响池 ${deferred[1]} 个文件超出提交预算 ${deferred[2]}`)
+  console.log(`⏭ [check-test-summary] 本次提交未跑单测：受影响池 ${deferred.files} 个文件超出提交预算 ${deferred.max}`)
   console.log('   本地全量：npm run check:core   |   push 后 CI 跑全量（check:all 口径）')
+  // P3 (2026-11-24 W81-F4): this early exit used to skip the success-path unlink below, so
+  // every DEFERRED run leaked a full TAP file into %TEMP%. Same hygiene contract as the
+  // green path — the tmp TAP is only kept on the FAILURE path (via red()).
+  if (!arg) {
+    try { fs.unlinkSync(tapFile) } catch { /* already gone */ }
+  }
   process.exit(0)
 }
 const { pass, fail, skip, cancelled, plan } = parseSummary(tap)

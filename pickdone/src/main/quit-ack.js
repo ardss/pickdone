@@ -52,10 +52,17 @@ function createQuitAckTracker () {
       token = nextSharedToken()
       return token
     },
-    /** Record an ack; false when stale-token, sender-less, a duplicate from the same sender, or —
-     *  when the round was opened with an id set — from a sender outside the expected set. */
+    /** Record an ack; false when stale-token, sender-less, a duplicate from the same sender,
+     *  abandoned this round, or — when the round was opened with an id set — from a sender
+     *  outside the expected set.
+     *  W67 F2 (2026-11-19): abandon/ack asymmetry — abandon() registered the sender but ack()
+     *  never checked the abandoned set, so a window destroyed mid-handshake whose in-pipe ack
+     *  was already queued still satisfied the round it was abandoned from (the ack landed after
+     *  abandon had decremented expected, making progress()/allAcked() disagree with the
+     *  abandonment). Enforced symmetrically: an abandoned sender's late ack is refused. */
     ack (t, senderId) {
       if (t !== token || senderId == null || acked.has(senderId)) return false
+      if (abandoned.has(senderId)) return false
       if (expectedSenders.size > 0 && !expectedSenders.has(senderId)) return false
       acked.add(senderId)
       return true

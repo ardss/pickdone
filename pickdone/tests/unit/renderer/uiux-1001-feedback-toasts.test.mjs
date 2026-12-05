@@ -40,7 +40,10 @@ test('J2: undo on the complete toast closes it and shows a visible confirmation'
     // the second dispatch path exists)
   } finally { delete globalThis.window.Vue }
   const src = read('renderer/js/utils/completeAction.js')
-  assert.match(src, /message\.closeAll\(\)/, 'undo click closes the stale toast')
+  // [W53 F1] the blanket message.closeAll() was replaced by closing exactly OUR undo toast
+  // (undoMsg.close, confirm.js F2 contract) so concurrent undo toasts in their own windows
+  // survive; the "undo closes the stale toast" contract itself is unchanged.
+  assert.match(src, /undoMsg\.close\(\)/, 'undo click closes the stale toast (own-toast close)')
   assert.match(src, /message\(\{ type: 'success', message: doneText, duration: 2000 \}\)/,
     'undo click shows a short mirrored confirmation')
 })

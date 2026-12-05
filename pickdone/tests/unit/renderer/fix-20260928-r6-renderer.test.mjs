@@ -25,7 +25,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const read = f => readFileSync(join(ROOT, f), 'utf8')
 
 test('r6[1a]: the four syncEvent types each have a SettingsSyncTab branch and i18n keys in both locales', () => {
-  const tab = read('renderer/js/components/settings/SettingsSyncTab.vue')
+  const tab = read('renderer/js/components/settings/SettingsSyncTab.vue') + '\n' + read('renderer/js/components/settings/sync-tab-helpers.js')
   for (const t of ['peer-online', 'peer-offline', 'flush-quarantined', 'sync-conflict']) {
     assert.ok(tab.includes(`evt.type === '${t}'`), `${t} has a SettingsSyncTab branch (pre-fix: emit-only, UI never surfaced it)`)
   }
@@ -51,6 +51,7 @@ test('r6[1b]: GATE — emitSyncEvent sites in src/main and renderer evt.type con
   const consumed = new Set()
   for (const f of [
     'renderer/js/components/settings/SettingsSyncTab.vue',
+    'renderer/js/components/settings/sync-tab-helpers.js',
     'renderer/js/main.js',
     // [H2 2026-10-25] the conflict + increment-loss toast wiring moved here (structure
     // ratchet split) — the consumer scan follows the code, not the file name.
@@ -125,7 +126,7 @@ test('r6[2b]: rewrite failure stays logged, drain still resolves (no unhandled r
 
 test('r6[3]: pairing TTL is the shared 10-min truth (pinned to main literal), remaining-seconds use floor', async () => {
   const { PAIRING_CODE_TTL_MS } = await import('../../../shared/pairing-ttl.mjs')
-  const tab = read('renderer/js/components/settings/SettingsSyncTab.vue')
+  const tab = read('renderer/js/components/settings/SettingsSyncTab.vue') + '\n' + read('renderer/js/components/settings/syncCrossPlatformMethods.js')
   const main = read('src/main/lan-sync-bootstrap.js')
   // Main truth: the bootstrap's inline literal (unchanged — cross-domain) is 10 minutes.
   const m = main.match(/const PAIRING_CODE_TTL_MS = (\d+) \* (\d+) \* (\d+)/)
@@ -134,7 +135,7 @@ test('r6[3]: pairing TTL is the shared 10-min truth (pinned to main literal), re
   assert.equal(PAIRING_CODE_TTL_MS, mainTtl, 'shared constant equals the main-process literal (10 min)')
   assert.equal(PAIRING_CODE_TTL_MS, 10 * 60 * 1000, 'the renderer fallback is the 10-minute truth')
   assert.ok(tab.includes('(Date.now() + PAIRING_CODE_TTL_MS)'), 'the expiresAt fallback derives from the shared constant')
-  assert.ok(!/pairingExpiresAt[^;]*5 \* 60 \* 1000/.test(tab), 'the pairing fallback no longer uses the drifted 5-min inline literal (unrelated 5-min error-window literals elsewhere are exempt)')
+  assert.ok(!/pairingExpiresAt[^\n;]*5 \* 60 \* 1000/.test(tab), 'the pairing fallback no longer uses the drifted 5-min inline literal (unrelated 5-min error-window literals elsewhere are exempt)')
   // Floor caliber: no Math.round on remaining-second math anywhere in the file
   assert.ok(!tab.includes('Math.round'), 'remaining seconds use Math.floor (caliber unified repo-wide), no Math.round left')
   assert.ok((tab.match(/Math\.floor\(\(/g) || []).length >= 3, 'all three remaining-second computations use floor')

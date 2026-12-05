@@ -30,7 +30,11 @@ const fs = require('fs')
 const path = require('path')
 
 const ROOT = path.join(__dirname, '..')
-const MIGRATIONS_JS = path.join(ROOT, 'src', 'main', 'db-migrations.js')
+// W79-F3: src/main/db-migrations.js is now a 2-line re-export shim — text-scanning the shim
+// matched zero `ALTER TABLE todos ADD COLUMN`, so the migrations⊆SCHEMA check passed vacuously
+// (fake-green). Anchor the REAL module the shim re-exports (explicit path, same doctrine as the
+// other post-split gates).
+const MIGRATIONS_JS = path.join(ROOT, 'src', 'main', 'db', 'migrations.js')
 const SELFTEST = !!process.env.SCHEMA_MANIFEST_SELFTEST
 
 // db-rows is pure (no db handle, no electron) — loadable under plain node
@@ -103,4 +107,8 @@ function main () {
   console.log('[check-schema-manifests] SCHEMA/MIGRATIONS/todoToRow manifests convergent ✓')
 }
 
-main()
+if (require.main === module) main()
+
+// Exported pure pieces so tests/unit/cli/schema-manifest-anchor.test.mjs can pin the anchor
+// (gate must read the REAL migrations module, not the re-export shim) without running the gate.
+module.exports = { MIGRATIONS_JS, schemaTodosCols, migrationAddCols }

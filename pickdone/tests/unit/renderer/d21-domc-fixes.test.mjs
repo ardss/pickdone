@@ -73,11 +73,14 @@ test('[A2] completeAction undo only toasts success after the dispatch resolves; 
   // todo/updateTodoFields snapshot-revert; the observed-dispatch contract is unchanged.
   assert.match(src, /Promise\.resolve\(store\.dispatch\('todo\/updateTodoFields', \{ taskId: cur\.taskId, patch: \{ \.\.\.snap \} \}\)\)\.then\(/,
     'undo dispatch must be observed, not fire-and-forget')
-  // success branch is inside the .then() — closeAll + success toast must appear AFTER it
+  // success branch is inside the .then() — the toast close + success toast must appear AFTER it.
+  // [W53 F1] the blanket message.closeAll() was replaced by closing only OUR undo toast
+  // (undoMsg.close, confirm.js F2 contract) so a concurrent undo toast in its own 5s window
+  // survives; the resolved-branch placement contract is unchanged.
   const thenIdx = src.indexOf("Promise.resolve(store.dispatch('todo/updateTodoFields', { taskId: cur.taskId, patch: { ...snap } })).then(")
   const tail = src.slice(thenIdx)
-  const closeAllIdx = tail.indexOf('message.closeAll()')
-  assert.ok(closeAllIdx > -1 && closeAllIdx < tail.indexOf('}, (e)'), 'success feedback moved into the resolved branch')
+  const closeIdx = tail.indexOf('undoMsg.close()')
+  assert.ok(closeIdx > -1 && closeIdx < tail.indexOf('}, (e)'), 'success feedback (own-toast close) moved into the resolved branch')
   assert.match(tail, /statsH\.main\.actionFailedMsg/, 'rejection surfaces the shared failure message pattern')
 })
 
@@ -159,7 +162,7 @@ test('[A9] removeTag undo reinstates a placeholder-only tag via ui/commitUserTag
 /* ---------- [A10] reminder-sound WebAudio fallback ---------- */
 
 test('[A10] main.js falls back to a WebAudio beep when Audio playback fails', () => {
-  const src = read('renderer/js/main.js').replace(/\r/g, '')
+  const src = (read('renderer/js/main.js') + read('renderer/js/utils/uiFeedback.js')).replace(/\r/g, '') // beep extracted (size ratchet)
   assert.match(src, /\.play\(\)\.catch\(\(\) => playFallbackBeep\(\)\)/, 'play rejection triggers the fallback')
   assert.match(src, /catch \(e\) \{ playFallbackBeep\(\) \}/, 'sync Audio construction failure triggers the fallback too')
   const fn = methodSrc(src, 'function playFallbackBeep')
@@ -184,7 +187,7 @@ test('[A12] QuickAddPage stores, cancels and re-checks the 250ms auto-hide timer
 test('[A13] loadBackupDirDisplay falls back to the stored setting and surfaces the failure', () => {
   const src = read('renderer/js/components/settings/SettingsDataTab.vue').replace(/\r/g, '')
   const fn = methodSrc(src, 'async loadBackupDirDisplay')
-  assert.match(fn, /backupDirShown = this\.st\.backupDir \|\| ''/, 'stored setting is the fallback display value')
+  assert.match(fn, /backupDirShown = displayPath\(this\.st\.backupDir \|\| ''\)/, 'stored setting is the fallback display value (separator-normalized)')
   assert.match(fn, /statsH\.main\.actionFailedMsg/, 'failure is surfaced, not silent')
 })
 
@@ -222,6 +225,8 @@ test('[A16] undoToast tracks the arm deadline; resume/mouseleave schedule the re
 
 test('[A17] loadState gates the todayTomatoCount rollover reset on voidExpired', () => {
   const src = read('renderer/js/store/tomato.js').replace(/\r/g, '')
-  assert.match(src, /if \(voidExpired && merged\._countDate !== today\)/,
+  const pure = read('renderer/js/store/tomato-pure.js').replace(/\r/g, '')
+  assert.match(src, /normalizeLoadedTomatoState\(/, 'loadState delegates normalization to tomato-pure')
+  assert.match(pure, /if \(voidExpired && merged\._countDate !== today\)/,
     'cross-window re-read (voidExpired=false) must not zero the count; startup path unchanged')
 })

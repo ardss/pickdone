@@ -60,6 +60,23 @@ function listTodos (opts = {}) {
 
 function getCategories () { return open().call('getAllCategories') }
 
+/** W85-F2: add-path category resolution with stale-default tolerance. A settings.newTodoCategoryId
+ *  pointing at a deleted/renamed category used to throw CATEGORY_NOT_FOUND / AMBIGUOUS_MATCH and
+ *  fail the whole `add`; the renderer tolerates the same situation by falling back to "unset". The
+ *  DEFAULT path now degrades to null (→ 0) with a stderr warning; an EXPLICIT --category argument
+ *  still throws — the user asked for that category, silently creating it elsewhere would misplace it. */
+function resolveAddCategory (category, settings) {
+  if (category != null && String(category).trim() !== '') return resolveCategory(category)
+  const def = (Number(settings.newTodoCategoryId) || 0) || null
+  if (def == null) return null
+  try {
+    return resolveCategory(def)
+  } catch (er) {
+    process.stderr.write('[pickdone] default category ' + def + ' no longer resolves (' + (er.code || er.message) + '); task created without a category\n')
+    return null
+  }
+}
+
 function resolveCategory (input) {
   if (input == null || input === '' || input === 'none') return null
   const cats = getCategories()
@@ -140,5 +157,5 @@ function overview () {
   }
 }
 
-  return { listTodos, getCategories, resolveCategory, stats, overview }
+  return { listTodos, getCategories, resolveCategory, resolveAddCategory, stats, overview }
 }

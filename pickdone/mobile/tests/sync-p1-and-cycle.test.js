@@ -2,7 +2,8 @@ import 'fake-indexeddb/auto'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { openRepository } from '../src/repository.js'
-import { taskToDto, taskFromDto, episodeFromDto, inboundVerdict, VERDICTS } from '../src/sync/pair-contract.js'
+import { taskToDto, episodeFromDto, habitToDto, inboundVerdict, VERDICTS } from '../src/sync/pair-contract.js'
+import { toggleHabitCheckIn } from '../../shared/habits/records-merge.mjs'
 import { mergePull, planPush, summarizePushResults } from '../src/sync/sync-cycle.js'
 import { pairDesktop, createBridgeSession } from '../src/sync/pair-client.js'
 
@@ -59,7 +60,6 @@ test('applyPulled writes peer rows verbatim; sync-cycle mergePull honors LWW ver
   const localId = 'local-live-' + Math.random().toString(36).slice(2, 8)
   await repo.saveTask({ id: localId, content: 'Local live', categoryId: 0 })
   const localRows = await repo.rawAll('todos')
-  const localById = new Map(localRows.map(row => [row.id, row]))
 
   const desktopTodoDto = { taskId: 'desk-1', title: 'From desktop', updatedAt: Date.now() + 60_000, clientTag: 'private-1' }
   const desktopTombDto = { taskId: 'desk-2', title: 'Tombstoned', updatedAt: Date.now() + 60_000, deleted: 1, deletedAt: Date.now() + 59_000 }
@@ -155,4 +155,61 @@ test('bridge session sends the gated envelope; scope/expiry fail closed; retryAf
   await assert.rejects(async () => {
     try { await limitedSession.pull() } catch (e) { assert.equal(e.retryAfterMs, 900); throw e }
   }, /rate_limited/)
+})
+
+test('habits: mobile repository, mergePull union merge, toggle check-in, and planPush round-trip', async () => {
+  const repo = await openRepository()
+  const habitId = 'hab-mob-' + Math.random().toString(36).slice(2, 8)
+  const initialDto = habitToDto({
+    id: habitId,
+    name: 'Read 20m',
+    color: '#5aa9e6',
+    createdAt: 1000,
+    frequency: { type: 'daily' },
+    records: { '2026-12-03': true },
+    recordsAt: { '2026-12-03': 2000 },
+    uncheckedAt: {},
+    deleted: 0,
+    deletedAt: 0,
+    updatedAt: 2000
+  })
+  // 1. Initial pull into mobile repository
+  const firstPull = mergePull({ habits: await repo.rawAll('habits') }, { habits: [initialDto] })
+  assert.equal(firstPull.changes.length, 1)
+  await repo.applyPulled('habits', firstPull.changes[0].row)
+  const liveAfterPull = (await repo.habits()).find(h => h.id === habitId)
+  assert.equal(liveAfterPull.name, 'Read 20m')
+  assert.equal(liveAfterPull.records['2026-12-03'], true)
+
+  // 2. Local check-in on 2026-12-04
+  const toggled = await repo.saveHabit(toggleHabitCheckIn(liveAfterPull, '2026-12-04', 3000))
+  assert.equal(toggled.records['2026-12-04'], true)
+  assert.equal(toggled.recordsAt['2026-12-04'], 3000)
+
+  // 3. Concurrent desktop pull with 2026-12-02 preserves local 2026-12-04 check-in
+  const concurrentDesktopDto = habitToDto({
+    id: habitId,
+    name: 'Read 20m',
+    color: '#5aa9e6',
+    createdAt: 1000,
+    frequency: { type: 'daily' },
+    records: { '2026-12-02': true, '2026-12-03': true },
+    recordsAt: { '2026-12-02': 2500, '2026-12-03': 2000 },
+    uncheckedAt: {},
+    deleted: 0,
+    deletedAt: 0,
+    updatedAt: 4000
+  })
+  const mergedPull = mergePull({ habits: await repo.rawAll('habits') }, { habits: [concurrentDesktopDto] })
+  assert.equal(mergedPull.changes.length, 1)
+  await repo.applyPulled('habits', mergedPull.changes[0].row)
+  const afterMerge = (await repo.habits()).find(h => h.id === habitId)
+  assert.deepEqual(afterMerge.records, { '2026-12-02': true, '2026-12-03': true, '2026-12-04': true })
+
+  // 4. planPush encodes habits op
+  const { ops } = planPush({ todos: [], categories: [], work_episodes: [], habits: await repo.rawAll('habits') })
+  const habitOp = ops.find(op => op.entity === 'habits')
+  assert.ok(habitOp)
+  const pushedRow = habitOp.rows.find(r => r.id === habitId)
+  assert.deepEqual(pushedRow.records, { '2026-12-02': true, '2026-12-03': true, '2026-12-04': true })
 })

@@ -11,6 +11,7 @@ dayjs.locale('zh-cn')
 // to rely on todo-core's require side effect extending the shared instance. Extend our own instance so the CLI // keeps correct 本周 semantics even if that import chain ever changes (same degrade as cli/nl-date.cjs).
 try { dayjs.extend(require('./dayjs-plugin-isoWeek.js')) } catch (e) { /* degrade to default week start when the plugin is missing */ }
 const { FOCUS_MAX_MINUTES, REST_MAX_MINUTES } = require('../shared/limits.mjs') // focus-duration clamp constants (single source with db.js / renderer, audit item 4); require(esm) — Node >= 22.12
+const { ESTIMATE_MIN } = require('../shared/estimate-core.mjs') // W83 F2: estimate lower bound for the importEvents clamp report (same single source as lib-focus)
 
 // The CLI runs in pure Node; silence electron-log to keep logs out of the stdout JSON output
 try {
@@ -51,16 +52,17 @@ const { findRenewedNextInstance } = require('../shared/repeat-undo-core.mjs')
 let opened = false
 // P3-9 (dw wave): the userData directory has ONE source — src/main/user-dir.js (no third copy; // audit.js defaultDirResolver reads the same module). Env priority: TODO_DB_DIR > TODO_USER_DATA_DIR > platform default.
 const { userDataDir, hasIsolationEnv } = require('../src/main/user-dir.js')
+const libAi = require('./lib-ai.cjs')
 /* ================= data-safety isolation gate (P0, single point) =================
  * Structural rule: without an explicitly declared isolation dir, no CLI entry may touch the real
- * user database (%APPDATA%/pickdone). Path resolution is single-sourced in src/main/user-dir.js;
- * the gate was missing at the CONSUMER side — every write-side entry (pickdone.js dispatch,
- * launchApp) calls assertIsolationForWrite here instead of re-implementing the check.
- * Same contract as cli/e2e-walkthrough.js assertIsolationEnv, one exported implementation. */
+ * user database (%APPDATA%/pickdone) unless the user explicitly authorized AI writes in App
+ * Settings (config.json aiAllowWrite=true) or passed --yes-i-know. Path resolution is
+ * single-sourced in src/main/user-dir.js. */
 const ISOLATION_HINT = 'CLI write commands default to the REAL user database (%APPDATA%\\pickdone). ' +
-  'Set TODO_DB_DIR=<isolated dir> (or TODO_USER_DATA_DIR) to isolate, or pass --yes-i-know to confirm writing the real database.'
+  'Enable "Allow AI writes" in PickDone Settings -> AI, set TODO_DB_DIR=<isolated dir> to isolate, or pass --yes-i-know to confirm.'
 function assertIsolationForWrite ({ allowReal = false } = {}) {
   if (hasIsolationEnv() || allowReal) return
+  if (process.env.TODO_STRICT_ISOLATION !== '1' && libAi.readAiPolicy(userDataDir()).aiAllowWrite) return
   const e = new CliError(ISOLATION_HINT, 'ISOLATION_REQUIRED')
   throw e
 }
@@ -151,45 +153,16 @@ function guessUserId () {
   return row ? row.userId : 840001
 }
 
-/** Semver-aware comparison for release tags/versions ("v" prefix optional). Returns -1/0/1.
- *  The previous update-command comparator split on '.' and coerced to Number, so every prerelease
- *  segment became NaN, collapsed to 0 through `|| 0` — a 0.4.0-beta.15 user was told v0.4.0 was
- *  not newer (up to date) even though semver puts 0.4.0 strictly above 0.4.0-beta.15.
- *  Rules (semver §11): numeric core segments first; a version WITH a prerelease outranks nothing — release > prerelease of the same core; prerelease identifiers compare numerically when both are numeric, otherwise lexicographically, and numeric < alphanumeric; fewer identifiers loses. */
-function compareVersions (a, b) {
-  const parse = v => {
-    const s = String(v).replace(/^v/, '')
-    const dash = s.indexOf('-')
-    const core = (dash < 0 ? s : s.slice(0, dash)).split('.').map(Number)
-    const pre = dash < 0 ? null : s.slice(dash + 1).split('.')
-    return { core, pre }
-  }
-  const x = parse(a), y = parse(b)
-  for (let i = 0; i < 3; i++) {
-    const d = (x.core[i] || 0) - (y.core[i] || 0)
-    if (d) return d < 0 ? -1 : 1
-  }
-  if (!x.pre && !y.pre) return 0
-  if (!x.pre) return 1   // release outranks prerelease of the same core
-  if (!y.pre) return -1
-  for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
-    const p = x.pre[i], q = y.pre[i]
-    if (p === undefined) return -1
-    if (q === undefined) return 1
-    const pNum = /^\d+$/.test(p), qNum = /^\d+$/.test(q)
-    if (pNum && qNum) { const d = Number(p) - Number(q); if (d) return d < 0 ? -1 : 1 }
-    if (pNum !== qNum) return pNum ? -1 : 1 // numeric identifiers < alphanumeric
-    if (p !== q) return p < q ? -1 : 1
-  }
-  return 0
-}
+// Semver-aware release comparator — extracted to cli/lib-semver.cjs (file-size ratchet),
+// re-exported here unchanged so lib.compareVersions keeps working.
+const compareVersions = require('./lib-semver.cjs')
 
 const genTaskId = core.genTaskId
 
 /* ---------------- Split sub-modules: read commands and the projects/milestones/status block moved verbatim to lib-tasks.cjs / lib-projects.cjs; deps injected so db/bus/audit seams stay single-sourced here. ---------------- */
 /* ---------------- Split sub-modules (2): lib-tasks/lib-focus/lib-projects (deps injected, seams single-sourced here) ---------------- */
 const {
-  listTodos, getCategories, resolveCategory, stats, overview,
+  listTodos, getCategories, resolveCategory, resolveAddCategory, stats, overview,
 } = require('./lib-tasks.cjs')({ open, CliError, parseDate, dayjs, normKey }) // F-B5: normKey injected (resolveCategory's copy removed)
 const {
   tomatoRecords, backfillRecord, resolveRecord, recordFix, recordRemove,
@@ -247,7 +220,14 @@ function addTodo ({ content, desc, date, reminder, category, difficulty, priorit
     if (Array.isArray(existing) && existing.length) return existing[0]
     // [F2 2026-10-17 renewal dedupe includes the recycle bin, renderer parity: store/todo.js addTodo pre-check] a twin the user soft-deleted on the SAME rid+day blocks the generation — the deleted:0 pre-check alone re-minted a deliberately removed day.
     const binned = db.call('queryTodos', { deleted: 1, repeatId, dayStartFrom: targetDay, dayStartTo: targetDay })
-    if (Array.isArray(binned) && binned.length) return null
+    // W96 F3: this used to `return null` (silent skip). importEvents dereferences the result
+    // (t.taskId) → TypeError, and its catch path then mis-reported a never-created row as
+    // "could NOT be rolled back". No caller consumes the null (cli/pickdone.js:289, importEvents,
+    // mcp-server) — a loud CliError is the honest contract: the user must restore or purge the
+    // binned twin before the rid+day can be re-minted.
+    if (Array.isArray(binned) && binned.length) throw new CliError(
+      'repeat instance blocked: a twin of this repeat (' + repeatId + ') for the same day is in the recycle bin — restore it or delete it permanently before re-adding',
+      'DUPLICATE_IN_RECYCLE_BIN')
   }
   // Insert sort unified on renderer nextSort semantics (F3 2026-09-21): side follows newTodoDefaultSort; the ±32 jitter keeps concurrent identical sorts distinct.
   const targetDay = todoTime ? +dayjs(todoTime).startOf('day') : 0
@@ -268,10 +248,8 @@ function addTodo ({ content, desc, date, reminder, category, difficulty, priorit
     urgent: urgent != null ? Number(urgent) : 0,
     repeatId, subtasks: null, image: null, files: null,
     predecessors: (after && after.length) ? JSON.stringify(after) : null,
-    // D18-DOM2 (#5, App parity store/todo.js addTodo `categoryId = settings.newTodoCategoryId || 0`): with no explicit --category the App defaults to the user's settings.newTodoCategoryId; the CLI used to hard-default to 0. A 0/absent setting stays "unset" (0) — resolveCategory(0) would otherwise throw NO_CATEGORIES on a category-less DB.
-    categoryId: resolveCategory(category != null && String(category).trim() !== ''
-      ? category
-      : ((Number(settingsDoc().newTodoCategoryId) || 0) || null)) || 0,
+    // D18-DOM2 (#5, App parity store/todo.js addTodo `categoryId = settings.newTodoCategoryId || 0`): with no explicit --category the App defaults to the user's settings.newTodoCategoryId; the CLI used to hard-default to 0. A 0/absent setting stays "unset" (0) — resolveCategory(0) would otherwise throw NO_CATEGORIES on a category-less DB. W85-F2: default resolution degrades to 0 when the setting points at a deleted category (see resolveAddCategory); explicit --category still throws.
+    categoryId: resolveAddCategory(category, settingsDoc()) || 0,
     updateTime: now, syncTime: 0,
     taskContent: String(content).trim(),
     taskDescribe: desc ? String(desc) : '',
@@ -337,6 +315,12 @@ function toggleComplete (input, target, { withSubtasks, completedAt } = {}) {
     return { completed: t, renewed: null, skipped: true }
   }
   if (!target) {
+    // W82 F2 (P3): only a COMPLETED task can be un-completed. Undoing an incomplete task used to
+    // write anyway (complete:false / completedAt:0 re-stamped updateTime — a fake-fresh LWW row
+    // plus an oplog delta for a no-op) and then ran the legacy renewal cleanup, which could soft-
+    // delete a repeat group's pre-generated future instance. Repeat groups keep the cleanup path
+    // (the renewal removal below is keyed off completedAt, which an incomplete row lacks).
+    if (!t.complete && !t.repeatId) return { completed: t, renewed: null, skipped: true }
     // Undo unchecks all subtasks too (symmetric with the complete cascade): without this, the UI's
     // subsCompleteTarget would instantly re-complete a parent whose subs are all checked (same as store/todo.js)
     const undoPatch = { complete: false, completedAt: 0 }
@@ -349,29 +333,12 @@ function toggleComplete (input, target, { withSubtasks, completedAt } = {}) {
       } catch { /* skip the cascade when subtask JSON is malformed */ }
     }
     const undone = patchTodo(t.taskId, undoPatch, { action: 'undo' })
-    // F3 P2 (2026-09-21): undoing an auto-renewed completion used to leave the renewed next instance behind — an accidental `done` on the group's last instance permanently seeded a phantom future instance. The renewal below only fires when the completed row is the group's LAST live instance, so on undo remove the instance renewal created (same rid, nearest later dayStart, still last, not itself completed); any earlier sibling is left alone.
-    // D18-DOM2 (#12): row shape aligned with the renderer's deleteTodo/deleteTodosMany — `delete: true` (not 1), version 0; `deleting` is a UI-dialect flag the App strips, so the CLI never sets it. Known CLI-side differences (not ported): no critical/writeEvent backup and no view recompute on this channel (backups land via the purge event snapshot, cli/lib-eventbackup.cjs).
-    try {
-      if (t.repeatId && t.dayStart) {
-        const group = db.call('queryTodos', { deleted: 0, repeatId: t.repeatId })
-          .filter(x => x.taskId !== t.taskId && x.dayStart > 0)
-          .sort((a, b) => a.dayStart - b.dayStart)
-        // W7 P1 (2026-10-23): shared discriminator (renderer repeatUndo parity) — day heuristic plus
-        // the createTime >= completedAt check so a `repeat on` PRE-GENERATED future instance is NOT
-        // deleted; legacy rows without createTime/completedAt keep the old day-only behavior.
-        const renewedNext = findRenewedNextInstance(t, group)
-        if (renewedNext) {
-          const now = Date.now()
-          // version: 0 (deleteTodo parity) so the soft delete re-enters the sync snapshot
-          commit('todo', 'put', Object.assign({}, renewedNext, { delete: true, deletedAt: now, updateTime: now, version: 0, status: 'delete' }))
-          chipsSnapshotForDelete(renewedNext.taskId) // same snapshot→clear cascade as deleteTodo
-          audit.record({ action: 'undo', targets: [renewedNext], changes: [{ before: renewedNext, after: null }], note: 'auto-renewed instance removed with the undo' })
-        }
-      }
-    } catch (e) {
-      // Best-effort: the undo itself must succeed even if the cleanup hits a snag — but not silently
-      // (the old bare catch left an orphan phantom instance with zero signal)
-      console.error(`warning: undo could not remove the auto-renewed instance for task ${t.taskId} (${e && e.message ? e.message : e})`)
+    // F3 P2 (2026-09-21): undoing an auto-renewed completion removes the instance renewal created
+    // (helper: lib-complete-undo.cjs, W82 size split). D18-DOM2 (#12): row shape aligned with the
+    // renderer's deleteTodo; no critical/writeEvent backup on this channel (purge snapshot covers it).
+    const removedRenewal = removeRenewedAfterUndo(db, t)
+    if (removedRenewal) {
+      audit.record({ action: 'undo', targets: [removedRenewal], changes: [{ before: removedRenewal, after: null }], note: 'auto-renewed instance removed with the undo' })
     }
     return undone
   }
@@ -477,7 +444,7 @@ function purgeRecycleBin () {
   // Snapshot meta must die with the rows (review P2 2026-09-11): the App's purge path clears
   // planChipsSnapshot:<id>, the CLI purge left the meta behind — a later task-id collision could
   // backfill a purged task with someone else's chips, and the meta rows just leaked.
-  for (const r of rows) { try { commit('meta', 'delete', 'planChipsSnapshot:' + r.taskId) } catch { /* absent is fine */ } try { commit('meta', 'delete', ESTIMATE_KEY_PREFIX + r.taskId) } catch { /* M-11: estimate key dies with the row too */ } }
+  for (const r of rows) { try { commit('meta', 'delete', 'planChipsSnapshot:' + r.taskId) } catch { /* absent is fine */ } try { commit('meta', 'delete', ESTIMATE_KEY_PREFIX + r.taskId) } catch { /* M-11: estimate key dies with the row too */ } try { commit('meta', 'delete', 'pd.taskProject.v2:' + r.taskId) } catch { /* W80-F4: project-v2 membership key dies with the row too (renderer parity, helpers/todoPurge.js) */ } }
   // W7 P3 (2026-10-23, computeMetaGc parity — src/main/handlers/shared.js): the purge snapshot also
   // captures `repeatRule:<rid>` (maint/d23 P3) but the cleanup never deleted it — a fully-purged
   // group's rule leaked forever (and the App-side rule lifecycle keys repeatRule to LIVE rows only,
@@ -583,7 +550,9 @@ const {
    F-B2 (dw wave 3): the score math moved to shared/sort-core.mjs moveWithin (single source with the renderer's TodoItem._writeSort reorderScale rewrite); the ±100 no-beyond margin is precision degradation only — order can no longer drift between the two ends' scales.
    B2 (2026-09-24): pool + dayOrder are in APP DISPLAY order (taskSort DESCENDING — sortMode.js custom mode). moveWithin's `sorts` contract is display order now, so `sort top` lands max+100 (visually first) instead of the old min-100 (visually last, P1 cross-end inversion). */
 /** Reorder <task> relative to: top|bottom|up|down (within its day) or before|after <otherTask> (must share the day/no-date pool) */
-function sortTask (input, pos, refInput) {
+function sortTask (input, pos, refInput, { dryRun = false } = {}) {
+  // W61-F2 #1: opts.dryRun runs the full computation/validation and returns the would-be day
+  // order WITHOUT writing (no patchTodo, no rescale commit, no audit row) — `sort --dry-run`.
   const t = resolveTask(input, liveTasks())
   const pool = liveTasks().filter(x => x.dayStart === t.dayStart).sort((a, b) => (b.taskSort || 0) - (a.taskSort || 0))
   const idx = pool.findIndex(x => x.taskId === t.taskId)
@@ -622,6 +591,12 @@ function sortTask (input, pos, refInput) {
     newSort = scores[insertAt]
   }
   // C2 P2: the whole-pool rescale rewrite is ONE bus commit (todo.putMany → db.upsertMany single transaction, all-or-nothing) instead of N per-row patchTodo transactions (half-rescale on a mid-loop crash); one audit entry covers the batch.
+  if (dryRun) {
+    const rows = rescaleRows
+      ? rescaleRows
+      : pool.map(x => (x.taskId === t.taskId ? { ...x, taskSort: newSort } : x)).sort((a, b) => (b.taskSort || 0) - (a.taskSort || 0))
+    return { taskId: t.taskId, taskSort: newSort, dryRun: true, dayOrder: rows.map(x => (x.taskId === t.taskId ? '★' : '') + x.taskContent) }
+  }
   if (rescaleRows) {
     const byId = new Map(pool.map(x => [x.taskId, x]))
     commit('todo', 'putMany', rescaleRows)
@@ -677,6 +652,7 @@ const {
 
 const evu = require('./event-utils.cjs')
 const { eventFocusMinutes, eventEnd } = evu
+const { normalizeTagName, isValidTagName } = require('../shared/tag-name.mjs')
 
 /* Subtasks (lib-subs.cjs) — required here (AFTER lib-repeat) because checkSubtask consumes the
    shared renewRepeatAfterComplete helper (D18-DOM2 #1); see the note at lib-env above. */
@@ -684,87 +660,14 @@ const {
   parseSubs, addSubtask, checkSubtask, removeSubtask, moveSubtask,
 } = require('./lib-subs.cjs')({ resolveTask, liveTasks, patchTodo, CliError, open, renewRepeatAfterComplete, commit, chipsSnapshotForDelete })
 
+// W82 size split: undo-side auto-renewal cleanup (see toggleComplete's undo branch)
+const removeRenewedAfterUndo = require('./lib-complete-undo.cjs')({ commit, chipsSnapshotForDelete, findRenewedNextInstance })
+
 /* ---------------- Events import: rebuild a whole day's schedule from a structured event list (backfill/reconstruction scenarios) ----------------
    Event shape: { date, start, end|24:00, title, category, important, urgent, tags, estimate }
    Idempotent: dedupe by (dayStart, title); tasks already existing are skipped and not created again. */
 
-async function importEvents (events, { onProgress = () => {} } = {}) {
-  if (!Array.isArray(events) || !events.length) throw new CliError('events file must be a non-empty JSON array', 'EMPTY_EVENTS')
-  const existing = liveTasks()
-  const seen = new Set(existing.map(t => t.dayStart + '|' + String(t.taskContent || '').trim()))
-  // cli-6: the hasRecord closure was replaced by the materialized boolean at return time (see below).
-  let created = 0, skipped = 0, clamped = 0
-  const createdIds = []
-  const failed = []
-  for (const e of events) {
-    const label = (e.date || '?') + ' ' + (e.start || '') + ' ' + (e.title || '').slice(0, 24)
-    try {
-      if (!e.date || !e.start || !e.end || !e.title) throw new CliError('missing date/start/end/title', 'BAD_EVENT')
-      // cli-5: strict HH:mm validation BEFORE anything is written — a malformed time ('9:xx',
-      // '25:99') used to slip past the truthiness check and create a task with NaN-derived times.
-      // Bad events now land in `failed` like every other rejected event.
-      const startT = evu.parseHHmm(e.start)
-      if (!startT) throw new CliError('bad start time "' + e.start + '" (expect HH:mm 00:00-23:59)', 'BAD_EVENT')
-      const endT = evu.parseHHmm(e.end, { allow24: true })
-      if (!endT) throw new CliError('bad end time "' + e.end + '" (expect HH:mm 00:00-23:59 or 24:00)', 'BAD_EVENT')
-      const key = evu.eventKey(e, dayStartOf, parseDate)
-      if (seen.has(key)) { skipped++; onProgress({ label, status: 'skipped-task' }); continue }
-      const { h: h1, m: m1 } = startT
-      const { h: h2, m: m2 } = eventEnd(e)
-      let mins = (h2 * 60 + m2) - (h1 * 60 + m1)
-      if (mins <= 0) mins += 1440
-      const endClamp = (e.end === '24:00') ? '23:59' : e.end
-      const tags = (e.tags || []).map(t => '#' + String(t).replace(/^#/, '')).join(' ')
-      const t = addTodo({
-        content: e.title, desc: tags, category: e.category != null ? String(e.category) : undefined,
-        date: e.date + ' ' + e.start,
-        important: e.important ? 1 : 0, urgent: e.urgent ? 1 : 0,
-        createTime: e.date + ' ' + e.start
-      })
-      seen.add(key)
-      createdIds.push(t.taskId)
-      // B14 (2026-09-24): estimate>20 is no longer clamped SILENTLY (Math.min(20, …) reported
-      // success while a different estimate landed — the same failure mode backfillRecord's
-      // over-cap throw fixes). The row-level clamp (setEstimate → clampEstimate) still applies;
-      // the event is imported, but the clamp is surfaced via onProgress and a `clamped` count
-      // in the return value (event-level `failed` would overstate — the task itself succeeded).
-      if (e.estimate) {
-        const want = Number(e.estimate) || 0
-        try { setEstimate(t.taskId, want) } catch (er) { /* non-fatal */ }
-        if (want > ESTIMATE_MAX) { clamped++; onProgress({ label, status: 'estimate-clamped', wanted: want, stored: ESTIMATE_MAX }) }
-      }
-      // Behavior fix (2026-09-16): a FUTURE event used to be imported as completed + with a backfilled focus
-      // record — importing next week's schedule fabricated "done + accounted" history for work not yet done.
-      // Future events now only create the task; completion and the ledger row are left to the real day.
-      // D11 fix (2026-09-28): compare parsed TIMESTAMPS, not raw strings — a loose date like '2026-9-28'
-      // sorts before '2026-09-28' lexicographically, so an actually-future event was misjudged as past
-      // and got backfilled completion + a fabricated focus ledger row. Unparseable dates (NaN) are
-      // treated as future: without a real day there is no basis to fabricate "done" history.
-      const evDay = dayStartOf(parseDate(e.date))
-      const future = !(evDay > 0 && evDay <= dayStartOf(Date.now()))
-      if (!future) {
-        toggleComplete(t.taskId, true, { completedAt: parseDate(e.date + ' ' + endClamp) })
-        const focusMin = eventFocusMinutes(mins)
-        backfillRecord({ taskId: t.taskId, content: e.title, date: e.date, at: e.start, minutes: focusMin })
-        created++
-        onProgress({ label, status: 'created', focusMin })
-      } else {
-        created++
-        onProgress({ label, status: 'created-future', focusMin: null })
-      }
-    } catch (er) {
-      failed.push({ label, error: String(er.message || er) })
-      onProgress({ label, status: 'failed', error: String(er.message || er) })
-    }
-  }
-  // cli-6: hasRecord used to be returned as a LIVE CLOSURE — a function on the result object.
-  // Nothing JSON-serializes a function, so every consumer that emitted/serialized the result
-  // silently dropped the field, and `res.hasRecord` reads as `function` not data. Materialize it:
-  // a plain boolean re-read from the ledger at return time (the d4 re-read property is preserved — it now sees rows the import itself just created).
-  const hasRecord = createdIds.some(tid => (tomatoRecords() || []).some(r => r.manual && r.focusTaskId === tid))
-  return { created, skipped, clamped, failed, total: events.length, hasRecord }
-}
-
+const { importEvents } = require('./lib-import-events.cjs')({ CliError, liveTasks, evu, dayStartOf, parseDate, eventEnd, normalizeTagName, isValidTagName, addTodo, setEstimate, clampEstimate, ESTIMATE_MAX, ESTIMATE_MIN, toggleComplete, eventFocusMinutes, backfillRecord, deleteTodo, tomatoRecords })
 const eventKey = (e) => evu.eventKey(e, dayStartOf, parseDate)
 
 function getTask (input) { const t = resolveTask(input); if (!t) throw new CliError('task not found: ' + input, 'TASK_NOT_FOUND'); return t }
@@ -782,7 +685,7 @@ function listReady (categoryId = null) {
   })
 }
 const attachApi = require('./lib-attachments.cjs')
-const { addAttachment, listAttachments, removeAttachment } = attachApi({ resolveTask, liveTasks, patchTodo, userDataDir, CliError })
+const { addAttachment, listAttachments, removeAttachment } = attachApi({ resolveTask, liveTasks, recycleTasks, patchTodo, userDataDir, CliError })
 module.exports = {
   CliError, commit, open, parseDate, dayStartOf, launchApp, userDataDir, hasIsolationEnv, assertIsolationForWrite, guessUserId, compareVersions,
   liveTasks, recycleTasks, resolveTask, resolveCategory,

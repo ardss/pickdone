@@ -120,26 +120,64 @@ module.exports = ({ open, commit, audit, CliError, dayjs, core, resolveTask, liv
     const userDefaults = (settingsDoc && settingsDoc().repeatDefaultSettings) || {}
     const rule = Object.assign({}, core.REPEAT_DEFAULTS, (userDefaults && typeof userDefaults === 'object') ? userDefaults : {})
     const type = opts.type || 'daily'
-    const interval = Math.max(1, parseInt(opts.interval, 10) || 1)
+    // W60-F2 #8: the numeric flags used to swallow bad input silently — `--interval abc` became 1,
+    // `--count abc` fell back to the engine default, `--monthday abc` became 1, and out-of-range
+    // --weekdays entries were silently dropped by the 1..7 filter (`--weekdays 0`, Sunday, vanished
+    // entirely). Strict parse now: a bare flag or non-integer is a USAGE error before anything is
+    // written. Sunday convention: the engine is Monday=1 … Sunday=7 (repeatOn derives dow 0 → 7),
+    // so an explicit --weekdays 0 (getDay()-style Sunday) is NORMALIZED to 7 — the option that keeps
+    // the existing engine semantics intact — instead of being filtered away.
+    const intFlag = (name, raw) => {
+      if (raw === undefined) return null
+      if (raw === true) throw new CliError(`--${name} needs a numeric value`, 'USAGE')
+      const s = String(raw).trim()
+      if (!/^\d+$/.test(s)) throw new CliError(`--${name} must be an integer; got "${raw}"`, 'USAGE')
+      return parseInt(s, 10)
+    }
+    const intervalOpt = intFlag('interval', opts.interval)
+    if (intervalOpt != null && intervalOpt < 1) throw new CliError(`--interval must be >= 1; got ${intervalOpt}`, 'USAGE')
+    const interval = intervalOpt == null ? 1 : intervalOpt
     // count: 0 = unspecified → keep the engine defaults (day 90 / week 52 / month 24 / year 5, same as the renderer's RepeatModal form);
     // the old Math.max(1, …) coerced an absent --count to repeatDayCount=1, so `repeat on --type daily` generated ZERO future instances
-    const count = parseInt(opts.count, 10) || 0
+    const count = intFlag('count', opts.count) ?? 0
     if (type === 'daily') { rule.repeatType = 'day'; rule.repeatInterval = interval; if (count) rule.repeatDayCount = count }
     else if (type === 'weekly') {
       // Fix (2026-09-19): --interval was ignored for weekly (hardcoded 1) while daily/monthly honored it
       rule.repeatType = 'week'; rule.repeatInterval = interval
-      if (opts.weekdays) rule.repeatWeekDays = String(opts.weekdays).split(/[,，]/).map(n => parseInt(n, 10)).filter(n => n >= 1 && n <= 7)
+      if (opts.weekdays != null) {
+        if (opts.weekdays === true || !String(opts.weekdays).trim()) throw new CliError('--weekdays needs a value (1=Mon … 7=Sun, comma-separated)', 'USAGE')
+        rule.repeatWeekDays = String(opts.weekdays).split(/[,，]/).map(tok => {
+          const s = tok.trim()
+          if (!/^\d+$/.test(s)) throw new CliError(`--weekdays entries must be integers (1=Mon … 7=Sun, 0 = Sunday); got "${tok}"`, 'USAGE')
+          const n = parseInt(s, 10)
+          if (n < 0 || n > 7) throw new CliError(`--weekdays entries must be 0-7 (0 = Sunday, normalized to 7); got ${n}`, 'USAGE')
+          return n === 0 ? 7 : n
+        })
+        if (!rule.repeatWeekDays.length) throw new CliError('--weekdays needs at least one day (1=Mon … 7=Sun)', 'USAGE')
+      }
       if (count) rule.repeatWeekCount = count
     } else if (type === 'monthly') {
       rule.repeatType = 'month'; rule.repeatInterval = interval
-      if (opts.monthday) rule.repeatMonthDays = [parseInt(opts.monthday, 10) || 1]
+      const md = intFlag('monthday', opts.monthday)
+      if (md != null) {
+        if (md < 1 || md > 31) throw new CliError(`--monthday must be 1-31; got ${md}`, 'USAGE')
+        rule.repeatMonthDays = [md]
+      }
       if (count) rule.repeatMonthCount = count
     } else if (type === 'yearly') {
       rule.repeatType = 'year'; rule.repeatInterval = interval
       if (count) rule.repeatYearCount = count
     } else throw new CliError('--type accepts daily|weekly|monthly|yearly', 'USAGE')
-    if (opts['skip-weekends'] != null) rule.skipWeekends = true
-    if (opts['skip-holidays'] != null) rule.skipStatutoryHolidays = true
+    // Truthiness family (W84-F2 / W87-F2, W91-F2 seed-override semantics): boolean-semantic flags.
+    // The bare truthy check only implemented the ENABLE half — the rule is seeded from the synced
+    // repeatDefaultSettings above (B9-P3), so with a seeded skipWeekends:true the explicit-false
+    // forms (`--skip-weekends=false`, both eq and space spelling) could never disable it, and the
+    // space form 'false' was truthy and ENABLED the flag. Now: absent flag keeps the seeded
+    // default; bare/true/1/yes writes true; explicit false/0/no/off writes false (overriding the
+    // seed). Same contract for --skip-holidays → skipStatutoryHolidays.
+    const boolWord = v => typeof v === 'boolean' ? v : !/^(false|0|no|off)$/.test(String(v).trim().toLowerCase())
+    if (opts['skip-weekends'] !== undefined) rule.skipWeekends = boolWord(opts['skip-weekends'])
+    if (opts['skip-holidays'] !== undefined) rule.skipStatutoryHolidays = boolWord(opts['skip-holidays'])
     return rule
   }
   function repeatOn (input, rule, count) {
@@ -192,12 +230,19 @@ module.exports = ({ open, commit, audit, CliError, dayjs, core, resolveTask, liv
       // the raw timestamp made reminders fire on the template's original date). estimate stays 0 and
       // carries NO meta write-back — historical D5-parity known gap, preserved as-is.
       const tplRem = t.reminderTime > 0 ? +dayjs(ts).hour(dayjs(t.reminderTime).hour()).minute(dayjs(t.reminderTime).minute()).second(0).millisecond(0) : 0
-      commit('todo', 'put', buildRenewalInstance(t, { todoTime: ts, reminderTime: 0 }, {
+      // W81 F2 (2026-11-24): the minted instance's taskSort is written BACK into the shared
+      // allRows snapshot. Without this, multiple instances landing on the SAME day in one
+      // batch all computed their sort from a stale snapshot and received an identical
+      // taskSort — violating the min-512 descending-chain contract (and colliding on any
+      // unique-sort constraint). Each iteration now sees its predecessors.
+      const inst = buildRenewalInstance(t, { todoTime: ts, reminderTime: 0 }, {
         todoTime: ts,
         reminderTime: tplRem,
         extra: { repeatId: rid },
         allRows
-      }))
+      })
+      commit('todo', 'put', inst)
+      allRows.push({ dayStart: dayStartOf(ts), taskSort: inst.taskSort })
       made++
     }
     audit.record({ action: 'repeat.on', targets: [t], changes: [{ after: { rid, rule, made } }], note: 'repeat set, ' + made + ' future instance(s) generated' })

@@ -36,14 +36,32 @@ const manifestDir = dirArg ? path.resolve(dirArg) : APP_ROOT
  *  裸 `:0:package.json` 会静默读到错的文件（与 check-test-scope.cjs 同款坑）。 */
 function readManifest (name) {
   if (staged && !dirArg) {
+    // W86 F4: scrub the hook-injected GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE (same pattern as
+    // check-commit-identity.js) — under a pre-commit hook the injected env would point the
+    // `git show :0:...` subprocess at the wrong index/repo and silently misread the manifest.
+    const env = { ...process.env }
+    delete env.GIT_DIR; delete env.GIT_WORK_TREE; delete env.GIT_INDEX_FILE
+    const gitOpts = { cwd: REPO_ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env }
     try {
-      return execFileSync('git', ['show', `:0:pickdone/${name}`], {
-        cwd: REPO_ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']
-      })
+      return execFileSync('git', ['show', `:0:pickdone/${name}`], gitOpts)
     } catch {
-      return null // 未暂存 → 回落到工作区，让门禁看提交后的真实状态
+      // W96 F3: the fallback when a manifest is not staged must be the HEAD blob, NEVER the
+      // worktree file. The old fallback read the worktree, so in --staged mode a staged
+      // package.json (new version) paired against an UNSTAGED lockfile edit reported the
+      // worktree's (already fixed) lock — a false green for exactly the drift the gate exists
+      // to catch; and a dirty worktree also fooled pre-push's full (non-staged) mode reading.
+      // HEAD is the committed truth the push would publish — comparing staged index vs HEAD
+      // blob is the only consistent staged-mode pairing.
+      try {
+        return execFileSync('git', ['show', `HEAD:pickdone/${name}`], gitOpts)
+      } catch {
+        return null // not in HEAD either (fresh add / detached fixture) → treat as missing
+      }
     }
   }
+  // Full (worktree) mode: reading the worktree file is CORRECT here — the gate is asked
+  // "are the on-disk manifests consistent right now" (CI static stage, pre-push tip check
+  // on a clean tree). Only --staged needs blob plumbing.
   try {
     return fs.readFileSync(path.join(manifestDir, name), 'utf8')
   } catch {

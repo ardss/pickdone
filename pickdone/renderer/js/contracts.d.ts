@@ -130,6 +130,8 @@ interface TodoAPI {
   tomatoRunningSession: (...args: any[]) => any
   tomatoClaimPhase: (...args: any[]) => any
   tomatoReleasePhase: (...args: any[]) => any
+  // W52 F2b: preload exposes tomatoMarkPhaseDone (success path permanently marks the phase done)
+  tomatoMarkPhaseDone: (...args: any[]) => any
   quickAddHide: (...args: any[]) => any
   quitAndInstall: (...args: any[]) => any
   readAutoBackup: (...args: any[]) => any
@@ -148,6 +150,13 @@ interface TodoAPI {
   tomatoFloatPanel: (...args: any[]) => any
   tomatoFloatShown: (...args: any[]) => any
   updateSettings: (...args: any[]) => any
+  /** AI integration (Settings -> AI). Main-window-only channels; see src/main/handlers/settings.js. */
+  aiGetStatus: () => Promise<{ aiAllowWrite: boolean, skill: { targets: Array<{ id: string, label: string, dest: string | null, detected: boolean, installed: boolean, upToDate: boolean }> } }>
+  aiSetWritePolicy: (allow: boolean) => Promise<{ aiAllowWrite: boolean }>
+  aiSkillInstall: (targets?: string | string[]) => Promise<{ ok: boolean, results: Array<{ id: string, label: string, dest: string, installed: boolean }> }>
+  aiSkillUninstall: (targets?: string | string[]) => Promise<{ ok: boolean, results: Array<{ id: string, label: string, dest: string, removed: boolean }> }>
+  aiMcpConfig: (client: string, allowWrites?: boolean) => Promise<{ client: string, fileHint: string, config: any, toml?: string }>
+  aiAuditLog: (opts?: { n?: number, action?: string }) => Promise<{ entries: any[], error?: string }>
   updaterStatus: (...args: any[]) => any
   uploadAttachment: (...args: any[]) => any
   writeCriticalStateBackup: (...args: any[]) => any
@@ -179,11 +188,36 @@ interface Window {
   /** Cross-platform sync bridge (Lane A): main-window-gated, sanitized; exposed in src/preload/index.js */
   crossPlatformAPI: {
     status: () => Promise<any>
-    setEnabled: (enabled: boolean) => Promise<any>
+    setEnabled: (enabled: boolean, opts?: { lan?: boolean }) => Promise<any>
     setLan: (enabled: boolean) => Promise<any>
-    issuePairing: (deviceId: string, scope: string) => Promise<any>
+    issuePairing: (labelOrDeviceId: string, scope?: string) => Promise<any>
+    setScope: (deviceId: string, scope: string) => Promise<any>
+    setLabel: (deviceId: string, label: string) => Promise<any>
     revoke: (deviceId: string) => Promise<any>
     port: () => Promise<any>
+  }
+  /** Self-hosted relay sync (Sync v2): main-window-gated, sanitized; exposed in src/preload/index.js,
+   *  channels in src/main/sync/relay-ipc.js. status() is adapter.status(): {enabled, polling, account,
+   *  baseUrl, hasRootKey, hasEnrollment, hasDeviceSecret, registered, cursor, lastRoundAt, lastError,
+   *  lastResult, loopbackOnly, remoteAllowed, ...} — booleans only, never secret values. configure
+   *  persists config (token encrypted at rest via the OS keyring when available); setEnabled(true)
+   *  turns the transport on LIVE from the saved config (no restart). */
+  syncRelayAPI: {
+    status: () => Promise<any>
+    configure: (payload: { endpoint: string, account: string, token?: string }) => Promise<any>
+    setEnabled: (enabled: boolean) => Promise<any>
+    syncNow: () => Promise<any>
+    forget: () => Promise<any>
+  }
+  /** One-click extension connect (2026-12-04, loopback handshake): main-window-gated,
+   *  sanitized; exposed in src/preload/index.js, channels in
+   *  src/main/handlers/extension-connect.js. connect() mints a one-time nonce and returns
+   *  { ok, error, connectUrl } where connectUrl is the loopback /connect?n=... handshake
+   *  page to open in the default browser — never the access key. status() reports the
+   *  door's enabled flag + loopback endpoint and lastAuthAt. */
+  extensionConnectAPI: {
+    connect: () => Promise<any>
+    status: () => Promise<any>
   }
   /** Command bus (renderer/js/utils/commandBus.js): validated/stamped mutation writes via commands:commit */
   commands: {

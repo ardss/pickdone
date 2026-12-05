@@ -10,6 +10,8 @@
 // Desktop migration: src/main/db-migrations.js v13; rows without the columns (pre-v13,
 // ordinary tasks/human episodes) simply omit the DTO keys, so zones 2 and 3 stay legitimately
 // empty when the desktop has no handoff/agent data — never a fake-data substitute.
+import { epochMsToScheduledDay } from '../../shared/cross-platform/dto.mjs'
+
 const PUSH_VISIBLE_MAX = 5
 const isLive = row => !row?.deleted && !row?.delete && !row?.complete
 
@@ -69,7 +71,7 @@ export function classifyFirstScreen({ tasks = [], episodes = [], conflicts = [],
     if (!isLive(task)) continue
     const id = String(task.id)
     if (claimed.has(id) || agentClaimedTasks.has(id)) continue
-    const day = Number(task.scheduledDay || 0)
+    const day = epochMsToScheduledDay(task.scheduledDay)
     if (!day || day > Number(today)) continue
     pushRows.push({ id, kind: 'push', nextAction: String(task.description || '').trim(), task })
   }

@@ -74,7 +74,14 @@ test('crash after durable DAG ingest but before business flush must replay into 
   }
   assert.ok(injected >= 1, 'failure injection must actually hit business flush')
   assert.equal(task('crash-gap-1'), undefined, 'failed flush must not have materialized task')
-  assert.ok(db.call('revisionsList').length > 0, 'DAG revisions were persisted before failed flush')
+  // W48 F2 recalibration: applyPulledEnvelopes wraps DAG ingest + business flush in ONE
+  // transaction (relay-sync-apply applyPulledEnvelopes: "a failed flush must roll back both;
+  // otherwise the replay's knownIds optimization hides unfinished rows") — so a failed flush
+  // leaves NO intermediate DAG rows, and durability comes from the cursor-held replay below,
+  // not from intermediate rows. (The old `revisionsList > 0` assertion passed only via the
+  // recorder's incidental machine-local bookkeeping revisions — sync.*/meta bookkeeping rows
+  // that W48 F2 now correctly keeps OUT of the DAG — never via the rolled-back ingest.)
+  assert.equal(task('crash-gap-1'), undefined, 'rolled-back round leaves no business row')
   // Re-open the same synthetic B DB to prove this survives a durable restart.
   device(dirB)
   assert.equal(ops.dispatch('relayGetStatus').enabled, true, 'relay settings survive B restart')

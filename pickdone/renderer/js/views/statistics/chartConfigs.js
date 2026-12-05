@@ -141,7 +141,15 @@ function chartFConfig (list) {
       responsive: !0,
       aspectRatio: 2.5,
       plugins: {
-        tooltip: { callbacks: { label (t) { return `${t.label}: ${(100 * t.parsed).toFixed(1)}%` } } },
+        // [W75-F1] t.parsed is the RAW datum (e.g. 12000 focus minutes), not a 0-1 fraction — the
+        // old `100 * t.parsed` rendered "12000.0%". Percentage = datum / dataset total * 100.
+        // Latent hardening: chart-f (modelType 5) has no live producer in the current data
+        // pipeline; the fix keeps the config correct for whenever a doughnut model ships.
+        tooltip: { callbacks: { label (t) {
+          const total = (t.dataset.data || []).reduce((s, v) => s + (Number(v) || 0), 0)
+          const pct = total > 0 ? (t.parsed / total * 100) : 0
+          return `${t.label}: ${pct.toFixed(1)}%`
+        } } },
         legend: { position: 'bottom', labels: { boxWidth: 10, boxHeight: 10, usePointStyle: !0, color: '#8a939d', font: { size: 12 } } }
       }
     }

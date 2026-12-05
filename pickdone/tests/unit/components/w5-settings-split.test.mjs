@@ -30,9 +30,16 @@ test('w5 SettingsModal split: parent imports and registers both tab children', (
   assert.match(parent, /import SettingsDataTab from '\.\/settings\/SettingsDataTab\.vue'/)
   // S4 (2026-11-03): the registration set grew by SettingsCaptureTab (local capture endpoint
   // tab) — anchor updated BYTE-EXACT to the new set so it keeps pinning the real state.
-  // Lane A (2026-11-07): registration set grew again by SettingsCrossTab (mobile/web sync
-  // bridge tab) — anchor updated BYTE-EXACT to the new set so it keeps pinning the real state.
-  assert.match(parent, /components: \{ SettingsShortcutsTab, SettingsDataTab, SettingsSyncTab, SettingsCaptureTab, SettingsCrossTab \}/)
+  // Lane A (2026-11-07): the mobile/web sync bridge tab (SettingsCrossTab) never actually joined
+  // this anchor — its duties moved into the unified SettingsSyncTab hub, and the orphan file was
+  // DELETED (2026-12-03). The byte-exact anchor below also proves it: the registration set must
+  // not grow again without updating this pin.
+  // 2026-12-04 settings regroup: the standalone Capture tab merged INTO the sync tab as its
+  // extensions section, so SettingsCaptureTab left the modal's registration set (it is now
+  // registered by SettingsSyncTab.vue — pinned by tests/unit/renderer/settings/capture-tab.test.mjs).
+  assert.match(parent, /components: \{ SettingsShortcutsTab, SettingsDataTab, SettingsSyncTab, SettingsAiTab \}/)
+  assert.ok(!parent.includes('SettingsCrossTab'), 'the orphan SettingsCrossTab stays deleted (replaced by the unified sync hub)')
+  assert.ok(!parent.includes('<settings-capture-tab'), 'no standalone capture panel in the modal (merged into the sync tab)')
   assert.match(parent, /<settings-shortcuts-tab v-show="searching \|\| tab==='shortcuts'" ref="shortcutsTab"\/>/)
   assert.match(parent, /<settings-data-tab v-show="searching \|\| tab==='data'"\/>/)
 })
@@ -96,9 +103,17 @@ test('w5 SettingsModal split: cross-tab search core is a pure exported function 
 test('w5 SettingsModal split: parent slimmed and styles retained in the parent', () => {
   const parentLines = parent.split('\n').length
   assert.ok(parentLines < 800, `SettingsModal.vue should be ~750 lines after wave 1, got ${parentLines}`)
-  // generic form-control + sc-capture styles stay global in the parent (shared across tabs, non-scoped)
-  assert.match(parent, /\.sc-capture \{/)
-  assert.match(parent, /\.form-item \{/)
-  assert.ok(!shortcutsTab.includes('<style'), 'shortcuts child must not carry styles')
-  assert.ok(!dataTab.includes('<style'), 'data child must not carry styles')
+  // [re-anchor] the generic form-control + sc-capture styles were extracted verbatim to
+  // settings/settingsModal.css (structure-size ratchet) and stay GLOBAL via the parent's
+  // unscoped <style> block @import — same cross-tab sharing, one indirection added.
+  const css = read('renderer/js/components/settings/settingsModal.css')
+  assert.match(css, /\.sc-capture \{/)
+  assert.match(css, /\.form-item \{/)
+  assert.match(parent, /@import "\.\/settings\/settingsModal\.css";/)
+  // settings-ux lane B (2026-12-04): the children may carry SMALL local fallback blocks for
+  // their own fix-specific styles, but never the generic grammar (that stays in the css file).
+  assert.ok(!shortcutsTab.includes('.form-item {'), 'shortcuts child must not re-declare the generic form grammar')
+  assert.match(shortcutsTab, /\.sc-capture\.is-unset/, 'shortcuts child pins its unset-keycap fallback locally')
+  assert.ok(!dataTab.includes('.form-item__control {'), 'data child must not re-declare the generic form grammar')
+  assert.match(dataTab, /\.form--danger[\s\S]*?\.form-label--danger/, 'data child pins its danger-card hierarchy locally')
 })

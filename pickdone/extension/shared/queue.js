@@ -40,6 +40,9 @@ export function createQueue({ storage, alarms, deliver, now = () => Date.now(), 
       status: 'queued',
       attempts: 0,
       nextAttemptAt: 0,
+      lastStatus: null,
+      lastCode: null,
+      lastError: null,
       createdAt: now(),
     };
     entries.push(entry);
@@ -54,11 +57,17 @@ export function createQueue({ storage, alarms, deliver, now = () => Date.now(), 
     const failedIds = [];
     const remaining = [];
     let changed = false;
+    let lastStatus = null;
+    let lastCode = null;
+    let lastError = null;
     for (const entry of entries) {
       if (entry.status === 'failed' && force) {
         entry.status = 'queued';
         entry.attempts = 0;
         entry.nextAttemptAt = 0;
+        entry.lastStatus = null;
+        entry.lastCode = null;
+        entry.lastError = null;
         changed = true;
       }
       if (entry.status !== 'queued') {
@@ -73,9 +82,15 @@ export function createQueue({ storage, alarms, deliver, now = () => Date.now(), 
         await deliver(entry.payload);
         sent.push(entry.id);
         changed = true; // drop delivered entries
-      } catch {
+      } catch (err) {
         changed = true;
         entry.attempts += 1;
+        entry.lastStatus = Number.isFinite(err?.status) ? err.status : null;
+        entry.lastCode = err?.code || (entry.lastStatus === 423 ? 'LOCKED' : null);
+        entry.lastError = String(err?.message || 'delivery failed');
+        lastStatus = entry.lastStatus;
+        lastCode = entry.lastCode;
+        lastError = entry.lastError;
         if (entry.attempts >= MAX_ATTEMPTS) {
           entry.status = 'failed'; // retained, never silently deleted
           failedIds.push(entry.id);
@@ -92,7 +107,15 @@ export function createQueue({ storage, alarms, deliver, now = () => Date.now(), 
       const next = Math.min(...remaining.filter((e) => e.status === 'queued' && e.nextAttemptAt > t).map((e) => e.nextAttemptAt));
       alarms.create(alarmName, { delayInMinutes: Math.max(1, Math.ceil((next - t) / 60_000)) });
     }
-    return { sent, failedIds, pending: remaining.filter((e) => e.status === 'queued').length };
+    return {
+      sent,
+      failedIds,
+      pending: remaining.filter((e) => e.status === 'queued').length,
+      lastStatus,
+      lastCode,
+      lastError,
+      locked: lastStatus === 423,
+    };
   }
 
   return {

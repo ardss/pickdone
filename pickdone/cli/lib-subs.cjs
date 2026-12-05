@@ -3,6 +3,10 @@
  * Subtasks (subtasks JSON: [{text, checked}], structure aligned with EditPanel). */
 // D17: the parent-toggle rule is shared with the renderer (utils/core.js re-exports shared/subs-core.mjs)
 const { subsCompleteTarget } = require('../shared/subs-core.mjs')
+// W82 F2 (P2): un-check renewal cleanup uses the SAME shared discriminator as lib.js `done --undo`
+// (require(esm), same pattern as shared/limits.mjs) — the bare day-only heuristic here soft-deleted
+// a `repeat on` PRE-GENERATED future instance whose dayStart merely happened to be the next-later day.
+const { findRenewedNextInstance } = require('../shared/repeat-undo-core.mjs')
 module.exports = ({ resolveTask, liveTasks, patchTodo, CliError, open, renewRepeatAfterComplete, commit, chipsSnapshotForDelete }) => {
   /* ================= Subtasks (subtasks JSON: [{text, checked}], structure aligned with EditPanel) ================= */
   function parseSubs (t) {
@@ -65,17 +69,19 @@ module.exports = ({ resolveTask, liveTasks, patchTodo, CliError, open, renewRepe
     // phantom auto-renewed next instance — the App's undo path removes it (renderer/js/store/
     // todo.js toggleComplete) and the CLI `done --undo` cleanup does the same (cli/lib.js), but
     // this branch only reset complete:false/completedAt:0, leaving a seeded future instance that
-    // only a manual delete would clear. Same selection rule as the undo cleanup: same rid,
-    // nearest later dayStart, still the group's LAST live instance, and not itself completed.
+    // only a manual delete would clear. W82 F2: the selection rule is now the SHARED
+    // discriminator (findRenewedNextInstance, cli/lib.js undo parity / W7 P1) instead of the
+    // bare day-only heuristic — a repeat-on PRE-GENERATED future instance (createTime before the
+    // completedAt) is no longer soft-deleted on uncheck.
     let removedRenewal = null
     if (target === false && after && t.repeatId && t.dayStart) {
       try {
         const group = open().call('queryTodos', { deleted: 0, repeatId: t.repeatId })
           .filter(x => x.taskId !== t.taskId && x.dayStart > 0)
           .sort((a, b) => a.dayStart - b.dayStart)
-        const lastDay = group.length ? group[group.length - 1].dayStart : 0
-        const renewedNext = group.find(x => x.dayStart > t.dayStart)
-        if (renewedNext && !renewedNext.complete && renewedNext.dayStart === lastDay) {
+        // Pass `t` (pre-patch row: still carries the completion's completedAt — `after` has it zeroed)
+        const renewedNext = findRenewedNextInstance(t, group)
+        if (renewedNext && !renewedNext.complete) {
           const now = Date.now()
           // version: 0 (deleteTodo parity) so the soft delete re-enters the sync snapshot
           commit('todo', 'put', Object.assign({}, renewedNext, { delete: true, deletedAt: now, updateTime: now, version: 0, status: 'delete' }))

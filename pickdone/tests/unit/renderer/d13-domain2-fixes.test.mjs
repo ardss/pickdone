@@ -173,8 +173,11 @@ test('A12 saveCatEdit: empty-name warning re-focuses the inline editor', async (
     $nextTick: fn => { fn(); return Promise.resolve() },
     $store: {
       state,
-      commit (m, p) {
-        if (m === 'category/updateCategory') { const i = state.list.find(c => c.categoryId === p.categoryId); if (i) Object.assign(i, p) }
+      // [W50 F1] saveCatEdit goes through the awaited category/updateCategory ACTION; the
+      // boolean result (true = persisted, false = SQLite failure) drives the editor close.
+      async dispatch (m, p) {
+        if (m === 'category/updateCategory') { const i = state.list.find(c => c.categoryId === p.categoryId); if (i) Object.assign(i, p); return true }
+        return undefined
       }
     }
   }
@@ -183,7 +186,7 @@ test('A12 saveCatEdit: empty-name warning re-focuses the inline editor', async (
   assert.equal(vm.catEditing, 5, 'still editing so the user can retype')
   // valid name still commits and closes
   vm.newCatName = 'Renamed'
-  handlers.saveCatEdit(vm, state.list[0])
+  await handlers.saveCatEdit(vm, state.list[0])
   assert.equal(vm.catEditing, null)
   assert.equal(state.list[0].categoryName, 'Renamed')
 })

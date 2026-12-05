@@ -23,7 +23,7 @@ export const NOISES = [
   { id: 'cave', file: 'cave.ogg', labelKey: 'statsH.TomatoBar.noiseCave' }
 ]
 
-export const DEFAULT_CONFIRM = 'confirm1'
+const DEFAULT_CONFIRM = 'confirm1'
 
 /** id → full playback URL (confirmation sounds); unknown id falls back to the default sound (safe fallback for old saves/dirty data) */
 export function confirmUrl (id) {

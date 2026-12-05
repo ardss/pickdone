@@ -2,8 +2,9 @@
  * Core utilities — taskId generation / sort scores / field parsing / formatting
  * Rules aligned with the project's baseline reference analysis
  */
-import i18n, { lookupMessage } from '../i18n/index.js'
+import i18n, { lookupMessage, getLocale } from '../i18n/index.js'
 import { crossDayMovePatch } from './crossDayMove.js'
+import { dayStart } from './todayBounds.js' // W80-F2: day-midnight single source (no new inline startOf('day') sites — counted ratchet)
 // UMD globals (index.html script tags): read once at top level (node tests inject window first via setup.mjs, then import);
 // when missing, the error is deferred to first call — no longer blowing up the import chain (audit S4)
 function g (k) {
@@ -20,8 +21,13 @@ const FMT_LOCALES = {
   'zh-CN': { cnDate: 'M月D日', cnMonth: 'YYYY年M月', cnFull: 'YYYY年M月D日' },
   'en-US': { cnDate: 'MMM D', cnMonth: 'MMM YYYY', cnFull: 'MMM D, YYYY' }
 }
+// W74-F1: delegate to i18n getLocale() — the raw-LS read with a zh-CN fallback rendered
+// Chinese-style dates on an ENGLISH-system first run (no LS appLocale yet) under an English UI,
+// while EditPanel fmtMd uses getLocale for the same row, mixing the two formats. getLocale()
+// validates against SUPPORTED and falls back via navigator.language (i18n/index.js imports no
+// renderer util, so this delegation is circularity-free).
 function fmtLocaleOf () {
-  try { return localStorage.getItem('appLocale') || 'zh-CN' } catch (e) { return 'zh-CN' }
+  return getLocale()
 }
 export const FMT = {
   date: 'YYYY-MM-DD',
@@ -52,7 +58,7 @@ export function genTomatoId () { return `tmt_${Date.now().toString(36)}${Math.fl
  *  nextSortCli verbatim copy is gone); re-exported here under the established name (limits.js pattern). */
 export { nextSort } from '../../../shared/sort-core.mjs'
 
-export const IMG_EXT = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp']
+const IMG_EXT = ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp']
 export function isImageName (n) {
   const e = String(n).split('.').pop().toLowerCase()
   return IMG_EXT.includes(e)
@@ -81,6 +87,9 @@ export async function rescheduleExpired (dispatch, todos, todayTs) {
   let n = 0
   const snap = []
   for (const t of todos) {
+    // [w36 F1] recycle-bin rows (t.delete) are inert: rescheduling them used to silently rewrite
+    // their dayStart/todoTime/reminderTime while they sat in the bin
+    if (t.delete) continue
     if (!t.complete && t.dayStart && t.dayStart < todayTs) {
       const startOfTs = ts => dayjs(ts).startOf('day').valueOf()
       const patch = crossDayMovePatch(t, todayTs, startOfTs)
@@ -201,8 +210,14 @@ export function dateBadgeColor (todo, store) {
   // today green / overdue red / future gray-blue; grayed out when complete
   if (todo.complete) return 'var(--text-4)'
   const t = store?.state?.todo?.todayTimestamp || Date.now()
-  const diff = dayjs(todo.todoTime).startOf('day').diff(dayjs(t).startOf('day'), 'day')
-  if (!todo.todoTime) return 'var(--text-3)'
+  // W80-F2 P3: the badge must follow the grouping key (dayStart), not the raw todoTime — all
+  // grouping buckets use dayStart, so a row with drifted todoTime but dayStart today used to
+  // render a false overdue (red) badge while sitting in a today group. Falls back to the
+  // day-start of todoTime when dayStart is absent (undated = BOTH absent). Day bounds route
+  // through todayBounds.dayStart (the day-caliber single source).
+  const base = todo.dayStart || (todo.todoTime ? dayStart(todo.todoTime) : 0)
+  if (!base) return 'var(--text-3)'
+  const diff = Math.round((dayStart(base) - dayStart(t)) / 86400000)
   if (diff < 0) return '#ce3a31'
   if (diff === 0) return '#457f0e'
   return 'var(--text-3)'
@@ -250,11 +265,17 @@ export function appVersion () {
   return (typeof window !== 'undefined' && window.todoAPI && window.todoAPI.version) || '0.0.0'
 }
 
-/** Version number encoding: x.y.z -> 0xyz0 (numeric code) */
+/** Version number encoding: x.y.z -> fixed-width numeric code (each part zero-padded to 3 digits,
+ *  9 digits total) so part-wise numeric ORDER is preserved: the old 2-digit-part encoding inverted
+ *  ordering once a minor/patch component reached 100 (1.10.0 vs 1.9.100). Supported component range
+ *  is 0-999 — app versions never exceed that; a wider component would break the fixed width and is
+ *  out of contract. Note: codes produced before W87-F1 for versions with all parts <10 are NOT
+ *  stable across this change (the encoding is total, not incremental); the only consumer is the
+ *  LS user blob's versionCode stamp, which is informational — no stored numeric ordering exists. */
 export function versionCodeOf (v) {
   const main = String(v).split('-')[0]
-  const parts = main.split('.').map(p => { const n = parseInt(p, 10); return n < 10 ? '0' + n : '' + n })
-  return parseInt(parts.join('').padEnd(6, '0'), 10)
+  const parts = main.split('.').map(p => String(Math.min(999, parseInt(p, 10) || 0)).padStart(3, '0'))
+  return parseInt(parts.join(''), 10)
 }
 
 

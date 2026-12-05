@@ -126,7 +126,15 @@ test('cli-3: collectTargets includes pickdone-backups ONLY with all=true; cleanE
     const withoutAll = envClean.collectTargets({ all: false, appRoot })
     assert.equal(withoutAll.filter(t => t.p.includes('pickdone-backups')).length, 0,
       'pickdone-backups must NOT be collected without opt-in (was always collected — a bare clean could delete possibly-real backups)')
-    assert.equal(withoutAll.some(t => t.p.includes('.dev-data')), true, '.dev-data stays a default target')
+    // W94 F4: .dev-data carries the family STALE_MS guard now — a FRESH (in-use) dir is skipped,
+    // a STALE one stays a default target. Windows utimes on temp dirs is unreliable (EINVAL), so
+    // the stale path is proven by advancing the clock instead of backdating the dir.
+    assert.equal(withoutAll.some(t => t.p.includes('.dev-data')), false, 'a fresh (in-use) .dev-data is skipped by the staleness guard')
+    const realNow = Date.now
+    Date.now = () => realNow() + 13 * 60 * 60 * 1000
+    try {
+      assert.equal(envClean.collectTargets({ all: false, appRoot }).some(t => t.p.includes('.dev-data')), true, 'a stale .dev-data stays a default target')
+    } finally { Date.now = realNow }
 
     const withAll = envClean.collectTargets({ all: true, appRoot })
     assert.equal(withAll.filter(t => t.p.includes('pickdone-backups')).length, 1, '--all opts pickdone-backups in (the previously dead flag now does exactly this)')

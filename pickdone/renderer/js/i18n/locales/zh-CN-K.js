@@ -2,12 +2,12 @@
 export default {
   statsK: {
     TomatoAccount: {
-      addHint: '手动补录一条专注记录：填开始时间与时长，保存后计入任务账本',
-      title: '番茄账 · {name}',
+      addHint: '手动补录一条专注记录：填开始时间与时长，保存后计入待办记录',
+      title: '专注记录 · {name}',
       close: '关闭',
-      sumLine: '实际收成 {n} 个番茄 = 下列记录的合计；点击任一条可修正时间或删除',
-      emptyTitle: '还没有入账记录',
-      emptyDesc: '开始一次专注，或在下方补录一条，都会记进这本账',
+      sumLine: '共 {n} 个番茄，点击记录可修改',
+      emptyTitle: '还没有记录',
+      emptyDesc: '开始一次专注，或在下方补录一条，都会记进专注记录',
       manual: '手动补录',
       givenUp: '已放弃',
       minUnit: ' 分钟',
@@ -22,9 +22,9 @@ export default {
       saved: '记录已更新',
       autoSaved: '已自动保存',
       addBtn: '+ 补一条番茄',
-      addSave: '入账',
+      addSave: '记录',
       cancel: '取消',
-      added: '已入账一个番茄'
+      added: '已记录 1 个番茄'
     },
     TomatoAbandonModal: {
       title: '放弃本次专注？',

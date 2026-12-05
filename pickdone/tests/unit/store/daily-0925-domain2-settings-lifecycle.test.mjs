@@ -181,9 +181,13 @@ test('B6: CLI `settings set appLocale en-GB` is rejected; the manifest enum stay
   const { SETTINGS_MANIFEST } = await importNs('shared/settings-manifest.mjs')
   assert.deepEqual(SETTINGS_MANIFEST.enum.appLocale, ['zh-CN', 'en-US'])
   const lib = require_(path.join(ROOT, 'cli/lib.js'))
-  assert.throws(() => lib.settingsSet('appLocale', 'en-GB'), /expects one of/, 'a locale the app does not ship must be rejected at the CLI')
-  const r = lib.settingsSet('appLocale', 'en-US')
-  assert.equal(r.value, 'en-US', 'a legal member still writes')
+  // W95 FB + W96 re-anchor: appLocale is machine-local now — the operator allowlist fronts the
+  // enum gate (a bare set is DENIED_KEY; --force reaches the enum validation; a legal forced
+  // value still writes, machine-local and never synced).
+  assert.throws(() => lib.settingsSet('appLocale', 'en-GB'), /machine-local key/, 'a machine-local key is denied without --force')
+  assert.throws(() => lib.settingsSet('appLocale', 'en-GB', { force: true }), /expects one of/, 'a locale the app does not ship must still be rejected behind --force')
+  const r = lib.settingsSet('appLocale', 'en-US', { force: true })
+  assert.equal(r.value, 'en-US', 'a legal member still writes (forced, machine-local)')
 })
 
 /* ---------------- P2 root cause: settings key lifecycle guard (consumer-existence scan) ---------------- */
@@ -200,11 +204,10 @@ const ORPHAN_BACKLOG = {
   // orphan backlog found by the 2026-09-25 consumer scan — declared + synced but nothing in the
   // renderer reads them. Removal (or implementation) is a product decision; they are recorded
   // here so NO NEW orphan can sneak in silently.
-  showCompleteNoDate: 'orphan (2026-09-25 scan) — no renderer read point; backlog',
+  // [W79-F4] showCompleteNoDate / isCalendarBackgroundUserSelected / isDefaultSubTaskFolded /
+  // showTodoCheckboxOrder were REMOVED from DEFAULT_SETTINGS and the CLI manifest (settings-schema
+  // header note); their backlog entries went with them.
   calendarBackground: 'orphan (2026-09-25 scan) — no renderer read point; backlog',
-  isCalendarBackgroundUserSelected: 'orphan (2026-09-25 scan) — no renderer read point; backlog',
-  isDefaultSubTaskFolded: 'orphan (2026-09-25 scan) — no renderer read point; backlog',
-  showTodoCheckboxOrder: 'orphan (2026-09-25 scan) — no renderer read point; backlog',
   calendarFontColor: 'orphan (2026-09-25 scan) — no renderer read point; backlog'
 }
 

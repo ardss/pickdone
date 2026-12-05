@@ -26,14 +26,47 @@ const gitEnv = () => {
   return e
 }
 const git = a => execFileSync('git', a, { cwd: ROOT, encoding: 'utf8', env: gitEnv() })
-const PERSONAL = /@(?:[a-z0-9-]+\.)*(?:qq|foxmail|163|126|sina|gmail|outlook|hotmail|yahoo)\.(?:com|net|cn)$/i
+// W71 F3 port (from archive/w76 61ac1fb8): the suffix pattern required EXACTLY one TLD tail,
+// so a two-part form like user@qq.com.cn (personal provider on a .com.cn second-level registry
+// domain) escaped the match entirely — the metadata leak the W28 hardening closed, back through
+// a different door. Optional second tail from the same country-set closes it.
+const PERSONAL = /@(?:[a-z0-9-]+\.)*(?:qq|foxmail|163|126|sina|gmail|outlook|hotmail|yahoo)\.(?:com|net|cn)(?:\.(?:com|cn|net))?$/i
 const SEP = '\x1f' // %x1f: user.name/user.email cannot legally contain a unit separator
 
-module.exports = { PERSONAL }
+const isPersonalEmail = e => PERSONAL.test(e || '')
+
+// W82-F4 (2026-11-25): export the predicate so the hooks/other gates reuse one discrimination
+// rule (the pre-push HEAD check and pre-commit config check share this exact regex contract).
+module.exports = { PERSONAL, isPersonalEmail }
 
 if (require.main !== module) return
 
-const out = git(['log', '-10', '--format=%an' + SEP + '%ae' + SEP + '%cn' + SEP + '%ce'])
+// W82-F4 fix(#a) (2026-11-25): the historical log sweep only sees EXISTING commits — at
+// pre-commit time the commit being created is not in history yet, so a misconfigured personal
+// user.email sailed through this gate and only surfaced later (already written into history).
+// Config-level pre-check: the identity the NEXT commit will carry, checked before it exists.
+const configEmail = (() => {
+  try { return git(['config', 'user.email']).trim() } catch { return '' }
+})()
+if (configEmail && isPersonalEmail(configEmail)) {
+  console.error(`✗ 提交身份门禁:当前 git config user.email = ${configEmail} 是个人邮箱——即将创建的提交会直接携带个人身份,拒绝提交`)
+  console.error('  修复: git config user.email "92158419+ardss@users.noreply.github.com"')
+  process.exit(1)
+}
+
+// W82-F4 fix(#b): --head mode — sweep ONLY the HEAD commit (pre-push tier: every committed
+// commit already passed pre-commit's history window at its own commit time; here the push
+// boundary re-checks the tip so a --no-verify commit with personal metadata is caught too).
+const headOnly = process.argv.includes('--head')
+// W87-F3: same named-error style as the config read — a failing git log (bare repo, broken
+// git install) used to surface as a raw execFileSync stack instead of a gate verdict; and an
+// EMPTY log output used to make the summary print `undefined` for author/email.
+let out = ''
+try { out = git(['log', headOnly ? '-1' : '-10', '--format=%an' + SEP + '%ae' + SEP + '%cn' + SEP + '%ce']) } catch { out = '' }
+if (!out.trim()) {
+  console.error('✗ 提交身份门禁:git log 无输出(空仓库或 git 异常)——无法校验提交身份,拒绝放行')
+  process.exit(1)
+}
 const bad = []
 for (const line of out.split('\n')) {
   if (!line) continue
@@ -46,4 +79,6 @@ if (bad.length) {
   process.exit(1)
 }
 const [headAn, headAe] = out.split('\n')[0].split(SEP)
-console.log(`✓ 提交身份(最近 10 提交, HEAD ${headAn} <${headAe}>)不含个人邮箱`)
+console.log(headOnly
+  ? `✓ 提交身份(HEAD ${headAn} <${headAe}>)不含个人邮箱`
+  : `✓ 提交身份(最近 10 提交, HEAD ${headAn} <${headAe}>)不含个人邮箱`)

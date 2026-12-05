@@ -86,7 +86,9 @@ export default {
     // shell layout (and survives the ONBOARDING_ENABLED early return below), so it hosts the
     // 'reminder-open-task' subscription: route to the task's view (today for dated tasks, the
     // todo box for undated ones) and open the edit panel. Locked screens never reveal data.
-    if (typeof window.todoAPI.onReminderOpenTask === 'function') {
+    // [W72-F1] guard the todoAPI host itself first — the typeof check below still dereferences
+    // window.todoAPI, which is undefined on the browser debug host (crash on every mount).
+    if (window.todoAPI && typeof window.todoAPI.onReminderOpenTask === 'function') {
       window.todoAPI.onReminderOpenTask(p => this.locateFromNotification(p))
     }
     if (!ONBOARDING_ENABLED) { try { localStorage.setItem(LS_ONBOARD, '1') } catch (e) { /* ignore */ } return }
@@ -114,6 +116,13 @@ export default {
     this.colorMode = this.$store.state.settings.colorMode || 'light'
     this.closeAction = this.$store.state.settings.closeActionMinimize === false ? 'exit' : 'tray'
     this.visible = true
+  },
+  // [W45-F1] Same family as TaskAccountModal: this wizard is permanently mounted (layout.vue)
+  // with a v-if root, but `visible` only flips true asynchronously inside init/mounted — the
+  // mixin's mounted-time ensureDlgRoot() saw a comment node and trapped the wrong (shell) root,
+  // leaving no focus trap and no initial focus. Re-resolve the root once the DOM actually exists.
+  watch: {
+    visible (v) { if (v) this.$nextTick(() => this.ensureDlgRoot()) }
   },
   methods: {
     // D6 (P2 2026-10-22): notification-click locate (see mounted). Minimal locate = switch to the
@@ -146,7 +155,9 @@ export default {
     next () { this.step < 3 ? this.step++ : this.finish() },
     finish () {
       this.visible = false
-      localStorage.setItem(LS_ONBOARD, '1')
+      // [W45-F1] Partitioned storage / privacy mode throws on LS writes: wrap like the other
+      // three setItem sites in this file — the DB dual-write below remains the fallback record.
+      try { localStorage.setItem(LS_ONBOARD, '1') } catch (e) { /* storage disabled */ }
       this.markDoneInDb()
       if (this.seedCats) this.renameSeedCats()
       // First-run journey: after the wizard exits, hand off to the full user journey (create task → start focus → switch view → drag schedule → completion page)
@@ -158,9 +169,13 @@ export default {
       try { commitCommand("meta", "put", ['onboardingDone', '1']).catch(() => {}) } catch (e) { /* Debug host fallback */ }
     },
     /** Rename seed categories to the chosen language only when they still carry the initial Chinese default names (untouched by the user) */
-    renameSeedCats () {
+    async renameSeedCats () {
       // Seed categories are named by the current locale on first creation; later upgrades only rename the "initial default names" (protects user-renamed categories from being overwritten)
       // Comparison strategy: backward compatible with older versions -- if the DB still holds the zh default name it also counts as initial (upgrade scenario)
+      // [W51-F1] This used to go through the legacy mutation channel that DISCARDS the persist
+      // boolean (W50 F1 / w29 P2 forbid it): a failed SQLite rename read as success and was
+      // silently rolled back by the next DB read-back. Awaited action now; at wizard finish a
+      // failure only warns (non-blocking), but it is never silent again.
       const seeds = [[100001, 'onboarding.catWork'], [100002, 'onboarding.catStudy'], [100003, 'onboarding.catLife']]
       for (const [id, key] of seeds) {
         const c = this.$store.state.category.list.find(x => x.categoryId === id)
@@ -168,7 +183,8 @@ export default {
         // 兼容 en 首启(category.js 按语言播 'Work'/'Study'/'Life' 种子名),之后切回中文也能识别为初始名
         const initialNames = { 'onboarding.catWork': ['工作', 'Work'], 'onboarding.catStudy': ['学习', 'Study'], 'onboarding.catLife': ['生活', 'Life'] }[key]
         if (initialNames.includes(c.categoryName) || c.categoryName === this.$t(key)) {
-          this.$store.commit('category/updateCategory', { categoryId: id, categoryName: this.$t(key) })
+          const ok = await this.$store.dispatch('category/updateCategory', { categoryId: id, categoryName: this.$t(key) })
+          if (ok === false) console.warn('[onboarding] seed category rename failed to persist:', id)
         }
       }
     }
@@ -179,16 +195,17 @@ export default {
 </script>
 <style>
 .ob-btn {
-  padding: 8px 20px; border: 1px solid var(--line-strong); border-radius: var(--radius-md);
+  height: var(--ctl-h-lg); padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--radius-ctl);
+  display: inline-flex; align-items: center; justify-content: center;
   background: transparent; color: var(--text-1); font-size: var(--fs-md); cursor: pointer;
   transition: border-color var(--t-fast), background var(--t-fast), color var(--t-fast);
 }
 .ob-btn:hover { border-color: var(--brand); color: var(--brand); }
 .ob-btn--primary:hover { color: #fff; }
-/* 实心主按钮白字不被 hover 变色改写(hover 对比度门禁) */
-.ob-btn--primary { background: #0b8276; border-color: #0b8276; color: #fff; }
-/* 白字4.7:1(axe serious),品牌观感同实心主按钮 */
-.ob-btn--primary:hover { background: var(--brand-hover); color: #fff; }
+/* Solid primary keeps white text on hover (hover-contrast gate) */
+.ob-btn--primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+/* Hover darkens to the brand-dark tier, same grammar as .primary in base.css */
+.ob-btn--primary:hover { background: var(--brand-dark); color: #fff; }
 .td-item:hover .td-meta .td-ico, .td-item.selected .td-meta .td-ico { opacity: .75; }
 .td-item:hover .td-meta .td-snow, .td-item.selected .td-meta .td-snow { opacity: 1; }
 /* ==================== 预览模式（浏览器/主应用访问小组件路由） ====================

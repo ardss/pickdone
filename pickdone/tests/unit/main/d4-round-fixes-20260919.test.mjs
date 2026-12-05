@@ -80,7 +80,9 @@ test('d4 meta GC: a repeatId held only by a DELETED task no longer anchors its r
     { taskId: 'a', repeatId: 'live', deleted: 0 },
     { taskId: 'b', repeatId: null, deleted: 0 }
   ]
-  const dead = computeMetaGc(metaKeys, categories, liveRows)
+  // W59 F2 fail-closed backstop: callers without metaStamps skip the sync-meta families unless
+  // they explicitly opt out via syncMetaGraceMs: 0 — this legacy-policy test opts out explicitly.
+  const dead = computeMetaGc(metaKeys, categories, liveRows, { syncMetaGraceMs: 0 })
   assert.deepEqual(dead.sort(), ['projectDeadline:p1', 'repeatRule:dead'],
     'only the live task keeps its rule; the deleted-only rule is collected')
 })

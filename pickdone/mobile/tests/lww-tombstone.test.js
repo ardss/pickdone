@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { openRepository } from '../src/repository.js'
 
 async function storeRow(name, row) {
-  const request = indexedDB.open('pickdone-mobile-v1', 1)
+  const request = indexedDB.open('pickdone-mobile-v1')
   const db = await new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
@@ -20,7 +20,7 @@ async function storeRow(name, row) {
 }
 
 async function readRow(name, id) {
-  const request = indexedDB.open('pickdone-mobile-v1', 1)
+  const request = indexedDB.open('pickdone-mobile-v1')
   const db = await new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)

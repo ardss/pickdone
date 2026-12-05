@@ -164,8 +164,11 @@ test('域:时间轴排程 — 删除任务快照芯片,恢复回灌(CLI 与 UI �
 
 test('域:设置 — CLI settingsSet 落 meta db.settingsState(UI 镜像同键)', () => {
   const rows = lib.settingsList()
-  const key = rows.find(r => r.type === 'boolean' && !r.protected)
-  assert.ok(key, '设置域至少应有一个可写布尔键')
+  // W95 FB: several booleans are machine-local now (operator allowlist fronts them) — pick a
+  // syncable one so the write lands in the shared mirror the way a peer would see it.
+  const { isMachineLocalSettingKey } = require_('../../shared/machine-local-keys.mjs')
+  const key = rows.find(r => r.type === 'boolean' && !r.protected && !isMachineLocalSettingKey(r.key))
+  assert.ok(key, '设置域至少应有一个可写且可同步的布尔键')
   lib.settingsSet(key.key, true)
   const doc = JSON.parse(db.call('getMeta', 'db.settingsState') || '{}')
   assert.equal(doc[key.key], true, 'CLI 改的设置必须落在 UI 可见的共享镜像键')

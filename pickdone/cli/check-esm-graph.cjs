@@ -36,8 +36,13 @@ function vueScript (file, src) {
   // nothing and the WHOLE file silently fell out of the graph (0 edges checked).
   // Relax to any-body capture; an empty body after trim keeps the old behavior
   // (no script → no edges → nothing to check).
-  const m = src.match(/<script[^>]*>([\s\S]*?)<\/script>/)
-  return m ? m[1].trim() : ''
+  // W85 F4 (2026-11-26): only the FIRST <script> block was taken — a legal two-script SFC
+  // (setup block + options block, both valid under @vitejs/plugin-vue) had its SECOND block
+  // escape the import/export graph entirely (bad imports / missing exports unchecked).
+  // matchAll every script block and join them, same shape lib/css-sources.cjs uses for
+  // multiple <style> blocks; the transpile+parse step then sees all edges.
+  const blocks = [...src.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1].trim()).filter(Boolean)
+  return blocks.join('\n')
 }
 
 /** Resolve an import specifier to an absolute path (tries .js/.vue completion); returns null when missing */
@@ -46,8 +51,12 @@ function resolveImport (fromFile, spec) {
   if (!spec.startsWith('.')) return { external: true } // bare specifier (should be zero under this architecture; any occurrence is reported)
   const base = path.resolve(path.dirname(fromFile), spec)
   const candidates = [base, base + '.js', base + '.vue', path.join(base, 'index.js')]
+  // W85 F4 (2026-11-26): existsSync→statSync is a TOCTOU window — a target vanishing
+  // between the two calls made statSync throw raw and crashed the whole gate with a stack
+  // trace instead of the intended red verdict. statSync alone in try/catch: throw = missing
+  // target → falls through to the existing { file: null } red path.
   for (const c of candidates) {
-    if (fs.existsSync(c) && fs.statSync(c).isFile()) return { file: c }
+    try { if (fs.statSync(c).isFile()) return { file: c } } catch { /* vanished mid-gate → treat as missing */ }
   }
   return { file: null }
 }
@@ -172,6 +181,15 @@ function checkFile (file) {
       isReexport = true
     }
     if (!spec) continue
+    // Side-effect style imports (`import './ui-system.css'`) are bundler stylesheet assets, not
+    // JS modules: they have no export surface and cannot be acorn-parsed. Existence is still
+    // checked (a missing stylesheet is a silent style loss), the edge just ends there.
+    if (/\.(css|s[ac]ss|less)(\?.*)?$/.test(spec)) {
+      if (!resolveImport(file, spec).external && !resolveImport(file, spec).file) {
+        errors.push(`${path.relative(ROOT, file)}: 样式表导入目标不存在 "${spec}"`)
+      }
+      continue
+    }
     const r = resolveImport(file, spec)
     if (r.external) {
       // STATIC bare imports still need the alias (no bundler in this architecture).

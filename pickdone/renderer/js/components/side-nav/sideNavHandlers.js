@@ -109,12 +109,15 @@ export function clearSearch (vm) {
   if (vm.$route.name === 'todo-list-search') vm._returnFromSearch()
 }
 
-export function createCategory (vm) {
+export async function createCategory (vm) {
   const name = vm.$t('statsE.SideNav.newCategory')
   // D19-DOM2 (#9): addCategory now rejects duplicate live names (CATEGORY_EXISTS) — surface via
   // the existing $message.warning idiom instead of an unhandled throw from the click handler.
+  // [W50 F1] awaited ACTION (w29 P2 shape): commit discards the persist boolean, and a failed
+  // SQLite write used to read as a silent success the next DB read-back rolled back.
   try {
-    vm.$store.commit('category/addCategory', { categoryName: name })
+    const ok = await vm.$store.dispatch('category/addCategory', { categoryName: name })
+    if (ok === false) { vm.$message.error(vm.$t('statsH.main.actionFailedMsg')); return }
   } catch (e) {
     if (e && e.code === 'CATEGORY_EXISTS') { vm.$message.warning(vm.$t('statsG.SideNav.catNameExistsWarn')); return }
     throw e
@@ -160,12 +163,15 @@ export async function createTag (vm) {
   } catch { /* cancelled */ }
 }
 
-export function addCategory (vm) {
+export async function addCategory (vm) {
   const name = vm.newCatName.trim() || (vm.$t('statsE.SideNav.categoriesLabel') + (vm.categories.length + 1))
   // D19-DOM2 (#9): duplicate live names are rejected by the store (CATEGORY_EXISTS) — surface
   // via the existing warning idiom and keep the editor open instead of an unhandled throw.
+  // [W50 F1] awaited ACTION: a failed persist now surfaces (actionFailedMsg) instead of a
+  // silent in-memory-only add that the next DB read-back silently reverted.
   try {
-    vm.$store.commit('category/addCategory', { categoryName: name })
+    const ok = await vm.$store.dispatch('category/addCategory', { categoryName: name })
+    if (ok === false) { vm.$message.error(vm.$t('statsH.main.actionFailedMsg')); return }
   } catch (e) {
     if (e && e.code === 'CATEGORY_EXISTS') { vm.$message.warning(vm.$t('statsG.SideNav.catNameExistsWarn')); return }
     throw e
@@ -174,7 +180,7 @@ export function addCategory (vm) {
 }
 
 // Empty name used to silently keep the old name; warn and keep editing so the user notices (see SideNav.saveCatEdit)
-export function saveCatEdit (vm, c) {
+export async function saveCatEdit (vm, c) {
   if (vm.catEditing !== c.categoryId) return // blur fires after Esc-cancel: nothing left to save
   const n = vm.newCatName.trim()
   if (!n) {
@@ -192,8 +198,21 @@ export function saveCatEdit (vm, c) {
   // catEditing set while the blurred input became a zombie the keyboard could not reach.
   // Same contract as addCategory above: warn, keep the edit state, re-focus (same $nextTick
   // refocus patch as the empty-name branch).
+  // [W50 F1] awaited ACTION (w29 P2 saveMgrEdit shape): the mutation's persist boolean was
+  // discarded by commit — a failed SQLite rename now toasts actionFailedMsg and keeps the
+  // editor open on the old name instead of silently closing as saved (and rolling back on the
+  // next DB read-back).
   try {
-    vm.$store.commit('category/updateCategory', { categoryId: c.categoryId, categoryName: n })
+    const ok = await vm.$store.dispatch('category/updateCategory', { categoryId: c.categoryId, categoryName: n })
+    if (ok === false) {
+      vm.$message.error(vm.$t('statsH.main.actionFailedMsg'))
+      vm.newCatName = c.categoryName
+      vm.$nextTick(() => {
+        const inp = vm.$el.querySelector('.sn-cat-edit')
+        if (inp) inp.focus()
+      })
+      return
+    }
   } catch (e) {
     if (e && e.code === 'CATEGORY_EXISTS') {
       vm.$message.warning(vm.$t('statsG.SideNav.catNameExistsWarn'))
@@ -223,7 +242,47 @@ export async function syncNow (vm) {
   if (vm.spinning || vm.$store.state.todo.isSyncing) return
   vm.spinning = true
   try {
+    // Check whether multi-device sync is enabled AND whether any devices are connected
+    let anySyncOn = false
+    let pairedCount = 0
+    try {
+      if (typeof window !== 'undefined' && window.crossPlatformAPI && typeof window.crossPlatformAPI.status === 'function') {
+        const cp = await window.crossPlatformAPI.status()
+        if (cp && (cp.running || cp.enabled)) anySyncOn = true
+        if (cp && Array.isArray(cp.devices)) pairedCount += cp.devices.filter(d => d && !d.revokedAt).length
+      }
+    } catch { /* ignore */ }
+    try {
+      if (typeof window !== 'undefined' && window.todoAPI && typeof window.todoAPI.dbCall === 'function') {
+        const ls = await window.todoAPI.dbCall('syncGetSettings', {})
+        if (ls && ls.enabled) {
+          anySyncOn = true
+          const st = await window.todoAPI.dbCall('syncGetStatus', {}).catch(() => null)
+          if (st && Array.isArray(st.peers)) pairedCount += st.peers.length
+        }
+      }
+    } catch { /* ignore */ }
     await vm.$store.dispatch('todo/syncTodos')
+    if (!anySyncOn) {
+      vm.$notify({
+        title: vm.$t('sync.tab'),
+        message: vm.$t('sync.notEnabledHint'),
+        type: 'info',
+        duration: 3500,
+        onClick: () => { try { vm.$store.commit('ui/openSettingsAt', 'sync') } catch { /* ignore */ } }
+      })
+      return
+    }
+    if (pairedCount === 0) {
+      vm.$notify({
+        title: vm.$t('sync.tab'),
+        message: vm.$t('sync.savedWaitingDevices'),
+        type: 'info',
+        duration: 3000,
+        onClick: () => { try { vm.$store.commit('ui/openSettingsAt', 'sync') } catch { /* ignore */ } }
+      })
+      return
+    }
     vm.syncDone = true
     clearTimeout(vm._syncDoneTimer)
     vm._syncDoneTimer = setTimeout(() => { vm.syncDone = false }, 1400)
@@ -255,6 +314,11 @@ export function dropOnCat (vm, o, e) {
   vm.dragOverId = null
   vm.dragPos = null
   if (from == null || from === o.categoryId) return
+  // [W57 F1] capture the pre-drop order FIRST: the awaited reorderCategories action returns
+  // persist()'s boolean (commit discards it — W50 F1 commit-discard family), and on a failed
+  // SQLite write the optimistic listSort is rolled back + toasted instead of silently
+  // reverting on the next launch.
+  const prevIds = vm.hierarchical.map(c => c.categoryId)
   const ids = vm.hierarchical.map(c => c.categoryId)
   const fi = ids.indexOf(from); const ti = ids.indexOf(o.categoryId)
   if (fi < 0 || ti < 0) return
@@ -262,7 +326,17 @@ export function dropOnCat (vm, o, e) {
   let insertAt = ids.indexOf(o.categoryId)
   if (pos === 'after') insertAt += 1
   ids.splice(insertAt, 0, from)
-  vm.$store.commit('category/reorder', ids)
+  reorderWithRollback(vm, ids, prevIds)
+}
+
+/** [W57 F1] shared reorder dispatch: awaited action + rollback/toast on a failed persist
+ *  (same contract as saveCatEdit's ok === false branch). Exported for tests. */
+export async function reorderWithRollback (vm, ids, prevIds) {
+  const ok = await vm.$store.dispatch('category/reorderCategories', ids)
+  if (ok === false) {
+    vm.$store.commit('category/reorder', prevIds) // restore the previous listSort in memory (persist retries the failed rows)
+    try { vm.$message.error(vm.$t('statsH.main.actionFailedMsg')) } catch { /* toast best-effort in tests */ }
+  }
 }
 
 export function trashDragOver (vm, e) {

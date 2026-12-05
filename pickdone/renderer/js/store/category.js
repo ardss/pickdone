@@ -14,6 +14,9 @@ import { normKey } from '../../../shared/norm-key.mjs'
 // a nested folder, a parent pointing at a non-folder or a deleted row, or a parent/child cycle.
 import { validateCategoryStructure } from '../../../shared/category-structure.mjs'
 import { makeDoUpdateCategory } from './helpers/categoryWrite.js'
+import { projectFlagKey, statusKey, deadlineKey, pendingMetaBackups, markPendingMetaBak, waitOutPendingMetaBak, backupThenClearProjectMeta, restoreProjectMetaBackup } from './helpers/categoryProjectMeta.js'
+// U-4/r5-r6: per-victim in-flight backups re-exported read-only for the leak regression pin
+export { pendingMetaBackups }
 const stateRowView = list => id => {
   // String-wise id compare: the shared core hands ids back as normalized strings, while the
   // app shape stores numeric categoryId (row vs app shape drift would silently disable the guard)
@@ -123,17 +126,20 @@ const PROJECT_IDS_KEY = 'projectCategoryIds'
  *  whole-array blob was whole-key LWW, so two devices flagging different categories clobbered each
  *  other. Per-cat flags sync field-granular; the legacy blob is READ-ONLY now (U7, 2026-09-20: the
  *  renderer never writes it anymore — init() still unions it so old data survives). */
-const projectFlagKey = id => 'projectCategoryFlag:' + id
 /** Error-safety fix (dw wave 2026-10-02): a failed meta put/delete used to vanish into
  *  `.catch(() => {})` — the in-memory projectIds said "project flagged" while the durable per-cat
  *  flag said otherwise, so the project silently resurrected (failed delete) or silently vanished
  *  (failed put) at next init. The failure is now surfaced AND `onFail` lets the caller revert the
  *  in-memory state to match what is actually durable (D13-A4 / D14-B7 pattern). */
+const pendingProjectFlagWrites = new Map() // id -> awaitable promise of the LAST flag write
+export { pendingProjectFlagWrites }
 function writeProjectFlag (id, flag, onFail) {
+  let awaitable
   try {
     const p = flag
       ? commitCommand("meta", "put", [projectFlagKey(id), '1'])
       : commitCommand("meta", "delete", projectFlagKey(id))
+    awaitable = p.then(() => true, e => { throw e })
     p.catch(e => {
       console.error('[category] project flag write failed for', id, flag ? '(put)' : '(delete)', e)
       if (typeof onFail === 'function') { try { onFail(e) } catch (e2) { /* revert must not throw */ } }
@@ -142,137 +148,17 @@ function writeProjectFlag (id, flag, onFail) {
     // degraded host: the durable write never even started, so the in-memory flip is a lie too
     console.error('[category] project flag write unavailable (degraded host) for', id, e)
     if (typeof onFail === 'function') { try { onFail(e) } catch (e2) { /* revert must not throw */ } }
+    awaitable = Promise.reject(e)
   }
-}
-const deadlineKey = id => 'projectDeadline:' + id
-/** Project lifecycle status (contract shared with the CLI): string active|paused|done|cancelled, absent = 'active' */
-const statusKey = id => 'projectStatus:' + id
-const milestonesKey = id => 'projectMilestones:' + id
-/** D15-B4: project documents (ProjectDocs.vue persist) live in `projectDocs:<id>` — the same
- *  durable, recoverable category-meta family as deadline/status/milestones, so the soft-delete
- *  backup roundtrip below treats it identically (backed up into catProjectMetaBak.<id>, cleared
- *  from the live key, restored on recover). */
-const projectDocsKey = id => 'projectDocs:' + id
-/** U-4 (2026-09-20): machine-local backup of a soft-deleted project category's meta. The old code
- *  hard-deleted projectCategoryFlag/Status/Deadline (and left milestones orphaned), so recovering the
- *  category irreversibly lost its project metadata. Pattern mirrors metaConflictBackup.*: the live keys
- *  are copied into one `catProjectMetaBak.<id>` JSON blob, cleared from their live keys, and restored +
- *  the backup deleted on recover. */
-const catMetaBakKey = id => 'catProjectMetaBak.' + id
-/** Review P2 (2026-09-22): per-victim in-flight backup promises. softDelete fires
- *  backupThenClearProjectMeta per victim without blocking the UI; recover used to read the backup
- *  key immediately — an undo clicked inside the read→backup-write→clear roundtrip saw NO backup yet
- *  and permanently lost deadline/milestones/status. recover now awaits the victim's pending backup
- *  promise before restoring, so the category only becomes recoverable once its meta is safely
- *  backed up (or provably absent). */
-const pendingMetaBackups = new Map()
-// Exported read-only for the leak regression (r5/r6 precedent of exporting internals for tests):
-// the map must hold only IN-FLIGHT roundtrips, never settled promises of never-recovered victims.
-export { pendingMetaBackups }
-/** renderer-5 (sharp-review 2026-09-22): pendingMetaBackups above is per-window module state, so a
- *  recover in window B never sees window A's in-flight delete-time backup and used to read the backup
- *  key before A's write landed — deadline/milestones/status permanently lost. A durable in-DB marker
- *  (`catProjectMetaBak.pending.<id>`) now brackets the read→backup-write→clear roundtrip: softDelete
- *  writes it first (ordering through the same IPC pipe as the backup reads/writes), the backup deletes
- *  it only after the live keys are cleared, and recover — in ANY window — waits it out (bounded) before
- *  restoring. Local promise map stays as the fast path for same-window undo. */
-const pendingMetaBakKey = id => 'catProjectMetaBak.pending.' + id
-const PENDING_META_BAK_WAIT_MS = 3000
-function markPendingMetaBak (id) {
-  // Error-safety fix: this marker is the cross-window gate that keeps recover from reading the
-  // backup key before the roundtrip wrote it (renderer-5). A failed write previously vanished into
-  // `.catch(() => {})` — recover could then proceed up to PENDING_META_BAK_WAIT_MS early and read a
-  // not-yet-written backup. Surfaced loudly; the bounded wait stays the last-line guard.
-  try { commitCommand('meta', 'put', [pendingMetaBakKey(id), '1']).catch(e => console.error('[category] pending-meta-backup MARKER write failed for', id, '— cross-window recover may race the backup roundtrip:', e)) } catch (e) { console.error('[category] pending-meta-backup marker unavailable (degraded host) for', id, e) }
-}
-function clearPendingMetaBak (id) {
-  // A failed clear is tolerated (waitOutPendingMetaBak's bounded wait clears stale markers), but it
-  // must not be invisible: every recover of this id would otherwise burn the full 3s wait silently.
-  try { commitCommand('meta', 'delete', pendingMetaBakKey(id)).catch(e => console.warn('[category] pending-meta-backup marker clear failed for', id, '(bounded wait will clear it):', e)) } catch (e) { /* degraded host: no marker to clear */ }
-}
-/** Resolves once the durable marker is gone (backup roundtrip finished in whichever window) or the
- *  bounded wait expires — a leaked marker (crash mid-roundtrip) must not wedge recover forever, so the
- *  timeout also clears the stale marker. */
-async function waitOutPendingMetaBak (id) {
-  if (typeof window === 'undefined' || !window.todoAPI || !window.todoAPI.dbCall) return
-  const deadline = Date.now() + PENDING_META_BAK_WAIT_MS
-  while (Date.now() < deadline) {
-    let marker = null
-    try { marker = await window.todoAPI.dbCall('getMeta', pendingMetaBakKey(id)) } catch (e) { return }
-    if (!marker) return
-    await new Promise(r => setTimeout(r, 50))
-  }
-  clearPendingMetaBak(id)
-}
-/** Read a project category's four meta surfaces into one backup blob, write the backup, THEN clear the
- *  live keys (read→backup-write→delete sequence, never the reverse — a failed backup write keeps the
- *  live keys instead of destroying unbacked metadata). */
-async function backupThenClearProjectMeta (id) {
-  if (typeof window === 'undefined' || !window.todoAPI || !window.todoAPI.dbCall) return
-  const blob = {}
-  try { blob.flag = (await window.todoAPI.dbCall('getMeta', projectFlagKey(id))) === '1' } catch (e) { /* absent */ }
-  try { blob.status = (await window.todoAPI.dbCall('getMeta', statusKey(id))) || '' } catch (e) { /* absent */ }
-  try { blob.deadline = (await window.todoAPI.dbCall('getMeta', deadlineKey(id))) || '' } catch (e) { /* absent */ }
-  try { blob.milestones = (await window.todoAPI.dbCall('getMeta', milestonesKey(id))) || '' } catch (e) { /* absent */ }
-  // D15-B4: docs ride the same blob — absent raw ('' after the ||) stays falsy so an
-  // old backup blob without the field restores cleanly.
-  try { blob.docs = (await window.todoAPI.dbCall('getMeta', projectDocsKey(id))) || '' } catch (e) { /* absent */ }
-  if (blob.flag || blob.status || blob.deadline || blob.milestones || blob.docs) {
-    try {
-      await commitCommand("meta", "put", [catMetaBakKey(id), JSON.stringify(blob)])
-    } catch (e) {
-      console.warn('[category] project-meta backup write failed — live keys kept for', id, e)
-      // Marker cleared: the live keys stay authoritative, so a waiting recover must not wait on us
-      clearPendingMetaBak(id)
-      return
-    }
-  }
-  try { await commitCommand("meta", "delete", projectFlagKey(id)) } catch (e) { /* absent is fine */ }
-  try { await commitCommand("meta", "delete", statusKey(id)) } catch (e) { /* absent is fine */ }
-  try { await commitCommand("meta", "delete", deadlineKey(id)) } catch (e) { /* absent is fine */ }
-  try { await commitCommand("meta", "delete", milestonesKey(id)) } catch (e) { /* absent is fine */ }
-  try { await commitCommand("meta", "delete", projectDocsKey(id)) } catch (e) { /* absent is fine */ }
-  // Only now (backup key durably written, live keys cleared) may any window's recover proceed
-  clearPendingMetaBak(id)
-}
-/** D14-B10 (2026-10-01): milestones written BETWEEN the delete and the recover (CLI `milestone add`)
- *  re-create the live key — the old unconditional backup put clobbered that newer list irreversibly.
- *  Merge instead: live entries win per id (they are newer by construction), backup-only entries are
- *  re-added, result re-sorted by date like saveMilestones does. */
-function mergeMilestoneBlobs (liveRaw, backupRaw) {
-  let liveList, bakList
-  try { liveList = JSON.parse(liveRaw) } catch (e) { return backupRaw }
-  try { bakList = JSON.parse(backupRaw) } catch (e) { return liveRaw }
-  if (!Array.isArray(liveList) || !Array.isArray(bakList)) return liveList && liveList.length ? liveRaw : backupRaw
-  if (!liveList.length) return backupRaw
-  const ids = new Set(liveList.map(m => m && m.id))
-  return JSON.stringify(
-    liveList.concat(bakList.filter(m => m && m.id && !ids.has(m.id))).sort((a, b) => (Number(a.date) || 0) - (Number(b.date) || 0))
-  )
-}
-
-/** U-4 recover path: restore the backed-up project meta to its live keys, then delete the backup.
- *  Resolves true when a backup existed and was restored. */
-async function restoreProjectMetaBackup (id) {
-  if (typeof window === 'undefined' || !window.todoAPI || !window.todoAPI.dbCall) return false
-  let blob = null
-  try { blob = JSON.parse((await window.todoAPI.dbCall('getMeta', catMetaBakKey(id))) || 'null') } catch (e) { blob = null }
-  if (!blob || typeof blob !== 'object') return false
-  try { if (blob.flag) await commitCommand("meta", "put", [projectFlagKey(id), '1']) } catch (e) { /* best-effort */ }
-  try { if (blob.status) await commitCommand("meta", "put", [statusKey(id), blob.status]) } catch (e) { /* best-effort */ }
-  try { if (blob.deadline) await commitCommand("meta", "put", [deadlineKey(id), blob.deadline]) } catch (e) { /* best-effort */ }
-  if (blob.milestones) {
-    let ms = blob.milestones
-    try { ms = mergeMilestoneBlobs((await window.todoAPI.dbCall('getMeta', milestonesKey(id))) || '', blob.milestones) } catch (e) { /* backup verbatim */ }
-    try { if (ms) await commitCommand("meta", "put", [milestonesKey(id), ms]) } catch (e) { /* best-effort */ }
-  }
-  // D15-B4: documents restore verbatim (a purged category has no newer live docs to merge with;
-  // ProjectDocs.vue reloads from the live key on its next mount).
-  if (blob.docs) {
-    try { await commitCommand("meta", "put", [projectDocsKey(id), blob.docs]) } catch (e) { /* best-effort */ }
-  }
-  try { await commitCommand("meta", "delete", catMetaBakKey(id)) } catch (e) { /* best-effort */ }
-  return !!blob.flag
+  // [W50 F1] the write is now ALSO awaitable: fire-and-forget callers (setProject mutation →
+  // ProjectOverviewView) behave exactly as before (onFail revert is their failure signal), while
+  // the setProject ACTION below awaits the same promise so UI callers can gate success toasts /
+  // navigation on the REAL disk settle instead of a setTimeout(0) window a late IPC rejection
+  // can never reach. The `.catch(() => {})` here only defuses unhandled-rejection noise while
+  // no awaited consumer is attached; awaiting the stored promise still sees the rejection.
+  awaitable.catch(() => {})
+  pendingProjectFlagWrites.set(id, awaitable)
+  awaitable.catch(() => {}).then(() => { if (pendingProjectFlagWrites.get(id) === awaitable) pendingProjectFlagWrites.delete(id) })
 }
 /** U-5 (2026-09-20): the ONE sanctioned legacy-array write — on unmark, rewrite `projectCategoryIds`
  *  without the id so init()'s legacy union cannot resurrect the unset project from a stale blob.
@@ -435,6 +321,40 @@ function isValidCatRow (c) { return !!(c && c.categoryId != null && c.categoryId
 export { isValidCatRow, mergeableLsTombstones }
 // [w29 P2] body extracted to helpers/categoryWrite.js (size split); wired after stateRowView below.
 const doUpdateCategory = makeDoUpdateCategory({ persist, stateRowView })
+/** [W50 F1] addCategory body hoisted out of the mutation (same shape as doUpdateCategory's w29 P2
+ *  split) so the new `addCategory` ACTION can return persist()'s boolean — Vuex commit() discards
+ *  mutation return values, and a failed SQLite add used to read as a silent success that the next
+ *  DB read-back rolled back. Same coded-error contract (CATEGORY_EXISTS / CATEGORY_*). */
+function doAddCategory (state, { categoryName = 'New Category', categoryColor = COLOR_PALETTE[state.list.length % COLOR_PALETTE.length], folderIs = false, folderId = 0 }) {
+  // D19-DOM2 (#9, CLI parity CATEGORY_EXISTS): duplicate LIVE names are rejected — the CLI,      // resolves categories by name, so duplicates produced AMBIGUOUS_MATCH and locked it out,      // (same contract as cli/lib-categories.cjs addCategory; component callers surface,      // catNameExistsWarn via $message.warning). Uniqueness is judged on the CLI's normKey,,      // not the raw string: the raw compare let 'Work' be created next to 'work'/'Ｗｏｒｋ'.
+  const newKey = normKey(categoryName)
+  if (state.list.some(c => !c.delete && normKey(c.categoryName) === newKey)) {
+    const e = new Error('category "' + categoryName + '" already exists (names must stay unique so the CLI can address them)')
+    e.code = 'CATEGORY_EXISTS'
+    throw e
+  }
+  // F4: structure parity with the CLI add guard — a parent must be a live folder and a new
+  // row must never be a nested folder (self-cycle is impossible for a fresh id; the shared
+  // core still checks the whole chain for parity). Invalid structure → coded error, no row.
+  if (folderId) {
+    const guard = validateCategoryStructure({ id: 'new-row', isFolder: !!folderIs, parentId: folderId }, stateRowView(state.list))
+    if (guard) { const e = new Error(guard.message); e.code = guard.code; throw e }
+  }
+  state.list.push({ categoryId: nextId(), userId: 840001, categoryName, categoryColor, createTime: Date.now(), listSort: Math.max(0, ...state.list.map(c => c.listSort)) + 100, folderIs, folderId, delete: false })
+  return persist(state.list)
+}
+/** [W57 F1] reorder body hoisted out of the mutation (W50 doAddCategory shape) so the new
+ *  `reorderCategories` ACTION can return persist()'s boolean — Vuex commit() discards mutation
+ *  return values, and a failed SQLite reorder used to read as a silent success whose sort order
+ *  the next launch silently rolled back. Callers (sideNavHandlers.dropOnCat,
+ *  SnManageCategoriesModal.mgrMove/dropMgrOn) await the action and roll back + toast on false. */
+function doReorder (state, idsInOrder) {
+  idsInOrder.forEach((id, idx) => {
+    const c = state.list.find(x => x.categoryId === id)
+    if (c) c.listSort = (idx + 1) * 100
+  })
+  return persist(state.list)
+}
 export default {
   namespaced: true,
   state: () => ({ list: loadList(), projectIds: [], projectMeta: {} }),
@@ -480,24 +400,7 @@ export default {
       prunePersistBaseline(state.list)
       for (const c of state.list) lastPersistedRows.set(c.categoryId, JSON.stringify(toRow(c)))
     },
-    addCategory (state, { categoryName = 'New Category', categoryColor = COLOR_PALETTE[state.list.length % COLOR_PALETTE.length], folderIs = false, folderId = 0 }) {
-      // D19-DOM2 (#9, CLI parity CATEGORY_EXISTS): duplicate LIVE names are rejected — the CLI,      // resolves categories by name, so duplicates produced AMBIGUOUS_MATCH and locked it out,      // (same contract as cli/lib-categories.cjs addCategory; component callers surface,      // catNameExistsWarn via $message.warning). Uniqueness is judged on the CLI's normKey,,      // not the raw string: the raw compare let 'Work' be created next to 'work'/'Ｗｏｒｋ'.
-      const newKey = normKey(categoryName)
-      if (state.list.some(c => !c.delete && normKey(c.categoryName) === newKey)) {
-        const e = new Error('category "' + categoryName + '" already exists (names must stay unique so the CLI can address them)')
-        e.code = 'CATEGORY_EXISTS'
-        throw e
-      }
-      // F4: structure parity with the CLI add guard — a parent must be a live folder and a new
-      // row must never be a nested folder (self-cycle is impossible for a fresh id; the shared
-      // core still checks the whole chain for parity). Invalid structure → coded error, no row.
-      if (folderId) {
-        const guard = validateCategoryStructure({ id: 'new-row', isFolder: !!folderIs, parentId: folderId }, stateRowView(state.list))
-        if (guard) { const e = new Error(guard.message); e.code = guard.code; throw e }
-      }
-      state.list.push({ categoryId: nextId(), userId: 840001, categoryName, categoryColor, createTime: Date.now(), listSort: Math.max(0, ...state.list.map(c => c.listSort)) + 100, folderIs, folderId, delete: false })
-      persist(state.list)
-    },
+    addCategory (state, payload) { return doAddCategory(state, payload) },
     // [A4 fix] returns persist()'s Promise<boolean>: true = the SQLite write confirmed, false =
     // the durable write failed (fire-and-forget callers just ignore the return value)
     updateCategory: doUpdateCategory, // [w29 P2] body hoisted so the ACTION below can return the boolean
@@ -558,13 +461,7 @@ export default {
       }
       mark(id)
     },
-    reorder (state, idsInOrder) {
-      idsInOrder.forEach((id, idx) => {
-        const c = state.list.find(x => x.categoryId === id)
-        if (c) c.listSort = (idx + 1) * 100
-      })
-      persist(state.list)
-    },
+    reorder (state, idsInOrder) { doReorder(state, idsInOrder) },
     /** Set/unset project: memory + per-cat flag meta only (U7: the legacy whole-array blob is never
      *  written anymore EXCEPT the sanctioned U-5 unmark rewrite below; caller removes the flag first
      *  when a category is deleted) */
@@ -641,10 +538,19 @@ export default {
     }
   },
   actions: {
-    async add ({ commit }, payload) { commit('addCategory', payload); return true }, // reserved: api.addCategoryList
+    // [W84-F1 P3] the dead `add` action was removed: it always returned true (swallowing the
+    // persist result — W50/W57 family) and had zero callers (all call sites use `addCategory`).
+    // Removed outright instead of forwarding: duplicate-function removal per the hygiene rules.
+    /** [W50 F1] awaited add channel (w29 P2 shape): the mutation body is hoisted above, so the
+     *  action can return persist()'s boolean — true = SQLite write confirmed, false = failed. */
+    async addCategory ({ state }, payload) { return doAddCategory(state, payload) },
     // [w29 P2] store.commit() discards the persist boolean (a FAILED SQLite write was toasted as
     // success); calls the hoisted body directly — coded errors reject unchanged.
     async updateCategory ({ state }, patch) { return doUpdateCategory(state, patch) },
+    /** [W57 F1] awaited reorder channel (w29 P2 / W50 addCategory shape): the mutation body is
+     *  hoisted above, so the action returns persist()'s boolean — true = SQLite write confirmed,
+     *  false = at least one listSort write failed (callers roll back the previous order + toast). */
+    async reorderCategories ({ state }, idsInOrder) { return doReorder(state, idsInOrder) },
     /** [D13 A3] awaited status write (mirrors ProjectView.setDeadline's R3 pattern): optimistic
      *  memory commit, then the meta put is AWAITED — on failure the in-memory status is rolled
      *  back to the previous value and the rejection propagates so the caller toasts an error
@@ -659,7 +565,16 @@ export default {
         throw e
       }
     },
-    /** Unified loading of project metadata: status + deadline + next milestone (views/sidebar read only via this getter) */
+    /** [W50 F1] confirmed-write channel for the project flag: commit the (still fire-and-forget)
+     *  setProject mutation for its optimistic flip + onFail revert, then AWAIT the SAME durable
+     *  write promise the mutation started. Callers (SnManageCategoriesModal.toggleProject /
+     *  ProjectView.removeFromProject) get a real rejection on a failed flag write instead of
+     *  racing a setTimeout(0) window the late IPC settle can never land inside. */
+    async setProject ({ commit }, { id, flag }) {
+      commit('setProject', { id, flag })
+      await (pendingProjectFlagWrites.get(id) || Promise.resolve(true))
+      return true
+    },
     async loadProjectMeta ({ state, commit }) {
       if (!state.projectIds.length || !window.todoAPI || !window.todoAPI.dbCall) return
       const patch = {}
@@ -694,6 +609,9 @@ export default {
       // memory keeps the LS cache, nothing is written, the next init retries.
       let dbReadFailed = false
       try { rows = (await window.todoAPI.dbCall('getAllCategories')) || [] } catch (e) { dbReadFailed = true; console.warn('[category] SQLite read failed, using local cache', e) }
+      // [W94 F1] computed once up front (pure): the project-ids ghost gate below needs the same
+      // in-retention LS tombstones the late D15-B15 re-merge attaches.
+      const lsDels = mergeableLsTombstones(rows, rootState && rootState.settings && rootState.settings.recycleBinAutoDeleteDays)
       try {
         // r6 ordering contract: the legacy blob may have an un-scrub rewrite in flight (setProject unmark fired just before a reload) — drain it FIRST, else the union below resurrects a project the user just cancelled from the not-yet-cleaned legacy array.
         await drainLegacyRewrites()
@@ -706,7 +624,15 @@ export default {
         rows.forEach((r, i) => {
           if (flagVals[i] === '1' && !merged.includes(r.categoryId)) merged.push(r.categoryId)
         })
-        if (merged.length) commit('setProjectIds', merged)
+        // [W94 F1] Ghost-id gate: intersect the merged blob against ids that still exist somewhere
+        // (live rows + in-retention LS tombstones — tombstoned ids stay because they can still be
+        // unmarked/recovered). A ghost id (hard-purged category, or a blob written by an older/CLI
+        // client) used to land in state.projectIds forever: loadProjectMeta burned 3 meta reads +
+        // a milestone load per ghost on every init, and projectV2/recoverLegacy minted durable
+        // prj_legacy_<ghost> records with zero members.
+        const known = new Set(rows.concat(lsDels).map(r => Number(r.categoryId)))
+        const filtered = merged.filter(id => known.has(Number(id)))
+        if (filtered.length) commit('setProjectIds', filtered)
       } catch (e) { /* stays empty when no project flags */ }
       await this.dispatch('category/loadProjectMeta')
       // D15-B15: the LS-tombstone re-merge runs on EVERY successful DB read — not gated behind rows.length. Deleting ALL categories and restarting used to fall through to the `setListFromDb([])` migrated branch, dropping every in-retention tombstone from memory:
@@ -716,7 +642,6 @@ export default {
         commit('setListFromDb', lsCache)
         return -1
       }
-      const lsDels = mergeableLsTombstones(rows, rootState && rootState.settings && rootState.settings.recycleBinAutoDeleteDays)
       if (rows.length) {
         // Re-attach soft-deleted rows mirrored in LS (getAllCategories is live-only) so the in-app recovery entry survives a restart; live DB rows win over a stale LS tombstone of the same id
         commit('setListFromDb', rows.concat(lsDels))

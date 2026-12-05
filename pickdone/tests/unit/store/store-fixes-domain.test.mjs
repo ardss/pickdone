@@ -255,7 +255,12 @@ test('#7 backfill dateKey derives from endTime (DB re-derives from endTime, neve
 // with an explicit hint toast (silent clamping dropped the tail of any focus > 4h... and then the
 // 600 cap itself was quiet). The id shape is asserted on an at-cap 600 instead.
 test('#8 backfill id shape matches the CLI contract; at-cap 600 accepted', async () => {
-  const commits = await backfillCommit('600')
+  // W87-F1 re-contract: a backfill whose window crosses midnight now books the real clamped
+  // window, so this at-cap pin must freeze the clock mid-afternoon or it is time-of-day dependent.
+  const realNow8 = Date.now
+  Date.now = () => startOfDayTs(new Date()) + 14 * 3600000 // 14:00 today; 600min back = 04:00 today, no midnight crossing
+  let commits
+  try { commits = await backfillCommit('600') } finally { Date.now = realNow8 }
   const rec = commits.find(c => c[0] === 'tomato/addRecord')[1]
   assert.equal(rec.focusDuration, 600, 'the cap itself is accepted')
   // D27: full taskId (the slice(-8) twin-mint collision is fixed in taskMenu.js, matching the CLI)

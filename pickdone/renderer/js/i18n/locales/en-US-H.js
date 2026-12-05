@@ -2,7 +2,7 @@
 export default {
   statsH: {
     Onboarding: {
-      pipsTitle: 'This is your account',
+      pipsTitle: 'This is your focus log',
       pipsDesc: 'Filled dots = earned, hollow = planned. Click to see every focus record',
       focusTitle: 'Start a focus',
       focusDesc: 'Select a task and click here to start a 25-minute pomodoro',
@@ -26,7 +26,7 @@ export default {
       jFocusDesc: 'Click play and the 25-minute pomodoro starts right away; click again to pause',
       jCreateDesc: 'A sample task is already in your list. Type your own task here and press Enter to create it; pick a date on the right if you like',
       jStartTitle: 'Click the tomato to focus',
-      jStartDesc: 'The tomato at the end of a task row starts a 25-minute focus session and logs it to your account',
+      jStartDesc: 'The tomato at the end of a task row starts a 25-minute focus session and logs it to your focus log',
       jStartFallback: 'Once a task exists, the tomato icon at the end of its row is the focus switch: click it to start 25 minutes',
       jViewsTitle: 'Three views, one tap away',
       jViewsDesc: 'List for your checklist, matrix for priorities, cards for the day at a glance — switch anytime from the top-right icons',
@@ -38,11 +38,10 @@ export default {
     SettingsModal: {
       searchSettings: 'Search settings…',
       searchEmpty: 'No matching settings',
-      tabAppearance: 'Appearance',
+      tabAppearance: 'Appearance & Display',
       tabCalendar: 'Calendar',
       tabShortcuts: 'Shortcuts',
       tabTomato: 'Pomodoro',
-      tabCapture: 'Capture',
       tabData: 'Data Management',
       switchedToZh: 'Switched to Simplified Chinese',
       exportNo: 'No',
@@ -53,7 +52,7 @@ export default {
       importTitle: 'Import External Data',
       importDone: 'Import finished: {n} added, {d} duplicate(s) skipped',
       dangerTitle: 'Danger Zone',
-      purgeSeedConfirm: 'This will delete {n} demo tasks (ids starting with "seed") and clear demo pomodoro records. Real data is not affected. Continue?',
+      purgeSeedConfirm: 'This will delete {n} demo tasks and clear demo pomodoro records. Real data is not affected. Continue?',
       sortByCreated: 'By creation date',
       sortByDifficulty: 'By workload',
       range7d: 'Last 7 days',
@@ -64,13 +63,13 @@ export default {
       dayUnit: '{n} days',
       fontMedium: 'Medium',
       fontLarge: 'Large',
-      shortcutPlaceholder: 'e.g. ctrl+alt+t',
+      shortcutPlaceholder: 'e.g. Ctrl+Alt+T',
       chooseAudio: 'Choose audio…',
       minutesUnit: '{n} min',
       notRunYet: 'Not run yet',
       logsLabel: 'Logs',
       openLogsDir: 'Open logs folder',
-      backupRetentionTip: 'Stored in the app data directory backups/ · Retention: last 24 copies + 14 daily + 8 weekly + snapshot before dangerous actions',
+      backupRetentionTip: 'Retention: last {n} copies + 14 daily + 8 weekly + snapshot before dangerous actions',
       lastBackupFailPrefix: 'Last backup failed: '
     },
     TomatoBar: {
@@ -110,7 +109,7 @@ export default {
       sortIgnored: 'Current sort is not custom — reordering has no effect',
       pinned: 'Pinned: {name}',
       unpinned: 'Unpinned: {name}',
-      actionFailedMsg: 'Action failed: '
+      actionFailedMsg: 'Action failed. Please retry.'
     },
     layout: {
       navToday: 'Today',

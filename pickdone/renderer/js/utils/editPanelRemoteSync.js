@@ -5,8 +5,10 @@
  *
  *  Pure helpers here (unit-tested); the component owns the policy:
  *    - contentFingerprint: stable fingerprint of the core editable fields shared identically by
- *      the live todo-store row and the panel's local snapshot (subtasks/attachments have
- *      different shapes on each side — parsed rows vs render lists — so they are excluded).
+ *      the live todo-store row and the panel's local snapshot. Since w46 F1 the list-style
+ *      fields (subtasks/attachments/reminders) join via a shape-normalized digest — the two
+ *      sides carry different vocabularies (parsed arrays vs raw JSON strings), which is why
+ *      they ride a digest instead of the plain String() of the core fields.
  *    - shouldRefreshRemote: decides whether an inbound row change is material relative to what
  *      the panel hydrated from. Returns 'none' when nothing material changed (no row, same
  *      updateTime, or the fingerprint is unchanged — e.g. the change was the panel's own save
@@ -49,7 +51,15 @@ export const PANEL_FIELD_MAP = [
   ['important', 'important', 0],
   ['sublist', 'subtasks', null],       // parsed from JSON — ui.js maps it
   ['todoImageList', 'image', null],    // parsed from JSON — ui.js maps it
-  ['fileList', 'files', null]          // parsed from JSON — ui.js maps it
+  ['fileList', 'files', null],         // parsed from JSON — ui.js maps it
+  // [exp-modules fix 2026-12-03] predecessors joined the snapshot vocabulary: EpDependencies reads
+  // task.predecessors (the panel snapshot `e`) and the preds save path persists `this.e.predecessors`
+  // (EditPanel dirtyPatchFor 'preds'). The map lacked the field, so the panel ALWAYS hydrated with
+  // an empty dep list — the deps row showed "0 个前置" on tasks that had predecessors, and any
+  // addPred/rmPred through the panel wrote a predecessors array computed from [] (the real
+  // predecessors were silently wiped). Raw JSON-string passthrough, same vocabulary as the db row
+  // (EpDependencies parses it); no fingerprint entry — peer dep changes keep not prompting re-hydrate.
+  ['predecessors', 'predecessors', null]
 ]
 
 const FINGERPRINT_FIELDS = [
@@ -70,6 +80,44 @@ const FINGERPRINT_FIELDS = [
   // panel stayed stale AND its next autosave wrote the old deadline back over the peer's value.
   ['deadlineTs', 'deadlineTs']
 ]
+
+// [w46 F1 P2] List-style fields join the fingerprint via a lightweight digest. A peer edit that
+// ONLY touches subtasks/attachments/reminders used to leave the 9 core fields equal, so
+// shouldRefreshRemote returned 'none' and the open panel silently clobbered the peer's list
+// change with its next whole-row save. The digest normalizes BOTH vocabularies onto one shape:
+// the panel snapshot carries parsed ARRAYS (buildEditSnapshot mappers), the raw store row carries
+// JSON STRINGS — a string is parsed before digesting, so identical content digests identically
+// (own-save echo stays 'none'), and undefined / null / '' / [] / '[]' all digest to '' (a fresh
+// row without the keys equals an empty panel list). Object keys are sorted so legacy rows whose
+// stored key order differs from the panel's serialization still match.
+const LIST_FINGERPRINT_FIELDS = [
+  ['sublist', 'subtasks'],
+  ['todoImageList', 'image'],
+  ['fileList', 'files'],
+  ['reminderOffsets', 'reminderOffsets'],
+  ['reminderExtra', 'reminderExtra']
+]
+
+const canonDigest = (v) => {
+  if (Array.isArray(v)) return '[' + v.map(canonDigest).join(',') + ']'
+  if (v && typeof v === 'object') {
+    return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canonDigest(v[k])).join(',') + '}'
+  }
+  return JSON.stringify(v === undefined ? null : v)
+}
+
+/** Stable digest of a list-style field value; tolerant of both vocabularies (array vs JSON
+ *  string) and of missing keys. Unparseable non-empty strings digest to their raw form. */
+export function listFieldDigest (v) {
+  if (v === undefined || v === null || v === '') return ''
+  let x = v
+  if (typeof x === 'string') {
+    try { x = JSON.parse(x) } catch (e) { return 'raw:' + x }
+  }
+  if (Array.isArray(x)) return x.length ? canonDigest(x) : ''
+  if (x && typeof x === 'object') return canonDigest(x)
+  return ''
+}
 
 /** Panel-snapshot keys the own-save-echo fingerprint depends on. Exported for the shape
  *  consistency test: every one of these MUST be present in the openEdit snapshot. */
@@ -93,6 +141,12 @@ export function contentFingerprint (t) {
     let v = t[panelKey] !== undefined && t[panelKey] !== null ? t[panelKey] : t[rowKey]
     if (v === undefined || v === null) v = PANEL_DEFAULTS[panelKey] !== undefined ? PANEL_DEFAULTS[panelKey] : ''
     parts.push(`${panelKey}=${String(v)}`)
+  }
+  // [w46 F1] list-style fields ride the same string with a shape-normalized digest (see
+  // LIST_FINGERPRINT_FIELDS above).
+  for (const [panelKey, rowKey] of LIST_FINGERPRINT_FIELDS) {
+    const v = t[panelKey] !== undefined && t[panelKey] !== null ? t[panelKey] : t[rowKey]
+    parts.push(`${panelKey}=${listFieldDigest(v)}`)
   }
   return parts.join('|')
 }

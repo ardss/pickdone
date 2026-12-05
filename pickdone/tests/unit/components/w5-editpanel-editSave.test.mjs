@@ -60,7 +60,7 @@ test('queueSave merges the immediate patch with dirty-flag fields at fire time a
   assert.equal(store.calls.length, 1, 'no second dispatch after drain')
 })
 
-test('queueSave snapshots the taskId at enqueue time (task switch within the debounce window writes to the enqueue-time task)', async () => {
+test('queueSave snapshots the taskId at enqueue time; a task switch drops the stale-owner dirty flags (w46 F1 contract)', async () => {
   const store = makeStore()
   let id = 'task-A'
   const { q } = makeQueue(store, { taskId: () => id })
@@ -68,11 +68,11 @@ test('queueSave snapshots the taskId at enqueue time (task switch within the deb
   q.queueSave({})
   id = 'task-B' // hydrate switches the task before the debounce fires
   await sleep(10)
-  // maint/d7 flushSave-parity: the queued patch commits to its enqueue-time task; dirty fields
-  // drain lazily at callback time (they then reflect task-B's view state) and go to the CURRENT
-  // task — the old code merged them onto task-A (cross-task contamination of B's rows onto A).
-  assert.equal(store.calls[0].payload.taskId, 'task-B', 'drained dirty fields go to the current task')
-  assert.equal(store.calls[0].payload.patch.image, JSON.stringify(['pic.png']))
+  // [contract update — w46 F1 stale-owner guard] the flags were marked for task-A; draining them
+  // at fire time would serialize them via dirtyPatchFor — which reads the CURRENT panel lists —
+  // and misattribute A's edits onto B. The guard now DROPS the stale flags (console.warn) and the
+  // empty pending entry for A is not dispatched: no cross-task write happens at all.
+  assert.equal(store.calls.length, 0, 'stale-owner dirty flags are dropped, never written onto task-B')
 })
 
 test('queueSave dispatch failure surfaces onFail and restores the drained flags (F4 2026-09-15: failed batches retry like flushSave)', async () => {

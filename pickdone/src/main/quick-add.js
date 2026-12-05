@@ -67,7 +67,10 @@ function create () {
       nodeIntegration: false,
       contextIsolation: true,
       preload: path.join(__dirname, '../preload/index.js'),
-      backgroundThrottling: false
+      // Quick-add sits hidden in the background almost all the time; enabling background throttling
+      // lets Chromium reclaim idle GPU compositor surfaces on Windows D3D11 instead of keeping a
+      // second transparent window pipeline awake 24/7.
+      backgroundThrottling: true
     }
   })
   win.setAlwaysOnTop(true, 'screen-saver', 2)

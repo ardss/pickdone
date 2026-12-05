@@ -30,6 +30,12 @@ declare global {
     classList?: DOMTokenList
     value?: string
   }
+  // W62/W65 F1: DayDeck.vue drag cache stashes the dragged task on window globals —
+  // declared explicitly so vue-tsc does not flag the member access
+  interface Window {
+    __pdDragTaskId?: string | null
+    __pdDragRow?: { taskId: string; [k: string]: unknown } | null
+  }
 }
 
 export {}

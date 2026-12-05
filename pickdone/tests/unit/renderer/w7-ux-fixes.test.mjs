@@ -32,7 +32,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const read = p => readFileSync(path.join(ROOT, p), 'utf8')
 
 const MATRIX = read('renderer/js/components/MatrixGrid.vue')
-const STATS = read('renderer/js/views/StatisticsView.vue')
+const STATS = read('renderer/js/views/StatisticsView.vue') + read('renderer/js/views/statistics/customRange.js') + read('renderer/js/views/statistics/uiActions.js') // structure-size ratchet: range/label/CSV helpers moved
 const TOMATO_BAR = read('renderer/js/components/TomatoBar.vue')
 const HABIT = read('renderer/js/views/HabitView.vue')
 const ACCOUNT = read('renderer/js/components/TaskAccountModal.vue')
@@ -53,7 +53,7 @@ test('W7-1: MatrixGrid quadrant shortcuts are ctrl.alt.1..4 with synced aria-key
 /* W7-2: CSV filename uses the localized period label + sanitization */
 test('W7-2: export filename embeds the localized period label, sanitized, not the raw enum', () => {
   assert.ok(!/a\.download = .*this\.period}_/.test(STATS), 'raw this.period must leave the filename')
-  assert.match(STATS, /periodOptions\.find\(p => p\.key === this\.period\)/, 'label resolves from the same source the pills render')
+  assert.match(STATS, /(?:this|ctx)\.periodOptions\.find\(p => p\.key === (?:this|ctx)\.period\)/, 'label resolves from the same source the pills render')
   assert.match(STATS, /\.replace\(\/\[/, 'illegal-char cleanup present')
 })
 
@@ -66,16 +66,16 @@ test('W7-2b: the sanitization regex strips filesystem-illegal characters (logic 
 
 /* W7-3: cardError latch resets */
 test('W7-3: cardError resets on period/view change (syncQuery) and keep-alive re-entry (activated)', () => {
-  assert.match(STATS, /syncQuery \(\) \{[\s\S]{0,300}this\.cardError = false/, 'syncQuery clears the latch')
+  assert.match(STATS, /export function syncQuery \(ctx\) \{[\s\S]{0,200}cardError = false/, 'syncQuery clears the latch')
   assert.match(STATS, /activated \(\) \{[\s\S]{0,120}this\.cardError = false[\s\S]{0,20}\}/, 'activated clears the latch')
 })
 
 /* W7-4: FMT-table date labels */
 test('W7-4: period range label and shareDate go through FMT, no hardcoded MM.DD/YYYY.MM.DD', () => {
-  assert.match(STATS, /import \{ dayjs, DAY_MS, FMT \} from '\.\.\/utils\/core\.js'/)
+  assert.match(STATS, /import \{ dayjs, FMT \} from '\.\.\/utils\/core\.js'/)
   assert.ok(!/format\('MM\.DD'\)/.test(STATS), 'MM.DD literal must be gone')
   assert.ok(!/format\('YYYY\.MM\.DD'\)/.test(STATS), 'YYYY.MM.DD literal must be gone')
-  assert.match(STATS, /periodRangeLabel[\s\S]{0,900}format\(FMT\.cnDate\)/)
+  assert.match(STATS, /export function formatPeriodRangeLabel \(period, bounds\)[\s\S]{0,300}format\(FMT\.cnDate\)/)
   assert.match(STATS, /shareDate \(\) \{ return dayjs\(\)\.format\(FMT\.cnFull\) \}/)
 })
 

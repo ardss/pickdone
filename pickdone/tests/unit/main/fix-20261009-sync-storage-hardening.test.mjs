@@ -48,12 +48,17 @@ test('fix1: a habits-shaped blob ({savedAt}) produces a finite gate — stale ec
 })
 
 test('fix1: a habits blob tombstones its own removed rows but never cross-family rows (family scoping)', () => {
-  const T = Date.now() - 60000
+  // W83 F3 (2026-11-25): under the settings W37 monotonic-stamp guard a row can no longer be
+  // authored "a minute before the snapshot" via an old explicit stamp (it lands at the guard
+  // ≈now, and the tombstone gate would skip it as written-at/after-snapshot). Express the same
+  // causal order — row written BEFORE the snapshot stamp — with the snapshot watermark a moment
+  // after the row write; the family-scoping assertions below are unchanged.
+  const T = Date.now() + 5000
   // Real habits writer shape (store/habits.js persist): {schemaV, habits, moments, savedAt}.
   // Row authored BEFORE the snapshot: its absence from the doc proves a real removal.
-  db.call('settingsRowPut', { key: 'habits', value: 'old', updatedAt: T - 1000 })
+  db.call('settingsRowPut', { key: 'habits', value: 'old', updatedAt: Date.now() + 2000 })
   // Cross-family row: the habits blob is NOT its writer — absence proves nothing (Sync-10b pin).
-  db.call('settingsRowPut', { key: 'themeMode', value: 'dark', updatedAt: T - 1000 })
+  db.call('settingsRowPut', { key: 'themeMode', value: 'dark', updatedAt: Date.now() + 2000 })
   db.call('setMeta', ['db.habitsState', JSON.stringify({ savedAt: T, moments: [] })])
   assert.equal(rowOf('habits').deleted, true,
     'removed-from-doc habits-family row older than the snapshot stamp must be tombstoned')

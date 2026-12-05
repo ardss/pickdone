@@ -71,7 +71,28 @@ function stripComments (src) {
  *  OPS-key extraction ([A-Za-z_][A-Za-z0-9_]*). The write-site scanner previously captured
  *  [A-Za-z]+ only, so an op containing an underscore or digit (e.g. export_v2) was invisible
  *  here while the IPC gate saw it — a whole write surface could dodge the single-door proof. */
-const OP_ID = '([A-Za-z_][A-Za-z0-9_]*)'
+const OP_ID_SRC = '[A-Za-z_][A-Za-z0-9_]*'
+const OP_ID = `(${OP_ID_SRC})`
+
+// ---- op-key extractors (W84 fix 2026-11-25) ----
+// The four op-extraction regexes below previously used [A-Za-z_]+ / [A-Za-z]+ — a DIGIT-BLIND
+// caliber: db.js op `projectV2Keys` was truncated to `projectV`, so a digit-bearing write op
+// escaped the mutator⊆WRITE_OPS cross-check (write direct-connect faked green) while the
+// truncated WRITE_OPS entry faked red as a dead entry. Same incident class already recorded in
+// cli/check-ipc-op-coverage.cjs. All four now share the digit-aware OP_ID_SRC caliber; the
+// extractors are exported so the regression suite can pin the behavior on fixture input.
+/** db.js OPS object keys (`  name: …` / `  name,`) — exact two-space indent, per run(). */
+function extractOpsKeys (src) {
+  return new Set([...src.matchAll(new RegExp(`^ {2}(${OP_ID_SRC})(?::|,)`, 'gm'))].map(m => m[1]))
+}
+/** db-sync-ops dispatcher `case 'op':` labels. */
+function extractCaseOps (src) {
+  return new Set([...src.matchAll(new RegExp(`case '(${OP_ID_SRC})':`, 'g'))].map(m => m[1]))
+}
+/** Quoted string tokens inside a Set([...]) block (WRITE_OPS / ALLOWED_RENDERER_OPS). */
+function extractQuotedOps (src) {
+  return [...src.matchAll(new RegExp(`'(${OP_ID_SRC})'`, 'g'))].map(m => m[1])
+}
 
 /** Literal write-op call sites: 'op' | "op" | `op`, via .call / dbCall / commitOp.
  *  Returns { op, line } objects (line = the physical source line, for exact-site anchors). */
@@ -181,9 +202,9 @@ function run () {
   const dbSrc = fs.readFileSync(path.join(root, 'src/main/db.js'), 'utf8')
   const opsMatch = dbSrc.match(/\nconst OPS = \{([\s\S]*?)\n\}/)
   if (!opsMatch) { bad('db.js 中找不到 OPS 表'); return false }
-  const dbOps = new Set([...opsMatch[1].matchAll(/^ {2}([A-Za-z_]+)(?::|,)/gm)].map(x => x[1]))
+  const dbOps = extractOpsKeys(opsMatch[1])
   const syncOpsSrc = fs.readFileSync(path.join(root, 'src/main/db-sync-ops.js'), 'utf8')
-  const syncOps = new Set([...syncOpsSrc.matchAll(/case '([A-Za-z]+)':/g)].map(x => x[1]))
+  const syncOps = extractCaseOps(syncOpsSrc)
   for (const [key, row] of Object.entries(manifest.COMMANDS)) {
     if (!dbOps.has(row.op) && !syncOps.has(row.op)) bad(`manifest "${key}" 的 op "${row.op}" 在 db.js OPS / db-sync-ops 中不存在（死条目）`)
   }
@@ -199,7 +220,7 @@ function run () {
     bad('db.js 不再从 db-write-ops.cjs 引入 WRITE_OPS —— 出现内联副本？')
     return false
   }
-  const dbWriteOps = new Set([...writeOpsMatch[1].matchAll(/'([A-Za-z]+)'/g)].map(x => x[1]))
+  const dbWriteOps = new Set(extractQuotedOps(writeOpsMatch[1]))
   const MUTATOR_SHAPE = /(upsert|delete|purge|append|remove|put|bump|prune|migrate|update|commitSync|restore|set[A-Z])/
   // Mutators that are deliberately NOT in WRITE_OPS: appending IS the capture layer (a
   // captured append would recurse). Anything else added here needs the same spec-level note.
@@ -223,7 +244,7 @@ function run () {
   const todoSrc = fs.readFileSync(path.join(root, 'src/main/handlers/todo.js'), 'utf8')
   const wlMatch = todoSrc.match(/ALLOWED_RENDERER_OPS = new Set\(\[([\s\S]*?)\]\)/)
   if (!wlMatch) { bad('handlers/todo.js 中找不到 ALLOWED_RENDERER_OPS'); return false }
-  const allowed = [...wlMatch[1].matchAll(/'([A-Za-z]+)'/g)].map(x => x[1])
+  const allowed = extractQuotedOps(wlMatch[1])
   for (const op of allowed) {
     if (!dbWriteOps.has(op)) continue // read op — out of the bus's scope by definition
     if (!manifest.OP_TO_COMMAND[op]) bad(`白名单写 op "${op}" 无 manifest 行 —— bus 门没有覆盖它替换的全部写面`)
@@ -562,4 +583,4 @@ if (require.main === module) {
   console.log(failed === 0 && pass ? '[check-command-bus] PASS' : '[check-command-bus] FAIL')
   process.exit(failed === 0 && pass ? 0 : 1)
 }
-module.exports = { scanSource, scanWriteCallSites, scanWriteSites, scanDynamicWriteSites, checkRows, checkLocalKeyMirror, checkSharedStampClamp, checkCliSettingsDeny, MIRROR_KEY_CORPUS, stripComments, evalNumericProduct, findClampWindowLiterals, parseStampClampMs }
+module.exports = { scanSource, scanWriteCallSites, scanWriteSites, scanDynamicWriteSites, checkRows, checkLocalKeyMirror, checkSharedStampClamp, checkCliSettingsDeny, MIRROR_KEY_CORPUS, stripComments, evalNumericProduct, findClampWindowLiterals, parseStampClampMs, extractOpsKeys, extractCaseOps, extractQuotedOps }

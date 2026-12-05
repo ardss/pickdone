@@ -129,7 +129,7 @@
 .ep-field-label { color: var(--text-3); display: inline-flex; align-items: center; }
 .ep-row {
   display: flex; align-items: center; gap: 10px; padding: 12px 2px;
-  font-size: var(--fs-md); color: var(--text-2); cursor: pointer; border-bottom: 1px solid #f0f0f0;
+  font-size: var(--fs-md); color: var(--text-2); cursor: pointer; border-bottom: 1px solid var(--line);
 }
 .ep-row:hover { color: var(--brand); }
 .ep-ico { width: 16px; height: 16px; opacity: .7; }
@@ -229,7 +229,7 @@
 .ep-deadline .ep-deadline-pill--set { color: var(--brand); font-weight: 600; }
 .ep-deadline .ep-deadline-pill:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 /* ===== ghost 占位范式:状态切换的按钮常驻等宽(visibility),消除行内宽度抖动(与日期条今天钮同源) ===== */
-.btn-tomato.ghost, .pd-day-deck__tomato.ghost, .ep-saving.ghost { visibility: hidden; pointer-events: none; }
+.pd-day-deck__tomato.ghost, .ep-saving.ghost { visibility: hidden; pointer-events: none; }
 html[data-theme="dark"] .ep-title textarea, html[data-theme="dark"] .ep-desc textarea { color: var(--text-1) !important; }
 html[data-theme="dark"] .ep-chip { background: var(--gray-bg); color: var(--text-2); }
 html[data-theme="dark"] .ep-chip.on { background: var(--brand); color: #fff; }
@@ -257,18 +257,22 @@ html[data-theme="dark"] .ep-chip:active, html[data-theme="dark"] .ep-date-chip:a
 .row-btn.danger{color:var(--danger)}
 .row-btn.danger:hover{color:var(--danger-strong)}
 .ep-cats { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; padding-left: 2px; }
-.ep-tags-row { flex-wrap: wrap; row-gap: var(--space-1); border-bottom: 1px solid #f0f0f0; }
+.ep-tags-row { flex-wrap: wrap; row-gap: var(--space-1); border-bottom: 1px solid var(--line); }
 .ep-date-chips { position: relative; display: flex; gap: 6px; flex-wrap: nowrap; margin: 10px 0 4px; }
 /* —— 5. 右编辑栏：设计稿 .right-sidebar[scoped]{min-width:335px;border-left:#f3f3f3} —— *//* 右侧编辑栏（right-sidebar）：布局+覆盖层模式合一(此前散在 SideNav 两处+此处三条,含一个 !important 对轰)
    覆盖层模式(设计稿行为:滑出覆盖内容,不推挤布局);收起把手以本面板为定位锚点 */
 .edit-panel {
   position: fixed;
-  right: 0; top: 25px; bottom: 0; z-index: var(--z-panel);
+  right: 0; top: var(--titlebar-h, 32px); bottom: 0; z-index: var(--z-panel);
   width: var(--panel-w); min-width: 335px; flex-shrink: 0;
   background: var(--panel, #fff);
   border-left: 1px solid var(--line);
   display: flex; flex-direction: column;
   box-shadow: -6px 0 20px rgba(0,0,0,.08);
+}
+/* Keep the slide-over edit panel above the bottom Pomodoro bar so it never occludes the Pomodoro button */
+.app-shell--tomato .edit-panel {
+  bottom: 72px;
 }
 /* 「添加提醒」行：设计稿 .picker__text{color:#9b9b9b;font-size: var(--fs-md)}
    --active{color:var(--brand-dark)}
@@ -334,6 +338,14 @@ html[data-theme="dark"] .ep-chip:active, html[data-theme="dark"] .ep-date-chip:a
 .ep-work-input { width: 100%; min-width: 0; box-sizing: border-box; }
 .ep-work-form-actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .ep-work-save-state, .ep-work-copy-state { font-size: var(--fs-xs); color: var(--text-3); min-width: 0; }
-.ep-work-block[data-block="handoff"] { flex-direction: column; align-items: flex-start; gap: var(--space-1); }
-.ep-work-block[data-block="handoff"] .mini + .mini { margin-left: 0; }
+.ep-work-summary { font-size: var(--fs-xs); color: var(--text-3); margin-left: var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ep-work-row-role { font-style: normal; font-size: var(--fs-2xs); color: var(--text-3); background: var(--gray-bg); padding: 1px 6px; border-radius: var(--radius-pill); flex-shrink: 0; }
+.ep-work-block[data-block="handoff"] { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .ep-work-copy, .ep-work-copy-json { margin-top: 2px; }
+.ep-work-advanced { border-top: 1px dashed var(--line); padding-top: var(--space-2); }
+.ep-work-advanced__summary { font-size: var(--fs-xs); color: var(--text-3); cursor: pointer; user-select: none; list-style: none; display: flex; align-items: center; gap: var(--space-1); }
+.ep-work-advanced__summary::-webkit-details-marker { display: none; }
+.ep-work-advanced__summary::before { content: '▸'; font-size: var(--fs-2xs); transition: transform var(--dur-fast); }
+.ep-work-advanced[open] .ep-work-advanced__summary::before { transform: rotate(90deg); }
+.ep-work-advanced__summary:hover { color: var(--brand); }
+.ep-work-advanced__body { display: flex; flex-direction: column; gap: var(--space-4); padding-top: var(--space-3); min-width: 0; }

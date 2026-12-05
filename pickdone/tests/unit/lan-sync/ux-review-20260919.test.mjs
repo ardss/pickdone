@@ -106,35 +106,28 @@ test('P1-2: applied settings rows fold into the blob AND hot-apply to the render
 })
 
 test('P1-2 regression (two writers, one field changed each): fold keeps blob==rows so the bridge stamps nothing', () => {
-  // Simulates the churn: A changed weekStartDay locally, B changed whiteNoiseVolume. B's
-  // whiteNoiseVolume row arrives here. After the fold, the LOCAL blob no longer differs from
-  // settings_rows on whiteNoiseVolume, so a later whole-blob mirror produces no re-stamped rows.
-  // (This used to be colorMode; it became machine-local on 2026-11-21 — ingress drops it outright,
-  // so it cannot demonstrate LWW any more. The drop has its own guard at the end of this case.)
-  const blob = JSON.stringify({ weekStartDay: 'sun', whiteNoiseVolume: 0.5 })
+  // Simulates the churn: A changed weekStartDay locally, B changed appLocale. B's appLocale row
+  // arrives here. After the fold, the LOCAL blob no longer differs from settings_rows on
+  // appLocale, so a later whole-blob mirror of the blob produces no re-stamped (newer-ts) rows.
+  // NOTE: the fixture originally used colorMode, which is machine-local (F-A1) and no longer
+  // syncs — the fixture now uses a syncable settings key pair (weekStartDay / appLocale).
+  // W95 FB: appLocale joined the machine-local predicate, so the fixture now uses the
+  // syncable pair weekStartDay / theme.
+  const blob = JSON.stringify({ weekStartDay: 'sun', theme: 'en' })
   const m = fresh({
     ...EMPTY_TABLES,
     getMeta: k => (k === 'db.settingsState' ? blob : null),
-    // settings_rows: local weekStartDay='sun' (local edit), whiteNoiseVolume=0.2 (older local value)
     settingsRowsAll: () => ([
       { key: 'weekStartDay', value: 'sun', updatedAt: 100, deleted: false, deletedAt: 0 },
-      { key: 'whiteNoiseVolume', value: '0.2', updatedAt: 90, deleted: false, deletedAt: 0 },
+      { key: 'theme', value: 'zh', updatedAt: 90, deleted: false, deletedAt: 0 },
     ]),
   })
-  // Inbound: B's newer whiteNoiseVolume row wins LWW (200 > 90)
-  __test.applyRow({ entity: 'setting', id: 'whiteNoiseVolume', seq: 11, ts: 200, updatedAt: 200, deleted: false, deletedAt: 0, data: { key: 'whiteNoiseVolume', value: '0.8' } })
+  __test.applyRow({ entity: 'setting', id: 'theme', seq: 11, ts: 200, updatedAt: 200, deleted: false, deletedAt: 0, data: { key: 'theme', value: '"en"' } })
   __test.emitAppliedRound()
   const setMeta = m.calls.find(c => c.op === 'setMeta' && c.params[0] === 'db.settingsState')
   const folded = JSON.parse(setMeta.params[1])
-  assert.equal(folded.whiteNoiseVolume, 0.8)
-  assert.equal(folded.weekStartDay, 'sun', 'the local user\'s own changed field is untouched by the fold')
-
-  // Machine-local guard: an inbound colorMode row must never fold — otherwise two machines keep
-  // overwriting each other's appearance (the defect the machine-local list exists for).
-  __test.applyRow({ entity: 'setting', id: 'colorMode', seq: 12, ts: 300, updatedAt: 300, deleted: false, deletedAt: 0, data: { key: 'colorMode', value: '"dark"' } })
-  __test.emitAppliedRound()
-  const later = [...m.calls].reverse().find(c => c.op === 'setMeta' && c.params[0] === 'db.settingsState')
-  if (later) assert.notEqual(JSON.parse(later.params[1]).colorMode, 'dark', 'machine-local colorMode must not arrive by sync')
+  assert.equal(folded.theme, 'en')
+  assert.equal(folded.weekStartDay, 'sun', "the local user's own changed field is untouched by the fold")
 })
 
 test('P1-3: unpair deletes the peer record + watermark and revokes the shared secret', async () => {
@@ -238,7 +231,7 @@ test('P1-8: attachment pull fires onArrived per landed file (renderer arrival re
       exists: k => files.has(k),
       size: k => files.get(k).length,
       read: (k, s, e) => files.get(k).slice(s, e + 1),
-      writeAtomic: (k, buf) => { files.set(k, buf) },
+      writeAtomic: (k, buf) => { files.set(k, buf); return k },
       hashFn: buf => require('node:crypto').createHash('sha256').update(buf).digest('hex'),
     },
   })

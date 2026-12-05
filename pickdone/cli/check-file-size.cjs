@@ -50,7 +50,7 @@ const NEW_FILE_LIMITS = { warn: 400, error: 600 }
 // w29 fix(2026-11-01): 豁免目录用段边界匹配。旧 `rel.startsWith('tests')` 是裸前缀——
 // `tests-utils.js`、`teststrap.js`、`scripts-v2/` 这类恰好共用前缀的路径会被整条豁免
 // （连 fallback 上限都吃不到）。只有「目录本身」或「目录/子路径」才豁免。
-const EXEMPT_DIRS = ['tests', 'scripts', 'browser-dev']
+const EXEMPT_DIRS = ['tests', 'scripts', 'browser-dev', 'mobile/android/app/build']
 function inExemptDir (rel) {
   return EXEMPT_DIRS.some(d => rel === d || rel.startsWith(d + '/'))
 }
@@ -73,6 +73,12 @@ function limitFor (rel) {
   for (const l of LIMITS) if (l.test(rel)) return l
   return { warn: 800, error: 1200 }
 }
+
+// W66 F3 port (from archive/w76 57db0f0d): export the tier lookup so pin suites derive their
+// caps from THIS one implementation instead of hand-copying the numbers (a cap raised here used
+// to desynchronize the pins silently). main() is require.main-guarded at the bottom, so
+// requiring the gate as a module does not run the full-tree scan or process.exit() the host.
+module.exports = { LIMITS, NEW_FILE_LIMITS, limitFor }
 
 // shared walker (lib-filescan.cjs) — default skips (node_modules/dist/renderer-dist/dot-dirs)
 // and default exts (.js/.vue/.cjs/.mjs, no .d.ts) match this gate's former hand-rolled copy exactly
@@ -203,7 +209,14 @@ function main () {
       const old = baseline.files[rel]
       if (old != null) {
         if (m.lines < old.lines) files[rel] = m
-        else { files[rel] = old; console.log(`  (ratchet) ${rel}: baseline 保持 ${old.lines}（当前 ${m.lines} 涨行——先拆分再降档）`) }
+        else {
+          // W84 fix (2026-11-25): a legacy net:null entry used to be written back verbatim, so
+          // the minefield was operationally unremovable (--update-baseline never migrated it,
+          // contradicting the L144 comment "migrated on next --update-baseline"). Measure net
+          // now; the lines value keeps its ratchet (never rises).
+          files[rel] = old.net == null ? { lines: old.lines, net: m.net } : old
+          console.log(`  (ratchet) ${rel}: baseline 保持 ${old.lines}（当前 ${m.lines} 涨行——先拆分再降档）`)
+        }
       } else {
         files[rel] = m
         console.log(`  (ratchet) ${rel}: 登记棘轮起点 ${m.lines}（net ${m.net}）`)
@@ -313,7 +326,13 @@ function main () {
     if (rhetoricsOn && tracked) {
       const relTop = topRel(rel)
       const old = relTop ? headMetrics(relTop, file.endsWith('.vue'), g.git) : null
-      if (old) {
+      if (old && old.net != null) {
+        // W84 fix (2026-11-25): legacy baseline entries carry net:null (loadBaseline mints them
+        // for old flat-schema numbers — structure-baseline.json's first cli/lib.js entry is one).
+        // The header (line ~18) promises "old entries do line-count judgment only", but the old
+        // code still ran the rhetoric math: old.net(null) coerced to 0 → `old.net - m.net` went
+        // NEGATIVE < required(0) → every line drop near the cap was an automatic false red.
+        // Honor the promise: no net metric → no rhetoric verdict (line-count judgment only).
         const lineDrop = old.lines - m.lines
         const crossing = lineDrop > 0 && m.lines <= (isNew ? capLine : error) && old.lines > (isNew ? capLine : error)
         const nearCapShave = lineDrop >= 3 && m.lines > (isNew ? capLine : error) * 0.95
@@ -360,4 +379,6 @@ function main () {
   console.log(`✓ 结构尺寸门禁通过（扫描 ${files.length} 个文件，warn ${warns.length}，error 0）`)
 }
 
-main()
+// W66 F3 port: only the direct CLI invocation runs the gate — a require() (limitFor export)
+// must not re-scan the tree or process.exit() out of the host process.
+if (require.main === module) main()

@@ -3,7 +3,7 @@
  * write-time DFS cycle guard (the CLI mirrors this helper — they share no code by design). */
 import { parsePredecessors } from './core.js'
 
-// ---- Task dependencies (experimental, developerMode gated) ----
+// ---- Task dependencies (own-switch gated since the pd20 promotion; no developerMode requirement) ----
 // predecessors: JSON array of predecessor taskId strings, stored in a TEXT column (same pattern as subtasks)
 // FS semantics: a task is ready only when all of its predecessors are complete. Write-time DFS cycle guard — both renderer store and CLI
 // mirror this helper (they bypass each other and share no code).

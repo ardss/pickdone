@@ -17,8 +17,46 @@ export const fmtDate = d => EN() ? d.format('MMM D') : d.format(FMT.cnDate)
 export const fmtFull = d => EN() ? d.format('dddd, MMM D, YYYY') : d.format(FMT.cnFull)
 
 // Weekday labels: shared at module level (wd0 = Sunday-first, aligned with dayjs.day())
-export function wdLabel (t, d) { return t('statsJ.CalendarView.wd' + ((d + 6) % 7)) }
-// Weekday labels (statsJ.CalendarView.wd0~wd6, Monday-first; dayjs.day() Sunday=0 -> shifted so Monday=0)
+export function wdLabel (t, d) { return t('statsJ.CalendarView.wd' + (((d % 7) + 7) % 7)) }
+
+// ===== Statutory-holiday day marker (pure, unit-tested) =====
+/** Resolve a calendar date against the store's `todo/holidayList` into a badge descriptor.
+ *  Data shape (shared/holidays.mjs convention): [{ dateString: 'YYYY-MM-DD', holiday: boolean, name?: string }]
+ *  where holiday:true = day off (休) and holiday:false = adjusted make-up workday (班).
+ *  Contract:
+ *    - dateStr: local 'YYYY-MM-DD' key (the same FMT.date caliber dayCellContent already builds)
+ *    - holidayList: the raw store array (or null/undefined — tolerated)
+ *    - returns null for a normal day, empty/malformed input, or an entry without a strict
+ *      boolean `holiday`; otherwise { kind: 'off' | 'work', name?: string } with `name`
+ *      passed through only when the entry carries a non-empty string (current data ships
+ *      without names; the field is future-proofing, not invented copy).
+ */
+export function holidayMarkerFor (dateStr, holidayList) {
+  if (!dateStr || !Array.isArray(holidayList)) return null
+  for (const h of holidayList) {
+    if (h && h.dateString === dateStr) {
+      if (h.holiday === true) {
+        const off = { kind: 'off' }
+        if (typeof h.name === 'string' && h.name) off.name = h.name
+        return off
+      }
+      if (h.holiday === false) {
+        const work = { kind: 'work' }
+        if (typeof h.name === 'string' && h.name) work.name = h.name
+        return work
+      }
+      return null // entry present but no usable flag: render nothing rather than guess
+    }
+  }
+  return null
+}
+
+/** Defensive read of the holiday list off a component instance (mocks/tests may pass a bare
+ *  $store without state — absence simply means no markers, never a render crash). */
+function holidayListOf (self) {
+  const st = self && self.$store && self.$store.state
+  return (st && st.todo) ? st.todo.holidayList : null
+}
 // Called via this in data/computed context — module top level has no this, so this._i18n is passed into the function;
 // actual calls all go through the this.wd(d) method (in CalendarView), keeping Vue template compilation friendly.
 
@@ -26,6 +64,8 @@ export function buildCalendarOptions (self, initialDateTs) {
   return {
     // Grid language follows the app locale (FullCalendar defaults to English, so locale must be passed explicitly; locale packs are fully loaded via locales-all)
     locale: getLocale() === 'en-US' ? 'en' : 'zh-cn',
+    // Respect Settings -> Calendar -> "Week starts on" (mon = 1, sun = 0)
+    firstDay: self.settings && self.settings.weekStartDay === 'sun' ? 0 : 1,
     // The page ships its own cal-toolbar (title/today/paging/view switch); FullCalendar's native header is not rendered to avoid double toolbars
     headerToolbar: false,
     // 不折叠(dayMaxEvents 默认 false):格子内滚动看全部(2026-09-04 用户定稿,弃 "+N"弹窗形式);
@@ -35,8 +75,11 @@ export function buildCalendarOptions (self, initialDateTs) {
     // On view/date change, refresh the "today" anchor visibility and the year-month panel selection (drives template re-render)
     datesSet (info) {
       const t = dayjs(today0())
+      // [w68 F2] currentEnd is an EXCLUSIVE bound (first day of the next month for a month grid).
+      // startOf('day') treated it as covered, so Dec 1 counted as inside the November grid and the
+      // today highlight lingered after midnight on range boundaries. Compare against the raw end.
       self.todayInView = !t.isBefore(dayjs(info.view.currentStart).startOf('day')) &&
-                         !t.isAfter(dayjs(info.view.currentEnd).startOf('day'))
+                         t.valueOf() < +info.view.currentEnd
       // Reactive cursor: rangeText is a computed, but cal.getDate() is non-reactive — once computed, it's cached forever,
       // freezing the title after paging (a real regression, caught by the corrupted ui-smoke). Title/month panel are both driven from here.
       const d = dayjs(info.view.currentDate || info.view.currentStart)
@@ -65,7 +108,10 @@ export function buildCalendarOptions (self, initialDateTs) {
       const ts = dayStart(info.event.start)
       if (!origTs || ts === origTs) return
       const raw = self.taskById.get(info.event.id)
-      if (!raw) return
+      if (!raw) { if (typeof info.revert === 'function') info.revert(); return }
+      // [W85 F1] completed chips are read-only on the calendar (same guard as tbDrop / DayDeck /
+      // MatrixGrid / taskMenu): a day-grid drag must not reschedule an already-done task.
+      if (raw.complete) { if (typeof info.revert === 'function') info.revert(); return }
       const patch = crossDayMovePatch(raw, ts, dayStart)
       // Day-grid drop targets the day, not an hour: a pure midnight marker stays a marker via
       // crossDayMovePatch; anything without an old-day-anchored todoTime still lands on the day.
@@ -73,7 +119,7 @@ export function buildCalendarOptions (self, initialDateTs) {
       const revert = crossDayRevertPatch(raw, patch)
       // Same semantics as list/card drag: moveWithUndo provides the unified "moved to X + undo"
       moveWithUndo(self, {
-        label: self.$t('statsJ.TodoItem.movedTo', { d: dayjs(ts).format(FMT.cnDate) }),
+        label: self.$t('statsJ.TodoItem.movedTo', { d: fmtDate(dayjs(ts)) }),
         apply: () => self.$store.dispatch('todo/updateTodoFields', { taskId: info.event.id, patch }),
         revert: () => {
           const cur = self.taskById.get(info.event.id)
@@ -82,6 +128,10 @@ export function buildCalendarOptions (self, initialDateTs) {
       })
     },
     eventDragStart (info) {
+      // [W86 F1] a previous drag whose eventDragStop never fired (a background re-render can
+      // abort the native drag) leaves its mousemove listener on document; installing a new one
+      // without removing the stale handler stacks listeners (edge-flip timers multiply).
+      if (self._onDragMove) document.removeEventListener('mousemove', self._onDragMove)
       self._dragInfo = { taskId: info.event.id, origTs: dayStart(info.event.start) }
       self._autoNav = 0
       self._edgeDir = 0
@@ -114,7 +164,8 @@ export function buildCalendarOptions (self, initialDateTs) {
       // the user can then keep dragging it to the desired date in the new month view
       if (auto && self._dragInfo && Date.now() - (self._droppedAt || 0) > 200) {
         const t = self.taskById.get(self._dragInfo.taskId)
-        if (t && t.dayStart) {
+        // [W85 F1] completed chips are read-only: the edge page-flip must not shift a done task's month
+        if (t && !t.complete && t.dayStart) {
           const ts = +dayjs(t.dayStart).add(auto > 0 ? 1 : -1, 'month').startOf('day')
           // [P2 2026-10-08] This used to dispatch a bare `patch: { todoTime: ts }` — ts is local
           // midnight, so a 14:30 schedule silently became all-day AND its reminderTime/extra
@@ -128,7 +179,7 @@ export function buildCalendarOptions (self, initialDateTs) {
           const revert = crossDayRevertPatch(t, patch)
           // Part of the drag gesture, but a whole-month silent shift is too easy to miss: same moveWithUndo as eventDrop
           moveWithUndo(self, {
-            label: self.$t('statsJ.TodoItem.movedTo', { d: dayjs(ts).format(FMT.cnDate) }),
+            label: self.$t('statsJ.TodoItem.movedTo', { d: fmtDate(dayjs(ts)) }),
             apply: () => self.$store.dispatch('todo/updateTodoFields', { taskId: t.taskId, patch }),
             revert: () => {
               const cur = self.taskById.get(t.taskId)
@@ -178,8 +229,15 @@ export function buildCalendarOptions (self, initialDateTs) {
       const lunar = zhSurface ? self.lunarMap[key] : ''
       const num = arg.dayNumberText
       const week = wdLabel(self.$t.bind(self), d.day())
+      // Statutory-holiday badge (off/work): holidayList is a static table injected once at boot,
+      // so no reactivity is needed; always shown by design — the old dead showHolidayMarkers key
+      // was removed and is deliberately NOT resurrected as a setting.
+      const hol = holidayMarkerFor(key, holidayListOf(self))
+      const holBadge = hol
+        ? `<span class="todo-holiday todo-holiday--${hol.kind}" title="${self.$t(hol.kind === 'off' ? 'statsJ.CalendarView.holidayOffTip' : 'statsJ.CalendarView.holidayWorkTip')}${hol.name ? ' · ' + hol.name : ''}">${self.$t(hol.kind === 'off' ? 'statsJ.CalendarView.holidayOff' : 'statsJ.CalendarView.holidayWork')}</span>`
+        : ''
       return {
-        html: `<div class="todo-daycell"><b>${num}</b><span class="todo-week">${week}</span>` +
+        html: `<div class="todo-daycell"><b>${num}</b>${holBadge}<span class="todo-week">${week}</span>` +
           (lunar ? `<span class="todo-lunar${/节|元|春|国/.test(lunar) ? ' todo-festival' : ''}">${lunar}</span>` : '') +
           `<span class="day-cell-actions"><button type="button" class="day-create-btn" data-create-date="${key}" title="${self.$t('statsE.CalendarView.dayCreateTip')}" aria-label="${self.$t('statsE.CalendarView.dayCreateTip')}"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button><button type="button" class="day-expand-btn" data-expand-date="${key}" title="${self.$t('statsE.CalendarView.dayExpandTip')}" aria-label="${self.$t('statsE.CalendarView.dayExpandTip')}"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6 3h7v7M13 3L8.5 7.5M10 13H3V6M3 13l4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></span>` +
           '</div>'

@@ -41,12 +41,21 @@ module.exports = async function runTomato ({ opts, lib, emit, emitNext }) {
           recs = recs.filter(r => r.dateKey === dayjs(d).format('YYYY-MM-DD'))
         } else if (date === 'today') recs = recs.filter(r => r.dateKey === dayjs().format('YYYY-MM-DD'))
         else if (date === 'yesterday') recs = recs.filter(r => r.dateKey === dayjs().subtract(1, 'day').format('YYYY-MM-DD'))
+        // W89 F2: bare `--task` (parses to true) used to fall through and silently drop the
+        // filter — a filter the user asked for must be a loud USAGE error, not a no-op.
+        if (opts.task === true) throw new lib.CliError('--task requires a task id or keyword (tomato list --task <id|kw>)', 'USAGE')
         const taskRef = opts.task != null && opts.task !== true ? opts.task : rest[0]
         if (taskRef) {
           const t = lib.resolveTask(taskRef, lib.liveTasks())
           recs = recs.filter(r => r.focusTaskId === t.taskId || (r.focus || '').includes(t.taskContent))
         }
-        const limit = Math.max(1, Math.min(200, parseInt(opts.n || opts.limit, 10) || 30))
+        // W84-F2 fix 4: distinguish flag ABSENT from explicit 0 — the old `parseInt(...) || 30`
+        // turned `tomato list --limit 0` (and --n 0) into 30 rows, splitting from the B12 contract
+        // (explicit 0 = zero rows). Absent → default 30; unparsable/negative → default 30 (unchanged
+        // tolerance); explicit 0..200 → honored (capped at 200 as before).
+        const limitArg = (opts.n != null && opts.n !== true) ? opts.n : ((opts.limit != null && opts.limit !== true) ? opts.limit : null)
+        const limitParsed = limitArg == null ? NaN : parseInt(limitArg, 10)
+        const limit = (Number.isFinite(limitParsed) && limitParsed >= 0) ? Math.min(200, limitParsed) : 30
         recs = recs.slice(0, limit)
         // The focus text may be a stale task name after re-attachment (same semantics as the UI: consumers resolve by focusTaskId) — resolve the task name live at display time
         const live = lib.liveTasks()
@@ -69,6 +78,22 @@ module.exports = async function runTomato ({ opts, lib, emit, emitNext }) {
       if (op === 'record') {
         // ---- Fix/delete ledgered focus records (correcting wrong durations / mistaken backfills; direct ledger row writes, works without the App) ----
         const [rop, ref] = rest
+        /* W89 F2: `tomato record rm|fix` used to silently IGNORE --dry-run and irreversibly mutate
+         * (pickdone.js gates tomato record writes for isolation but dry stayed false here because
+         * tomato is not in WRITE_CMDS). Both sub-ops now honor the flag locally: resolve the target
+         * read-only via lib.resolveRecord and emit a preview — no ledger write happens. */
+        if (opts['dry-run'] && (rop === 'rm' || rop === 'remove' || rop === 'delete' || rop === 'fix')) {
+          if (!ref) throw new lib.CliError(rop === 'fix'
+            ? 'usage: tomato record fix <tomatoId|prefix> [--minutes N] [--date D --at HH:mm] [--rest N] [--succeed yes|no] [--task <kw|--free>]'
+            : 'usage: tomato record rm <tomatoId|prefix>  (tomato list to browse ids)', 'USAGE')
+          const target = lib.resolveRecord(ref)
+          return emitNext({
+            dryRun: true,
+            would: rop === 'fix' ? 'fix focus record' : 'remove focus record',
+            tomatoId: target.tomatoId,
+            current: { dateKey: target.dateKey, focusDuration: target.focusDuration, restDuration: target.restDuration, succeed: target.succeed, focus: target.focus || '(free focus)' }
+          }, ['remove --dry-run to actually run'])
+        }
         if (rop === 'rm' || rop === 'remove' || rop === 'delete') {
           if (!ref) throw new lib.CliError('usage: tomato record rm <tomatoId|prefix>  (tomato list to browse ids)', 'USAGE')
           const { rec } = lib.recordRemove(ref) // 账本行直删,无需 App 运行
@@ -118,8 +143,17 @@ module.exports = async function runTomato ({ opts, lib, emit, emitNext }) {
           const t = lib.resolveTask(taskRef, lib.liveTasks()) // live pool only (recycle bin cannot attach)
           taskId = t.taskId
         }
-        const minutes = parseInt(opts.minutes, 10)
-        const seq = lib.writeTomatoCmd({ action: 'start', taskId, minutes: minutes > 0 ? minutes : null }, { silent: true })
+        // W69-F2 fix 3: strict parse mirroring the backfill sibling (:193-199) — an explicit
+        // --minutes of garbage/0/negative used to silently fall back to the App default 25;
+        // the absent flag still defers to the App default (minutes: null)
+        let minutes = null
+        if (opts.minutes !== undefined) {
+          if (opts.minutes === true) throw new lib.CliError('tomato start --minutes needs a value (positive integer)', 'USAGE')
+          const raw = /^\d+$/.test(String(opts.minutes).trim()) ? parseInt(opts.minutes, 10) : NaN
+          if (!Number.isFinite(raw) || raw < 1) throw new lib.CliError('tomato start --minutes must be a positive integer; got ' + JSON.stringify(opts.minutes), 'USAGE')
+          minutes = raw
+        }
+        const seq = lib.writeTomatoCmd({ action: 'start', taskId, minutes }, { silent: true })
         // HELP contract: error out when the App is not running instead of faking success. Wait for the receipt to catch up; timeout = command not consumed
         let ack = null
         try { ack = assertLiveAck(await lib.waitForTomatoAck(seq), 'start') } catch (e) { auditStart(taskId, seq, false, (e && e.code) || 'CMD_EXPIRED'); throw e }

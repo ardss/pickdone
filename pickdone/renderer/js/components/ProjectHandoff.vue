@@ -3,14 +3,14 @@
        same-source rollup of this project's work episodes (read-only via queryEpisodesByCategory;
        the latest nextAction / goal come straight from the stored note — never a fabricated
        status). Collapsible to keep the page low-scroll; styles live in the SFC's own unscoped block (global cascade contract) under the unique proj-ho prefix. -->
-  <div class="proj-ho">
+  <div v-if="totalEpisodes > 0" class="proj-ho">
     <button class="proj-ho__toggle" type="button" :aria-expanded="open"
             :aria-label="$t('statsJ.ProjectView.handoffTitle')" @click="open = !open">
       <app-icon :name="open ? 'chevron-down' : 'chevron-right'" :size="12"/>
       <span>{{ $t('statsJ.ProjectView.handoffTitle') }}</span>
       <em v-if="recent.length" class="proj-ho__count">{{ $t('statsJ.ProjectView.handoffEpCount', { n: totalEpisodes }) }}</em>
     </button>
-    <label class="proj-ho__filter">
+    <label v-if="open" class="proj-ho__filter">
       <input v-model="episodesOnly" type="checkbox"/> {{ $t('statsJ.ProjectView.handoffEpisodesOnly') }}
     </label>
     <div v-if="open" class="proj-ho__panel">
@@ -58,7 +58,7 @@ export default {
   props: { catId: { type: [Number, String], required: true } },
   data () {
     return {
-      open: true,
+      open: false,
       // default ON: an idle task without episodes is noise in a handoff view until asked for
       episodesOnly: true,
       tasks: [] as any,

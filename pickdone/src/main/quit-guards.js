@@ -60,4 +60,15 @@ function shouldRunQuitFlush ({ ranFullInit, flushDone, quitting }) {
   return !!(ranFullInit && !flushDone && !quitting)
 }
 
-module.exports = { createHangFallback, createReentrancyGuard, shouldRunQuitFlush }
+/**
+ * W79 F2 pure entry decision for quitFromTrayInner: once the will-quit flush window has opened
+ * (`quitting`) or the flush has completed (`flushDone`, before the re-issued quit settles), a
+ * tray-quit click (or a deferred exit-mode requestUserQuit) must NOT re-enter — the quit is
+ * already unstoppable, and the "focus is active, quit?" confirm dialog would pop mid-teardown
+ * over a closing DB (the durable session row is only cleared inside flushNow).
+ */
+function shouldRunQuitConfirm ({ quitting, flushDone }) {
+  return !quitting && !flushDone
+}
+
+module.exports = { createHangFallback, createReentrancyGuard, shouldRunQuitFlush, shouldRunQuitConfirm }

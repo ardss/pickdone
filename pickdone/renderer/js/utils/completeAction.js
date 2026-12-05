@@ -2,7 +2,7 @@ import { tt } from './core.js'
 import { flyPaperPlane } from './paperPlane.js'
 import { showUndoToast } from './undoToast.js'
 import { removeRenewedInstance } from './repeatUndo.js'
-import { isRepeatTask } from './confirm.js'
+import { isRepeatTask, undoLink } from './confirm.js'
 import { safeUpsert } from '../store/helpers/todoPendingUpserts.js'
 import { snapshotForDelete } from '../store/helpers/planChips.js'
 /**
@@ -43,6 +43,19 @@ export function toggleCompleteWithUndo ({ store, message, todo, announce, fromEl
   // immediate click affordance (hover-pause owns its lifetime), not a success report —
   // moving it post-resolve broke perceived responsiveness without fixing any state.
   Promise.resolve(p).then((merged) => {
+    // [notFound honesty 2026-11-24] updateTodoFields resolves a durable-store miss with the
+    // structured { notFound: true } OBJECT (todo.js resolveForEdit) — truthy, so the bare
+    // announce below reported "completed" for a write that never landed (the checkbox stayed
+    // unchecked). Align with the store's `r && !r.notFound` discipline (toggleComplete's
+    // renewal gate, restore's W71-F1 rejection): a not-found resolution lands on the same
+    // failure toast as a rejection, and no success announce / unlock feedback plays.
+    if (merged && merged.notFound) {
+      try { console.error('[completeAction] completion failed: task not found:', todo && todo.taskId) } catch { /* console may be gone */ }
+      if (message) {
+        try { message({ type: 'error', message: tt('statsH.main.actionFailedMsg'), duration: 3000 }) } catch { /* toast must not throw */ }
+      }
+      return
+    }
     if (announce) announce(tt('statsA.core.' + (wasComplete ? 'undoneAnnounce' : 'doneAnnounce'), { c: content }))
     // dependency unlock feedback: when completion makes dependents ready, surface them once (advisory; dep feature is devMode-gated)
     const names = merged && merged._unlocked
@@ -50,11 +63,13 @@ export function toggleCompleteWithUndo ({ store, message, todo, announce, fromEl
   }, (e) => {
     try { console.error('[completeAction] completion failed:', e) } catch { /* console may be gone */ }
     if (message) {
-      try { message({ type: 'error', message: tt('statsH.main.actionFailedMsg') + ((e && e.message) || ''), duration: 3000 }) } catch { /* toast must not throw */ }
+      // [UX-E 2026-12-04] raw exception text no longer reaches the toast (the error is logged
+      // above); the key text request turns the prefix into the standalone 操作失败，请重试.
+      try { message({ type: 'error', message: tt('statsH.main.actionFailedMsg'), duration: 3000 }) } catch { /* toast must not throw */ }
     }
   })
   // Paper plane: after completion, fly from the original row position to the sidebar "Achieved" entry (can be disabled via settings/reduced-motion)
-  if (fromPoint) Promise.resolve(p).then(() => flyPaperPlane(fromPoint, tt('statsJ.DoneEntry.label'))).catch(() => {})
+  if (fromPoint) Promise.resolve(p).then((merged) => { if (merged && merged.notFound) return; return flyPaperPlane(fromPoint, tt('statsJ.DoneEntry.label')) }).catch(() => {})
   if (message) {
     // Complete → "Undo" (un-complete); un-complete → "Restore completion". Symmetric in both directions, unified 5s duration (same as delete undo)
     let undoInFlight = false
@@ -90,19 +105,26 @@ export function toggleCompleteWithUndo ({ store, message, todo, announce, fromEl
         // [uiux-2026-10-01 J2 P3] The undo is the feedback moment this toast exists for: leaving the
         // stale "已完成：… 撤销" toast on screen read as if the click never registered (and invited a
         // second click on a dead control). Close the undo toast and confirm the revert with the
-        // mirrored announce copy — same visible-confirmation contract as moveWithUndo's closeAll.
+        // mirrored announce copy.
         const doneText = tt('statsA.core.' + (wasComplete ? 'doneAnnounce' : 'undoneAnnounce'), { c: content || tt('statsJ.TodoItem.untitled') })
-        try { message.closeAll() } catch { /* mock or already closed */ }
+        // [W53 F1] close only OUR toast (confirm.js F2 contract): a blanket closeAll also killed any
+        // concurrent undo toast still inside its own 5s window. showUndoToast returns the
+        // message handle (captured below); the undo link closes exactly its own.
+        try { if (undoMsg && typeof undoMsg.close === 'function') undoMsg.close() } catch { /* mock or already closed */ }
         message({ type: 'success', message: doneText, duration: 2000 })
       }, (e) => {
         try { console.error('[completeAction] undo failed:', e) } catch { /* console may be gone */ }
-        try { message({ type: 'error', message: tt('statsH.main.actionFailedMsg') + ((e && e.message) || ''), duration: 3000 }) } catch { /* toast must not throw */ }
+        // [UX-E 2026-12-04] prefix-only toast; raw error logged above
+        try { message({ type: 'error', message: tt('statsH.main.actionFailedMsg'), duration: 3000 }) } catch { /* toast must not throw */ }
       }).finally(() => { undoInFlight = false })
     }
-    showUndoToast(message, [
+    const undoMsg = showUndoToast(message, [
       tt('statsA.core.' + (wasComplete ? 'undoneAnnounce' : 'doneAnnounce'), { c: content || tt('statsJ.TodoItem.untitled') }) + '　',
       // The action word is uniformly "Undo" across the whole chain, no direction variants ("Re-complete" reads awkwardly, finalized by users)
-      window.Vue.h('a', { style: { color: 'var(--brand)', cursor: 'pointer' }, onClick: undo }, tt('statsA.core.undo'))
+      // [W45-F1] Use the shared undoLink helper (role/tabindex/Enter+Space keydown): the previous
+      // bare styled <a> was unreachable by keyboard, bypassing the undoLink contract that its
+      // comment claims covers "all call sites".
+      undoLink(window.Vue.h, tt('statsA.core.undo'), undo)
     ])
   }
   return p

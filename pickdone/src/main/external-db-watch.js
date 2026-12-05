@@ -58,6 +58,27 @@ function seedTomatoWatermark ({ getMeta, deleteMeta }) {
   })
 }
 
+/** W96 F2: pure decision for one poll tick of the CLI settings hot-sync (unit-tested without
+ *  Electron). The watermark `at` is max(blob._savedAt, settings_rows max(updatedAt)) — the row
+ *  watermark folded in by the C14 fix (2026-09-24). The old gate `doc && at > lastSettingsSavedAt`
+ *  was blind to a ROWS-ONLY advance: while the db.settingsState blob is absent (deleted / blob
+ *  write not yet landed / poisoned-and-removed), settings changes landing as settings_rows
+ *  advanced the row watermark but nothing recognized the change as a resync trigger. The decision
+ *  now TRIGGERS on any watermark advance; the blob is re-read if present, and:
+ *  - 'push'             — blob present, normal path: diff + hot-apply (existing semantics kept).
+ *  - 'absorb_baseline'  — blob present, first parse after a poisoned boot seed: absorb, no push.
+ *  - 'await_blob'       — watermark advanced while the blob is ABSENT: no doc exists to diff, so
+ *    nothing is pushed and the baseline is deliberately NOT advanced — the next tick re-reads,
+ *    and the moment a blob appears (rawS != lastSettingsRaw) the still-advanced watermark
+ *    re-detects the change and hot-applies it. The blob-present comparison semantics
+ *    (at > lastSettingsSavedAt) are unchanged.
+ *  - 'idle'             — no advance, nothing to do. */
+function settingsResyncDecision ({ hasDoc, poisonedSeed, at, lastSettingsSavedAt }) {
+  if (!((Number(at) || 0) > (Number(lastSettingsSavedAt) || 0))) return 'idle'
+  if (!hasDoc) return 'await_blob'
+  return poisonedSeed ? 'absorb_baseline' : 'push'
+}
+
 function createExternalDbWatch (deps) {
   const {
     app, log, dbm, fixUtil, extWatchGate, nextWatchBaseline, scheduler,
@@ -106,6 +127,14 @@ function createExternalDbWatch (deps) {
     // CLI settings hot-sync baseline: the first poll only builds the baseline and does not push (otherwise startup would push a full diff by mistake)
     let lastSettingsSavedAt = 0
     let lastSettingsDoc = null
+    // W62 F2 (2026-11-17): identity cache of the LAST SUCCESSFULLY PARSED raw blob. The idle poll
+    // (~4 ticks/sec for the app's lifetime) re-read the full settings blob and JSON.parse'd it
+    // every tick even when nothing had changed. When the raw string is byte-identical to the last
+    // parsed one, the parse is skipped and the cached doc reused — identical input, identical
+    // output, strictly less work. Invalidated by any raw change (including the poisoned path,
+    // which never populates the cache so every distinct corrupt payload still re-parses/re-warns
+    // per the r6 contract below).
+    let lastSettingsRaw = null
     // r6 2026-09-28: one-shot degrade for a corrupted db.settingsState blob — the parse used to
     // throw into the outer catch EVERY poll tick (warn spam) while lastSettingsSavedAt never
     // advanced. Now the warn fires once per distinct poisoned payload and the tick is skipped;
@@ -118,7 +147,7 @@ function createExternalDbWatch (deps) {
       const rawS = dbm.call('getMeta', 'db.settingsState')
       if (rawS) {
         try {
-          const d = JSON.parse(rawS); lastSettingsSavedAt = (d && d._savedAt) || 0; lastSettingsDoc = d
+          const d = JSON.parse(rawS); lastSettingsSavedAt = (d && d._savedAt) || 0; lastSettingsDoc = d; lastSettingsRaw = rawS
         } catch {
           // Pre-boot baseline contract: a corrupt blob must NOT yield a zero baseline (the first
           // valid read would treat every pre-boot row as new). Seed the watermark from the
@@ -138,6 +167,9 @@ function createExternalDbWatch (deps) {
       try { lastSettingsSavedAt = Number(dbm.call('settingsRowsMaxUpdated')) || 0 } catch { /* legacy lib: watermark stays 0 */ }
     }
     let debounce = null
+    // W54 F2 (P3): baseline BEFORE the earliest still-unconsumed change among the kicks merged
+    // into the pending debounce (null = no kick armed). Consumed when the debounce fires.
+    let pendingRollback = null
     // W15 (2026-10-25): one-shot absorb of our OWN wal write after a kick whose baseline re-read
     // failed (see kick) — the next distinct mtime is re-baselined without a reload so a persistent
     // stable-read failure cannot turn our own echo into an external-write replay loop.
@@ -145,26 +177,50 @@ function createExternalDbWatch (deps) {
     // CLI sync command channel (feat/cli-sync-pair): same polling surface as cliTomatoCmd — the CLI
     // writes meta cliSyncCmd, we dispatch into db-sync-ops (the Device Center's own registry) and
     // write the receipt to cliSyncState. Handled in the MAIN process directly: LAN sync state lives
-    // here, not in the renderer, so no window forwarding is involved (and the security lock, which
-    // only gates todo-db:call IPC, must not wedge headless pairing of an idle machine).
-    let forwardSyncCmd = () => {}
-    try {
-      const syncChannel = require('./cli-sync-channel')
-      const syncOps = require('./db-sync-ops')
-      const channel = syncChannel.createSyncCmdHandler({
-        dispatch: (op, p) => syncOps.dispatch(op, p),
-        setMeta: (k, v) => require('./command-bus').commit('meta', 'put', [k, v], { preserveStamp: true }), // Phase-2: receipt write via the bus (cliSync* keys are machine-local — no sync kick)
-        // Round-1 P0 (2026-09-21): seed the seq watermark from the persisted counter + clear the
-        // handled slot — an old `unpair` left in cliSyncCmd must never replay on every app restart
-        // (it rotated the pairing secret and silently dropped the peer).
-        getMeta: k => dbm.call('getMeta', k),
-        deleteMeta: k => require('./command-bus').commit('meta', 'delete', k, { preserveStamp: true }),
-        log
-      })
-      forwardSyncCmd = () => {
-        try { channel.forward(dbm.call('getMeta', 'cliSyncCmd')) } catch (e) { log.warn('[CLI] sync 命令转发失败', e) }
-      }
-    } catch (e) { log.warn('[CLI] sync 命令通道初始化失败', e) }
+    // here, not in the renderer, so no window forwarding is involved. Lock posture (W72-F2,
+    // 2026-11-21): read-only status stays open while locked — the security lock only gates
+    // todo-db:call IPC and must not wedge headless monitoring of an idle machine — but the
+    // secret-minting / pairing-mutating commands (pairing-code, pair, pair-respond, relay-enable,
+    // unpair) are now gated on isLocked inside cli-sync-channel (explicit 'app-locked' error
+    // receipt; retry after unlock).
+    // W46 fix 4 (P3): a failed channel INIT used to pin forwardSyncCmd as a permanent no-op —
+    // the CLI then saw APP_NOT_RUNNING for the whole session. The wire is now lazy and retried:
+    // every forward call attempts it again when no channel is wired, rate-limited to one attempt
+    // per SYNC_CMD_REWIRE_MS (forwardSyncCmd runs on every poll tick; without the window a
+    // persistently-failing wire would warn-spam ~4x/sec). Test seam: deps.syncCmdRewireMs.
+    let syncChannel = null
+    let syncCmdWireLastAttempt = 0
+    const SYNC_CMD_REWIRE_MS = Number(deps.syncCmdRewireMs) > 0 ? Number(deps.syncCmdRewireMs) : 30_000
+    const tryWireSyncCmd = () => {
+      if (syncChannel) return true
+      const now = Date.now()
+      if (now - syncCmdWireLastAttempt < SYNC_CMD_REWIRE_MS) return false
+      syncCmdWireLastAttempt = now
+      try {
+        const syncChannelMod = require('./cli-sync-channel')
+        const syncOps = require('./db-sync-ops')
+        syncChannel = syncChannelMod.createSyncCmdHandler({
+          dispatch: (op, p) => syncOps.dispatch(op, p),
+          setMeta: (k, v) => require('./command-bus').commit('meta', 'put', [k, v], { preserveStamp: true }), // Phase-2: receipt write via the bus (cliSync* keys are machine-local — no sync kick)
+          // Round-1 P0 (2026-09-21): seed the seq watermark from the persisted counter + clear the
+          // handled slot — an old `unpair` left in cliSyncCmd must never replay on every app restart
+          // (it rotated the pairing secret and silently dropped the peer).
+          getMeta: k => dbm.call('getMeta', k),
+          deleteMeta: k => require('./command-bus').commit('meta', 'delete', k, { preserveStamp: true }),
+          // W72-F2: pairing/relay secret-minting commands are refused while the security lock is
+          // engaged (gate lives in cli-sync-channel.handle; read-only status stays open — see the
+          // channel-posture comment above).
+          isLocked: () => { try { return typeof isLocked === 'function' && !!isLocked() } catch { return false } },
+          log
+        })
+        log.info('[CLI] sync 命令通道已建立')
+        return true
+      } catch (e) { log.warn('[CLI] sync 命令通道初始化失败(将自动重试)', e); return false }
+    }
+    const forwardSyncCmd = () => {
+      if (!tryWireSyncCmd()) return
+      try { syncChannel.forward(dbm.call('getMeta', 'cliSyncCmd')) } catch (e) { log.warn('[CLI] sync 命令转发失败', e) }
+    }
     /* Tomato command forwarding: independent of mtime — fs.watchFile polling occasionally drops events, which
        once let a stop command be silently skipped (meta is a single slot; once an old command is overwritten by a
        new one it is lost forever), so every poll reads meta directly once (pure read). */
@@ -220,7 +276,17 @@ function createExternalDbWatch (deps) {
         const rawS = dbm.call('getMeta', 'db.settingsState')
         let doc = null
         let at = 0
-        if (rawS) {
+        // W62 F2: byte-identical raw → the doc is the cached parse (skip JSON.parse); any change
+        // (or a poison state, where the cache is never populated) takes the full-parse path.
+        if (rawS && rawS === lastSettingsRaw) {
+          doc = lastSettingsDoc
+          at = (doc && doc._savedAt) || 0
+        } else if (rawS) {
+          // NOTE (W62 F2): lastSettingsRaw is NOT set here — it is cached only when the watermark
+          // actually ADVANCES below (success/no-baseline/poisoned-absorption paths). A parse whose
+          // downstream push fails must leave the raw cache at the PREVIOUS blob, so the rollback
+          // contract (W49 F2/W26) re-detects the change on the next tick instead of the
+          // short-circuit masking it with a stale cached doc.
           try { doc = JSON.parse(rawS); at = (doc && doc._savedAt) || 0 } catch {
             // r6 2026-09-28: 与另两个 CLI 通道(sync 的 D6 P2 毒槽自愈、tomato 的 r6 毒槽清除)策略对齐:
             // 每个 distinct 毒 payload 只告警一次并降级跳过本轮,不做 seq 比对删除(settingsState 是
@@ -236,7 +302,11 @@ function createExternalDbWatch (deps) {
           const maxRow = Number(dbm.call('settingsRowsMaxUpdated')) || 0
           if (maxRow > at) at = maxRow
         } catch { /* rows unavailable (legacy lib) → fall back to the _savedAt-only watermark */ }
-        if (doc && at > lastSettingsSavedAt) {
+        // W96 F2: the resync TRIGGER is the watermark advance alone (rows advance even while the
+        // blob is absent is a recognized trigger — see settingsResyncDecision); doc presence only
+        // selects WHAT the tick does with the trigger (push/absorb vs await_blob).
+        const decision = settingsResyncDecision({ hasDoc: !!doc, poisonedSeed: settingsSeedPoisoned, at, lastSettingsSavedAt })
+        if (decision === 'push' || decision === 'absorb_baseline') {
           // Poisoned-boot absorption (fix 2026-10-06): the FIRST successful parse after a corrupt
           // boot seed is a baseline, not a change — absorb doc + watermark without pushing
           // (pre-boot rows must not fire a full-settings hot-apply broadcast).
@@ -244,6 +314,7 @@ function createExternalDbWatch (deps) {
             settingsSeedPoisoned = false
             lastSettingsSavedAt = at
             lastSettingsDoc = doc
+            lastSettingsRaw = rawS // W62 F2: baseline absorbed → the raw cache advances with it
           } else {
             const prev = lastSettingsDoc
             const prevAt = lastSettingsSavedAt
@@ -258,8 +329,13 @@ function createExternalDbWatch (deps) {
               lastSettingsSavedAt = prevAt
               lastSettingsDoc = prev
             } else {
-              lastSettingsSavedAt = at
-              lastSettingsDoc = doc
+              // W49 F2 (2026-11-13): the watermark/doc used to advance BEFORE the patch
+              // computation and the window fan-out — a throwing computeSettingsPatch (or a
+              // failing send) only warned while the change stayed permanently consumed (no
+              // window ever saw it, same loss class as the W26 no-window case). Rollback
+              // contract: compute the patch and complete ALL window sends FIRST; only then
+              // advance lastSettingsSavedAt/lastSettingsDoc. Any failure rolls both back to
+              // prevAt/prev so the next poll tick re-detects (at > prevAt) and re-pushes.
             if (prev) {
             // Diff moved to settings-hot-sync.js (testable): machine-local stamps (_lsAt included —
             // echo-loop root fix, see module comment) and secret fields never travel in the patch.
@@ -275,11 +351,22 @@ function createExternalDbWatch (deps) {
               // (dbMirror.isOwnMirrorStamp) and skips its own echoes; genuine CLI/peer blobs carry
               // newer stamps and still apply.
               const originSavedAt = (doc && doc._savedAt) || 0
+              let sendFailures = 0
               for (const w of BrowserWindow.getAllWindows()) {
-                try { if (w && !w.isDestroyed()) w.webContents.send('external-settings-changed', patch, originSavedAt) } catch {}
+                try { if (w && !w.isDestroyed()) w.webContents.send('external-settings-changed', patch, originSavedAt); else sendFailures++ } catch { sendFailures++ }
               }
+              if (sendFailures) throw new Error(`external-settings-changed send failed on ${sendFailures} window(s)`)
               log.info('[CLI] 设置变更热同步:', Object.keys(patch).join(','))
             }
+              lastSettingsSavedAt = at
+              lastSettingsDoc = doc
+              lastSettingsRaw = rawS // W62 F2: the watermark advanced → cache the parse identity
+            } else {
+              // No prior baseline doc: absorb as the new baseline (nothing to diff against,
+              // nothing to push) — same consumption semantics as before, a first snapshot.
+              lastSettingsSavedAt = at
+              lastSettingsDoc = doc
+              lastSettingsRaw = rawS // W62 F2: the watermark advanced → cache the parse identity
             }
             }
           }
@@ -293,8 +380,19 @@ function createExternalDbWatch (deps) {
     // forever (next poll saw m === lastMtime). On failure the baseline is rolled back so the
     // next poll re-processes the same change (kick's success path re-baselines as before).
     const kick = (rollbackMtime, observedMtime) => {
+      // W54 F2 (P3): a second onChange inside the debounce window REPLACES the pending kick —
+      // the merged kick's rollback baseline used to be only the LAST tick's prevMtime, so the
+      // FIRST write's baseline (whose change was never consumed) was silently replaced. If the
+      // merged processing then threw, the baseline rolled back to an mtime claimed consumed
+      // but never processed: any later write landing on that exact mtime (coarse-FS
+      // granularity, WAL checkpoint restore) became indistinguishable from the baseline and
+      // was dropped forever. Track the EARLIEST unconsumed change's baseline across merges and
+      // roll back to that.
+      if (pendingRollback == null || (rollbackMtime != null && rollbackMtime < pendingRollback)) pendingRollback = rollbackMtime
       clearTimeout(debounce)
       debounce = setTimeout(() => {
+        const mergedRollback = pendingRollback
+        pendingRollback = null
         try {
           // Round-3 stability (2026-09-26): a kick scheduled within the 150ms debounce just before
           // ext-watch-gate arms fires INSIDE the flush window — the un-gated forwardTomatoCmd could
@@ -304,7 +402,7 @@ function createExternalDbWatch (deps) {
             // observed change before arming this debounce — a bare return here silently CONSUMES
             // an external write that landed inside the flush window (next poll sees m ===
             // lastMtime). Roll the baseline back so a post-quit-window poll re-processes it.
-            lastMtime = rollbackMtime
+            lastMtime = mergedRollback
             return
           }
           scheduler.reloadAll(dbApi())
@@ -331,7 +429,7 @@ function createExternalDbWatch (deps) {
             echoAbsorbArmed = observedMtime != null
           }
         } catch (e) {
-          lastMtime = rollbackMtime
+          lastMtime = mergedRollback
           log.warn('[TodoDB] 外部写入刷新失败,基线已回滚待下轮重处理:', e && e.message)
         }
       }, 150)
@@ -388,13 +486,20 @@ function createExternalDbWatch (deps) {
     // poll read them as "external" → full reload + undo-stack wipe ~3s after every local write (the
     // renderer's 1.5s suppression window cannot cover the 2-3s watcher latency). Re-baseline immediately
     // after every write-type todo-db:call so the next poll sees mtime === baseline.
-    resyncDbWatch = () => { lastMtime = nextWatchBaseline(lastMtime, readWatchMtime) }
+    // W37 (2026-11-06): the resync must also DISARM the W15 one-shot echoAbsorbArmed flag.
+    // The flag arms only when kick's post-reload baseline re-read fails; a successful resync
+    // (P1: every own write-type todo-db:call re-baselines here) IS the confirmation that the
+    // pending distinct mtime was our own write — same semantics as W15's kick success path
+    // (line above: `echoAbsorbArmed = false` on a successful re-read). Leaving it armed made
+    // the NEXT genuine external write get silently absorbed (no reload, no broadcast).
+    resyncDbWatch = () => { lastMtime = nextWatchBaseline(lastMtime, readWatchMtime); echoAbsorbArmed = false }
     pollTickHook = () => forwardTomatoCmd() // test seam: one manual poll tick without fs.watchFile
     changeHook = () => onChange() // M2a test seam: one poll tick that goes through the change path
   // P2 2026-09-11: fs.watchFile never unwatched — poll timers kept the quit chain alive/lint-y; release them on quit
   stopDbWatch = () => {
     // Round-3 stability (2026-09-26): a pending debounce kick survived the unwatch and fired against the closed DB handle. Clear it first.
     try { clearTimeout(debounce) } catch {}
+    pendingRollback = null
     try { fs.unwatchFile(dbFile, onChange) } catch {}
     try { fs.unwatchFile(walFile, onChange) } catch {}
     // W30 (P3): the test-seam hooks were left stale after a stop — a __pollTickForTests /
@@ -433,4 +538,4 @@ function createExternalDbWatch (deps) {
   return api
 }
 
-module.exports = { createExternalDbWatch, seedTomatoWatermark, CLI_SLOT_ABANDON_TTL_MS, stopLatestDbWatch, restartLatestDbWatch }
+module.exports = { createExternalDbWatch, seedTomatoWatermark, settingsResyncDecision, CLI_SLOT_ABANDON_TTL_MS, stopLatestDbWatch, restartLatestDbWatch }

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dayPlannedLoad, loadLevel } from '../../../renderer/js/utils/loadWarn.js'
+import { unestimatedCount, dayPlannedLoad, loadLevel } from '../../../renderer/js/utils/loadWarn.js'
 
 const est = t => t.est
 
@@ -14,14 +14,18 @@ test('dayPlannedLoad sums estimates of incomplete tasks only', () => {
   assert.equal(dayPlannedLoad(todos, est), 5)
 })
 
-test('dayPlannedLoad clamps missing/0 estimate to one slot per task', () => {
-  assert.equal(dayPlannedLoad([{ est: 0 }, { est: null }, {}], est), 3)
+/* Owner report 2026-12-05: an unestimated task is a task, not a tomato — it is reported by
+   unestimatedCount and never adds to the planned load */
+test('dayPlannedLoad counts entered estimates only; unestimated tasks are counted separately', () => {
+  assert.equal(dayPlannedLoad([{ est: 0 }, { est: null }, {}], est), 0)
+  assert.equal(unestimatedCount([{ est: 0 }, { est: null }, { est: 2 }, { complete: true }], est), 2)
   assert.equal(dayPlannedLoad([], est), 0)
   assert.equal(dayPlannedLoad(null, est), 0)
+  assert.equal(unestimatedCount(null, est), 0)
 })
 
 test('dayPlannedLoad falls back to task.tomatoEstimate without an accessor', () => {
-  assert.equal(dayPlannedLoad([{ tomatoEstimate: 4 }, { tomatoEstimate: 0 }]), 5)
+  assert.equal(dayPlannedLoad([{ tomatoEstimate: 4 }, { tomatoEstimate: 0 }]), 4)
 })
 
 test('loadLevel: threshold <= 0 disables the warning', () => {

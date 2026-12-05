@@ -85,6 +85,10 @@ module.exports = ({ open, commit, audit, CliError }) => {
     }
     const info = known
     if (!info) throw new CliError('unknown setting "' + key + '" — settings list to browse keys', 'UNKNOWN_KEY')
+    // W88 F2: `settings set <number-key> clear` resolved to '' and Number('') = 0 slipped through
+    // the range gate, silently storing 0. Only string-type keys accept the '' clear value;
+    // everything else is a usage error.
+    if (value === '' && info.type !== 'string') throw new CliError('"' + key + '" (' + info.type + ' type) cannot be cleared — give a value (only string keys accept clear)', 'USAGE')
     let v = value
     if (info.type === 'boolean') {
       if (/^(true|1|yes|on)$/i.test(String(value))) v = true

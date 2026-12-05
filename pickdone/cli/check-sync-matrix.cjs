@@ -35,8 +35,10 @@ const ROOT = process.env.SYNC_MATRIX_ROOT ||
   path.dirname(path.dirname(__filename))
 // Doc default is anchored to THIS file's repo, not SYNC_MATRIX_ROOT — the root override exists
 // for code-side fixtures whose temp tree has no docs/.
+// Lane 2 (docs consolidation): sync-matrix.md moved from pickdone/docs/ to the repo-root
+// docs/ (single documentation home), so the default path gained one more level up.
 const DOC = process.env.SYNC_MATRIX_DOC ||
-  path.join(path.dirname(path.dirname(__filename)), 'docs', 'sync-matrix.md')
+  path.join(path.dirname(path.dirname(__filename)), '..', 'docs', 'sync-matrix.md')
 
 const errors = []
 const fail = msg => errors.push(msg)

@@ -18,7 +18,7 @@
 export const SECRET_KEYS = ['securityLockPassword', 'securityLockQuestion']
 
 export const SETTINGS_MANIFEST = {
-  boolean: ['autoDownloadUpdates', 'enableTomatoFloating', 'weatherEnabled', 'taskFlyAnimation', 'closeActionMinimize', 'isCompleteWithSubtasks', 'isTodoEditModalCloseAutoSave', 'isCompleteCheckboxColorFollow', 'runWhenComputerStart', 'hideMainWindowOnStartup', 'enableHardwareAcceleration', 'showNoDate', 'showCompleteNoDate', 'showComplete', 'developerMode', 'showTodayXModule', 'showHabitModule', 'showProjectsModule', 'showDepsModule', 'isShowSubTask', 'isCalendarDimUncompleted', 'isShowCalendarPrivacyMode', 'isDefaultSubTaskFolded', 'showHolidayMarkers', 'showTodoCheckboxOrder', 'enableSecurityLock', 'autoBackupEnabled', 'isCalendarBackgroundUserSelected', 'isShowCalendarCompleted', 'sidebarCollapsed', 'catFold', 'showTagPanel'],
+  boolean: ['autoDownloadUpdates', 'enableTomatoFloating', 'weatherEnabled', 'taskFlyAnimation', 'closeActionMinimize', 'isCompleteWithSubtasks', 'isTodoEditModalCloseAutoSave', 'isCompleteCheckboxColorFollow', 'runWhenComputerStart', 'hideMainWindowOnStartup', 'enableHardwareAcceleration', 'showNoDate', 'showComplete', 'developerMode', 'showTodayXModule', 'showHabitModule', 'showProjectsModule', 'showDepsModule', 'workEpisode', 'isShowSubTask', 'isCalendarDimUncompleted', 'isShowCalendarPrivacyMode', 'enableSecurityLock', 'autoBackupEnabled', 'isShowCalendarCompleted', 'sidebarCollapsed', 'catFold', 'showTagPanel'],
   number: ['dailyTomatoTarget', 'dailyLoadWarnThreshold', 'recycleBinAutoDeleteDays', 'notificationTimeoutInterval', 'todoDescriptionDisplayLineNumber', 'autoBackupIntervalMin', 'autoBackupKeep', 'whiteNoiseVolume', 'tomatoTime', 'restTime',
     // Category-id settings are NUMBERS on the App side (renderer store/settings.js DEFAULT_SETTINGS: newTodoCategoryId: 0,
     // todoBoxCategoryId: -1) and the render path filters with strict equality (store/todo.js todoBoxCategoryId !== -1,
@@ -70,10 +70,11 @@ export const SETTINGS_MANIFEST = {
   // managed by App UIs (repeat-defaults modal, onboarding tours) — not CLI-settable primitives, so
   // they deliberately have no boolean/number/enum/string entry. settingsSet's blob write-back
   // whitelist (cli/lib.js) still carries them, or every CLI write would strip them from the blob.
-  // pd20 (2026-11-05): workEpisode ({enabled:boolean}) is an App-UI-managed OBJECT map (the
-  // EditPanel 'continue work' switch) — blobOnly like repeatDefaultSettings, so the CLI's
-  // settings write-back whitelist carries it instead of stripping it from the blob.
-  blobOnly: ['repeatDefaultSettings', 'onboardingToursSeen', 'workEpisode'],
+  // pd20 (2026-11-05 → 2026-12-03 graduation): workEpisode LEFT this family — the key collapsed
+  // from the {enabled:boolean} object to a plain boolean and joined the boolean array above, so
+  // `settings set workEpisode true|false` works and the blob write-back whitelist carries it via
+  // the boolean family instead of blobOnly.
+  blobOnly: ['repeatDefaultSettings', 'onboardingToursSeen'],
   // D19-DOM2 (#5): keys whose LEGAL domain includes -1 — the blanket >= 0 gate in cli/lib-settings
   // settingsSet rejected them, but todoBoxCategoryId's shipped default IS -1 (all-categories;
   // renderer DEFAULT_SETTINGS todoBoxCategoryId: -1, and store/todo.js filters on !== -1).
@@ -87,14 +88,24 @@ export const SETTINGS_MANIFEST = {
     autoDownloadUpdates: true, enableTomatoFloating: true, weatherEnabled: false, taskFlyAnimation: true,
     closeActionMinimize: true, isCompleteWithSubtasks: true, isTodoEditModalCloseAutoSave: true,
     isCompleteCheckboxColorFollow: true, runWhenComputerStart: false, hideMainWindowOnStartup: false,
-    enableHardwareAcceleration: true, showNoDate: true, showCompleteNoDate: true, showComplete: true,
+    enableHardwareAcceleration: true, showNoDate: true, showComplete: true,
     // showProjectsModule mirrors renderer DEFAULT_SETTINGS (pd20 lane B 2026-11-07 graduation):
     // the CLI's settingsEffective reports the App-run default, so a stale false here would
     // contradict the visible Project entry on a fresh install.
+    // showHabitModule (settings-ux lane B 2026-12-04 promotion): rides its own switch alone in
+    // the App (no developerMode requirement), but the default stays FALSE — an opt-in Feature
+    // toggle, so the mirror keeps false in lockstep with DEFAULT_SETTINGS.
     developerMode: false, showTodayXModule: false, showHabitModule: false, showProjectsModule: true,
-    showDepsModule: false, isShowSubTask: true, isCalendarDimUncompleted: true, isShowCalendarPrivacyMode: false,
-    isDefaultSubTaskFolded: false, showHolidayMarkers: true, showTodoCheckboxOrder: true,
-    enableSecurityLock: false, autoBackupEnabled: true, isCalendarBackgroundUserSelected: false,
+    // pd20 promotion (2026-12-04): showDepsModule graduated — mirrors renderer DEFAULT_SETTINGS
+    // (default ON, own switch alone; no developerMode requirement), same lockstep convention as
+    // the showProjectsModule graduation above.
+    showDepsModule: true,
+    // pd20 work-episode graduation (2026-12-03) + promotion (2026-12-04): mirrors renderer
+    // DEFAULT_SETTINGS.workEpisode (plain boolean since the object→boolean collapse; now default
+    // ON and rides its own switch alone — no developerMode requirement).
+    workEpisode: true,
+    isShowSubTask: true, isCalendarDimUncompleted: true, isShowCalendarPrivacyMode: false,
+    enableSecurityLock: false, autoBackupEnabled: true,
     isShowCalendarCompleted: false, sidebarCollapsed: false, catFold: false, showTagPanel: true,
     // number
     dailyTomatoTarget: 8, dailyLoadWarnThreshold: 10, recycleBinAutoDeleteDays: 30,

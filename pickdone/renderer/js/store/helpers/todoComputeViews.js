@@ -22,7 +22,17 @@ import { showNoDateFilter, buildCalendarList } from './todoViews.js'
 /** @param {{todoList: Array, recycleList: Array}} todoState @param {object} settings */
 export function buildViews (todoState, settings) {
   const { expCompletedDays, expUncompletedDays, upcomingDays } = daysRangeTs(settings)
-  const today = dayjs().startOf('day').valueOf()
+  /* Cross-midnight caliber fix (2026-11-24): the grouping basis is the REACTIVE
+     store.todo.todayTimestamp (normalized to local midnight by setTodayTs), not a bare wall-clock
+     read — a wall-clock read with no state dependency left Today/Yesterday/Recent answering with
+     YESTERDAY's buckets after a quiet midnight until an unrelated row write (same class of bug the
+     habits module fixed in habits.js reactiveTodayTs). The getter also tracks viewEpoch
+     (todo.js state), which the computeViews day-tick action bumps explicitly, so both
+     invalidation channels fire on rollover. Wall clock stays only as the unit-test fallback for
+     plain-object todo states without a todayTimestamp field. */
+  const today = todoState.todayTimestamp
+    ? dayjs(todoState.todayTimestamp).startOf('day').valueOf()
+    : dayjs().startOf('day').valueOf()
   const live = todoState.todoList.filter(t => !t.delete)
 
   const recentExpiredCompleted = []
@@ -136,10 +146,16 @@ export function buildViews (todoState, settings) {
     return Math.round((dsNum - today) / DAY_MS) === -1
   })
 
+  // W80-F2 P1: these two groups admit rows via loop 2's `!t.dayStart || t.dayStart <= today`
+  // (dayStart may be undefined/NaN/0 — the documented no-date admission path above), so the raw
+  // `a.dayStart - b.dayStart` subtraction returned NaN for those rows (implementation-defined
+  // order, reshuffling on every recompute — the exact bug class the P3 caliber at the top of this
+  // file documents). Same dsNum normalization as the bucketing loop keeps the comparator total.
+  const dsOf = t => (typeof t.dayStart === 'number' && Number.isFinite(t.dayStart)) ? t.dayStart : 0
   return {
     recent: {
-      expiredCompleted: recentExpiredCompleted.sort((a, b) => a.dayStart - b.dayStart),
-      expiredUncompleted: recentExpiredUncompleted.sort((a, b) => a.dayStart - b.dayStart),
+      expiredCompleted: recentExpiredCompleted.sort((a, b) => dsOf(a) - dsOf(b)),
+      expiredUncompleted: recentExpiredUncompleted.sort((a, b) => dsOf(a) - dsOf(b)),
       today: applySort(todayList),
       tomorrow: tomorrowList,
       dayAfterTomorrow: after2List,

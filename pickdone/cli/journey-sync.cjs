@@ -32,6 +32,15 @@ const APP_DIR = path.resolve(arg('--app', path.join(ROOT, 'dist', 'win-unpacked'
 const EXE = path.join(APP_DIR, process.platform === 'win32' ? 'PickDone.exe' : 'pickdone')
 const KEEP = process.argv.includes('--keep')
 
+// W90 F2 (P3): test hook — when required as a module (unit tests exercising killInstance's
+// mkdtemp cleanup), export it and skip the journey boot (EXE check, step registration, runner).
+// Placed after the const declarations so killInstance sees no TDZ; killInstance itself is a
+// hoisted function declaration. The journey still runs only via direct `node cli/journey-sync.cjs`.
+if (require.main !== module) {
+  module.exports = { killInstance }
+  return
+}
+
 if (!fs.existsSync(EXE)) {
   console.error(`[journey] app not built: ${EXE} missing — run: npm run pack`)
   process.exit(1)
@@ -98,12 +107,15 @@ const status = async inst => {
 }
 
 async function killInstance (inst) {
+  // W90 F2 (P3): the mkdtemp cleanup used to live only on the win32 tail — the non-win32 early
+  // return skipped it and leaked every tmp user-data dir on mac/linux. Hoist it ahead of the
+  // platform branch (the path-scoped-kill vs child.kill split is kept unchanged).
+  if (!KEEP) { try { fs.rmSync(inst.ud, { recursive: true, force: true }) } catch {} }
   if (process.platform !== 'win32') { try { inst.child.kill() } catch {} return }
   // path-scoped kill: never touch another PickDone on the machine (the user's own install)
   try {
     execSync(`powershell -NoProfile -Command "Get-Process PickDone -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${EXE.replace(/'/g, "''")}' } | Stop-Process -Force"`, { stdio: 'ignore' })
   } catch { /* already gone */ }
-  if (!KEEP) { try { fs.rmSync(inst.ud, { recursive: true, force: true }) } catch {} }
 }
 
 /* ---------------- the journey ---------------- */

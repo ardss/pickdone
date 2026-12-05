@@ -47,13 +47,18 @@ test('F5-1 recycle-bin purge confirm button is action-named with the existing bt
   assert.match(ZH_C, /btnPurge/)
 })
 
-test('F5-2 batch delete + habit/moment delete confirms reuse the existing btnDelete key', () => {
+test('F5-2 batch delete keeps the btnDelete key; habit/moment confirms moved to outcome labels', () => {
   assert.match(TODOBOX, /confirmDelete.*confirmButtonText: this\.\$t\('statsC\.TodoBox\.btnDelete'\)/s)
+  // [UX-B 2026-12-04] the habit/moment dialogs no longer borrow the generic 删除
+  // (statsC.TodoBox.btnDelete): each names its own outcome via a dedicated key, opened through
+  // the cancel-focused confirmDangerous helper.
   const delHabit = HABIT.slice(HABIT.indexOf('delHabitConfirm'))
   const delMoment = HABIT.slice(HABIT.indexOf('delMomentConfirm'))
-  assert.match(delHabit, /confirmButtonText: this\.\$t\('statsC\.TodoBox\.btnDelete'\)/)
-  assert.match(delMoment, /confirmButtonText: this\.\$t\('statsC\.TodoBox\.btnDelete'\)/)
-  // key reuse, not a new key: btnDelete still defined in both shards
+  assert.match(delHabit, /confirmButtonText: this\.\$t\('statsB\.HabitView\.btnDeleteConfirm'\)/)
+  assert.match(delMoment, /confirmButtonText: this\.\$t\('statsB\.HabitView\.delMomentBtn'\)/)
+  assert.ok(!delHabit.includes('statsC.TodoBox.btnDelete'), 'habit delete must not borrow the generic TodoBox 删除 label any more')
+  assert.match(delHabit, /confirmDangerous\(/, 'habit delete goes through the cancel-focused helper')
+  // key reuse, not a new key: btnDelete still defined in both shards (TodoBox batch delete still uses it)
   assert.match(EN_C, /btnDelete: /)
   assert.match(ZH_C, /btnDelete/)
 })

@@ -61,9 +61,65 @@ export function focusStartedAtOf (tomatoId) {
  *  reactive — see P1-6). */
 export function remainingSecOfState (s, now) {
   if (!s) return 25 * 60
+  if (s.paused && (s.status === 'startTomatoTime' || s.status === 'startRestTime') && Number.isFinite(Number(s.pausedRemainSec))) {
+    return Math.max(0, Math.ceil(Number(s.pausedRemainSec)))
+  }
   const running = remainSecOf(s.status, s.startedAt, s.tomatoTime, s.restTime, Number(now) || Date.now())
   if (running !== null) return running
   // Idle fallback — same defaults as remainSecOf: focus ||25, rest ||5 (r5: the rest half used to
   // fall back to 25, making a missing restTime show 25:00 in float/panel vs 5:00 in TodayXView).
   return ((s.status === 'startRestTime' ? s.restTime : s.tomatoTime) || (s.status === 'startRestTime' ? 5 : 25)) * 60
+}
+
+export function pauseFocusPatch (state, now = Date.now()) {
+  if (!state || state.paused || (state.status !== 'startTomatoTime' && state.status !== 'startRestTime')) return null
+  const rem = remainingSecOfState(state, now)
+  return { paused: true, pausedRemainSec: rem, remainSec: rem }
+}
+
+export function resumeFocusPatch (state, now = Date.now()) {
+  if (!state || !state.paused || (state.status !== 'startTomatoTime' && state.status !== 'startRestTime')) return null
+  const plannedMin = state.status === 'startRestTime'
+    ? (Number(state._plannedRestMin) > 0 ? Number(state._plannedRestMin) : (state.restTime || 5))
+    : (Number(state._plannedFocusMin) > 0 ? Number(state._plannedFocusMin) : (state.tomatoTime || 25))
+  const rem = Math.max(1, Math.min(plannedMin * 60, Number(state.pausedRemainSec) || plannedMin * 60))
+  return { paused: false, pausedRemainSec: 0, startedAt: now - (plannedMin * 60 - rem) * 1000, remainSec: rem }
+}
+
+export function newPingToken (seq) {
+  return Date.now().toString(36) + ':' + (seq || 0) + ':' + Math.random().toString(36).slice(2, 8)
+}
+
+export function resolvePendingRestRow (list, pendingId, restStartedAt) {
+  const rows = list || []
+  const byId = pendingId && rows.find(r => r && r.tomatoId === pendingId)
+  if (byId && byId.succeed) return byId
+  return rows.find(r => r && r.succeed && typeof r.endTime === 'number' && Math.abs(r.endTime - restStartedAt) <= 2000) || null
+}
+
+export function normalizeLoadedTomatoState (merged, { voidExpired, schemaV, today, now = Date.now() }) {
+  if ((merged.schemaV || 1) > schemaV) return null
+  const statusMap = { focusing: 'startTomatoTime', resting: 'startRestTime', paused: 'default' }
+  if (statusMap[merged.status]) merged.status = statusMap[merged.status]
+  if (merged.startedAt && now - merged.startedAt > 24 * 3600000) {
+    merged.status = 'default'; merged.startedAt = 0
+  }
+  if (voidExpired) {
+    const plannedFocusMin = Number(merged._plannedFocusMin) > 0 ? Number(merged._plannedFocusMin) : merged.tomatoTime
+    const plannedRestMin = Number(merged._plannedRestMin) > 0 ? Number(merged._plannedRestMin) : merged.restTime
+    if (!merged.paused && merged.status === 'startTomatoTime' && now - merged.startedAt >= plannedFocusMin * 60000) {
+      merged.status = 'default'; merged.startedAt = 0
+    }
+    if (!merged.paused && merged.status === 'startRestTime' && now - merged.startedAt >= plannedRestMin * 60000) {
+      merged.status = 'default'; merged.startedAt = 0
+    }
+  }
+  if (merged.status !== 'startTomatoTime' && merged.status !== 'startRestTime') {
+    merged.status = 'default'; merged.startedAt = 0
+  }
+  if (voidExpired && merged._countDate !== today) { merged.todayTomatoCount = 0; merged._countDate = today }
+  if (Array.isArray(merged.tomatoRecordList)) merged.tomatoRecordList = []
+  delete merged.unSyncTomatoRecordList
+  delete merged.enableBeep; delete merged.preTomatoTimes; delete merged.preRestTimes
+  return merged
 }

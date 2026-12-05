@@ -41,11 +41,9 @@ test('script-loading: main.js sets dayjs isoWeek extension + global fallback bef
   // The two former inline head one-liners must run before globalProperties.dayjs = window.dayjs
   const iso = mainJs.indexOf('dayjs_plugin_isoWeek')
   const fallback = mainJs.indexOf('window.dayjs = window.dayjs || window.dayJs')
-  const firstRead = mainJs.indexOf('window.dayjs', 0) === -1 ? -1 : mainJs.indexOf('window.dayjs')
   // first executable read happens at the extension line itself; the legacy consumer is globalProperties
   const consumer = mainJs.indexOf('globalProperties.dayjs = window.dayjs')
   assert.ok(iso > -1 && fallback > -1 && consumer > -1, 'main.js defines isoWeek extension, dayjs fallback, and consumes window.dayjs')
-  assert.ok(firstRead === -1 || firstRead === iso || firstRead === fallback || firstRead > -1, 'sanity')
   assert.ok(iso < consumer, 'isoWeek extension must run before globalProperties.dayjs is assigned from window.dayjs')
   assert.ok(fallback < consumer, 'dayjs global fallback must run before globalProperties.dayjs is assigned')
   // Both must appear in the module top-level section, before Vue mount machinery (bootMark usage)

@@ -36,7 +36,11 @@ const oplogPointersFor = id => (db.call('syncOplogSince', { sinceSeq: 0, limit: 
 
 test('P1-1: an inbound settings row keeps the winner updatedAt after the real flush', () => {
   const state = freshDevice()
-  const T = Date.now() - 60000 // well in the past: a local-now re-stamp is unmistakable
+  // W83 F3 (2026-11-25): under the settings W37 monotonic-stamp guard a PAST winner stamp no
+  // longer survives verbatim (it lands at the guard ≈now by design). The test's real intent —
+  // the flush must carry the explicit winner stamp rather than re-stamping local now — is kept
+  // with a skew-clamp-legal FUTURE stamp: a local-now re-stamp is still unmistakable against it.
+  const T = Date.now() + 30000
   const ok = syncApply.applyRowSafe(state, {
     entity: 'setting', id: 'dailyTomatoTarget', seq: 1, ts: T, updatedAt: T, deleted: false, deletedAt: 0,
     data: { key: 'dailyTomatoTarget', value: 12 },

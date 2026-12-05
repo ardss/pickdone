@@ -1,0 +1,341 @@
+/* ============================================================================
+   PickDone UI system layer (2026-12-04)
+   The rules the Settings center already follows, applied to the whole app:
+     shape   : controls 6px, cards 10px, pills 999px — no other radii
+     control : one 28px height for every button / input / select / segmented control
+     header  : every list page gets the same flat 48px title bar (16px/600 title, hairline,
+               no shadow)
+     accent  : one selected-state treatment (brand tint + brand text), shadows only on
+               floating layers
+   Imported LAST (main.js) so equal-specificity rules win by cascade order; more specific
+   component rules keep theirs. Tokens stay in base.css / theme-dark.css.
+   ========================================================================== */
+
+:root {
+  --radius-ctl: 6px;
+  --ctl-h: 28px;
+  --ctl-h-lg: 32px;
+}
+
+/* ---------- Page header: one flat title bar for every list view ---------- */
+.page__header {
+  box-shadow: none;
+  border-bottom: 1px solid var(--line);
+  padding: 14px 20px;
+  gap: 12px;
+}
+.page__header--has-title-bar { padding-top: 14px; }
+.page__header .title { line-height: var(--ctl-h); }
+.page__header .title__text {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+.page__header .title__prepend { gap: 8px; }
+.page__header .title__append { gap: 8px; }
+.page__header .title__append .icon-button > i { font-size: 16px; }
+
+/* ---------- Native buttons (base.css grammar): one height, one radius ---------- */
+.mini,
+.mini-lg,
+.primary.mini,
+.primary.mini-lg {
+  height: var(--ctl-h);
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  white-space: nowrap;
+  box-sizing: border-box;
+  border-radius: var(--radius-ctl);
+  font-size: var(--fs-sm);
+}
+.mini-lg,
+.primary.mini-lg { padding: 0 14px; }
+.primary {
+  height: var(--ctl-h-lg);
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  white-space: nowrap;
+  box-sizing: border-box;
+  border-radius: var(--radius-ctl);
+}
+
+/* ---------- Element Plus controls: default 28px, small 24px, large 32px ---------- */
+.el-input__wrapper { border-radius: var(--radius-ctl); }
+.el-input__inner { height: calc(var(--ctl-h) - 2px); }
+.el-input--small .el-input__inner { height: 22px; }
+.el-input--large .el-input__inner { height: 38px; }
+.el-select__wrapper { min-height: var(--ctl-h); border-radius: var(--radius-ctl); }
+.el-select--small .el-select__wrapper { min-height: 24px; }
+.el-select--large .el-select__wrapper { min-height: var(--ctl-h-lg); }
+.el-button {
+  height: var(--ctl-h);
+  padding: 0 14px;
+  border-radius: var(--radius-ctl);
+}
+.el-button--small { height: 24px; padding: 0 10px; }
+.el-button--large { height: var(--ctl-h-lg); padding: 0 18px; }
+.el-button.is-text,
+.el-button.is-link,
+.el-button.is-circle { padding: 0; }
+.el-button.is-circle { width: var(--ctl-h); }
+.el-button--small.is-circle { width: 24px; }
+.el-button--large.is-circle { width: var(--ctl-h-lg); }
+.el-radio-button__inner { height: var(--ctl-h); line-height: var(--ctl-h); padding: 0 14px; }
+.el-radio-button--small .el-radio-button__inner { height: 24px; line-height: 24px; padding: 0 10px; }
+.el-segmented { --el-segmented-item-height: var(--ctl-h); border-radius: var(--radius-ctl); }
+
+/* ---------- Quick add: a real field, not a grey slot ---------- */
+.qa-inputwrap {
+  background: var(--panel);
+  border-color: var(--line-strong);
+  border-radius: var(--radius-md);
+}
+.qa-inputwrap:focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-focus-ring);
+}
+
+/* ---------- Selected state: brand tint + brand text, never a glow ---------- */
+.stat-view-tab.on {
+  background: var(--brand-light);
+  color: var(--brand-text);
+  box-shadow: none;
+}
+.ds-day.sel { box-shadow: none; }
+
+/* ---------- Type floor: nothing below 10px ---------- */
+.dr-mini-t { font-size: 10px; }
+
+/* ---------- Native text fields on list pages: same field grammar as quick add ---------- */
+.habit-add-input {
+  height: var(--ctl-h-lg);
+  background: var(--panel);
+  border-color: var(--line-strong);
+  border-radius: var(--radius-ctl);
+}
+.habit-add-input:focus { box-shadow: 0 0 0 3px var(--brand-focus-ring); outline: none; }
+/* Sidebar footer sync glyph: neutral like its neighbours, brand while spinning / done */
+.sn-sync { color: var(--text-3); display: inline-flex; align-items: center; }
+.sn-sync.spinning, .sn-sync--done { color: var(--brand-dark); }
+
+/* ---------- Sidebar icons: one stroke family, each view keeps its own hue (owner request
+   2026-12-04: a little colour distinction reads faster than an all-grey rail); the active row
+   still uses the single brand-tint selected state, only the text takes the brand colour ---------- */
+.sn-nav-ico--svg { flex-shrink: 0; }
+.sn-nav-item[data-nav="todo-list-today"] .sn-nav-ico--svg { color: #d97706; }
+.sn-nav-item[data-nav="todo-list-today-x"] .sn-nav-ico--svg { color: var(--brand); }
+.sn-nav-item[data-nav="todo-list-calendar"] .sn-nav-ico--svg { color: #ea580c; }
+.sn-nav-item[data-nav="todo-list-todo-box"] .sn-nav-ico--svg { color: #2563eb; }
+.sn-nav-item[data-nav="todo-list-completed"] .sn-nav-ico--svg { color: #16a34a; }
+.sn-nav-item[data-nav="todo-list-statistics"] .sn-nav-ico--svg { color: #7c3aed; }
+.sn-nav-item[data-nav="todo-list-habit"] .sn-nav-ico--svg { color: #db2777; }
+.sn-nav-item[data-nav="todo-list-projects"] .sn-nav-ico--svg { color: #4f46e5; }
+.sn-nav-item.active { color: var(--brand-dark); }
+.sn-nav-item.active .sn-nav-ico--svg { color: var(--brand-dark); }
+html[data-theme="dark"] .sn-nav-item[data-nav="todo-list-today"] .sn-nav-ico--svg { color: #fbbf24; }
+html[data-theme="dark"] .sn-nav-item[data-nav="todo-list-calendar"] .sn-nav-ico--svg { color: #fb923c; }
+html[data-theme="dark"] .sn-nav-item[data-nav="todo-list-todo-box"] .sn-nav-ico--svg { color: #60a5fa; }
+html[data-theme="dark"] .sn-nav-item[data-nav="todo-list-completed"] .sn-nav-ico--svg { color: #4ade80; }
+html[data-theme="dark"] .sn-nav-item[data-nav="todo-list-statistics"] .sn-nav-ico--svg { color: #a78bfa; }
+html[data-theme="dark"] .sn-nav-item[data-nav="todo-list-habit"] .sn-nav-ico--svg { color: #f472b6; }
+html[data-theme="dark"] .sn-nav-item[data-nav="todo-list-projects"] .sn-nav-ico--svg { color: #818cf8; }
+html[data-theme="dark"] .sn-nav-item.active { color: var(--brand-bright); }
+html[data-theme="dark"] .sn-nav-item.active .sn-nav-ico--svg { color: var(--brand-bright); }
+
+/* ---------- Collapsed rail: search is a tool above the views, not a view ----------
+   The bare glyph used to sit off-centre (translate 2px) with a different rhythm than the nav
+   cells, so it read as one more destination. Same 40px cell as the nav, centred, and a hairline
+   separates it from the view list. */
+.side-nav--collapsed .sn-search { margin-bottom: var(--space-2); }
+.side-nav--collapsed .sn-search .app-icon--search { width: 18px; height: 18px; opacity: 1; transform: none; }
+.side-nav--collapsed .sn-navs { margin-top: 0; padding-top: 9px; border-top: 1px solid var(--line); }
+
+/* ---------- Habit page: add rows with a fixed-width control cluster, quiet destructive actions ----------
+   The frequency select used to flex to half the row (a two-word option in a 700px box); the
+   delete button sat red on every row of an otherwise calm page. It now appears on hover / focus. */
+.habit-add { margin-bottom: 16px; }
+.habit-add-input { padding: 0 10px; }
+.habit-add-input::placeholder { color: var(--text-4); }
+select.habit-add-input {
+  appearance: none; -webkit-appearance: none; padding-right: 26px; cursor: pointer;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8f98' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M6 9l6 6 6-6'/></svg>");
+  background-repeat: no-repeat; background-position: right 8px center; background-size: 12px;
+}
+.habit-add .habit-freq-select { flex: 0 0 140px; width: 140px; min-width: 0; }
+.moment-add input[type="date"] { flex: 0 0 150px; }
+.moment-add select.habit-add-input { flex: 0 0 104px; }
+.habit-card .habit-del,
+.moment-item > .mini.danger { opacity: 0; transition: opacity var(--dur-fast); }
+.habit-card:hover .habit-del, .habit-card .habit-del:focus-visible,
+.moment-item:hover > .mini.danger, .moment-item > .mini.danger:focus-visible { opacity: 1; }
+@media (hover: none) {
+  .habit-card .habit-del, .moment-item > .mini.danger { opacity: 1; }
+}
+
+/* ---------- Sidebar trash count: a small corner badge, not a pill over the glyph ----------
+   The shared .sn-badge is a 12px pill with 7px side padding; on a 22px icon button a two-digit
+   count was wider than the icon and hid it entirely (owner report 2026-12-04: "40 遮住了回收箱").
+   14px dot, capped at 99+ in the template, neutral so it does not read as an alert. */
+.sn-account-trash .sn-badge {
+  top: -4px; right: -7px; margin: 0; padding: 0 3px; min-width: 14px; height: 14px; line-height: 14px;
+  text-align: center; font-size: 10px; font-weight: 600; color: #fff; background: var(--text-3);
+  border-radius: 999px; box-shadow: 0 0 0 1.5px var(--gray-bg);
+}
+html[data-theme="dark"] .sn-account-trash .sn-badge { box-shadow: 0 0 0 1.5px var(--panel); }
+
+/* ============================================================================
+   App-wide audit pass (2026-12-04). Everything below consolidates a value that
+   the audit found scattered across component styles. All selectors here tie or
+   beat the specificity of the rule they replace; this file is the last stylesheet
+   in the bundle (every view is statically imported, so nothing loads after it).
+   ========================================================================== */
+
+/* ---------- Selected state: the 6 other drawings fold into tint + brand text ----------
+   Solid brand fill + white text (edit-panel chips, habit weekday, calendar segment),
+   brand-text-only (menus and option lists) and neutral grey (task row) all read as
+   "selected" differently. Checkbox-like controls (.ep-sub-check, .habit-check,
+   done ticks) keep their solid fill: they are checkboxes, not selection. */
+.ep-chip.on,
+.ep-date-chip.on,
+.ep-diff-btns button.on,
+.ep-offset-chip.on,
+.habit-wd.on,
+.cal-seg button.on,
+.cal-month-cell.sel,
+.stat-period-pill.on {
+  background: var(--brand-light);
+  border-color: var(--brand-light);
+  color: var(--brand-text);
+}
+.ep-prio-btns button.on.prio-1,
+.ep-prio-btns button.on.prio-2,
+.ep-prio-btns button.on.prio-3 {
+  background: var(--brand-light);
+  border-color: var(--brand);
+  color: var(--brand-text);
+}
+html[data-theme="dark"] .ep-chip.on,
+html[data-theme="dark"] .ep-date-chip.on { background: var(--brand-light); color: var(--brand-text); }
+.ep-cat-opt.on,
+.vm-item.active,
+.dd-menu li.on,
+.tb-noise__item.on,
+.cat-mgr-del--on { background: var(--brand-light); color: var(--brand-text); }
+.vm-item:hover:not(.active) { background: var(--hover-bg); color: var(--text-1); }
+.td-item.selected,
+.td-item.selected:hover,
+html[data-theme="dark"] .td-item.selected { background-color: var(--brand-light); }
+
+/* ---------- Surfaces: no shadow inside the page, cards at 10px ---------- */
+html[data-theme="dark"] .page__header { box-shadow: none; }
+.todo-list-item-group,
+html[data-theme="dark"] .todo-list-item-group { box-shadow: none; }
+.review-card { border-radius: var(--radius-lg); box-shadow: none; }
+.proj-card:hover { box-shadow: none; transform: none; border-color: var(--line-strong); }
+.proj-ms-row:hover,
+.proj-ho-row:hover,
+.depv-task:hover { box-shadow: none; border-color: var(--brand); }
+.matrix-task:hover { box-shadow: none; }
+
+/* ---------- Type floor: nothing under 10px, nothing off the scale ---------- */
+.td-imgthumb__n { font-size: 10px; font-weight: 600; }
+.task-account__empty { font-size: var(--fs-sm); }
+.ta-hint { font-size: var(--fs-2xs); color: var(--text-3); }
+.ta-edit-row > span,
+.depv-proj__pct,
+.depv-task__wait-label,
+.depv-task__due,
+.tomato__beads-ov,
+.tomato__remote { font-size: var(--fs-xs); }
+
+/* ---------- Control grammar ---------- */
+.pd-view-seg > button { height: var(--ctl-h); }
+.ep-mini { height: var(--ctl-h); padding: 0 10px; border-radius: var(--radius-ctl); font-size: var(--fs-sm); display: inline-flex; align-items: center; }
+.modal__footer .el-button { height: var(--ctl-h); padding: 0 14px; }
+.cal-seg { border-radius: var(--radius-ctl); }
+.tomato-timer__play,
+.tomato-timer__pause { border-radius: var(--radius-ctl); }
+.tomato-timer__play { background-color: var(--brand); }
+.tomato-timer__play:hover { background-color: var(--brand-dark); }
+.tomato-timer__play:active { background-color: var(--brand-dark); }
+.ob-btn--primary { background: var(--brand); border-color: var(--brand); }
+.todo-box-list .todo-box-list-item__tools .btn:focus-visible,
+.todo-box-list .todo-box-list-item__tools .btn--dark:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+
+/* ---------- Legacy palette left-overs ---------- */
+.fc-highlight,
+.fc .fc-highlight { border-color: var(--brand); }
+.fc .fc-daygrid-day-number .work { color: var(--brand-text); background: var(--brand-light); }
+.ep-sub-x { color: var(--text-3); }
+.ep-sub-x:hover { color: var(--danger); }
+.tx-cnt { background: var(--gray-bg); }
+
+/* ---------- Quick add: the content area's own row, one compact height ----------
+   Owner decision 2026-12-05: the caption row holds the window buttons only. Quick add stays
+   the first row of the content area (as before) but at the 28px control height instead of a
+   46px field with 16px of padding above it. */
+.view-head { align-items: center; padding: 8px 22px 6px; }
+.view-head .qa-inputwrap { height: var(--ctl-h-lg); }
+.view-head .qa-input { height: 30px; padding: 0 12px; font-size: var(--fs-sm); }
+
+/* ---------- One gutter for the whole main column (owner report 2026-12-05) ----------
+   Before: the quick-add field sat 22px from the sidebar, the plan band 19px, the time rail
+   0px (flush against the sidebar), and the right-hand view switch 16px further right than
+   the field above it. Now every row shares two edges: main-column left + --gutter and
+   main-column right - -gutter. */
+:root { --gutter: 16px; }
+.view-head { padding: 8px var(--gutter) 6px; }
+.view-page { padding: 0 var(--gutter) 24px; }
+.page__header { padding-left: var(--gutter); padding-right: var(--gutter); }
+.today-v1 .today-body { padding-left: var(--gutter); padding-right: var(--gutter); }
+.today-v1 .today-body > .day-rail { margin-left: 0; margin-right: 0; }
+.today-v1 .today-body > .today-main { margin-left: 0; padding-left: 0; }
+/* The body already carries a 20px column gap; one gutter replaces it (the 16px margin above used
+   to stack on top of it = 36px). Owner report 2026-12-05: with the rail collapsed to a 48px bar
+   that gap wasted a third of the rail's width, so the folded state tightens it. */
+.pd-view-page.today-v1 .today-body { column-gap: var(--gutter); }
+.pd-view-page.today-v1 .today-body:has(> .day-rail.collapsed) { column-gap: 8px; }
+/* The statistics page nests its header inside the padded page; pull it out to full bleed like
+   every other list page, so its title block starts on the same gutter line. */
+.stat-page .page__header { margin-left: calc(-1 * var(--gutter)); margin-right: calc(-1 * var(--gutter)); }
+
+/* ---------- Fixed columns in the right-hand cluster of a task row (owner report 2026-12-05) ----------
+   The cluster is content-sized and grows leftward, so a row that got a time ("今天 21:00") pushed
+   its timer button and delete button away from the columns of the rows above and below. Three
+   fixed columns now, from the right: delete (24px) | timer capsule (button flush next to delete,
+   ledger chip grows leftward) | date slot (right-aligned, fixed width). */
+.td-item .td-right > .td-datetime {
+  order: -1; flex: 0 0 88px; width: 88px; min-width: 0; text-align: right;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.td-item .td-right > .td-tom { flex-direction: row-reverse; }
+.td-item .td-right > .td-tom .td-tom__count { padding: 0 7px 0 5px; border-left: 0; border-right: 1px solid var(--line); }
+
+/* ---------- Other rows where a conditional control moved its neighbours (audit 2026-12-05) ---------- */
+/* Edit panel: the deadline / reminder clear chip keeps its slot when there is nothing to clear */
+.ep-remind-clear.ghost { visibility: hidden; pointer-events: none; }
+/* Todo-box toolbar: a long category name widened its dropdown and pushed the sort / order
+   dropdowns left (the title row is space-between) */
+.title__append .dropdown-select__label { max-width: 160px; min-width: 0; }
+.title__append .dropdown-select__label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Habit cards: the check circle only exists on habits due today, so names started 36px further
+   in on those cards; the circle now hangs in a reserved gutter and every name shares one x */
+.habit-card__head { position: relative; padding-left: 36px; }
+.habit-card__head .habit-check { position: absolute; left: 0; }
+/* Habit month pager: the "today" chip only exists off the current month and dragged the centred
+   ‹ month › group sideways; it now hangs at the right edge of the row */
+.habit-cal-nav { position: relative; }
+.habit-cal-nav .habit-cal-today { position: absolute; right: 0; }
+/* Project cards: "started on" floated to the right edge only on cards without a deadline */
+.proj-card__meta .proj-card__start { margin-left: 0; }
+/* Project page header: a long project name overflowed the title row instead of truncating */
+.proj-head__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Focus bar: the resume button only exists while paused and shoved the main button sideways;
+   it now hangs to the left of it, so the main button keeps its x */
+.tomato-timer__actions .tomato-timer__pause { position: absolute; right: 100%; margin-right: 8px; }

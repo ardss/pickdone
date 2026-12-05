@@ -16,7 +16,7 @@
  * cross-checks the mirror against the manifest (drift = red gate).
  */
 
-export const VERB_TO_OP = {
+const VERB_TO_OP = {
   'todo.put': 'upsert',
   'todo.putMany': 'upsertMany',
   'todo.commitBatch': 'commitSyncBatch',

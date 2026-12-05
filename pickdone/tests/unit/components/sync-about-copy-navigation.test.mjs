@@ -23,10 +23,9 @@ test('about page distinguishes available LAN sync from cross-network work in bot
   assert.doesNotMatch(zh.aboutPrivacy, /不上传任何内容/)
 })
 
-test('about page opens the working Sync settings tab, not a historical planning survey', () => {
+test('settings modal keeps Connections as a dedicated tab and removes the historical planning survey from About', () => {
   const src = read('renderer/js/components/SettingsModal.vue')
   assert.match(src, /<settings-sync-tab v-if="tab==='sync' \|\| searching"/)
-  assert.match(src, /@click="openSyncSettings">\{\{ \$t\('statsE\.SettingsModal\.syncManageBtn'\) \}\}/)
   assert.match(src, /openSyncSettings \(\) \{ this\.clearSearch\(\); this\.tab = 'sync' \}/)
   assert.doesNotMatch(src, /openSyncSurvey \(\)/)
 })

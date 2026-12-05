@@ -21,6 +21,29 @@ const ROOT = process.env.GATE_ROOT || path.join(__dirname, '..') // GATE_ROOT: u
 const RENDERER = path.join(ROOT, 'renderer', 'js')
 const LEDGER = path.join(ROOT, 'tests', 'dualwrite-ledger.json')
 const SELFTEST = !!process.env.DUALWRITE_SELFTEST
+// W83 F4 (2026-11-25) dynamic-key ratchet: template-literal / computed write-point keys used to
+// bail out to `<expr:...>` warning-only entries with NO ratchet — dynamicCount could grow (and
+// registered expr keys were even exempt from the rot check), hollowing out the gate's invariant
+// "a NEW write point = red". Ratchet baseline = 0 (any dynamic key reds the gate); the
+// `--update-baseline` escape mirrors check-file-size.cjs: only accepts a value <= the old one
+// (down-tightening needs an explicit committed diff; up-tightening must never pass silently).
+// Environment override for fixture self-tests, same convention as GATE_ROOT / GATE_BASELINE.
+const DYNAMIC_BASELINE = process.env.GATE_DUALWRITE_BASELINE || path.join(__dirname, 'dualwrite-dynamic-baseline.json')
+
+function loadDynamicBaseline () {
+  if (!fs.existsSync(DYNAMIC_BASELINE)) return 0 // no file = zero tolerance (the default)
+  try {
+    const raw = JSON.parse(fs.readFileSync(DYNAMIC_BASELINE, 'utf8'))
+    const v = raw && raw.dynamicCount
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw new Error('dynamicCount must be a non-negative number')
+    return v
+  } catch (e) {
+    // An unreadable baseline must not silently disable the ratchet (same fail-closed posture
+    // as check-file-size.cjs's corrupt structure-baseline.json handling).
+    console.error('✗ dualwrite dynamic baseline exists but cannot be parsed (' + e.message + ') — the ratchet would silently run at zero exemptions, refusing fake-green')
+    process.exit(1)
+  }
+}
 
 // shared walker (lib-filescan.cjs): the old hand-rolled copy skipped NOTHING (node_modules/.git
 // would have been scanned if they ever appeared under renderer/js) and missed .cjs/.mjs — both
@@ -170,6 +193,28 @@ function main () {
   }
 
   console.log(`[check-dualwrite] 扫描写点 ${hits.length} 处 / 台账 ${Object.keys(ledger).length} 条`)
+
+  // W83 F4: dynamic-key ratchet — the bail-out keys are inventory-visible warnings, but the
+  // COUNT is now ratcheted at 0 (see DYNAMIC_BASELINE above): dynamicCount above baseline is a
+  // red problem, same verdict class as an unregistered write point.
+  const dynamicBaseline = loadDynamicBaseline()
+  if (process.argv.includes('--update-baseline')) {
+    if (dynamicCount > dynamicBaseline) {
+      console.error(`✗ [check-dualwrite] --update-baseline 拒绝升档: 当前 dynamicCount=${dynamicCount} > 基线 ${dynamicBaseline}（棘轮只降不升——先改静态键/人工登记，把数量降下来再降档）`)
+      process.exit(1)
+    }
+    // Atomic write (mirror of check-file-size.cjs): a torn baseline JSON would fail-closed-red
+    // every later run, so write to a temp file and rename.
+    const tmp = `${DYNAMIC_BASELINE}.tmp-${process.pid}`
+    fs.writeFileSync(tmp, JSON.stringify({ dynamicCount }, null, 2) + '\n')
+    fs.renameSync(tmp, DYNAMIC_BASELINE)
+    console.log(`[check-dualwrite] 动态键基线已更新: ${dynamicBaseline} -> ${dynamicCount}（只降不升；0 = 禁止任何动态键写点）`)
+    return
+  }
+  if (dynamicCount > dynamicBaseline) {
+    problems.push(`动态键写点 ${dynamicCount} 处超过棘轮基线 ${dynamicBaseline}（0 = 禁止新增动态键）——改为静态键或人工登记台账后用 --update-baseline 降档`)
+  }
+
   if (dynamicCount) {
     // W19: statically unparseable keys — inventory-visible, warned, NOT red (keeps the gate's
     // red = "unregistered static write point" semantics; these need a human naming pass instead)

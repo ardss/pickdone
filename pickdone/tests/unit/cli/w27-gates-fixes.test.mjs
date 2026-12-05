@@ -181,19 +181,24 @@ const runFingerprint = (body) => {
   return r
 }
 
-test('⑤ fingerprint: `K:/tmp/x` (forward-slash) and `file:///K:/Users/...` (file URL) are red', () => {
-  for (const probe of ['const p = "K:/tmp/x"', "const p = 'file:///K:/Users/me/notes'"]) {
+// W85 F4 re-contract: the fingerprint drive-letter rule no longer trusts `tmp/temp/Users` first
+// segments (they made the rule a no-op on this machine's real `K:/Project/...` layout). Those
+// segments — plus `X:/...` ellipsis placeholder forms — are now whitelisted as documentation
+// examples, and any OTHER real first segment (work, Project, …) is red. The old pins asserted
+// `K:/tmp/x` red, which is now contractually green.
+test('⑤ fingerprint: real-segment forward-slash and file-URL drive-letter forms are red', () => {
+  for (const probe of ['const p = "K:/work/x"', "const p = 'file:///K:/Users-real/me/notes'"]) {
     const r = runFingerprint(probe)
     assert.equal(r.status, 1, `must red on ${JSON.stringify(probe)}: ${r.stdout}${r.stderr}`)
     assert.match(r.stderr, /本机绝对路径/)
   }
 })
 
-test('⑤ fingerprint: escaped backslash form still red; plain relative /tmp stays green', () => {
-  const red = runFingerprint('const p = "K:\\\\tmp\\\\y"')
-  assert.equal(red.status, 1, 'backslash form must stay red: ' + red.stdout + red.stderr)
-  const green = runFingerprint('const p = "/tmp/ok"\nconst q = process.env.TEMP')
-  assert.equal(green.status, 0, `relative forms must stay green: ${green.stdout}${green.stderr}`)
+test('⑤ fingerprint: whitelisted example segments stay green; escaped real-segment backslash form still red', () => {
+  const red = runFingerprint('const p = "K:\\\\work\\\\y"')
+  assert.equal(red.status, 1, 'escaped real-segment backslash form must stay red: ' + red.stdout + red.stderr)
+  const green = runFingerprint('const p = "K:/tmp/x"\nconst q = "/tmp/ok"\nconst r = process.env.TEMP')
+  assert.equal(green.status, 0, `example/relative forms must stay green: ${green.stdout}${green.stderr}`)
 })
 
 // —— ⑥ check-i18n: bracket window ignores brackets in strings/comments ——

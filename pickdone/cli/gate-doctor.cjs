@@ -51,8 +51,10 @@ function check (name, { applies, test, fix, fixLabel, hint }) {
 }
 
 // --- structural (every mode) ---
-check('pickdone/node_modules 完整', {
-  test: () => fs.existsSync(path.join(ROOT, 'node_modules', 'vitest')) || fs.existsSync(path.join(ROOT, 'node_modules', '.bin')),
+// W84 F4(2026-11-25): 旧 `existsSync(vitest) || existsSync(.bin)` 恒真——.bin 在任何
+// install 过的树里都存在,检查名实亡。去掉 OR 分支:vitest 缺失=红(修复命令 npm ci 已给出)。
+check('pickdone/node_modules 完整(vitest 在位)', {
+  test: () => fs.existsSync(path.join(ROOT, 'node_modules', 'vitest')),
   fix: null,
   hint: 'npm ci(根目录)',
 })

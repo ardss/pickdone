@@ -85,7 +85,9 @@ test('h8-2: restore pipeline is shared (applyRestoreDump), isolates segments, or
   assert.ok(iTodo > body.indexOf("seg('settings'"), 'todo must run after settings')
   assert.ok(iTodo > body.indexOf("seg('category'"))
   assert.ok(iTodo > body.indexOf("seg('habits'"))
-  assert.match(vue, /restorePartialFail', \{ n, s: failed\.join\(', '\) \}/)
+  // settings-ux lane B (2026-12-04): failed segment names localize through SEG_LABEL_KEYS
+  assert.match(vue, /restorePartialFail', \{ n, s: \(failed \|\| \[\]\)\.map\(f => this\.segLabel\(f\)\)\.join\(', '\) \}/)
+  assert.match(vue, /const k = SEG_LABEL_KEYS\[name\]/)
 })
 
 /* ---- 3: shortcuts save closed loop through settings/update ---- */

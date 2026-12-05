@@ -6,11 +6,21 @@
  *   toast PER TYPE per session — the main side used to log-only these, so the user saw a
  *   quiet settings badge at best while their changes silently stopped flowing.
  */
-export function installSyncEventToasts ({ onSyncEvent, i18n, toast, EP }) {
+export function installSyncEventToasts ({ onSyncEvent, i18n, toast, EP, store }) {
   if (!onSyncEvent) return
   let conflictToast = null
   let conflictShownAt = 0
   const shown = new Set()
+  // Global incoming LAN pair-request handler: open Settings → Sync & Devices immediately so an
+  // inbound pairing request from another computer is never silently lost when Settings is closed.
+  onSyncEvent(evt => {
+    if (!evt || evt.type !== 'pair-request') return
+    try {
+      if (store && typeof store.commit === 'function') {
+        store.commit('ui/openSettingsAt', 'sync')
+      }
+    } catch (e) { console.warn('[lan-sync] failed to open settings on pair-request', e) }
+  })
   onSyncEvent(evt => {
     if (!evt || evt.type !== 'sync-conflict') return
     try {

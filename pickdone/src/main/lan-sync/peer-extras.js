@@ -40,7 +40,8 @@ let missingCache = { seq: null, keys: null, at: 0 }
  *  catch and returned as [] — which the round consumes as "nothing missing", silently skipping
  *  attachment-pull planning for as long as reads kept failing. Failure is now distinct from
  *  "nothing missing": returns NULL (caller-side noteMissing(null) is a benign no-op), warns
- *  loudly, and leaves the cache untouched (a later successful read repopulates it). */
+ *  loudly, and INVALIDATES the cache (W47 F2: a stale memo must not survive a failed round —
+ *  the next call recomputes instead of serving the old keys from the 1s TTL window). */
 function missingAttachmentKeys (st, inject = {}) {
   try {
     const fs = require('node:fs')
@@ -55,6 +56,10 @@ function missingAttachmentKeys (st, inject = {}) {
     missingCache = { seq, keys, at: now() }
     return keys
   } catch (e) {
+    // W47 F2: a FAILED round must not leave the old memo standing — within the 1s TTL the
+    // next round would reuse possibly stale keys at the same seq instead of recomputing.
+    // Invalidate the cache so the very next round forces a fresh collection.
+    missingCache = { seq: null, keys: null, at: 0 }
     try { require('electron-log').warn('[LanSync] missing-attachment key collection failed this round:', e && e.message) } catch { /* noop */ }
     return null
   }

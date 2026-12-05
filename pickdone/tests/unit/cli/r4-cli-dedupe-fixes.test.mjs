@@ -33,22 +33,29 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const CLI = path.join(ROOT, 'cli')
 
 /* ---- fix 1: recordFix endTime anchor ---- */
-test('r4-1: recordFix with only --at on a record whose endTime is missing fails loud (no Date.now() anchor)', () => {
+/* [contract update — W51 F2] tomatoUpdateById now REFUSES to plant a non-positive endTime: the
+ * patch field falls back to the row's current value (the old unguarded merge coerced `endTime: 0`
+ * into a 1970 ghost ledger row that synced to every peer). The r4 corruption-planting route via
+ * the db layer is gone, so these tests now pin the GATE itself plus the downstream recordFix
+ * anchoring off the preserved endTime. The `no valid endTime` refusal in recordFix stays as
+ * defense-in-depth for rows corrupted out-of-band (direct file edit / old db). */
+test('r4-1: a zero endTime patch is refused — the row keeps its valid endTime and recordFix anchors from it', () => {
   const rec = lib.backfillRecord({ date: '2026-01-15', at: '10:00', minutes: 25 })
   assert.equal(rec.dateKey, '2026-01-15')
-  // corrupt the data plane: endTime gone (as a lost/corrupt row would look)
-  commitEnd(rec.tomatoId, 0)
-  assert.throws(
-    () => lib.recordFix(rec.tomatoId, { at: '12:00' }),
-    /no valid endTime/,
-    'missing endTime + partial reposition args must refuse, not anchor to today'
-  )
+  commitEnd(rec.tomatoId, 0) // W51 F2 gate: falls back to the current endTime, no 1970 ghost row
+  const kept = lib.resolveRecord(rec.tomatoId)
+  assert.equal(kept.endTime, rec.endTime, 'the zero patch must not land — the valid endTime survives')
+  const { rec: fixed } = lib.recordFix(rec.tomatoId, { at: '12:00' })
+  assert.equal(fixed.dateKey, '2026-01-15', 'still anchored to the record day, never today')
+  assert.equal(new Date(fixed.endTime).getHours(), 12)
 })
 
-test('r4-2: recordFix with a non-positive endTime behaves the same (db layer accepts 0/negative epochs)', () => {
+test('r4-2: a negative endTime patch behaves the same — refused, row stays intact (no corrupt re-derivation)', () => {
   const rec = lib.backfillRecord({ date: '2026-01-16', at: '10:00', minutes: 25 })
-  commitEnd(rec.tomatoId, -5) // dayjs(-5) re-derives a syntactically valid dateKey, so the update lands — the data is corrupt regardless
-  assert.throws(() => lib.recordFix(rec.tomatoId, { date: '2026-01-16' }), /no valid endTime/)
+  commitEnd(rec.tomatoId, -5) // dayjs(-5) used to re-derive a syntactically valid dateKey — now gated
+  const kept = lib.resolveRecord(rec.tomatoId)
+  assert.equal(kept.endTime, rec.endTime, 'the negative patch must not land either')
+  assert.equal(kept.dateKey, '2026-01-16', 'dateKey never re-derives from the corrupt value')
 })
 
 test('r4-3: explicit --date AND --at still work on a record with a corrupt endTime', () => {

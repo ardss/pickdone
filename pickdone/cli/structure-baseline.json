@@ -4,41 +4,25 @@
       "lines": 811,
       "net": null
     },
-    "renderer/js/store/category.js": {
-      "lines": 741,
-      "net": 23946
-    },
-    "renderer/js/store/habits.js": {
-      "lines": 709,
-      "net": null
-    },
     "renderer/js/store/todo.js": {
-      "lines": 842,
-      "net": null
+      "lines": 745,
+      "net": 26247
     },
     "renderer/js/store/tomato.js": {
-      "lines": 749,
-      "net": null
+      "lines": 706,
+      "net": 21182
     },
-    "renderer/js/views/StatisticsView.vue": {
-      "lines": 832,
-      "net": null
+    "src/main/index.js": {
+      "lines": 865,
+      "net": 26157
     },
-    "renderer/js/views/TomatoFloatPage.vue": {
-      "lines": 816,
-      "net": null
-    },
-    "src/main/db.js": {
-      "lines": 801,
-      "net": 27196
-    },
-    "src/main/lan-sync/transport.js": {
-      "lines": 849,
-      "net": 22219
-    },
-    "src/main/lan-sync-bootstrap.js": {
+    "src/main/lan-sync/index.js": {
       "lines": 815,
-      "net": 22437
+      "net": 22465
+    },
+    "src/main/sync-apply.js": {
+      "lines": 803,
+      "net": 21544
     }
   },
   "commitments": {}

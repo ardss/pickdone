@@ -5,14 +5,14 @@
        estimate stepper segment + actual segment share one equal-height housing; clicking the actual segment
        opens the ledger dialog. State + persistence stay in the parent. -->
   <div class="ep-row ep-tomato-est">
-    <img class="ep-ico" src="app://app/assets/img/icon-tomato-timer2.svg" style="opacity:.6">
+    <app-icon name="timer" :size="16" class="ep-ico" style="opacity:.6"/>
     <span class="ep-diff-label">{{ $t('statsG.EpTomato.est') }}</span><span class="hint-q" role="img" :title="$t('statsG.EpTomato.estTip')" :aria-label="$t('statsG.EpTomato.estTip')">?</span>
     <span class="ep-tom-account" :class="{gain: actual > 0}">
       <span class="ep-tom-seg ep-tom-seg--est">
         <button class="ep-tom-step" :aria-label="$t('statsG.EpTomato.estDecrease')" @click.stop="$emit('est-delta', -1)">−</button>
         <span class="ep-tom-num">{{ estimate }}</span>
         <button class="ep-tom-step" :aria-label="$t('statsG.EpTomato.estIncrease')" @click.stop="$emit('est-delta', 1)">+</button>
-        <img class="ep-tom-ico" src="app://app/assets/img/icon-tomato-timer2.svg" alt="">
+        <app-icon name="timer" :size="13" class="ep-tom-ico"/>
       </span>
       <span class="ep-tom-seg ep-tom-seg--act" role="button" tabindex="0"
             :title="$t('statsG.EpTomato.actTip')" @click.stop="$emit('open')" @keydown="onSegKey">{{ $t('statsG.EpTomato.act') }} <b>{{ actual }}</b></span>

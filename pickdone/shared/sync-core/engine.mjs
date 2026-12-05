@@ -33,6 +33,10 @@ import { SYNC_SCHEMA_VERSION } from './merge.mjs'
 import { pack, unpack, MAX_SEGMENT_BYTES } from './segment.mjs'
 
 const MAX_SEGMENT_LEN = MAX_SEGMENT_BYTES // local alias for readability
+// W48 F2 (P5): the pack budget accumulates utf8 BYTES, not utf16 char counts —
+// canonicalStringify(...).length under-counted CJK rows ~3x vs the wire cap.
+const UTF8_ENCODER = new TextEncoder()
+const utf8Length = s => UTF8_ENCODER.encode(s).length
 
 /** Default injected clock: deterministic monotonic counter (tests). */
 function monotonicClock() {
@@ -97,7 +101,7 @@ export function createEngine({ localStore, deviceId, clock = monotonicClock() })
         try {
           segments.push({ body: pack(batch, { fromSeq: batchFromSeq, toSeq, deviceId }), fromSeq: batchFromSeq, toSeq })
           batch = carry ? [carry] : []
-          batchBytes = carry ? canonicalStringify(carry).length : 0
+          batchBytes = carry ? utf8Length(canonicalStringify(carry)) : 0
           if (batch.length) {
             batchFromSeq = carry.seq
             // The carry is now the whole batch: toSeq must follow it. The stale value left by the
@@ -118,7 +122,7 @@ export function createEngine({ localStore, deviceId, clock = monotonicClock() })
     }
     for (const row of rows) {
       const s = row.seq
-      const rowBytes = canonicalStringify(row).length
+      const rowBytes = utf8Length(canonicalStringify(row))
       if (batch.length && batchBytes + rowBytes > budget) flush()
       if (!batch.length) batchFromSeq = s
       batch.push(row)

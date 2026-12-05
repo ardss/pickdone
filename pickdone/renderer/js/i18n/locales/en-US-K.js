@@ -2,12 +2,12 @@
 export default {
   statsK: {
     TomatoAccount: {
-      addHint: 'Log one focus session manually: set start time and duration; it counts toward the task ledger',
-      title: 'Pomodoro account · {name}',
+      addHint: 'Log one focus session manually: set start time and duration; it counts toward the task records',
+      title: 'Focus records · {name}',
       close: 'Close',
-      sumLine: 'Actual {n} pomodoros = the sum of the records below; click one to correct or delete',
+      sumLine: '{n} pomodoros in total; click a record to edit',
       emptyTitle: 'No records yet',
-      emptyDesc: 'Start a focus session or log one below — it all lands in this account',
+      emptyDesc: 'Start a focus session or log one below — it all lands in your records',
       manual: 'manual',
       givenUp: 'given up',
       minUnit: ' min',

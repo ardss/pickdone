@@ -65,19 +65,21 @@ test('[2] selDayLabel (raw-ms + suffix string concat) is gone; template stays on
 
 /* ---------- [3] DayRail saveEntry future guard (create AND edit path) ---------- */
 
-test('[3a] saveEntry rejects a today card whose endTs lands in the future, before either branch', () => {
+test('[3a] saveEntry rejects a card whose endTs lands in the future, before either branch', () => {
   const saveEntry = RAIL.match(/saveEntry \(\) \{[\s\S]*?\n {4}\},/)
   assert.ok(saveEntry, 'saveEntry block found')
-  assert.match(saveEntry[0], /isViewingToday && endTs > Date\.now\(\)/, 'today-only caliber, keyed on endTs like the modal guard')
+  // W58 F1 widened the caliber: ANY day must not record a future endTime (math in day-rail/entryCard.js)
+  assert.match(saveEntry[0], /endTs > Date\.now\(\)/, 'future endTime rejected, keyed on endTs like the modal guard')
   assert.match(saveEntry[0], /\$message\.error/, 'rejection must surface on the existing error channel, not silently')
   // guard sits BEFORE the create/update branch → covers both paths
-  const guardAt = saveEntry[0].indexOf('isViewingToday && endTs > Date.now()')
+  const guardAt = saveEntry[0].indexOf('endTs > Date.now()')
   const branchAt = saveEntry[0].indexOf('if (d.create)')
   assert.ok(guardAt > -1 && branchAt > -1 && guardAt < branchAt, 'guard must run before the create/update split (edit path covered too)')
 })
 
-test('[3b] guard caliber matches the modal: sameDay && computed end > now', () => {
-  assert.match(MODAL, /sameDay && end > now/, 'modal saveAdd guard (reference caliber) intact')
+test('[3b] guard caliber matches the modal: computed end > now (unconditional after w56 F1)', () => {
+  // w56 F1 port: the modal guard is UNCONDITIONAL now (any-day future endTime rejected), matching saveEntry's widened caliber
+  assert.match(MODAL, /end > now/, 'modal saveAdd guard (unconditional future-endTime reject) intact')
 })
 
 /* ---------- [4] dragOverSeg sentinel unified to null ---------- */

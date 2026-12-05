@@ -33,3 +33,23 @@ export function reminderTsFromParse ({ pickedDate, parsed }) {
   if (!/(\d{2}:\d{2})$/.test(String(parsed.label || '').trim())) return 0
   return parsed.date.valueOf()
 }
+
+/** Title/restText handoff for the quick-add submit (W88 F4, 2026-11-27).
+ *  Contract: with the explicit "no date" chip (pickedDate === 0), a CONSUMED NL time
+ *  ("明天3pm 买牛奶" → parser strips the phrase into the chip label, restText = "买牛奶")
+ *  used to vanish without a trace: the no-date chip suppresses both the parsed date and the
+ *  reminder (reminderTsFromParse), so the time words were simply lost. Nothing must be lost:
+ *  the time is re-injected into the title as its HH:mm form ("买牛奶 15:00"). The reminder
+ *  still stays 0 — a no-date task has no day to anchor a reminder to; the re-injection is
+ *  about title fidelity, not scheduling. Every other pickedDate state keeps the existing
+ *  restText contract (parsed.restText || raw, raw when nothing parsed).
+ *  Pure and unit-testable. */
+export function submitRestText ({ pickedDate, parsed, raw }) {
+  if (!parsed) return raw
+  let rest = String(parsed.restText != null ? parsed.restText : '').trim()
+  if (pickedDate === 0) {
+    const m = String(parsed.label || '').trim().match(/(\d{2}:\d{2})$/)
+    if (m) rest = rest ? rest + ' ' + m[1] : m[1]
+  }
+  return rest || raw
+}

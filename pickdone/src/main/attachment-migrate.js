@@ -107,14 +107,23 @@ function migrateRowAttachments (row, { diskNames, idFactory } = {}) {
       if (!item || typeof item !== 'object') return item
       const url = item.url
       if (!isLegacyHostFormUrl(url)) return item
-      if (item.missing === true) return item // already marked on a previous pass: idempotent no-op (keeps its attachmentId)
-      const decoded = decodeLegacyHostKey(url.slice('local://'.length))
-      const resolved = resolveAgainstDisk(decoded, diskNames)
-      touched = true
+      // W70 F2 (2026-11-20) re-evaluation: `missing:true` used to be a FOREVER-sticky skip —
+      // on synced devices the metadata row arrives before the attachment file, so the first
+      // boot stamped missing:true and every later pass (including after the file actually
+      // landed on disk) returned early, permanently defeating the re-pull path. Now an
+      // already-marked entry is re-resolved on every pass: if the file has since appeared at
+      // the expected path, the marker is CLEARED and the legacy url repaired to path form.
+      // Genuinely-missing entries keep their marker with no counter churn (idempotent).
+      const resolved = resolveAgainstDisk(decodeLegacyHostKey(url.slice('local://'.length)), diskNames)
       if (resolved) {
+        touched = true
         out.rewritten++
-        return { ...item, url: 'local:///' + encodeURIComponent(resolved), key: resolved, attachmentId: nextId() }
+        const rest = { ...item } // drop the stale missing marker entirely
+        delete rest.missing
+        return { ...rest, url: 'local:///' + encodeURIComponent(resolved), key: resolved }
       }
+      if (item.missing === true) return item // still absent on a later pass: idempotent no-op
+      touched = true
       out.missing++
       return { ...item, missing: true, attachmentId: nextId() }
     })
@@ -197,7 +206,7 @@ module.exports = { isLegacyHostFormUrl, decodeLegacyHostKey, resolveAgainstDisk,
  *  attachments.findKeyRefs (the same resolution rules the unlink guards use). */
 function findOrphanAttachments ({ diskNames, rows, aliases } = {}) {
   const { isLocalBookkeepingFile } = require('./protocol')
-  const { findKeyRefs } = require('./attachments')
+  const { findKeyRefs, isUnownedNoiseFile } = require('./attachments')
   const reserved = new Set()
   if (aliases && typeof aliases === 'object') {
     for (const [k, v] of Object.entries(aliases)) { reserved.add(String(k)); reserved.add(String(v)) }
@@ -206,6 +215,11 @@ function findOrphanAttachments ({ diskNames, rows, aliases } = {}) {
   for (const name of (diskNames || [])) {
     const n = String(name)
     if (isLocalBookkeepingFile(n)) continue
+    // W70 F2 (2026-11-20): the custom white-noise slot (noise-custom.*, the SAME classifier
+    // attachments.js isUnownedNoiseFile used by quota accounting) is app-owned user content —
+    // the reserved set here never consulted it, so the opt-in sweep deleted the user's picked
+    // white-noise file while quota accounting still treated it as owned.
+    if (isUnownedNoiseFile(n)) continue
     if (reserved.has(n)) continue
     if (findKeyRefs(n, rows).length === 0) orphans.push(n)
   }

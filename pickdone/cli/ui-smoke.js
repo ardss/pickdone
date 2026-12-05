@@ -106,9 +106,12 @@ async function main () {
   console.log('[4] runtime exceptions (V3)')
   ok('0 exceptions throughout', exceptions.length === 0, exceptions.slice(0, 2).join(' | '))
 
-  if (failed) { console.error(`\n== ${failed} failed ==`); process.exitCode = 1 }
+  if (failed) { console.error(`\n== ${failed} failed ==`) }
   else console.log('\n== all UI walkthrough checks passed ==')
-  process.exit(0)
+  // W81 F2 (2026-11-24): the unconditional exit(0) used to override the exitCode=1 set on the
+  // failure path above — the smoke gate went green even with failed checks (same fake-green
+  // family as tests/ui-smoke.mjs, which already exits with the failure count). Propagate it.
+  process.exit(failed ? 1 : 0)
 }
 
 main().catch(e => { console.error('walkthrough failed:', e.message); process.exit(1) })

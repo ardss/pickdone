@@ -79,9 +79,15 @@ test('finding 2: the oplog pointer for a stamped tomatoRemoveByIds carries the r
 
 test('finding 3: settingsRowDelete preserves the sync winner stamps on the tombstone', () => {
   const state = freshDevice('setting')
-  const T = Date.now() - 60000
+  // W83 F3 (2026-11-25): under the settings W37 monotonic-stamp guard (db-sync-schema.js
+  // rowPut/rowPutMany) a seed row can no longer carry an OLD explicit stamp — it lands at the
+  // guard (≈now) and the tombstone below would lose LWW. Keep the original intent (explicit
+  // stamps on both sides; the winner's tombstone stamps survive verbatim) with skew-clamp-legal
+  // future-of-seed stamps: live row at t0+2000, the newer remote delete at t0+5000.
+  const t0 = Date.now()
+  const T = t0 + 5000
   // rowPutMany (not rowPut) honors an explicit updatedAt — that is the sync-apply path.
-  db.call('settingsRowPutMany', [{ key: 'd11f3', value: 'v1', updatedAt: T - 5000 }])
+  db.call('settingsRowPutMany', [{ key: 'd11f3', value: 'v1', updatedAt: t0 + 2000 }])
   const ok = syncApply.applyRowSafe(state, {
     entity: 'setting', id: 'd11f3', seq: 2, ts: T, updatedAt: T, deleted: true, deletedAt: T, data: null,
   })

@@ -1,7 +1,17 @@
-// Matches desktop Lane A DTO contract at 85d5f3c1. No network or DB access here.
+// Matches desktop Lane A DTO contract (shared/cross-platform/dto.mjs). No network or DB access here.
+import { scheduledDayToEpochMs, epochMsToScheduledDay, habitToDto, habitFromDto } from '../../../shared/cross-platform/dto.mjs'
+
+export { scheduledDayToEpochMs, epochMsToScheduledDay, habitToDto, habitFromDto }
 export const DTO_VERSION = 1
 
-const taskFields = ['description', 'categoryId', 'complete', 'scheduledAt', 'scheduledDay', 'remindAt', 'deadlineTs', 'createdAt', 'updatedAt', 'deleted', 'deletedAt', 'syncAuthor', 'version', 'handoffTo', 'handoffFrom', 'handoffNote', 'handoffAckedAt']
+const taskFields = [
+  'description', 'categoryId', 'complete', 'scheduledAt', 'scheduledDay',
+  'remindAt', 'deadlineTs', 'createdAt', 'updatedAt', 'deleted', 'deletedAt',
+  'syncAuthor', 'version', 'handoffTo', 'handoffFrom', 'handoffNote', 'handoffAckedAt',
+  'syncTime', 'status', 'tz', 'priority', 'sort', 'focusMinutes', 'difficulty',
+  'important', 'urgent', 'recurGroupId', 'subtasks', 'predecessors',
+  'imageUrls', 'reminders', 'estimate', 'projectId'
+]
 const categoryFields = ['id', 'name', 'color', 'isFolder', 'parentId', 'deleted', 'deletedAt', 'updatedAt']
 const episodeFields = ['taskId', 'startedAt', 'endedAt', 'actorType', 'role', 'deleted', 'deletedAt', 'updatedAt']
 
@@ -16,7 +26,11 @@ function base(row, fields) {
 
 export function taskToDto(row) {
   if (!row?.id) throw new TypeError('task id required')
-  return { ...base(row, taskFields), taskId: row.id, title: row.content }
+  const dto = { ...base(row, taskFields), taskId: row.id, title: row.content }
+  if (Object.hasOwn(dto, 'scheduledDay')) {
+    dto.scheduledDay = scheduledDayToEpochMs(dto.scheduledDay)
+  }
+  return dto
 }
 
 export function categoryToDto(row) {
@@ -46,8 +60,8 @@ export function inboundVerdict(local, incoming) {
   const inboundStamp = Number(incoming.updatedAt)
   if (localStamp === inboundStamp && Boolean(local.deleted || local.delete) === Boolean(incoming.deleted)) return VERDICTS.IDEMPOTENT_SKIP
   if (localStamp > inboundStamp) return VERDICTS.STALE_SKIP
-  if (!Boolean(local.deleted || local.delete) && Boolean(incoming.deleted)) return VERDICTS.CONFLICT_TOMBSTONE_WINS
-  if (Boolean(local.deleted || local.delete) && !Boolean(incoming.deleted)) return VERDICTS.CONFLICT_EDIT_WINS
+  if (!(local.deleted || local.delete) && Boolean(incoming.deleted)) return VERDICTS.CONFLICT_TOMBSTONE_WINS
+  if (Boolean(local.deleted || local.delete) && !incoming.deleted) return VERDICTS.CONFLICT_EDIT_WINS
   return VERDICTS.APPLIED
 }
 // ---- inbound: DTO -> canonical row (aliases restored; unknown fields preserved verbatim) ----
@@ -67,6 +81,9 @@ export function taskFromDto(dto) {
   if (typeof content !== 'string') throw new TypeError('task title/content required')
   row.id = String(id)
   row.content = content
+  if (Object.hasOwn(row, 'scheduledDay')) {
+    row.scheduledDay = epochMsToScheduledDay(row.scheduledDay)
+  }
   row.deleted = dto.deleted ? 1 : 0
   row.deletedAt = Number(dto.deletedAt || 0)
   row.updatedAt = Number(dto.updatedAt || 0)
@@ -106,6 +123,6 @@ export function episodeFromDto(dto) {
   return row
 }
 
-export const ENTITY_ENCODERS = Object.freeze({ todos: taskToDto, categories: categoryToDto, work_episodes: episodeToDto })
-export const ENTITY_DECODERS = Object.freeze({ todos: taskFromDto, categories: categoryFromDto, work_episodes: episodeFromDto })
-export const ENTITIES = Object.freeze(['todos', 'categories', 'work_episodes'])
+export const ENTITY_ENCODERS = Object.freeze({ todos: taskToDto, categories: categoryToDto, work_episodes: episodeToDto, habits: habitToDto })
+export const ENTITY_DECODERS = Object.freeze({ todos: taskFromDto, categories: categoryFromDto, work_episodes: episodeFromDto, habits: habitFromDto })
+export const ENTITIES = Object.freeze(['todos', 'categories', 'work_episodes', 'habits'])

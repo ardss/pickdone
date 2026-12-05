@@ -18,7 +18,9 @@
  *   - unknown DTO fields ride on the row into repo.put untouched (preserved, not dropped)
  */
 
-export const ENTITIES = ['todos', 'categories', 'work_episodes', 'source_refs', 'task_source_links']
+import { mergeHabitRow } from '../habits/records-merge.mjs'
+
+export const ENTITIES = ['todos', 'categories', 'work_episodes', 'source_refs', 'task_source_links', 'habits']
 
 export const VERDICTS = {
   APPLIED: 'applied',
@@ -53,6 +55,21 @@ export function applyInboundRow (repo, entity, inbound, { now = Date.now() } = {
   }
   const local = repo.get(entity, inbound.id)
   const inStamp = stampOf(inbound)
+
+  // Habits use union-max records + per-day uncheck-tombstone arbitration so concurrent check-ins
+  // from two devices never erase each other; config/deletion still follow updatedAt LWW.
+  if (entity === 'habits') {
+    const merged = mergeHabitRow(local, inbound, { now })
+    if (!merged.apply) return { verdict: merged.verdict }
+    repo.put(entity, merged.row)
+    if (merged.verdict === VERDICTS.CONFLICT_TOMBSTONE_WINS) {
+      return { verdict: merged.verdict, conflict: { entity, id: inbound.id, winner: 'delete', source: 'inbound', localUpdatedAt: stampOf(local), inboundUpdatedAt: inStamp } }
+    }
+    if (merged.verdict === VERDICTS.CONFLICT_EDIT_WINS) {
+      return { verdict: merged.verdict, conflict: { entity, id: inbound.id, winner: 'edit', source: 'inbound', localUpdatedAt: stampOf(local), inboundUpdatedAt: inStamp } }
+    }
+    return { verdict: merged.verdict }
+  }
 
   // exact duplicate (same id + same stamp): idempotent no-op
   if (local && stampOf(local) === inStamp && local.deleted === inbound.deleted) {

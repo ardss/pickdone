@@ -37,6 +37,8 @@ export default {
       "delConfirm": "Delete habit \"{name}\"? Its check-in history will be removed too.",
       "delTitle": "Delete habit",
       "delMomentConfirm": "Delete moment \"{name}\"?",
+      "btnDeleteConfirm": "Delete habit",
+      "delMomentBtn": "Delete moment",
       "delMomentTitle": "Delete moment",
       "calTodayBtn": "Back to this month",
       "deletedToast": "Habit \"{n}\" deleted",
@@ -76,22 +78,19 @@ export default {
       "daysAgo": "{n} days ago",
       "isToday": "Today",
       "countdownLeft": "{n} days left",
-      "memorialKept": "{n} days kept"
+      "memorialKept": "Kept up for {n} days"
     },
     "ProjectsView": {
       "archivedTitle": "Archived projects ({n})",
       "archivedRestore": "Restore project",
-      "recoveryRename": "Confirm original name and recover",
-      "recoveryPrompt": "Enter the verified original project name. IDs and tasks are unchanged.",
+      "recoveryRename": "Name it",
+      "recoveryPrompt": "Give this project a name",
       "recoveryFailed": "Project recovery failed",
-      "recoveryTitle": "Projects awaiting recovery ({n})",
-      "recoveryExplain": "These project names are damaged, but their original IDs and task links remain. Expand to inspect and open tasks. No names are guessed and no tasks are reclassified.",
-      "recoveryItem": "Original project ID {id} · {count} tasks ({open} unfinished)",
-      "recoveryEmpty": "No linked tasks; original project record is preserved for investigation.",
-      "toolbarTip": "Projects help you push one thing forward: see progress, focus time and overdue items",
+      "recoveryTitle": "Unnamed projects ({n})",
+      "recoveryItem": "{count} tasks ({open} unfinished)",
       "newProject": "New Project",
       "promptTitle": "New Project",
-      "promptText": "A project collects tasks like a list, and shows progress and focus time here",
+      "promptText": "Project name",
       "nameRequired": "Project name cannot be empty",
       "created": "Project \"{name}\" created",
       "createFailed": "Failed to create project \"{name}\" (concurrent change) — please try again",
@@ -107,7 +106,7 @@ export default {
       "deadlineTip": "Target completion date {d}",
       "startedOn": "Started {d}",
       "nextMsTip": "Next milestone",
-      "empty": "No projects yet — click \"New Project\" at the top right, or mark an existing category as a project in Manage Categories"
+      "empty": "No projects yet"
     },
     "ProjectDocs": {
       "new": "New doc",
@@ -169,22 +168,23 @@ export default {
       "editMs": "Edit milestone",
       "msUpdated": "Milestone updated",
       "msRemoveConfirm": "Delete milestone \"{title}\"?",
+      "msRemoveTitle": "Delete milestone",
       "tip": "Notice",
       "namePrompt": "Project name",
       "renameTitle": "Rename",
       "nameRequired": "Name cannot be empty",
       "renamed": "Renamed",
-      "deadlinePrompt": "Target completion date (YYYY-MM-DD, MM-DD, today, or +14d)",
+      "deadlinePrompt": "Target completion date (e.g. 2026-12-31, 12-31, today, +14d)",
       "deadlineTitle": "Project deadline",
       "deadlineSet": "Deadline set",
       "deadlineCleared": "Deadline cleared",
       "archivedProject": "Project archived; tasks and categories are unchanged",
       "unprojectConfirm": "Remove \"{name}\" as a project? Tasks are kept, it will just no longer show as a project",
+      "unprojectTitle": "Remove as project",
       "restored": "Restored to a regular category",
       "rescheduled": "Overdue unfinished tasks have been rescheduled to today",
       "noOverdue": "No overdue tasks to reschedule",
       // [F3-UX] examples must match the zh-CN shard (+7d in both, was +7d vs +14d)
-      "dateFmtHint": "Formats: YYYY-MM-DD, M-D, today, +7d",
       "deadlineTip": "Target completion date {d}",
       "daysLeftText": "{n} days left",
       "overdueDays": "{n} days overdue",
@@ -215,7 +215,7 @@ export default {
       "linkTasks": "Link tasks",
       "delMsTip": "Delete milestone",
       "msTasksTip": "Check tasks to include in this milestone (progress is calculated from completion ratio)",
-      "empty": "No schedule yet"
+      "empty": "No tasks yet"
     }
   }
 }

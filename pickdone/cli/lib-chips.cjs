@@ -8,10 +8,17 @@ const { localDayKey } = require('../src/main/fix-util.js') // P3-8: single sourc
 module.exports = ({ commit, open, readTomatoState, writeTomatoCmd }) => {
 /** [F2 2026-10-17] Is a RUNNING focus currently bound to this taskId (durable session row first, last command receipt as fallback)? Only a FRESH receipt counts — cliTomatoState is a single slot that survives App death, so without the freshness bound a long-gone session would still trigger the detach write. 15s mirrors the renderer's receipt write cadence with generous slack. */
 function focusBoundTo (taskId) {
+  // W81 F2 (2026-11-24): W55 F2 migrated the durable session row to 'sync.tomatoRunningSession'
+  // (src/main/tomato-session.js SESSION_KEY) and DELETES the legacy key after migration — reading
+  // only the old key left this probe permanently empty on migrated machines, so the detach write
+  // never fired (completion record booked to a recycle-bin task). Read the new key first; fall
+  // back to the legacy key for one version's worth of pre-migration DBs.
   try {
-    const sess = JSON.parse(open().call('getMeta', 'tomatoRunningSession') || 'null')
+    let sess = null
+    try { sess = JSON.parse(open().call('getMeta', 'sync.tomatoRunningSession') || 'null') } catch { /* corrupt new-key row: try legacy */ }
+    if (!sess) { try { sess = JSON.parse(open().call('getMeta', 'tomatoRunningSession') || 'null') } catch { /* corrupt legacy row */ } }
     if (sess && sess.status === 'startTomatoTime' && sess.attachTaskId === taskId) return 'session'
-  } catch { /* absent/corrupt row: fall through to the receipt */ }
+  } catch { /* absent/corrupt rows: fall through to the receipt */ }
   try {
     const st = readTomatoState()
     if (st && st.status === 'startTomatoTime' && st.attach && st.attach.taskId === taskId &&
@@ -63,15 +70,27 @@ function migrateChipsOnDayChange (taskId, oldDay, newDay) {
 /** Restore a task: backfill the schedule chips snapshotted before deletion.
  *  LWW re-stamp on restore (renderer twin: renderer/js/utils/dayPlans.js restoreSnapshot): the snapshot rows carry their PRE-DELETE updatedAt (planAddMany preserves explicit stamps) while the delete stamped a FRESH tombstone — over LAN the restored chips lost every LWW round against newer peer chip-tombstones and were silently re-deleted; re-stamp fresh instead. */
 function chipsRestoreSnapshot (taskId) {
-  try {
-    const raw = open().call('getMeta', 'planChipsSnapshot:' + taskId)
-    if (!raw) return 0
-    const rows = JSON.parse(raw)
-    if (Array.isArray(rows) && rows.length) commit('plan', 'putMany', rows.map(r => ({ ...r, updatedAt: Date.now() })))
+  // W85-F3: a corrupt snapshot (unparseable JSON, or valid JSON that is not an array) used to fall
+  // through to the unconditional deleteMeta below — the ONLY copy of the chips destroyed, silently.
+  // Loud-not-silent instead: keep the blob, warn on stderr, restore nothing. The meta is consumed
+  // only on a successful restore or a confirmed-empty (`[]`) snapshot.
+  const metaKey = 'planChipsSnapshot:' + taskId
+  let raw = null
+  try { raw = open().call('getMeta', metaKey) } catch { return 0 }
+  if (!raw) return 0
+  let rows
+  try { rows = JSON.parse(raw) } catch (e) {
+    console.error(`warning: chip snapshot for task ${taskId} is corrupt JSON (${e && e.message ? e.message : e}) — snapshot kept, chips NOT restored`)
+    return 0
+  }
+  if (!Array.isArray(rows)) {
+    console.error(`warning: chip snapshot for task ${taskId} is not a chip array (${typeof rows}) — snapshot kept, chips NOT restored`)
+    return 0
+  }
+  if (rows.length) commit('plan', 'putMany', rows.map(r => ({ ...r, updatedAt: Date.now() })))
   // Round-3 P1: '' → deleteMeta (file-wide convention, renderer clearSnapshot parity) — a '' value is NOT a tombstone here, it is a stale meta row a later task-id collision could misread as an (empty) snapshot; deleteMeta propagates the removal to peers too.
-    commit('meta', 'delete', 'planChipsSnapshot:' + taskId)
-    return rows.length
-  } catch { return 0 }
+  commit('meta', 'delete', metaKey)
+  return rows.length
 }
   return {
     focusBoundTo,

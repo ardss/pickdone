@@ -134,6 +134,8 @@ import dialogA11y from '../utils/dialogA11y.js'
 import { secToHHmmss } from '../utils/tomatoShared.js'
 import { validManualStartTs } from '../utils/tomatoShared.js'
 import { dayShift } from '../utils/todayBounds.js'
+import { overlapsTaskDayRecord } from '../utils/taskMenu.js' // [w36 F1] same-task/same-day overlap guard
+import { confirmDangerous } from '../utils/confirm.js' // [UX-B 2026-12-04] cancel-focused dangerous confirm (record delete)
 
 // thin delegate — single source in utils/tomatoShared.js (extracted verbatim 2026-09-23)
 const fmtSec = secToHHmmss
@@ -152,12 +154,17 @@ export default {
       // matching the ledger's practical review window.
       TL_MIN_OFFSET: -30,
       expandedId: null as any,
-      highlightId: null as any
+      highlightId: null as any,
+      // [w68 F1] reactive tick bumped on modal open / each manual save: addCountToday reads
+      // localStorage via loadRuntime, which has zero reactive deps, so the computed cached its
+      // first value for the whole modal session and the quota display/gate froze.
+      addTick: 0
     }
   },
   computed: {
     records () { return this.$store.state.tomato.tomatoRecordList || [] },
     addCountToday () {
+      void this.addTick // [w68 F1] reactive dep — see data() comment
       // 跨零点按日期核对:昨日剩余额不得显示成今日可用(2026-09-05 复核 P2)
       const rt = loadRuntime()
       const d = rt.tomatoRecordAddDate ? dayjs(rt.tomatoRecordAddDate).format(FMT.date) : ''
@@ -198,13 +205,17 @@ export default {
         const s = Math.max(start, dayStart)
         const e = Math.min(end, dayEnd)
         totalMin += (e - s) / 60000
+        // [W82-F1 P3] position by the day's real span, not a hard-coded 86400000: across a DST
+        // transition the day is 23h/25h, so /86400000 shifted every segment and pushed late
+        // segments past the bar. dayEnd - dayStart is the true day length.
+        const daySpan = dayEnd - dayStart
         // One pomodoro unit = one rectangle (user-finalized): focus in brand color, rest as an orange segment squared up at the tail, no longer split into two blocks
-        const uLeft = ((s - dayStart) / 86400000) * 100
-        const uFocusW = Math.max(0.4, ((e - s) / 86400000) * 100)
+        const uLeft = ((s - dayStart) / daySpan) * 100
+        const uFocusW = Math.max(0.4, ((e - s) / daySpan) * 100)
         let uRestPct = 0
         if (r.restDuration > 0) {
           const rs = Math.min(e + r.restDuration * 60000, dayEnd)
-          if (e < rs) uRestPct = ((rs - e) / 86400000) * 100
+          if (e < rs) uRestPct = ((rs - e) / daySpan) * 100
         }
         const uWidth = Math.max(0.4, uFocusW) + Math.max(0, uRestPct)
         // One unit, one solid rectangle (user-finalized: no yellow/orange; rest is not shown separately)
@@ -222,8 +233,13 @@ export default {
         })
       }
       segs.sort((a, b) => a.uLeft - b.uLeft)
-      // At-a-glance summary: pomodoro count (one per 25 minutes, rounded up) + duration
-      const pomos = Math.ceil(totalMin / 25)
+      // At-a-glance summary: pomodoro count (one per the configured focus length, rounded up) + duration.
+      // [W57 F1] the denominator was a hard-coded 25 while the user's focus length lives in
+      // settings.tomatoTime (TomatoPanel/SettingsModal write it) — the same day's focus read as a
+      // different pomodoro count here vs the tomato panel. Fall back to 25 when the setting is
+      // absent/unusable (same `|| 25` caliber as TomatoPanel's `s.tomatoTime||25`).
+      const focusMin = Number(this.$store.state.settings && this.$store.state.settings.tomatoTime) || 25
+      const pomos = Math.ceil(totalMin / focusMin)
       const hours = Math.floor(totalMin / 60)
       const mins = Math.round(totalMin % 60)
       const durationText = hours ? this.$t('statsD.TomatoFocusRecord.hoursMinutes', { h: hours, m: mins }) : this.$t('statsD.TomatoFocusRecord.minutesOnly', { m: mins })
@@ -272,6 +288,7 @@ export default {
         return
       }
       this.addForm = { startTs: Date.now(), focusTime: 25, resetTime: 5, focusTaskId: null, focusText: '' }
+      this.addTick++ // [w68 F1] refresh addCountToday quota on every modal open
       this.$store.commit('ui/toggleTomatoRecordAdd', true)
     },
     async saveAdd () {
@@ -292,16 +309,32 @@ export default {
         this.$message.error(this.$t('statsD.TomatoFocusRecord.invalidStartTime'))
         return
       }
-      // [fix 2026-10-09] a backfilled record for TODAY may not end in the future (DayRail's guard
-      // already enforces this for its own path): the whole interval (start + focus) must be in
-      // the past, otherwise the ledger books focus time that has not happened yet
+      // [fix 2026-10-09] a backfilled record may not end in the future (DayRail's guard
+      // already enforces this for its own path; TaskAccountModal.draftEndsInFuture is the
+      // sibling guard): the whole interval (start + focus) must be in the past, otherwise
+      // the ledger books focus time that has not happened yet.
+      // [w56 F1] the guard is UNCONDITIONAL now — the old sameDay gate only blocked "today
+      // reaching into the future", so a start on ANY future day slipped straight through and
+      // inflated the stats. end > now is rejected regardless of which day the start is on.
       {
         const f = this.addForm
         const end = f.startTs + f.focusTime * 60000
-        const now = Date.now()
-        const sameDay = dayjs(f.startTs).format(FMT.date) === dayjs().format(FMT.date)
-        if (sameDay && end > now) {
+        if (end > Date.now()) {
           this.$message.error(this.$t('statsD.TomatoFocusRecord.invalidStartTime'))
+          return
+        }
+      }
+      // [w36 F1] same-task/same-day overlap guard (sibling of TaskAccountModal's
+      // overlapsExisting, message statsE.w7.accountTimeOverlap): a manual add must not book
+      // focus minutes the linked task's ledger already covers on that day
+      {
+        const f = this.addForm
+        const end = f.startTs + f.focusTime * 60000
+        const dayKey = dayjs(end).format(FMT.date)
+        if (overlapsTaskDayRecord(this.records, {
+          dayKey, taskId: f.focusTaskId || null, startTs: f.startTs, endTs: end
+        })) {
+          this.$message.error(this.$t('statsE.w7.accountTimeOverlap'))
           return
         }
       }
@@ -321,6 +354,7 @@ export default {
           succeed: true, status: 'local'
         })
         saveRuntime({ tomatoRecordAddDate: Date.now(), tomatoRecordAddCount: usedCount + 1 }) // 日期+计数同写,跨零点不串账
+        this.addTick++ // [w68 F1] refresh addCountToday/addLeft after each manual save
         this.$message.success(this.$t('statsD.TomatoFocusRecord.addSuccess'))
         this.$store.commit('ui/toggleTomatoRecordAdd', false)
       } finally { this.addSaving = false }
@@ -334,7 +368,11 @@ export default {
       })
     },
     confirmRemove (r) {
-      this.$confirm(this.$t('statsD.TomatoFocusRecord.confirmDelete'), this.$t('statsD.TomatoFocusRecord.tip'), { type: 'warning', confirmButtonText: this.$t('statsD.TomatoFocusRecord.delete'), cancelButtonText: this.$t('statsD.TomatoFocusRecord.cancel') })
+      // [UX-B 2026-12-04] irreversible record delete: the old dialog had a generic non-title
+      // (tip = the whole modal's caption) and disagreed with the sibling record-delete dialogs'
+      // message. Now: cancel-focused helper, title/button name the outcome (删除记录), message
+      // unified through the shared key statsJ.Confirm.focusRecordDeleteConfirm.
+      confirmDangerous(this, this.$t('statsJ.Confirm.focusRecordDeleteConfirm'), this.$t('statsD.TomatoFocusRecord.deleteTitle'), { confirmButtonText: this.$t('statsD.TomatoFocusRecord.deleteTitle') })
         .then(() => {
           this.$store.commit('tomato/removeRecord', r.tomatoId)
           this.$message.success(this.$t('statsD.TomatoFocusRecord.deleteSuccess'))
@@ -403,12 +441,7 @@ html[data-theme="dark"] .tomato-record--open { background: #2a3038; }
 .tomato-record__task { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tomato-record__task--free { color: var(--text-3, #909399); }
 .tomato-record__range { flex-shrink: 0; font-variant-numeric: tabular-nums; font-size: var(--fs-sm); color: var(--text-3, #909399); }
-.tomato-record__title__text { display: flex; align-items: center; }
-.tomato-record__title__text__icon { display: block; flex-shrink: 0; width: 14px; height: 14px; margin-left: 10px; background: url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22><circle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%23ccc%22/></svg>') no-repeat 50%/100% 100%; }
-.tomato-record__date { width: 100px; flex-shrink: 0; }
 .tomato-record__title__interval { flex-shrink: 0; margin-left: 15px; }
-.tomato-record__description { display: flex; align-items: center; margin-top: 10px; }
-.tomato-record__description__icon { display: flex; flex-shrink: 0; width: 14px; height: 14px; margin-right: 10px; background: url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22><circle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%23ccc%22/></svg>') no-repeat 50%/100% 100%; }
 /* [F3-UX] was hardcoded #666 with no dark override -> near-unreadable in dark mode; now token-driven */
 .tomato-record__description__text { display: -webkit-box; overflow: hidden; color: var(--text-2); font-size: var(--fs-base); line-height: 20px; text-overflow: ellipsis; word-break: break-all; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
 /* 添加记录表单行 */
@@ -463,10 +496,9 @@ html[data-theme="dark"] .tomato-record--open { background: #2a3038; }
   align-items: center;
   justify-content: center;
 }
-.modal-tablecloth--top { align-items: flex-start; }
 .modal-tablecloth--body { left: 0; right: 0; top: 0; bottom: 0; }
 /* —— 设置中心：全屏式改为居中无边框卡片弹窗。
-      顶边从 25px 开始避开窗口标题栏（蓝色区域），卡片圆角+投影与内容脱钩 —— */
-.modal-container--settings { top: 25px; }
+      顶边从标题栏条下缘开始避开窗口标题栏，卡片圆角+投影与内容脱钩 —— */
+.modal-container--settings { top: var(--titlebar-h, 32px); }
 @keyframes tt-fade-in { from { opacity: 0; } to { opacity: 1; } }
 </style>

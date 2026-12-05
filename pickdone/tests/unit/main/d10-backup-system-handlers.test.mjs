@@ -56,18 +56,21 @@ const ctxBase = {
 
 test('d10: read-critical-state-backup — ENOENT returns null, EACCES throws a read error', () => {
   const handlers = backupHandlers(ctxBase)
-  const origRead = fs.readFileSync
+  // W62 F2: the read is chunked via fd (readFileTextChunked in handlers/backup.js) instead of
+  // readFileSync — inject the coded failures at openSync, the channel the handler now takes
+  // (same error objects, same classification contract: ENOENT → null empty state, EACCES → throw).
+  const origOpen = fs.openSync
   // missing file → null (normal empty state, unchanged)
   const missingErr = new Error('nope'); missingErr.code = 'ENOENT'
-  fs.readFileSync = () => { throw missingErr }
-  try { assert.equal(handlers['read-critical-state-backup'](eMain), null) } finally { fs.readFileSync = origRead }
+  fs.openSync = () => { throw missingErr }
+  try { assert.equal(handlers['read-critical-state-backup'](eMain), null) } finally { fs.openSync = origOpen }
   // locked/AV-blocked EXISTING backup → must THROW, never masquerade as "no backup"
   const eacces = new Error('EACCES: permission denied'); eacces.code = 'EACCES'
-  fs.readFileSync = () => { throw eacces }
+  fs.openSync = () => { throw eacces }
   try {
     assert.throws(() => handlers['read-critical-state-backup'](eMain), /unreadable/,
       'red before the fix: blanket catch returned null for a real disaster-recovery asset')
-  } finally { fs.readFileSync = origRead }
+  } finally { fs.openSync = origOpen }
 })
 
 test('d10: open-external-url — unsafe scheme rejects, https resolves true, shell rejection resolves {ok:false}', async () => {

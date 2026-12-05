@@ -30,6 +30,11 @@ module.exports = function attachmentHandlers (ctx) {
       // P2 2026-09-12 locked-state gate: this channel used to open/download even while locked —
       // asymmetric with upload/delete/notification, so a locked app still exfiltrated attachments
       const { shell } = require('electron')
+      // W50 F2 (2026-11-13): main-window sender gate — the only channel in this module without it
+      // (upload/delete/delete-todo-files all assert). A trapped float window could hand any
+      // local:// attachment to shell.openPath (data exfiltration via an OS handler) or open an
+      // arbitrary https URL through the openExternal branch below. Lock-state gate stays.
+      assertMainWindow(e)
       if (isLocked()) throw new Error('locked')
       if (typeof url !== 'string') return false // F2 2026-09-15: 非字符串 url 此前在 startsWith 处 TypeError;与 save-upload-file-to-download 守卫同款
       if (url.startsWith('local://')) {

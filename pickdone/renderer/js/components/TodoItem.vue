@@ -2,8 +2,8 @@
 
   <!-- eslint-disable vue/use-v-on-exact -- @keydown.up 与 @keydown.ctrl.up 并存是刻意设计(Ctrl+Up 双路由),
        加 .exact 会改变现有键位行为,且锚点测试锁定 @keydown.up.prevent 原文 -->
-  <div class="td-item" :class="{'is-complete':todo.complete, selected, dragging, 'td-item--enter': entering, 'pd-hoverlink': $store.state.ui.hoverTaskId === todo.taskId, ['prio-'+(todo.priority||0)]: (todo.priority||0)>0}"
-       draggable="true"
+  <div class="td-item" :class="{'is-complete':todo.complete, selected, dragging, 'td-item--enter': entering, 'pd-hoverlink': hoverLink, ['prio-'+(todo.priority||0)]: (todo.priority||0)>0}"
+       :draggable="!todo.complete"
        tabindex="0"
        @dragstart.stop="onDragStart" @dragover.stop.prevent="onDragOver" @dragleave.stop="onDragLeave"
        @drop.stop="onDrop" @dragend="onDragEnd"
@@ -20,10 +20,7 @@
     <span class="td-check" :class="{on:todo.complete}" :style="todo.complete?{background:checkboxColor,borderColor:checkboxColor}:{}"
           role="checkbox" :aria-checked="todo.complete ? 'true' : 'false'" :aria-label="$t('statsE.TodoItem.markComplete')"
           tabindex="0" @click.stop="onCheckClick" @keydown="onCheckKey">
-      <svg v-if="todo.complete" class="td-check-svg" viewBox="0 0 12 12" aria-hidden="true">
-        <polyline points="2,6.2 5,9 10,3" fill="none" stroke="#fff" stroke-width="1.8"
-                  stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>
-      </svg>
+      <app-icon v-if="todo.complete" name="check" :size="12" class="td-check-svg"/>
     </span>
     <div class="td-body">
       <div class="td-title" :class="{'td-title--empty': !todo.taskContent}" :title="todo.taskContent"
@@ -40,7 +37,7 @@
         <div v-for="(s, si) in subtasks" :key="s.text + '#' + si" class="td-sub" role="checkbox"
              :aria-checked="s.checked ? 'true' : 'false'" tabindex="0"
              @click.stop="toggleSub(s)" @keydown="onSubKey(s, $event)">
-          <span class="td-sub-check" :class="{on:s.checked}">✓</span>
+          <span class="td-sub-check" :class="{on:s.checked}"><app-icon v-if="s.checked" name="check" :size="9"/></span>
           <span :class="{strike:s.checked}">{{s.text}}</span>
         </div>
       </div>
@@ -57,10 +54,10 @@
           <img :src="listThumbs[0].url" alt="" loading="lazy" @error="onThumbErr">
           <b v-if="listThumbs.length>1" class="td-imgthumb__n">{{ listThumbs.length }}</b>
         </span>
-        <span v-if="todo.reminderTime>0 && !todo.complete" class="td-remind" :title="$t('statsE.TodoItem.reminderLabel')">
-          <img class="td-ico" src="app://app/assets/img/icon-clock.svg" alt="">{{dayjs(todo.reminderTime).format(FMT.time)}}
+        <span v-if="todo.reminderTime>0 && !todo.complete" class="td-remind" :title="$t('statsE.TodoItem.reminderLabel')" :aria-label="$t('statsE.TodoItem.reminderLabel')">
+          <app-icon name="clock" :size="14" class="td-ico"/>{{dayjs(todo.reminderTime).format(FMT.time)}}
         </span>
-        <span v-if="subtasks.length" class="td-subprog" :class="{'td-subprog--done': subDone===subtasks.length}" :title="$t('statsE.TodoItem.subtaskProgress')">
+        <span v-if="subtasks.length" class="td-subprog" :class="{'td-subprog--done': subDone===subtasks.length}" :title="$t('statsE.TodoItem.subtaskProgress')" :aria-label="subDone+'/'+subtasks.length+' '+$t('statsE.TodoItem.subtaskProgress')">
           <app-icon name="list" :size="12"/>{{subDone}}/{{subtasks.length}}
         </span>
         <button v-for="tg in tags.slice(0,4)" :key="tg" class="td-tag" @click.stop="goTag(tg)">#{{tg}}</button>
@@ -76,20 +73,20 @@
                 @click.stop="goProject">
           <i class="td-proj-dot" aria-hidden="true"></i><span class="td-proj-name">{{ projCat.categoryName }}</span>
         </button>
-        <img v-if="isRepeat" class="td-ico" src="app://app/assets/img/icon-repeat.svg" :title="$t('statsE.TodoItem.repeatLabel')" alt="">
-        <img v-if="fileCount" class="td-ico" src="app://app/assets/img/icon-file.svg" :title="fileCount+$t('statsE.TodoItem.attachmentsUnit')" alt="">
+        <app-icon v-if="isRepeat" name="repeat" :size="14" class="td-ico" :title="$t('statsE.TodoItem.repeatLabel')" :aria-label="$t('statsE.TodoItem.repeatLabel')"/>
+        <app-icon v-if="fileCount" name="file" :size="14" class="td-ico" :title="fileCount+$t('statsE.TodoItem.attachmentsUnit')" :aria-label="fileCount+$t('statsE.TodoItem.attachmentsUnit')"/>
         <!-- [D15-B12] `todo.estimate` holds ACCUMULATED FOCUS MINUTES post-X2 (db-rows.js maps
              estimate: r.focusMinutes; bumpSnow increments minutes) — the old "pomodoro invested" title
              presented 25 focus minutes as 25 tomato rounds. The project pages sum the same field
              and label it minutes (statsB focusMin); the pill now uses the same single semantic. -->
-        <span v-if="(todo.estimate||0)>0" class="td-snow" :title="$t('statsE.TodoItem.focusMinutesTitle', { n: todo.estimate })"><app-icon name="snow" :size="12"/>{{todo.estimate}}</span>
-        <span v-if="(todo.priority||0)>0" class="td-prio" :class="'p'+todo.priority" :title="$t('statsE.TodoItem.priorityPrefix')+['',$t('statsJ.TodoItem.prioLow'),$t('statsJ.TodoItem.prioMedium'),$t('statsJ.TodoItem.prioHigh')][todo.priority||0]">
+        <span v-if="(todo.estimate||0)>0" class="td-snow" :title="$t('statsE.TodoItem.focusMinutesTitle', { n: todo.estimate })" :aria-label="$t('statsE.TodoItem.focusMinutesTitle', { n: todo.estimate })"><app-icon name="snow" :size="12"/>{{todo.estimate}}</span>
+        <span v-if="(todo.priority||0)>0" class="td-prio" :class="'p'+todo.priority" :title="$t('statsE.TodoItem.priorityPrefix')+['',$t('statsJ.TodoItem.prioLow'),$t('statsJ.TodoItem.prioMedium'),$t('statsJ.TodoItem.prioHigh')][todo.priority||0]" :aria-label="$t('statsE.TodoItem.priorityPrefix')+['',$t('statsJ.TodoItem.prioLow'),$t('statsJ.TodoItem.prioMedium'),$t('statsJ.TodoItem.prioHigh')][todo.priority||0]">
           <i class="prio-flag"></i>{{['',$t('statsJ.TodoItem.prioLow'),$t('statsJ.TodoItem.prioMedium'),$t('statsJ.TodoItem.prioHigh')][todo.priority||0]}}
         </span>
         <!-- D14-A3: overdue fires only from TOMORROW backwards (day-level compare), matching
              milestones.js dueStateOf (days<0 = overdue) — a deadline today used to show the red
              chip all day while the project page showed the amber due-soon state -->
-        <span v-if="todo.deadlineTs>0 && !todo.complete" class="td-deadline" :class="{overdue: deadlineOverdue}" :title="$t('statsJ.TodoItem.deadlineColon', { d: dayjs(todo.deadlineTs).format(FMT.dateTime) })">
+        <span v-if="todo.deadlineTs>0 && !todo.complete" class="td-deadline" :class="{overdue: deadlineOverdue}" :title="$t('statsJ.TodoItem.deadlineColon', { d: dayjs(todo.deadlineTs).format(FMT.dateTime) })" :aria-label="$t('statsJ.TodoItem.deadlineColon', { d: dayjs(todo.deadlineTs).format(FMT.dateTime) })">
           {{ $t('statsJ.TodoItem.deadlineSpace', { d: dayjs(todo.deadlineTs).format(FMT.cnDate) }) }}
         </span>
         <span v-if="cat && showDateBadge===false" class="td-cat" :style="{color:cat.categoryColor}">{{cat.categoryName}}</span>
@@ -110,9 +107,9 @@
             :title="$t('statsE.TodoItem.togglePomodoroFocus')"
             @click.stop="setTomatoTimer" @keydown="onTomatoKey">
         <span class="td-tom__start">
-          <i class="ico" style="--ico:url('app://app/assets/img/icon-tomato-timer2.svg');width:13px;height:13px"></i>
+          <app-icon name="timer" :size="13"/>
         </span>
-        <span v-if="tomatoEstimateN>0" class="td-tom__count"><span class="td-tom-pips" aria-hidden="true"><i v-for="n in Math.min(tomatoEstimateN,6)" :key="n" :class="{done: n<=tomatoActualN}"></i></span><span class="td-tom-n">{{ Math.min(tomatoActualN,tomatoEstimateN) }}/{{ tomatoEstimateN }}</span></span>
+        <span v-if="tomatoEstimateN>0" class="td-tom__count" :class="{overrun: tomatoActualN > tomatoEstimateN}"><span class="td-tom-pips" aria-hidden="true"><i v-for="n in Math.min(tomatoEstimateN,6)" :key="n" :class="{done: n<=tomatoActualN}"></i></span><span class="td-tom-n">{{ tomatoActualN }}/{{ tomatoEstimateN }}</span></span>
       </span>
       <button class="td-quick-del" :title="$t('statsE.TodoItem.moveToRecycleBin')" :aria-label="$t('statsE.TodoItem.moveToRecycleBin')"
               @click.stop.prevent="quickDelete">
@@ -143,6 +140,11 @@ import { descLineClampStyle } from '../utils/descLines.js' // [B6 fix] consumes 
 import { roleButtonActivate, roleCheckboxActivate } from '../utils/roleButtonKey.js' // [A8/A9] Space+Enter activation
 import { isReleaseOutsideViewport, isCompletedDragRelease, isRejectedDropRelease } from '../utils/winbindGeometry.js' // [win-bind T8] pure release-point gate + [QA r1 #3] accepted-release gate + [QA r1-P1] rejected-release gate
 import WinBindBadge from './WinBindBadge.vue' // [win-bind T8] bound-window chip in the meta strip
+// [W62 F1] cross-highlight as LOCAL row state: the shared store hover field was a render
+// dependency of every mounted row (one hover step re-rendered them all); rows now register in
+// utils/hoverLink and only the rows whose flag flips re-render. Visible behavior unchanged
+// (DayRail still owns the hover source of truth and broadcasts it here).
+import { registerHoverRow, unregisterHoverRow } from '../utils/hoverLink.js'
 
 // Module-level drag-in-progress flag: a document.querySelector('.td-item.dragging') on every
 // dragover is O(document); this is set on dragstart and cleared on dragend/drop.
@@ -151,6 +153,11 @@ let dragActive = false
 // ignored there) — suppresses the drop-time duplicate of the sortIgnored toast in _writeSort;
 // reset in onDragEnd, which always fires after a drag (drop included)
 let dragSortBlocked = false
+// [W82-F1 P2] same-day reorder comparator normalizer (same shape as expiryGroups.js): CLI/legacy
+// rows can carry non-numeric taskSort; raw subtraction returned NaN and made Array.sort's order
+// implementation-defined, so the dirty order was batch-written back by _writeSort. Missing
+// taskSort -> -Infinity (bottom in desc order, same custom-mode fallback as sortMode.js).
+const numOrTaskSort = v => (typeof v === 'number' && Number.isFinite(v)) ? v : -Infinity
 // [QA r1-P1] Escape-key evidence for the dropEffect==='none' outside release. That value is
 // ambiguous BY NATURE: an Esc cancel and a real release onto an OLE target that refuses
 // text/move (mspaint & friends) both report 'none' at dragend — nothing inside the event
@@ -184,8 +191,14 @@ export default {
     // Project association badge: opt-in (today view only) so every other list renders exactly as before
     projectBadge: { type: Boolean, default: false }
   },
-  data () { return { dragging: false, dropAfter: false, entering: false, thumbBroken: false } },
+  data () { return { dragging: false, dropAfter: false, entering: false, thumbBroken: false, hoverLink: false } },
   watch: {
+    // [W62 F1] v-for reuse can swap the row's task: rebind the hover registration to the new id
+    // (typeof guards: import-stripping component-eval test harnesses define neither helper)
+    'todo.taskId' () {
+      if (typeof unregisterHoverRow === 'function') unregisterHoverRow(this)
+      if (typeof registerHoverRow === 'function') registerHoverRow(this)
+    },
     // W23: when the row's attachment metadata changes (upload lands, sync arrives), re-arm the
     // broken-placeholder state so a healed url re-renders its thumbnail.
     'todo.image' () { this.thumbBroken = false },
@@ -201,11 +214,17 @@ export default {
       }
     }
   },
-  beforeUnmount () { clearTimeout(this._enterTimer) },
+  beforeUnmount () {
+    clearTimeout(this._enterTimer)
+    if (typeof unregisterHoverRow === 'function') unregisterHoverRow(this) // [W62 F1] dead rows must not receive hover flips
+  },
   mounted () {
     // [win-bind T8] hydrate task↔window bindings once per renderer session (the store action
     // itself is session-once guarded — every row dispatching here is fine)
     this.$store.dispatch('winbind/initFromList')
+    // [W62 F1] local-state cross-highlight (see import note); typeof-guarded for the
+    // import-stripping component-eval test harnesses
+    if (typeof registerHoverRow === 'function') registerHoverRow(this)
   },
   computed: {
     cat () { return this.$store.getters['category/byId'](this.todo.categoryId) },
@@ -227,7 +246,15 @@ export default {
     // module off there is no badge, and goProject's !projCat guard keeps the row un-navigable
     projCat () {
       if (!this.$store.state.settings.showProjectsModule) return null
-      if (!this.projectBadge || !this.todo.categoryId) return null
+      if (!this.projectBadge) return null
+      const forTask = this.$store.getters['projectV2/forTask']
+      const byId = this.$store.getters['projectV2/byId']
+      const pid = forTask && this.todo.taskId ? forTask(this.todo.taskId) : null
+      if (pid && byId) {
+        const p = byId(pid)
+        if (p) return { categoryId: p.projectId, categoryName: p.name, categoryColor: p.color || '#0f9d8f', isV2: true }
+      }
+      if (!this.todo.categoryId) return null
       const projects = this.$store.getters['category/projects'] || []
       return projects.find(p => p.categoryId === this.todo.categoryId) || null
     },
@@ -302,6 +329,13 @@ export default {
     onTomatoKey: roleButtonActivate(function (e) { this.setTomatoTimer(e) }, { stop: true }),
     /* ===== Drag sorting (midpoint insertion into taskSort, aligned with the task_sort reference semantics) ===== */
     onDragStart (e) {
+      // W53 F1: the module flags only reset in onDragEnd — when dragend is lost (the source row
+      // is deleted or moved out of the DOM mid-drag by a sync reorder), the stale dragActive
+      // short-circuits every dragover and a stale dragSortBlocked eats both the reorder and the
+      // ignore toast of the NEXT drag. Reset both unconditionally here: every drag starts clean,
+      // then the flags are armed for this drag's mode.
+      dragActive = false
+      dragSortBlocked = false
       // D6 (P3 2026-10-22): taskSort only matters in the 'custom' sort (see _writeSort) — announce
       // the ignore at drag START (none drop effect + one toast) instead of only after the row
       // snaps back on drop. The flag suppresses the drop-time duplicate in _writeSort.
@@ -362,9 +396,18 @@ export default {
       const dragged = st.todoList.find(t => t.taskId === draggedId)
       const target = this.rawOf()
       if (!dragged || !target) return
+      // [W54 F1] c-wave contract "completed tasks are immovable": the cross-day reschedule path
+      // (MatrixGrid/taskMenu/keyboardMove all guard) leaked here — a done row must not be
+      // reschedulable by dropping it onto another day's group.
+      if (dragged.complete) return
       // Cross-day drag = reschedule the task to the target day (e.g. yesterday's unfinished task -> drag into the today group)
       if ((dragged.dayStart || 0) !== (target.dayStart || 0)) {
         const newDay = target.dayStart || +dayjs().startOf('day')
+        // [W82-F1 P3] dropping a dated row onto a NO-DATE row: newDay falls back to today, which
+        // can equal the dragged row's own dayStart (same-day) — the "move" was then a no-op write
+        // that still announced "moved to <today>". A genuine no-date -> today move keeps working
+        // (missing dayStart -> 0 !== newDay). Silent return: no write, no toast.
+        if (newDay === (dragged.dayStart || 0)) return
         // Preserve the task's time-of-day: todoTime/reminderTime/reminderExtra follow the new day only when they
         // were anchored to the old day; a real datetime (e.g. 14:30) must survive the move
         // (mirrors DayDeck.onDrop semantics)
@@ -382,7 +425,7 @@ export default {
       // Take the same-day ordered list; after reordering, refresh taskSort for the affected segment via the midpoint algorithm (one batched DB write)
       const list = st.todoList
         .filter(t => !t.delete && !t.complete && t.dayStart === target.dayStart)
-        .sort((a, b) => b.taskSort - a.taskSort)
+        .sort((a, b) => numOrTaskSort(b.taskSort) - numOrTaskSort(a.taskSort))
       const from = list.findIndex(t => t.taskId === draggedId)
       const to = list.findIndex(t => t.taskId === target.taskId)
       if (from < 0 || to < 0) return
@@ -426,7 +469,7 @@ export default {
       if (!raw || raw.delete || raw.complete || !raw.dayStart) return
       const list = st.todoList
         .filter(t => !t.delete && !t.complete && t.dayStart === raw.dayStart)
-        .sort((a, b) => b.taskSort - a.taskSort)
+        .sort((a, b) => numOrTaskSort(b.taskSort) - numOrTaskSort(a.taskSort))
       const i = list.findIndex(t => t.taskId === raw.taskId)
       const j = i + dir
       if (i < 0 || j < 0 || j >= list.length) return
@@ -468,40 +511,11 @@ export default {
         : this.todo.taskId
       this.$store.dispatch('tomato/attach', attach)
     },
-    // Right-click quick day move: change the date to yesterday/today (dayStart is derived by updateTodoFields)
-    // [maint-0925 A1] single patch source: goes through crossDayMovePatch like the drag path, so a
-    // task scheduled at 14:30 keeps its 14:30 after "postpone to tomorrow" and its reminder is not
-    // orphaned on the old day (the hand-written { todoTime: target } patch used to wipe both).
-    moveDay (offset) {
-      const cur = this.rawOf()
-      // [w17] base prefers the task's own dayStart: a PURE-DATE task (dayStart in the future, no
-      // todoTime) "+1 day" used to be Math.max-pulled back to tomorrow (direction inverted) because
-      // the base defaulted to bare today, ignoring the scheduled date.
-      const base = cur.dayStart
-        ? dayjs(cur.dayStart)
-        : (cur.todoTime ? dayjs(cur.todoTime) : dayjs().startOf('day'))
-      const target = offset === 0
-        ? +dayjs().startOf('day')
-        // Postpone: at least to tomorrow; unexpired tasks are pushed forward from their original date
-        : Math.max(+dayjs().add(offset, 'day').startOf('day'), +base.add(offset, 'day').startOf('day'))
-      const startOf = ts => +dayjs(ts).startOf('day')
-      const patch = crossDayMovePatch(cur, target, startOf)
-      const revertPatch = crossDayRevertPatch(cur, patch)
-      moveWithUndo(this, {
-        // [D17-DOM4] honest copy: the postpone target is max(today+1, base+1), so for a task not
-        // scheduled today it lands on ITS next day, not "tomorrow" — announce the real date
-        // (reuses the existing movedTo key with date interpolation; movedToToday stays accurate)
-        label: offset === 1 ? this.$t('statsJ.TodoItem.movedTo', { d: dayjs(target).format(FMT.cnDate) }) : this.$t('statsJ.TodoItem.movedToToday'),
-        apply: () => this.$store.dispatch('todo/updateTodoFields', {
-          taskId: cur.taskId,
-          patch: { ...patch, status: 'update' }
-        }),
-        revert: () => this.$store.dispatch('todo/updateTodoFields', {
-          taskId: cur.taskId,
-          patch: { ...revertPatch, status: 'update' }
-        })
-      })
-    },
+    // [W95] moveDay (right-click quick day move) removed: it had zero production callers — the
+    // context menu routes day moves through utils/taskMenu.js postpone (single patch source via
+    // crossDayMovePatch, same as the drag path below). The dead duplicate only stayed alive via a
+    // source-regex pin; the real path is behavior-tested in
+    // tests/unit/renderer/taskmenu-postpone-day-move.test.mjs.
     openEdit () {
       const raw = this.rawOf()
       // Clicking an already-selected item = toggle collapse/expand (clicking the same item while collapsed must expand it again)
@@ -542,7 +556,9 @@ export default {
         await this.$store.dispatch('todo/updateTodoFields', { taskId: this.todo.taskId, patch: { subtasks: JSON.stringify(this.subtasks) } })
       } catch (e) {
         s.checked = !s.checked
-        if (this.$message) this.$message.error(this.$t('statsE.TodoItem.subSaveFailed') + ': ' + (e && e.message ? e.message : e))
+        // [UX-audit row 11] keep the short human prefix; the raw exception goes to the console
+        console.error('[TodoItem] subtask save failed:', e)
+        if (this.$message) this.$message.error(this.$t('statsE.TodoItem.subSaveFailed'))
         return
       }
       // [maint-0924 A5] read-screen feedback for the toggle itself (the parent-linkage announce
@@ -559,7 +575,12 @@ export default {
 
 }
 </script>
-<style>/* 11. 待办 meta 徽章（日期/标签）hover 色过渡 */
+<style>/* Completed-check app-icon: white stroke on the colored checkbox + the same 250ms draw-in
+   the old inline polyline had (td-check-draw keyframes live in base.css; dash 24 covers the
+   ~23-unit check path so the dashoffset animation reveals it fully) */
+.td-check .td-check-svg { color: #fff; }
+.td-check .td-check-svg path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: td-check-draw .25s cubic-bezier(.2, .8, .2, 1) .06s forwards; }
+/* 11. 待办 meta 徽章（日期/标签）hover 色过渡 */
 .td-meta .td-ico, .td-datetime, .sn-badge { transition: color var(--dur-fast), background-color var(--dur-fast); }
 /* 行内时刻（NL 快捷输入带入的 todoTime 时刻）：与日期同排、稍加字重区分 */
 .td-datetime__time { margin-left: 4px; font-weight: 600; }
@@ -599,12 +620,15 @@ export default {
   box-sizing: border-box; width: 28px; min-width: 28px; height: 26px;
   padding: 0; flex-shrink: 0; color: var(--text-3);
 }
-.td-right .td-tom__start .ico { display: block; flex: 0 0 13px; }
 .td-right .td-tom__count {
   display: inline-flex; align-items: center; gap: var(--space-1);
   align-self: stretch; padding: 0 7px 0 5px;
   font-size: var(--fs-xs); color: var(--text-3); border-left: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
+}
+.td-right .td-tom__count.overrun {
+  color: var(--danger, #e05252);
+  background: color-mix(in srgb, var(--danger, #e05252) 10%, transparent);
 }
 /* 番茄预估胶囊（自重构分支移植的功能点） */
 .td-right .td-tom-est { display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-sm); color: var(--brand); background: var(--brand-light); border-radius: var(--radius-pill); padding: 1px 7px; margin-right: 6px; }

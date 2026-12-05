@@ -220,7 +220,12 @@ function main () {
     if (!stagedMain.length) {
       // 假绿防线: toplevel 里确实 staged 了 src/main 的 js,但映射到 ROOT 后一个都没匹配上
       // (路径归一化/前缀剥离失效) — 扫描面塌缩,拒绝静默放行 (与 check-file-size.cjs 同款)。
-      const anyMainStaged = names.some(f => /\.(?:js|cjs|mjs)$/.test(f) && /[\\/]src[\\/]main[\\/]/.test(f))
+      // W83 F4 (2026-11-25): this breaker regex was `/[\\/]src[\\/]main[\\/]/` while the primary
+      // filter above anchors `^src[\\/]main[\\/]` (ROOT-relative paths). Under a repo-TOP root
+      // (`--show-prefix` empty, paths already pickdone/-stripped... actually plain `src/main/...`)
+      // a staged main file never carried a LEADING separator, so the breaker could never fire —
+      // the fake-green tripwire was dead wire exactly where it is needed. Anchor like the filter.
+      const anyMainStaged = names.some(f => /\.(?:js|cjs|mjs)$/.test(f) && /(?:^|[\\/])src[\\/]main[\\/]/.test(f))
       if (anyMainStaged) {
         console.error('✗ boot-order --staged: 存在 staged 的 src/main js 文件但扫描清单为空（路径归一化失效），拒绝假绿')
         process.exit(1)
@@ -228,7 +233,23 @@ function main () {
     }
     files = stagedMain.map(f => path.join(ROOT, f))
   } else {
-    files = listFiles(TARGET)
+    // W71 F3 port (from archive/w76 61ac1fb8): default mode must not ignore the shared walker's
+    // readdir errors — a vanished/unreadable src/main would collapse the scan to a green
+    // "scanned 0 files" pass (lib-filescan swallows the readdir failure silently). Fail closed
+    // like the --staged missing-file breaker above: readdirErrors > 0 or a missing TARGET dir
+    // with zero files is a broken scan surface, never fake-green. A readable but genuinely
+    // EMPTY dir stays green (GATE_ROOT fixture trees legitimately scan nothing).
+    const readdirErrors = []
+    files = listFiles(TARGET, { errors: readdirErrors })
+    const surfaceBroken = readdirErrors.length > 0 || !fs.existsSync(TARGET)
+    if (files.length === 0 && surfaceBroken) {
+      console.error(`✗ boot-order: src/main 扫描面塌缩为 0 且目录缺失/读取失败（改名/权限错误），拒绝假绿: ${TARGET}`)
+      if (readdirErrors.length) console.error('  ' + readdirErrors.join('\n  '))
+      process.exit(1)
+    }
+    if (readdirErrors.length) {
+      console.error('  ⚠ boot-order: src/main 部分子目录读取失败（扫描面缩小，大声告警）:\n  ' + readdirErrors.join('\n  '))
+    }
   }
 
   const errors = []

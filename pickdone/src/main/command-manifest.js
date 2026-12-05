@@ -118,8 +118,10 @@ const COMMANDS = {
   'tomato.migrateFromMeta': { entity: 'tomato', verb: 'migrateFromMeta', sync: 'none', lwwField: null, tombstone: 'gc', op: 'tomatoMigrateFromMeta' },
 
   // ---- settings/habits rows (P2 blob split, docs/sync §4.2) ----
-  'setting.put':       { entity: 'setting', verb: 'put', sync: 'full', lwwField: 'updatedAt', tombstone: 'row', localKeys: isMachineLocalSettingKey, op: 'settingsRowPut' },
-  'setting.putMany':   { entity: 'setting', verb: 'putMany', sync: 'full', lwwField: 'updatedAt', tombstone: 'row', localKeys: isMachineLocalSettingKey, op: 'settingsRowPutMany' },
+  // W53 F2a: put/putMany are PURE upserts (no delete semantics) — tombstone null (the meta.put
+  // caliber); only setting.delete soft-deletes via deleted=1, so it stays 'pointer'.
+  'setting.put':       { entity: 'setting', verb: 'put', sync: 'full', lwwField: 'updatedAt', tombstone: null, localKeys: isMachineLocalSettingKey, op: 'settingsRowPut' },
+  'setting.putMany':   { entity: 'setting', verb: 'putMany', sync: 'full', lwwField: 'updatedAt', tombstone: null, localKeys: isMachineLocalSettingKey, op: 'settingsRowPutMany' },
   'setting.delete':    { entity: 'setting', verb: 'delete', sync: 'full', lwwField: 'updatedAt', tombstone: 'pointer', localKeys: isMachineLocalSettingKey, op: 'settingsRowDelete' },
 
   // ---- LAN sync identity/device ops (machine-local: sync:'local') ----

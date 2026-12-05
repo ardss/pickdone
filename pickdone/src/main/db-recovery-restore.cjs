@@ -58,7 +58,14 @@ const META_RESTORE_PREFIXES = [
   // (authority = settings_rows, lan-sync-bootstrap.js:40) while every peer pairs the dead one.
   // EXCLUDED (machine-local, not identity): sync.deviceName, sync.enabled/port/*.
   'sync.deviceId',
-  'sync.pairingSecret'
+  'sync.pairingSecret',
+  // W80-F3: project-v2 entities (pd.project.v2:<projectId> docs) and per-task project
+  // assignment (pd.taskProject.v2:<taskId>). The dump collector (todoBackup.collectMetaState)
+  // gathers both, but this whitelist silently dropped them — a disaster restore lost every
+  // project-v2 entity and every task's project membership. Added in lockstep with
+  // todoBackup.metaStateKeys and the SettingsDataTab whitelist.
+  'pd.project.v2:',
+  'pd.taskProject.v2:'
 ]
 
 /** metaState restore: entries are {key,value} pairs read from the meta table at dump time
@@ -83,6 +90,14 @@ function restoreMetaEntriesFromCriticalBackup (raw, metaPut, settingsPut) {
         // undefined → the call throws → caught below: an honest skip (a meta-table write would be
         // silently inert)
         ;(identity ? settingsPut : metaPut)([e.key, e.value])
+        // W78 re-stamp: restoring sync.deviceId mid-session used to leave setSyncAuthor on
+        // the DEAD pre-restore id, so every subsequent local row kept authoring with an
+        // identity this device no longer owns. Re-stamp with the restored (unwrapped — the
+        // settings door stores JSON-encoded values) id on the successful restore path.
+        // Best-effort: rows.js is pure (no db handle) so this require cannot cycle.
+        if (e.key === 'sync.deviceId') {
+          try { require('./db/rows').setSyncAuthor(e.value) } catch { /* stamping is best-effort */ }
+        }
         n++
       } catch { /* one bad entry (or absent settingsPut) must not drag the batch */ }
     }
@@ -119,14 +134,43 @@ function restoreTodoRowsFromCriticalBackup (raw, upsertMany) {
     list = list.map(t => (t.repeatId && !knownRules.has(t.repeatId) ? (demoted++, { ...t, repeatId: null }) : t))
     if (demoted) logWarn(`[dbRecovery] todoState restore: demoted ${demoted} row(s) with dangling repeatId (no repeatRule in the backup's metaState)`)
   }
+  // W80-F3 dangling-predecessor strip (parity with the renderer's stripPurgedPredecessors
+  // semantics, todoPurge.js): rows whose taskId is missing are dropped by the filter above, so
+  // predecessor edges imported VERBATIM could point at ids that will not exist post-restore
+  // (dropped rows, rows absent from this backup). Strip dead edges during restore — the kept-id
+  // set is the whole restored list (live + recycle), mirroring the renderer's rule.
+  const keptIds = new Set(list.map(t => t.taskId))
+  let stripped = 0
+  list = list.map(t => {
+    let preds
+    try {
+      preds = Array.isArray(t.predecessors)
+        ? t.predecessors.filter(Boolean)
+        : (() => { const a = JSON.parse(t.predecessors || '[]'); return Array.isArray(a) ? a.filter(Boolean) : [] })()
+    } catch { return t } // malformed predecessors column: leave verbatim (writer-side guard owns it)
+    if (!preds.length) return t
+    const kept = preds.filter(p => keptIds.has(p))
+    if (kept.length === preds.length) return t
+    stripped += preds.length - kept.length
+    return { ...t, predecessors: JSON.stringify(kept) }
+  })
+  if (stripped) logWarn(`[dbRecovery] todoState restore: stripped ${stripped} dangling predecessor edge(s) referencing rows absent from the restore`)
   if (typeof upsertMany !== 'function') return 0 // cannot import → never claim the count
   if (list.length) {
     const now = Date.now()
     upsertMany(list.map(t => {
       const deleted = !!(t.delete || t.deleted)
+      // W49 F2 (2026-11-13): the re-stamp must also clear the BACKUP-ERA syncAuthor. Keeping it
+      // made the restored winner share the peer's author when the backup was taken from the
+      // peer's state (or its edit chain) — merge.mjs's sameLineage rule then suppressed the
+      // conflict copy and the peer's divergent edit was silently overwritten. A null author =
+      // unknown provenance = always-divergent: any peer's differing edit mints a conflict copy.
+      // (todoToRow's null-fallback stamps self-author for LOCAL writes, which keeps same-writer
+      // stale-base suppression intact for this device's own future edits while still diverging
+      // from every peer-authored row.)
       return deleted
-        ? { ...t, delete: 1, deletedAt: t.deletedAt || 1, updateTime: 1 }
-        : { ...t, updateTime: now }
+        ? { ...t, delete: 1, deletedAt: t.deletedAt || 1, updateTime: 1, syncAuthor: null }
+        : { ...t, updateTime: now, syncAuthor: null }
     }))
   }
   return list.length

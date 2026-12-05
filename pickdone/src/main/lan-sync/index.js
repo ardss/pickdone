@@ -74,16 +74,22 @@ const SECURITY_CAP = 20
 /** Two-stage eviction pick (fix 2026-10-06, parity with discovery.js). Stage 1: the
  *  least-recently-seen id from lastSeenBy. Stage 2 (diverged maps — a peers entry with no
  *  lastSeenBy twin): the first peer Map key that is not the incoming peer. Returns null when
- *  there is nothing to evict. Pure; exported for unit tests. */
-function pickEvictPeerId (peers, lastSeenBy, incomingId) {
+ *  there is nothing to evict. Pure; exported for unit tests.
+ *  W43 F2: `pairedIds` (optional Set) marks PAIRED peers — they are NEVER evictable (an LRU
+ *  flood used to expel a paired peer, wiping peerProgress / pullWatermark / per-pair secret
+ *  bookkeeping); unpaired peers are sacrificed first, and when ONLY paired candidates remain
+ *  the eviction is skipped (null) — protecting the pairing beats the table cap. */
+function pickEvictPeerId (peers, lastSeenBy, incomingId, pairedIds) {
+  const isPaired = (id) => pairedIds instanceof Set && pairedIds.has(id)
   let oldestId = null
   let oldestAt = Infinity
   for (const [id, seen] of lastSeenBy) {
+    if (id === incomingId || isPaired(id)) continue
     if (seen < oldestAt) { oldestAt = seen; oldestId = id }
   }
   if (!oldestId) {
     for (const id of peers.keys()) {
-      if (id !== incomingId) { oldestId = id; break }
+      if (id !== incomingId && !isPaired(id)) { oldestId = id; break }
     }
   }
   return oldestId
@@ -405,7 +411,17 @@ function createLanSyncNode(opts) {
     // the peer/lastSeen maps without limit. Beyond MAX_PEERS, expel the LEAST-recently-seen
     // peer (never the incoming one) from every per-peer map.
     if (!peers.has(peer.deviceId) && peers.size >= MAX_PEERS) {
-      const oldestId = pickEvictPeerId(peers, lastSeenBy, peer.deviceId)
+      // W43 F2: paired peers (per-pair secret present — live entry or the persisted table
+      // via opts.secretFor) are protected from LRU eviction; a discovery flood sacrificed
+      // unpaired strangers instead.
+      const pairedIds = new Set()
+      for (const id of peers.keys()) {
+        let paired = false
+        try { paired = typeof opts.secretFor === 'function' && !!opts.secretFor(id) } catch { /* best effort */ }
+        const entry = peers.get(id)
+        if (paired || (entry && entry.secret)) pairedIds.add(id)
+      }
+      const oldestId = pickEvictPeerId(peers, lastSeenBy, peer.deviceId, pairedIds)
       if (oldestId) forgetPeer(oldestId)
     }
     const prev = peers.get(peer.deviceId)
@@ -540,10 +556,17 @@ function createLanSyncNode(opts) {
         try {
           if (peer && peer.deviceId && socket) {
             if (typeof peer.appVersion === 'string' && peer.appVersion) peerAppVersions.set(peer.deviceId, peer.appVersion)
-            liveServerSockets.set(peer.deviceId, socket)
-            socket.once('close', () => {
-              if (liveServerSockets.get(peer.deviceId) === socket) liveServerSockets.delete(peer.deviceId)
-            })
+            // W44 F3-5 (P3): this used to be an unconditional `liveServerSockets.set`,
+            // bypassing the D14 C14 adoptLiveSocket guard the inbound-message path applies —
+            // a concurrent just-authenticated connection could overwrite the incumbent ref in
+            // the window before its first inbound message. Route onPeer through the SAME
+            // adoption rule; the close hook is only attached to the ADOPTED socket, and it
+            // still checks identity so a losing connection's close never evicts the incumbent.
+            if (adoptLiveSocket(liveServerSockets, peer.deviceId, socket)) {
+              socket.once('close', () => {
+                if (liveServerSockets.get(peer.deviceId) === socket) liveServerSockets.delete(peer.deviceId)
+              })
+            }
           }
         } catch { /* best effort */ }
         em.emit('peer-connected', peer)
@@ -578,6 +601,9 @@ function createLanSyncNode(opts) {
     on: em.on.bind(em),
     once: em.once.bind(em),
     off: em.off.bind(em),
+    // W44 F3-5 test hook (same pattern as createLanServer's _pairGate): the per-peer
+    // live-server-socket map, so unit tests can assert the D14 C14 adoption rule end-to-end.
+    _liveServerSockets: liveServerSockets,
 
     /** Start advertising, discovery, and the TCP server. */
     start() {
@@ -634,6 +660,19 @@ function createLanSyncNode(opts) {
       dialNotBefore.delete(id)
       const t = retryTimers.get(id)
       if (t) { clearTimeout(t); retryTimers.delete(id) }
+      // W43 F2: terminal peers (unpaired / oversized-segment) are never dialed by
+      // startSyncRound, so a "sync now" on them used to be a SILENT no-op. Emit one explicit,
+      // user-visible skip event. The terminal state itself is NOT lifted — only re-pair (a
+      // fresh rememberPeer) or fixed peer data clears it; the semantics are unchanged.
+      if (unpairedBy.has(id)) {
+        const err = new Error('sync-now skipped: peer removed this pairing (re-pair required)')
+        pushRecent({ at: Date.now(), kind: 'error', peer: id, detail: { error: err.message } })
+        em.emit('round-error', { peer: id, error: err, terminal: 'unpaired' })
+      } else if (oversizedSegmentBy.has(id)) {
+        const err = new Error('sync-now skipped: a segment exceeds the wire cap (peer data must change)')
+        pushRecent({ at: Date.now(), kind: 'error', peer: id, detail: { error: err.message } })
+        em.emit('round-error', { peer: id, error: err, terminal: 'oversized-segment' })
+      }
     },
 
     /** P1-4: best-effort notify a connected peer that we removed the pairing. Returns true when

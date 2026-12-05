@@ -5,14 +5,13 @@ const path = require('path')
 const i18nM = require('./i18n')
 const fs = require('fs')
 const crypto = require('crypto')
-const LIMITS = require('../../shared/limits.mjs') // focus-duration clamp constants (single source, audit item 4); require(esm) — Node >= 22.12
-const { normalizeContent, rowToTodo, todoToRow, setSyncAuthor, selfSyncAuthor, matchTodoKeywordTerms, matchTodoKeyword, keywordLimitWindow } = require('./db-rows')
+const { normalizeContent, rowToTodo, todoToRow, setSyncAuthor, selfSyncAuthor, matchTodoKeywordTerms, matchTodoKeyword, keywordLimitWindow } = require('./db/rows')
 // snowDedup key-cap (R5 P3): past the cap, older-than-30d entries are pruned (see bumpSnow).
 // electron-log only exists inside the packaged App; the standalone CLI (extraResources bundle) has no // node_modules/electron-log, so fall back to a no-op logger instead of crashing at require time
 let log
 try { log = require('electron-log') } catch { log = { info () {}, warn () {}, error () {} } }
 require('./log-isolation') // test isolation: file transport -> TODO_DB_DIR/TODO_USER_DATA_DIR
-const oplog = require('./db-oplog')({
+const oplog = require('./db/oplog')({
   getDb: () => db,
   log,
   getPurgeChips: () => purgeChipsScratch,
@@ -20,8 +19,8 @@ const oplog = require('./db-oplog')({
   onAppendFailure: info => { try { require('./lan-sync-bootstrap').emitOplogAppendFailure(info) } catch { /* surfacing is best-effort */ } },
 }), syncSchema = require('./db-sync-schema')({ getDb: () => db, log })
 // Sync v2 write-path recorder (flag-gated, see db-revisions.cjs): mirrors the oplog // contract — never fails an already-committed write, warn + continue on error.
-const revisions = require('./db-revisions.cjs')({ getDb: () => db, log })
-const oplogKeepLimit = require('./db-oplog').oplogKeepLimit // D3 2026-09-24: SYNC_OPLOG_KEEP single source (was a bare 10000 clamp literal)
+const revisions = require('./db/revisions.cjs')({ getDb: () => db, log })
+const oplogKeepLimit = require('./db/oplog').oplogKeepLimit // D3 2026-09-24: SYNC_OPLOG_KEEP single source (was a bare 10000 clamp literal)
 
 let Database = null
 function loadDriver () {
@@ -63,10 +62,17 @@ function stmtsClearAll () { for (const k of Object.keys(stmts)) delete stmts[k];
 /** One-time migration of an existing plaintext DB to an encrypted DB (real body extracted to
  *  db-enc-migrate.cjs for the size ratchet — this wrapper binds the module-owned state). */
 function migratePlainToEncrypted (dir, file, key) {
-  return require('./db-enc-migrate.cjs').migratePlainToEncrypted(
+  return require('./db/enc-migrate.cjs').migratePlainToEncrypted(
     { db, SCHEMA, log, migrateFailHook, onDegraded: () => { encMigrationDegraded = true } },
     dir, file, key)
 }
+
+// W72-F2 (2026-11-21): todos.db.plain-bak retention moved verbatim to db/plain-bak.cjs
+// (structure-size ratchet); the factory binds the live handle + logger so arm/purge always
+// hit the current db (close/re-init safe).
+const plainBak = require('./db/plain-bak.cjs')({ getDb: () => db, log })
+const maybeRetirePlainBak = plainBak.maybeRetirePlainBak
+const __setPlainBakGraceForTests = plainBak.__setPlainBakGraceForTests
 
 /** Test-only migration failure injection (C12, 2026-09-24): never set in production. */
 let migrateFailHook = null
@@ -82,6 +88,9 @@ function consumeEncMigrationDegraded () {
 /** Test-only migration-list override (C2, 2026-09-24): never set in production. */
 let migrationsOverride = null
 function __setMigrationsForTests (list) { migrationsOverride = Array.isArray(list) ? list : null }
+// W46 fix 3 (P3): latched when WAL/busy_timeout stay unapplied after the bounded retry (CLI writes may hit SQLITE_BUSY).
+let connPragmaDegraded = false
+function isConnPragmaDegraded () { return connPragmaDegraded }
 
 const SCHEMA = require('./db-schema').SCHEMA + syncSchema.DDL
 
@@ -119,7 +128,7 @@ function initInner (userDataPath) {
   let key = null
   let hadKeyFile = false
   try {
-    key = require('./db-key-read').readDbKeyWithRetry(keyFile)
+    key = require('./db/key-read').readDbKeyWithRetry(keyFile)
     hadKeyFile = key != null
   } catch (e) {
     log.warn('[TodoDB] db.key unreadable after backoff retries — failing init as transient:', e.message)
@@ -196,26 +205,23 @@ function initInner (userDataPath) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, waitMs)
     }
   }
-  // Connection pragmas (ES1): synchronous/busy_timeout are per-connection state and journal_mode
-  // must be re-asserted on a fresh handle — the encryption-finalization block below closes and
-  // reopens the handle, and any reopen silently reverted to synchronous=FULL / busy_timeout=0
-  // (write-loss window under concurrent CLI access). Reapplied after EVERY handle creation.
+  // Connection pragmas (ES1): synchronous/busy_timeout are per-connection state; journal_mode must be
+  // re-asserted after EVERY handle creation (the encryption-finalization block reopens the handle).
+  // W46 fix 3 (P3): verify + bounded retry (500ms x3); persistent degradation latches connPragmaDegraded.
+  const PRAGMA_RETRY_MS = 500; const PRAGMA_RETRIES = 3
   const applyConnPragmas = () => {
     db.pragma('synchronous = NORMAL')
     // WAL + busy_timeout: avoids SQLITE_BUSY silently dropping writes when the desktop long-lived connection and the CLI write concurrently (a past comment claimed WAL was on when it actually was not)
-    try { db.pragma('journal_mode = WAL') } catch {}
-    try { db.pragma('busy_timeout = 5000') } catch {}
-    // enc-pragma-wal-diagnostic-not-shipped: the try/catch above swallows pragma failures —
-    // WAL/busy_timeout non-application was silent (vs ES1, commit 5cf95eba). Read both back and
-    // say so loudly; a connection running with journal_mode != WAL can drop concurrent CLI writes.
-    try {
-      const jm = db.pragma('journal_mode', { simple: true })
-      if (String(jm).toLowerCase() !== 'wal') log.error('[TodoDB] WAL mode not active (journal_mode=' + jm + ') — concurrent CLI writes may fail with SQLITE_BUSY')
-    } catch { /* introspection is best-effort, never fail init over diagnostics */ }
-    try {
-      const bt = db.pragma('busy_timeout', { simple: true })
-      if (Number(bt) !== 5000) log.error('[TodoDB] busy_timeout not applied (got ' + bt + ', expected 5000)')
-    } catch { /* introspection is best-effort */ }
+    let walApplied = false, btApplied = false
+    for (let attempt = 0; attempt <= PRAGMA_RETRIES; attempt++) {
+      if (attempt > 0) { log.warn('[TodoDB] connection pragma not applied, retrying (attempt ' + (attempt + 1) + '/' + (PRAGMA_RETRIES + 1) + ')'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, PRAGMA_RETRY_MS) }
+      try { db.pragma('journal_mode = WAL'); walApplied = String(db.pragma('journal_mode', { simple: true })).toLowerCase() === 'wal' } catch { /* re-asserted next attempt */ }
+      try { db.pragma('busy_timeout = 5000'); btApplied = Number(db.pragma('busy_timeout', { simple: true })) === 5000 } catch { /* re-asserted next attempt */ }
+      if (walApplied && btApplied) break
+    }
+    // enc-pragma-wal-diagnostic-not-shipped: say degradation loudly (non-WAL can drop concurrent CLI writes).
+    if (!walApplied) { connPragmaDegraded = true; let jm = 'unknown'; try { jm = db.pragma('journal_mode', { simple: true }) } catch { /* best-effort */ } log.error('[TodoDB] WAL mode not active after retries (journal_mode=' + jm + ') — concurrent CLI writes may fail with SQLITE_BUSY') }
+    if (!btApplied) { connPragmaDegraded = true; let bt = 'unknown'; try { bt = db.pragma('busy_timeout', { simple: true }) } catch { /* best-effort */ } log.error('[TodoDB] busy_timeout not applied after retries (got ' + bt + ', expected 5000)') }
   }
   applyConnPragmas()
 
@@ -227,7 +233,7 @@ function initInner (userDataPath) {
   // ===== schemaVersion single migrator: migrations run once only, no longer re-executed on every startup (probe-style column adds / unconditional UPDATEs are implicit migration debt) =====
   const getVer = () => { try { const r = db.prepare("SELECT value FROM meta WHERE key='schemaVersion'").get(); return Number(r && r.value) || 0 } catch { return 0 } }
   const setVer = v => db.prepare('INSERT INTO meta (key, value) VALUES (\'schemaVersion\', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(String(v))
-  const MIGRATIONS = require('./db-migrations')(syncSchema, migrationsOverride)
+  const MIGRATIONS = require('./db/migrations')(syncSchema, migrationsOverride)
   let ver = getVer()
   // C2 (P1 2026-09-24) 迁移循环设防:此前任一迁移抛错直接冒泡 → init 永久失败、整库打不开
   // (比带损启动更糟)。现在单条迁移抛错转中断:结构化日志 + 停在当前版本(schemaVersion 不推进,
@@ -249,7 +255,12 @@ function initInner (userDataPath) {
   // where the identity already exists but sync has not been enabled yet this session.
   try {
     const idr = db.prepare("SELECT value FROM settings_rows WHERE key='sync.deviceId'").get()
-    if (idr && idr.value) setSyncAuthor(idr.value)
+    // W78: the settings door stores values JSON-encoded ('"<uuid>"'); feeding the raw stored
+    // string here stamped every local row with a QUOTED syncAuthor, splitting the author
+    // namespace vs the clean forms loadClock/relay-bootstrap author with. Unwrap first
+    // (setSyncAuthor also unwraps defensively — this keeps the bare id visible at the read).
+    const deviceId = idr && idr.value != null ? require('./db/rows').coerceDeviceId(idr.value) : null
+    if (deviceId) setSyncAuthor(deviceId)
   } catch { /* settings_rows not ready: writes stay author-NULL until ensureIdentity */ }
   // PA-3: the SCHEMA/MIGRATIONS dual-manifest self-healing backstop (probe + silent ALTER of
   // missing todoToRow columns) was DELETED, not replaced by another runtime guard. A missed
@@ -314,7 +325,12 @@ function initInner (userDataPath) {
   applyConnPragmas()
 
   // [D13 #10] repeat-day uniqueness re-ensure (idempotent; after encryption finalization, which recreates fresh DBs from SCHEMA and drops the v9 index; skipped under the C2 test seam)
-  if (!migrationsOverride) { try { require('./db-migrations').ensureRepeatDayUniqueness(db) } catch (e) { log.warn('[TodoDB] repeat-day uniqueness ensure failed (non-fatal):', e && e.message) } }
+  if (!migrationsOverride) { try { require('./db/migrations').ensureRepeatDayUniqueness(db) } catch (e) { log.warn('[TodoDB] repeat-day uniqueness ensure failed (non-fatal):', e && e.message) } }
+
+  // W72-F2: plain-bak retention (arm/purge the plaintext pre-migration snapshot) — ONLY reached
+  // after every step above succeeded, so a failed/recovered boot never purges (see the policy
+  // comment above maybeRetirePlainBak).
+  maybeRetirePlainBak(file)
 
 
   const cols = Object.keys(todoToRow({ taskId: '' }))
@@ -385,12 +401,17 @@ function queryTodos ({ deleted = 0, complete = null, categoryId = null, repeatId
   important = null, urgent = null,
   orderBy = 'sort ASC, scheduledAt ASC', limit = null } = {}) {
   const where = ['deleted = @deleted']
-  const p = { deleted }
+  // W71 F2 (P3): the boolean filters used to be bound VERBATIM — better-sqlite3 throws
+  // "type not allowed" on booleans, so queryTodos({deleted:true}) (the CLI recycle-bin caliber)
+  // and important/urgent:true callers crashed while complete was already coerced. One caliber
+  // for all four: truthy → 1, falsy → 0. categoryId ''/undefined (fresh/absent filter inputs)
+  // now degrade to null instead of binding a junk '' value.
+  const p = { deleted: deleted ? 1 : 0 }
   if (complete !== null) { where.push('complete = @complete'); p.complete = complete ? 1 : 0 }
-  if (categoryId !== null && categoryId !== -1) { where.push('categoryId = @categoryId'); p.categoryId = categoryId }
+  if (categoryId !== null && categoryId !== undefined && categoryId !== '' && categoryId !== -1) { where.push('categoryId = @categoryId'); p.categoryId = categoryId }
   if (repeatId !== null) { where.push('recurGroupId = @repeatId'); p.repeatId = repeatId }
-  if (important !== null) { where.push('important = @important'); p.important = important }
-  if (urgent !== null) { where.push('urgent = @urgent'); p.urgent = urgent }
+  if (important !== null) { where.push('important = @important'); p.important = important ? 1 : 0 }
+  if (urgent !== null) { where.push('urgent = @urgent'); p.urgent = urgent ? 1 : 0 }
   if (noDate) where.push('scheduledDay = 0')
   else {
     if (dayStartFrom !== null) { where.push('scheduledDay >= @from'); p.from = dayStartFrom }
@@ -430,24 +451,27 @@ function queryTodos ({ deleted = 0, complete = null, categoryId = null, repeatId
 
 // F2 2026-09-15:SQLite TEXT PRIMARY KEY 不隐含 NOT NULL — taskId:null/undefined/'' 一路落到这里
 // 会写成 NULL-id 幽灵行(全部幽灵行互相冲突覆盖,还可能挤掉正常 id='null' 的数据)。fail-fast 优于静默。
+// todoToRow accepts the canonical storage shape {id, ...} beside the view-model shape {taskId, ...}
+// (cross-platform bridge puts), so the guard reads the id through the same alias.
 function assertHasTaskId (t) {
-  if (!t || t.taskId == null || t.taskId === '') {
-    throw new Error('[TodoDB] upsert: taskId is required, refusing to write a NULL-id ghost row (got ' + JSON.stringify(t && t.taskId) + ')')
+  const id = t && (t.taskId != null ? t.taskId : t.id)
+  if (id == null || id === '') {
+    throw new Error('[TodoDB] upsert: taskId is required, refusing to write a NULL-id ghost row (got ' + JSON.stringify(id) + ')')
   }
 }
 
-const makeBulkOps = require('./db-bulk-ops')(() => db, () => OPS)
+const makeBulkOps = require('./db/bulk-ops')(() => db, () => OPS)
 // Per-task meta-key GC helpers (snowDedup / planChipsSnapshot) moved to db-meta-gc.cjs verbatim:
-const { deleteSnowDedupKeysFor, deleteChipsSnapshotKeysFor, deleteEstimateKeysFor, pruneSnowDedupPastCap } = require('./db-meta-gc.cjs')(() => db)
+const { deleteSnowDedupKeysFor, deleteChipsSnapshotKeysFor, deleteEstimateKeysFor, pruneSnowDedupPastCap } = require('./db/meta-gc.cjs')(() => db)
 // Category / filter / stats / plan-chip / tomato-ledger op groups extracted verbatim to their own
 // modules (structure-size ratchet). Thin delegates in OPS below keep every db.call surface,
 // return shape and the internal _dayBounds/_recToRow/_rowToRec seams unchanged; `db` is read at
 // call time so the delegates always hit the live handle.
 const categoryOps = require('./db-category-ops')
 const filterOps = require('./db-filter-ops')
-const statsOps = require('./db-stats-ops')
-const planOps = require('./db-plan-ops')
-const tomatoOps = require('./db-tomato-ops')
+const statsOps = require('./db/stats-ops')
+const planOps = require('./db/plans')
+const tomatoOps = require('./db/tomato-ops')
 // B9 purge chip-capture scratch (single-process synchronous db.call → oplog append): the purge
 // ops physically DELETE plan_chips inside their transaction, so the oplog expansion (which runs
 // POST-op and can only re-query surviving rows) cannot recover the doomed chip ids. The ops
@@ -455,6 +479,17 @@ const tomatoOps = require('./db-tomato-ops')
 // tombstone pointers so a peer holding the chips live learns they died instead of LWW-resurrecting
 // ghost chips of purged todos. Overwritten by every purge call; empty when no purge ran.
 let purgeChipsScratch = []
+// Focus-ledger bump op (OPS.bumpSnow) moved verbatim to db/bump-snow.cjs (structure-size
+// ratchet); stmts is a stable object reference, db is read live per call.
+const bumpSnowOp = require('./db/bump-snow.cjs')({ getDb: () => db, stmts, selfSyncAuthor, pruneSnowDedupPastCap })
+// Cascade purges moved verbatim to db/purge-ops.cjs (structure-size ratchet); setPurgeChips
+// feeds the B9 oplog-expansion scratch above.
+const purgeOps = require('./db/purge-ops.cjs')({
+  getDb: () => db,
+  deleteSnowDedupKeysFor, deleteChipsSnapshotKeysFor, deleteEstimateKeysFor,
+  pruneFiredReminderKeysFor: (...a) => makeBulkOps.pruneFiredReminderKeysFor(...a),
+  setPurgeChips: ids => { purgeChipsScratch = ids }
+})
 const OPS = {
   upsert: t => { assertHasTaskId(t); stmts.upsert.run(todoToRow(t)); return true },
   upsertMany: list => { if (!Array.isArray(list)) throw new Error('[TodoDB] upsertMany: list must be an array, got ' + typeof list); list.forEach(assertHasTaskId); stmts.upsertMany(list.map(todoToRow)); return true },
@@ -486,52 +521,10 @@ const OPS = {
     tr(rows)
     return true
   },
-  bumpSnow: ({ taskId, minutes, dedupKey } = {}) => {
-    // W7-R (2026-10-23): a dedupKey prefixed undo: is the renderer succeed->false compensation
-    // (the exact reverse of a prior credit). It takes a NEGATIVE-only clamp mirrored on the
-    // credit-side FOCUS_MAX cap; an undo: key can never credit (positive clamps to 0). Every
-    // other caller keeps the original positive-only clamp (the renderer, incl. the float window,
-    // must not tamper with the focus ledger; a single focus session capped at 600 minutes).
-    const undoRollback = typeof dedupKey === 'string' && dedupKey.startsWith('undo:')
-    const m = undoRollback
-      ? Math.max(-LIMITS.FOCUS_MAX_MINUTES, Math.min(0, Math.floor(Number(minutes) || 0)))
-      : Math.max(0, Math.min(LIMITS.FOCUS_MAX_MINUTES, Math.floor(Number(minutes) || 0)))
-    // P3 2026-10-09: m===0 is a zero-content no-op (the old path still touched updatedAt/status/oplog/sync) — short-circuit before any row touch.
-    if (m === 0) return { ok: true, minutes: 0 }
-    // P1 2026-09-20 idempotency contract: the renderer replays bumpSnow on an AMBIGUOUS failure
-    // (timeout / IPC drop where the write may or may not have landed); without a dedup fence the
-    // replay re-runs the blind `+=` and double-credits the ledger. Optional `dedupKey` installs a
-    // once-guard under `snowDedup:<taskId>:<dedupKey>` — check + increment + stamp run in ONE
-    // transaction, so the first call credits and stamps, any later call with the same key returns
-    // { ok:true, minutes:0, deduped:true }. Keys are stamped with creation time; past
-    // SNOW_DEDUP_CAP keys, entries older than SNOW_DEDUP_MAX_AGE_MS are pruned (replay protection
-    // only needs recent keys). Callers that send no dedupKey keep the legacy non-idempotent behavior.
-    if (dedupKey != null && dedupKey !== '') {
-      const key = `snowDedup:${taskId}:${dedupKey}`
-      const tr = db.transaction(() => {
-        if (stmts.getMeta.get(key)) return { ok: true, minutes: 0, deduped: true }
-        const r0 = stmts.bumpSnow.run({ taskId, minutes: m, now: Date.now(), author: selfSyncAuthor() })
-        if (r0.changes === 0) {
-          const row = stmts.getById.get(taskId)
-          return { ok: false, reason: row ? 'deleted' : 'missing' }
-        }
-        stmts.setMeta.run(key, String(Date.now()))
-        return { ok: true, minutes: m }
-      })
-      const out = tr()
-      // Prune outside the bump transaction (best-effort, never fails the bump); lives in
-      // db-meta-gc.cjs with the other snowDedup key-family helpers.
-      try { pruneSnowDedupPastCap() } catch { /* best-effort */ }
-      return out
-    }
-    const r = stmts.bumpSnow.run({ taskId, minutes: m, now: Date.now(), author: selfSyncAuthor() })
-    // Structured result: changes=0 used to collapse "missing" and "soft-deleted" into a bare false, so callers silently dropped focus credit; name the reason
-    if (r.changes === 0) {
-      const row = stmts.getById.get(taskId)
-      return { ok: false, reason: row ? 'deleted' : 'missing' }
-    }
-    return { ok: true, minutes: m }
-  },
+  // Source-shape contract (arch-bus-hardening R2 test): bumpSnow keeps the { taskId, minutes,
+  // dedupKey } destructuring signature and stamps updatedAt inside db/bump-snow.cjs — the bus
+  // may stamp the payload, but the payload's age field is not part of the write surface.
+  bumpSnow: ({ taskId, minutes, dedupKey } = {}) => bumpSnowOp({ taskId, minutes, dedupKey }),
   getById: id => rowToTodo(stmts.getById.get(id)),
   getAll: ({ deleted = null } = {}) => {
     if (deleted === null || deleted === undefined) return db.prepare('SELECT * FROM todos').all().map(rowToTodo)
@@ -546,11 +539,25 @@ const OPS = {
   hardDeleteMany: (...a) => makeBulkOps.hardDeleteMany(...a),
   getMeta: k => { const r = stmts.getMeta.get(k); return r ? r.value : null },
   // Accepts both argument forms: (k, v) or [k, v] (the renderer's dbCall('setMeta', [k, v]) is passed through as a single call parameter)
-  setMeta: (k, v) => { if (Array.isArray(k)) { v = k[1]; k = k[0] } stmts.setMeta.run(k, String(v)); return true },
+  // W40-F2 (P3): fail closed on undefined — String(undefined) minted the literal 'undefined'
+  // into meta, which then fanned out to every peer via oplog/hydrate (callers audited: none
+  // relies on an undefined value shape). Same caliber as commitSyncBatch: reject loudly instead
+  // of persisting a poison value.
+  setMeta: (k, v) => { if (Array.isArray(k)) { v = k[1]; k = k[0] } if (v === undefined) throw new Error(`[TodoDB] setMeta: value for key "${String(k)}" is undefined — refusing to write (would persist the literal "undefined")`); stmts.setMeta.run(k, String(v)); return true },
   // Batched bulk meta write (single transaction): N standalone setMeta calls each pay a commit
   // fsync (~7ms here), which put a 2000-row test backlog past the 2min CI ceiling. Callers pass
   // [[k, v], ...]; NOT renderer-whitelisted (backfill/tests/maintenance only).
-  setMetaMany: rows => { const tr = db.transaction(list => { for (const [k, v] of list) stmts.setMeta.run(String(k), String(v)) }); tr(rows); return rows.length },
+  // W41-F2 (P3): align with the W40 setMeta guard above — a tuple destructured out of a sparse
+  // /short entry yields undefined and the old bare String(v) minted the literal 'undefined'
+  // into meta, which then fanned out to every peer via oplog/hydrate. Also fail closed on a
+  // non-array input: a plain object/string used to be iterated character-by-character and
+  // wrote one junk key per character. Same caliber as setMeta: reject loudly instead of
+  // persisting a poison value.
+  setMetaMany: rows => {
+    if (!Array.isArray(rows)) throw new Error(`[TodoDB] setMetaMany: expected an array of [key, value] tuples, got ${typeof rows} — refusing to write`)
+    const tr = db.transaction(list => { for (const entry of list) { const k = entry && entry[0]; const v = entry && entry[1]; if (v === undefined) throw new Error(`[TodoDB] setMetaMany: value for key "${String(k)}" is undefined — refusing to write (would persist the literal "undefined")`); stmts.setMeta.run(String(k), String(v)) } })
+    tr(rows); return rows.length
+  },
   listMetaKeys: () => db.prepare('SELECT key FROM meta').all().map(r => r.key), // main-internal only (startup meta GC), NOT renderer-whitelisted
   // Read-only least-privilege projection for project-v2 backup: never reveal unrelated meta keys.
   // Filtered project-owned records, including native-project documents/milestones.
@@ -568,37 +575,8 @@ const OPS = {
   // P3 2026-09-17: recycle-bin rows are logically gone — counting them made the onboarding
   // "is this a fresh library" check false-positive on a library whose only rows were deleted ones.
   countAll: () => db.prepare('SELECT COUNT(*) n FROM todos WHERE deleted = 0').get().n,
-  purgeRecycleBin: () => {
-    // Cascade: plan chips belonging to recycle-bin rows are removed too (otherwise the timeline shows ghost chips after emptying the recycle bin, with no way to remove them)
-    // 两表删除包事务(2026-09-05 终审 P1):非原子路径在两语句间崩溃会留幽灵行
-    // Returns purged ids: the oplog expands them into per-id tombstone pointers (replaces the ghost-prone ('todo','*gc*') marker).
-    let ids = []
-    const tr = db.transaction(() => {
-      ids = db.prepare('SELECT id FROM todos WHERE deleted = 1').all().map(r => r.id)
-      // B9 (2026-09-26): capture the doomed chip ids BEFORE the physical delete — the oplog
-      // expansion runs post-op when the rows are gone, and without these pointers a peer that
-      // still holds the chips live LWW-resurrects them as ghost chips of purged todos.
-      purgeChipsScratch = db.prepare('SELECT id FROM plan_chips WHERE taskId IN (SELECT id FROM todos WHERE deleted = 1)').all().map(r => r.id)
-      db.prepare('DELETE FROM plan_chips WHERE taskId IN (SELECT id FROM todos WHERE deleted = 1)').run()
-      deleteSnowDedupKeysFor(ids) // main-ipc-3 (2026-09-22): the rows die here — their focus-session dedup fences must not outlive them
-      deleteChipsSnapshotKeysFor(ids) // snapshot meta dies with the rows (same lifecycle rule)
-      deleteEstimateKeysFor(ids); makeBulkOps.pruneFiredReminderKeysFor(ids) // D10 + D22 (2026-10-02): estimate meta AND the fired-reminder watermark die with the rows (helper in db-bulk-ops.js)
-      db.prepare('DELETE FROM todos WHERE deleted = 1').run()
-    }); tr(); return ids
-  },
-  // Cascade plan_chips too (same contract as hardDelete/purgeRecycleBin, transactional); returns purged ids for per-id sync tombstones.
-  purgeSeedTodos: () => {
-    let ids = []
-    const tr = db.transaction(() => {
-      ids = db.prepare("SELECT id FROM todos WHERE substr(id, 1, 5) = 'seed_'").all().map(r => r.id)
-      purgeChipsScratch = db.prepare("SELECT id FROM plan_chips WHERE taskId IN (SELECT id FROM todos WHERE substr(id, 1, 5) = 'seed_')").all().map(r => r.id) // B9: see purgeRecycleBin
-      db.prepare("DELETE FROM plan_chips WHERE taskId IN (SELECT id FROM todos WHERE substr(id, 1, 5) = 'seed_')").run()
-      deleteSnowDedupKeysFor(ids) // main-ipc-3 (2026-09-22): same lifecycle rule as purgeRecycleBin
-      deleteChipsSnapshotKeysFor(ids) // same lifecycle rule
-      deleteEstimateKeysFor(ids); makeBulkOps.pruneFiredReminderKeysFor(ids) // D10 + D22 (2026-10-02): same lifecycle rule
-      db.prepare("DELETE FROM todos WHERE substr(id, 1, 5) = 'seed_'").run()
-    }); tr(); return ids
-  },
+  purgeRecycleBin: purgeOps.purgeRecycleBin,
+  purgeSeedTodos: purgeOps.purgeSeedTodos,
   // B9: oplog-side access to the LAST purge's doomed chip ids (see purgeChipsScratch). Read
   // inside oplogEntriesFor immediately after a purge op — the same synchronous call().
   getPurgeChipsScratch: () => purgeChipsScratch,
@@ -636,39 +614,39 @@ const OPS = {
   tomatoUpdateById: (...a) => tomatoOps.tomatoUpdateById(db, ...a),
   tomatoRemoveByIds: (...a) => tomatoOps.tomatoRemoveByIds(db, ...a),
   tomatoMigrateFromMeta: (...a) => tomatoOps.tomatoMigrateFromMeta(db, stmts, ...a),
-  episodePut: (...a) => require('./db-episode-ops.cjs').episodePut(db, ...a), // S1 v11 episode/source/tasksource ops (impl db-episode-ops.cjs); queryEpisodesByTask (pd20 S3) = read-only renderer-shaped episode read for the EditPanel 'continue work' section — whitelisted in handlers/todo.js, no manifest row (read-only class)
-  episodeRemoveIds: (...a) => require('./db-episode-ops.cjs').episodeRemoveIds(db, ...a),
-  sourcePut: (...a) => require('./db-episode-ops.cjs').sourcePut(db, ...a),
-  sourceRemoveByIds: (...a) => require('./db-episode-ops.cjs').sourceRemoveByIds(db, ...a),
-  taskSourcePut: (...a) => require('./db-episode-ops.cjs').taskSourcePut(db, ...a),
-  taskSourceRemove: (...a) => require('./db-episode-ops.cjs').taskSourceRemove(db, ...a),
-  queryEpisodesByTask: (...a) => require('./db-episode-ops.cjs').queryEpisodesByTask(db, ...a),
-  querySourcesByTask: (...a) => require('./db-episode-ops.cjs').querySourcesByTask(db, ...a), // pd20 handoff copy: read-only source-ref read (canonicalUri composed in db-episode-ops.cjs) — whitelisted with queryEpisodesByTask, no manifest row (read-only class)
-  queryEpisodesByCategory: (...a) => require('./db-episode-ops.cjs').queryEpisodesByCategory(db, ...a), // pd20 P1-01 project work-handoff: per-task episode rollup for a category's live todos (impl db-episode-ops.cjs; read-only → whitelisted with queryEpisodesByTask in handlers/todo.js, no manifest row)
+  episodePut: (...a) => require('./db/episodes.cjs').episodePut(db, ...a), // S1 v11 episode/source/tasksource ops (impl db-episode-ops.cjs); queryEpisodesByTask (pd20 S3) = read-only renderer-shaped episode read for the EditPanel 'continue work' section — whitelisted in handlers/todo.js, no manifest row (read-only class)
+  episodeRemoveIds: (...a) => require('./db/episodes.cjs').episodeRemoveIds(db, ...a),
+  sourcePut: (...a) => require('./db/episodes.cjs').sourcePut(db, ...a),
+  sourceRemoveByIds: (...a) => require('./db/episodes.cjs').sourceRemoveByIds(db, ...a),
+  taskSourcePut: (...a) => require('./db/episodes.cjs').taskSourcePut(db, ...a),
+  taskSourceRemove: (...a) => require('./db/episodes.cjs').taskSourceRemove(db, ...a),
+  queryEpisodesByTask: (...a) => require('./db/episodes.cjs').queryEpisodesByTask(db, ...a),
+  querySourcesByTask: (...a) => require('./db/episodes.cjs').querySourcesByTask(db, ...a), // pd20 handoff copy: read-only source-ref read (canonicalUri composed in db-episode-ops.cjs) — whitelisted with queryEpisodesByTask, no manifest row (read-only class)
+  queryEpisodesByCategory: (...a) => require('./db/episodes.cjs').queryEpisodesByCategory(db, ...a), // pd20 P1-01 project work-handoff: per-task episode rollup for a category's live todos (impl db-episode-ops.cjs; read-only → whitelisted with queryEpisodesByTask in handlers/todo.js, no manifest row)
   // pd20 S1 closure (migration v14): work_findings / work_decisions ops (impl db-episode-ops.cjs).
   // puts/removes are manifest rows (finding.put/removeIds, decision.put/removeIds); the two
   // queries are read-only view models whitelisted in handlers/todo.js (queryEpisodesByTask class).
-  findingPut: (...a) => require('./db-episode-ops.cjs').findingPut(db, ...a),
-  findingRemoveIds: (...a) => require('./db-episode-ops.cjs').findingRemoveIds(db, ...a),
-  decisionPut: (...a) => require('./db-episode-ops.cjs').decisionPut(db, ...a),
-  decisionRemoveIds: (...a) => require('./db-episode-ops.cjs').decisionRemoveIds(db, ...a),
-  queryFindingsByTask: (...a) => require('./db-episode-ops.cjs').queryFindingsByTask(db, ...a),
-  queryDecisionsByTask: (...a) => require('./db-episode-ops.cjs').queryDecisionsByTask(db, ...a),
-  findingAllRows: (...a) => require('./db-episode-ops.cjs').findingAllRows(db, ...a),
-  findingTombstones: (...a) => require('./db-episode-ops.cjs').findingTombstones(db, ...a),
-  decisionAllRows: (...a) => require('./db-episode-ops.cjs').decisionAllRows(db, ...a),
-  decisionTombstones: (...a) => require('./db-episode-ops.cjs').decisionTombstones(db, ...a),
+  findingPut: (...a) => require('./db/episodes.cjs').findingPut(db, ...a),
+  findingRemoveIds: (...a) => require('./db/episodes.cjs').findingRemoveIds(db, ...a),
+  decisionPut: (...a) => require('./db/episodes.cjs').decisionPut(db, ...a),
+  decisionRemoveIds: (...a) => require('./db/episodes.cjs').decisionRemoveIds(db, ...a),
+  queryFindingsByTask: (...a) => require('./db/episodes.cjs').queryFindingsByTask(db, ...a),
+  queryDecisionsByTask: (...a) => require('./db/episodes.cjs').queryDecisionsByTask(db, ...a),
+  findingAllRows: (...a) => require('./db/episodes.cjs').findingAllRows(db, ...a),
+  findingTombstones: (...a) => require('./db/episodes.cjs').findingTombstones(db, ...a),
+  decisionAllRows: (...a) => require('./db/episodes.cjs').decisionAllRows(db, ...a),
+  decisionTombstones: (...a) => require('./db/episodes.cjs').decisionTombstones(db, ...a),
   // pd20 LAN sync (2026-11-05): raw row reads for the sync engine's snapshot/seed enumeration and
   // the pair-collapse lookups (sync-apply ingress). Main-internal only — NOT in handlers/todo.js
   // read whitelist, so the renderer cannot reach them (same class as appendOplogPointers).
-  episodeAllRows: (...a) => require('./db-episode-ops.cjs').episodeAllRows(db, ...a),
-  episodeTombstones: (...a) => require('./db-episode-ops.cjs').episodeTombstones(db, ...a),
-  sourceAllRows: (...a) => require('./db-episode-ops.cjs').sourceAllRows(db, ...a),
-  sourceTombstones: (...a) => require('./db-episode-ops.cjs').sourceTombstones(db, ...a),
-  taskSourceAllRows: (...a) => require('./db-episode-ops.cjs').taskSourceAllRows(db, ...a),
-  taskSourceTombstones: (...a) => require('./db-episode-ops.cjs').taskSourceTombstones(db, ...a),
-  sourceFindPair: (...a) => require('./db-episode-ops.cjs').sourceFindPair(db, ...a),
-  taskSourceFindPair: (...a) => require('./db-episode-ops.cjs').taskSourceFindPair(db, ...a),
+  episodeAllRows: (...a) => require('./db/episodes.cjs').episodeAllRows(db, ...a),
+  episodeTombstones: (...a) => require('./db/episodes.cjs').episodeTombstones(db, ...a),
+  sourceAllRows: (...a) => require('./db/episodes.cjs').sourceAllRows(db, ...a),
+  sourceTombstones: (...a) => require('./db/episodes.cjs').sourceTombstones(db, ...a),
+  taskSourceAllRows: (...a) => require('./db/episodes.cjs').taskSourceAllRows(db, ...a),
+  taskSourceTombstones: (...a) => require('./db/episodes.cjs').taskSourceTombstones(db, ...a),
+  sourceFindPair: (...a) => require('./db/episodes.cjs').sourceFindPair(db, ...a),
+  taskSourceFindPair: (...a) => require('./db/episodes.cjs').taskSourceFindPair(db, ...a),
   captureIngest: (...a) => OPS.setMetaMany(...a), // S4 capture door dedupe-index pair — same setMetaMany impl, distinct op so manifest one-op-one-command holds alongside meta.putMany
   // Delta read for the (future) sync engine and tests: oplog rows strictly after sinceSeq, oldest first.
   // limit guards the first pull on a large existing log; callers page through via the returned max seq.
@@ -687,6 +665,26 @@ const OPS = {
   filterUpsertMany: makeBulkOps.filterUpsertMany,
   categoriesAllRows: makeBulkOps.categoriesAllRows, planTombstones: makeBulkOps.planTombstones, filterTombstones: makeBulkOps.filterTombstones, // sync-side raw reads (M1/M3) — main-internal, NOT renderer-callable
 syncOplogSince: ({ sinceSeq = 0, limit = 2000 } = {}) => db.prepare('SELECT seq, entity, entityId, ts FROM sync_oplog WHERE seq > ? ORDER BY seq ASC LIMIT ?').all(Number(sinceSeq) || 0, Math.max(1, oplogKeepLimit(Math.floor(Number(limit) || 2000)))),
+  // W62 F2 (2026-11-17): boot MetaGC's meta-key stamps used to materialize the whole oplog ring
+  // (up to SYNC_OPLOG_KEEP rows, most of them todo/setting entities) and filter to entity='meta'
+  // in JS. One GROUP BY aggregate returns the identical per-key stamp input (MAX(ts) per
+  // entityId over the meta arm only — max-of-maxes equals the JS newest-wins fold) with the
+  // non-meta rows never leaving SQLite. Ring-trimmed keys still get no row → no stamp → the
+  // same legacy per-key behavior in computeMetaGc (W59 F2 semantics unchanged). Main-internal,
+  // NOT renderer-whitelisted, like syncOplogSince.
+  // (entity rides along as a constant column so the boot fold's junk guards keep working verbatim)
+  syncOplogMetaStamps: () => db.prepare("SELECT entity, entityId, MAX(ts) AS ts FROM sync_oplog WHERE entity = 'meta' GROUP BY entityId").all(),
+  // W62 F2: point-read twin of settingsRowsAll for the single-key consumers — WHERE key = ?
+  // instead of a full-table scan + per-row JSON.parse followed by a JS find. Same row shape
+  // rowsAll() produces, null on miss. Main-internal, NOT renderer-whitelisted.
+  settingsRowGet: k => syncSchema.rowGet(k),
+  // W62 F2: narrowed row fetch for the attachment shared-reference guard — only rows whose
+  // image/files columns can possibly carry a local:// key. filterSharedAttachmentFiles derives
+  // refs exclusively from URLs starting with 'local://' (attachment-ownership.js keyOfUrl), so
+  // a row without that substring contributes no references and excluding it cannot change the
+  // guard's outcome — equivalent input to getAll({deleted:null}) for the filter, without
+  // materializing every non-attachment row. Main-internal, NOT renderer-whitelisted.
+  rowsWithLocalAttachmentRefs: () => db.prepare("SELECT * FROM todos WHERE imageUrls LIKE '%local://%' OR fileAttach LIKE '%local://%'").all().map(rowToTodo),
   getMetaMany: p => require('./db-sync-ops').dispatch('getMetaMany', p), // CONTRACT (F-UI): batch meta read; impl db-sync-ops.js
   // P3a LAN sync ops (2026-09-16): delegates into db-sync-ops.js (gate: ops must exist here; impl lives in lan-sync-bootstrap.js)
   syncGetSettings: p => require('./db-sync-ops').dispatch('syncGetSettings', p),
@@ -753,7 +751,7 @@ function call (op, params) {
 
 // Sync v2 revision/DVV/adjudicate introspection + flag ops — cluster moved to
 // db-revisions-ops.js (structure-size ratchet, S2/S4); machine-local, never in WRITE_OPS.
-require('./db-revisions-ops')(OPS, revisions, () => db)
+require('./db/revisions-ops')(OPS, revisions, () => db)
 
 const { WRITE_OPS, isWriteOp } = require('./db-write-ops.cjs')
 syncSchema.registerOps(OPS, WRITE_OPS, oplog)
@@ -771,4 +769,4 @@ function close () {
 // Initialized probe: within the same process (the main process's CSV import), reuse the existing connection; a second init rebuilding the handle on the same file is forbidden
 function isOpen () { return !!db }
 
-module.exports = { init, call, queryTodos, normalizeContent, isWriteOp, isOpen, close, setLedgerChangedHook, suppressLedgerHook, consumeEncMigrationDegraded, LEDGER_WRITE_OPS, WRITE_OPS, SCHEMA, __setMigrateFailHookForTests, __setMigrationsForTests, __revisionsForTests: revisions, __connPragmasForTests: () => (db && db.open ? { journalMode: db.pragma('journal_mode', { simple: true }), synchronous: db.pragma('synchronous', { simple: true }), busyTimeout: db.pragma('busy_timeout', { simple: true }) } : null), __payloadCountForTests: () => db.prepare('SELECT COUNT(*) n FROM sync_revision_payloads').get().n, __currentRevisionIdForTests: entityId => { const r = db.prepare('SELECT revisionId FROM sync_revision_current WHERE entityId = ?').get(entityId); return r && r.revisionId } }
+module.exports = { init, call, queryTodos, normalizeContent, isWriteOp, isOpen, close, setLedgerChangedHook, suppressLedgerHook, consumeEncMigrationDegraded, isConnPragmaDegraded, LEDGER_WRITE_OPS, WRITE_OPS, SCHEMA, revisions, __setMigrateFailHookForTests, __setMigrationsForTests, __setPlainBakGraceForTests, __revisionsForTests: revisions, __connPragmasForTests: () => (db && db.open ? { journalMode: db.pragma('journal_mode', { simple: true }), synchronous: db.pragma('synchronous', { simple: true }), busyTimeout: db.pragma('busy_timeout', { simple: true }) } : null), __payloadCountForTests: () => db.prepare('SELECT COUNT(*) n FROM sync_revision_payloads').get().n, __currentRevisionIdForTests: entityId => { const r = db.prepare('SELECT revisionId FROM sync_revision_current WHERE entityId = ?').get(entityId); return r && r.revisionId } }

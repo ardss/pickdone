@@ -4,7 +4,7 @@ export default {
     CategoryView: {
       expDoneTitle: 'Completed (within {r})',
       expUndoTitle: 'Overdue (within {r})',
-      empty: 'No schedule yet'
+      empty: 'No tasks yet'
     },
     ProjectView: {
       listSep: ', '

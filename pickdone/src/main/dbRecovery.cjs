@@ -156,17 +156,29 @@ function encryptedProbe (file, keyFile) {
   // healthy library plus a JSON restore that carries no sync.* machine-local rows (pairing
   // state permanently evaporated). A failed OPEN carries no decryption verdict → 'unknown'
   // (conservative: no rename). Only "open succeeded, key accepted, page read failed" is 'no'.
+  // [J4 2026-10-24] transient-evidence class shared by BOTH phases: the same AV-hold / predecessor
+  // handle / lock messages that can fail the OPEN can also fail the first page READ.
+  const transientRe = /disk i\/o|sqlite_ioerr|can'?t open|unable to open|database is locked|database table is locked|EBUSY|EPERM/i
   try {
     db = new Database(file, { readonly: true })
   } catch (e) {
-    if (/disk i\/o|sqlite_ioerr|can'?t open|unable to open|database is locked|database table is locked|EBUSY|EPERM/i.test(String(e && e.message))) return 'unknown'
+    if (transientRe.test(String(e && e.message))) return 'unknown'
     return 'no'
   }
   try {
     db.pragma(`key='${key}'`)
     db.prepare('SELECT count(*) FROM sqlite_master').get()
     return 'yes'
-  } catch { /* open succeeded + key accepted at pragma time + page read failed = genuine decrypt failure */ return 'no' } finally { try { db.close() } catch { /* already closed on probe failure */ } }
+  } catch (e) {
+    // W95 FC (J4 parity): "open succeeded + key accepted at pragma time" no longer means every
+    // read failure is a genuine decrypt failure — a transient page-read error (disk i/o error,
+    // SQLITE_IOERR, EBUSY/EPERM hold, lock) carries NO decryption verdict either, and answering
+    // 'no' here authorized rename + stale-backup rollback of a possibly-healthy encrypted db.
+    // Same split as the open phase: transient evidence → 'unknown' (conservative); anything else
+    // is a real decrypt failure → 'no'.
+    if (transientRe.test(String(e && e.message))) return 'unknown'
+    return 'no'
+  } finally { try { db.close() } catch { /* already closed on probe failure */ } }
 }
 
 /** M-1 (2026-09-20): make sure a stale db.key is OUT of the way before the restored (plaintext)
@@ -345,16 +357,13 @@ function attemptDbRecovery (ud, retryInit) {
   // created a fresh empty todos.db (SQLite resets the stale WAL), and because the new file has a
   // healthy header the recovery never re-fired — the real data survived only in .corrupt-*. With
   // sidecars-first a mid-loop failure leaves todos.db in place and recovery is retried next boot.
-  for (const suf of ['-shm', '-wal', '']) {
-    const src = path.join(ud, 'todos.db' + suf)
-    if (!fs.existsSync(src)) continue
-    try {
-      fs.renameSync(src, src + '.corrupt-' + stamp)
-    } catch (e) {
-      logWarn('[dbRecovery] failed to quarantine', src, '-', e && e.message, '— recovery branch ABORTED (no backup copied over a possibly-locked target)')
-      return { source: 'error', label: 'corrupt DB could not be quarantined: ' + String(e && e.message || e) }
-    }
-  }
+  // W70 F2 (2026-11-20): the db.key quarantine moved ABOVE the rename loop. Quarantining the key
+  // AFTER the DB renames meant a quarantineKey failure (locked/AV-held key) returned with the
+  // todos.db set ALREADY sitting in .corrupt-* — the source:'error' "touch nothing" contract was
+  // false, the caller's follow-up init then created a fresh EMPTY db, and the JSON restore never
+  // ran: a silent empty DB. Key-first means a key failure aborts with literally nothing touched;
+  // on the success path the end state is identical (key gone + DBs renamed), so consumers of the
+  // result ({source,label}) and the on-disk layout are unchanged.
   if (!quarantineKey(ud, stamp)) {
     // M-1 (2026-09-20): the old code treated a failed key rename as best-effort and continued —
     // but the restored DB is PLAINTEXT while the stale db.key is still on disk, so the follow-up
@@ -362,7 +371,31 @@ function attemptDbRecovery (ud, retryInit) {
     // and the user got a "recovery succeeded" dialog while every launch kept failing. A stale key
     // that cannot be moved or deleted is the same abort condition as a DB rename failure: report
     // source:'error' so the caller shows a failure dialog instead of a false success.
+    logWarn('[dbRecovery] stale db.key could not be quarantined — recovery branch ABORTED before any DB rename (nothing touched)')
     return { source: 'error', label: 'stale db.key could not be quarantined (rename and delete both failed) — reopening the restored plaintext DB with the old key would fail every launch' }
+  }
+  const renamedSidecars = [] // W70 F2: sidecars already moved aside in THIS pass — rolled back if the MAIN-db rename fails
+  for (const suf of ['-shm', '-wal', '']) {
+    const src = path.join(ud, 'todos.db' + suf)
+    if (!fs.existsSync(src)) continue
+    try {
+      fs.renameSync(src, src + '.corrupt-' + stamp)
+      if (suf) renamedSidecars.push(suf) // only sidecars; the main-db rename is the last one
+    } catch (e) {
+      // W70 F2: a failed MAIN-db rename after successful -wal/-shm renames orphaned committed
+      // transactions inside the already-renamed WAL (todos.db restored without its WAL = lost
+      // tail; SQLite would treat the stale .corrupt-*-wal as garbage). Rename the moved sidecars
+      // BACK (-wal first, reverse of the move order) before aborting, so the next boot sees the
+      // original intact todos.db + live sidecars and can retry the whole recovery.
+      for (const back of renamedSidecars.reverse()) {
+        const moved = path.join(ud, 'todos.db' + back) + '.corrupt-' + stamp
+        try { fs.renameSync(moved, path.join(ud, 'todos.db' + back)) } catch (e2) {
+          logWarn('[dbRecovery] rollback rename failed for todos.db' + back, '-', e2 && e2.message)
+        }
+      }
+      logWarn('[dbRecovery] failed to quarantine', src, '-', e && e.message, '— recovery branch ABORTED (no backup copied over a possibly-locked target)')
+      return { source: 'error', label: 'corrupt DB could not be quarantined: ' + String(e && e.message || e) }
+    }
   }
   pruneCorruptScenes(ud)
   if (jsonExists) return { source: 'json', label: 'disaster-backup JSON (fresh)' }
@@ -465,12 +498,22 @@ function sweepEmptyCriticalBackups (ud, keep, log) {
   const n = Number(keep) > 0 ? Number(keep) : 5
   let swept = 0
   try {
-    // The embedded Date.now() makes the names sort chronologically (fixed prefix + epoch ms).
-    const files = fs.readdirSync(ud)
-      .filter(f => /^critical-state-backup\.empty-\d+\.json$/.test(f))
-      .sort()
-    for (const f of files.slice(0, Math.max(0, files.length - n))) {
-      try { fs.rmSync(path.join(ud, f), { force: true }); swept++ } catch { /* locked → next launch */ }
+    // W50 F2 (2026-11-13): the write side (writeCriticalStateBackupAtomic's destroy-guard, called
+    // from handlers/backup.js) writes into defaultBackupRoot() — <userData>/backups or the
+    // TODO_BACKUP_DIR external root — but this sweep only enumerated the userData ROOT, so the
+    // keep-5 bound never applied to the files' real location and they accumulated unbounded.
+    // Enumerate the userData root (legacy files) PLUS every default backup root candidate.
+    const roots = [ud, ...require('./backup-roots.cjs').defaultBackupRootCandidates(ud)]
+    for (const root of new Set(roots.map(r => path.resolve(r)))) {
+      let files
+      try { files = fs.readdirSync(root) } catch { continue }
+      // The embedded Date.now() makes the names sort chronologically (fixed prefix + epoch ms).
+      const hits = files
+        .filter(f => /^critical-state-backup\.empty-\d+\.json$/.test(f))
+        .sort()
+      for (const f of hits.slice(0, Math.max(0, hits.length - n))) {
+        try { fs.rmSync(path.join(root, f), { force: true }); swept++ } catch { /* locked → next launch */ }
+      }
     }
   } catch (e) { try { (log || console).warn('[Init] empty-critical-backup 清扫失败', e) } catch { /* best-effort */ } }
   return swept

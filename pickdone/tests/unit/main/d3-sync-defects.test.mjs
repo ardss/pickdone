@@ -108,7 +108,7 @@ test('D2#3: cli/lib.js purge scrub guards JSON.parse(firstRaw) against a null fi
 
 /* ---------- #4 + #5: db-oplog ---------- */
 
-const dbOplog = require(path.join(ROOT, 'src', 'main', 'db-oplog.js'))
+const dbOplog = require(path.join(ROOT, 'src', 'main', 'db', 'oplog.js'))
 
 function oplogHarness () {
   const inserts = []
@@ -125,7 +125,7 @@ function oplogHarness () {
 }
 
 test('D2#4: machine-local filter works in a plain node process (no sync-apply require, no electron-log)', () => {
-  const src = readFileSync(path.join(ROOT, 'src', 'main', 'db-oplog.js'), 'utf8')
+  const src = readFileSync(path.join(ROOT, 'src', 'main', 'db', 'oplog.js'), 'utf8')
   assert.doesNotMatch(src, /require\(['"]\.\/sync-apply\.js['"]\)/, 'RED before the fix: lazy sync-apply require pulled electron-log and disabled the filter in the CLI process')
   const { mod, inserts } = oplogHarness()
   mod.appendOplog([
@@ -206,17 +206,17 @@ test('D2#7: post-pair first-round rejection is caught (no unhandled rejection; w
 
 test('D2#8: a failed revisionsFlag flip disables the adapter and rejects the op (never live on an empty DAG)', async () => {
   const Module = require('module')
-  const relaySrcPath = path.join(ROOT, 'src', 'main', 'relay-sync-bootstrap.js')
+  const relaySrcPath = path.join(ROOT, 'src', 'main', 'sync', 'relay-bootstrap.js')
   const origLoad = Module._load
   const registered = {}
   const dbCalls = []
   Module._load = function (request, parent, isMain) {
     if (parent && parent.filename === relaySrcPath) {
-      if (request === './db') {
+      if (request === '../db') {
         return { call: (op, p) => { dbCalls.push(op); if (op === 'revisionsFlag') throw new Error('recorder boom'); return null }, __revisionsForTests: null }
       }
-      if (request === './db-sync-ops') return { register: map => Object.assign(registered, map) }
-      if (request === './command-bus') return { commit: () => {} }
+      if (request === '../db-sync-ops') return { register: map => Object.assign(registered, map) }
+      if (request === '../command-bus') return { commit: () => {} }
     }
     return origLoad.call(this, request, parent, isMain)
   }
@@ -291,7 +291,10 @@ test('D2#9: watchdog arms on the auto-download entry into downloading (zero prog
 })
 
 test('D2#9b: watchdog arms on the manual download entry too', async () => {
-  process.env.PICKDONE_UPDATER_STALL_MS = '40'
+  // W78/#229: 40ms sits BELOW the setTimeout granularity floor on loaded runners (the timer can
+  // be delivered ~1ms early and quantized up), which made this test flaky on Ubuntu CI. 80ms
+  // keeps the test fast while clearing the granularity floor.
+  process.env.PICKDONE_UPDATER_STALL_MS = '80'
   process.env.PICKDONE_UPDATER_RETRY_MS = '10'
   try {
     let availHandler = null

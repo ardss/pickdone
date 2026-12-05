@@ -15,7 +15,12 @@ const CN_RE = /[\u4e00-\u9fff]/
 // 2026-09-23: TomatoAbandonModal.vue removed — the file is fully $t-ized (0 raw CN hits), the exemption
 // had started rotting (new hardcoded copy there would have been permanently waved through).
 const KNOWN_DEBT = []
-const VISIBLE_RE = /\$?(message|msgbox|confirm|alert|success|error|warning|info)\s*\(|placeholder=|aria-label=|\btitle=|\blabel=/i
+// W84 fix (2026-11-25): add the element-plus OPTIONS-OBJECT key form — `ElNotification({ title:
+// '中文', message: … })` carries the copy in `title:` / `message:` (colon, not `=`), and
+// "Notification(" is none of the call-word alternatives, so hardcoded CN notifications passed
+// green forever. The (title|label|placeholder|message): alternatives are START-line detection
+// only; the continuation-block logic below is untouched.
+const VISIBLE_RE = /\$?(message|msgbox|confirm|alert|success|error|warning|info)\s*\(|placeholder=|aria-label=|\btitle=|\blabel=|\b(?:title|label|placeholder|message)\s*:/i
 // 2026-09-23 (domain-5): shared/*.mjs date/repeat PARSING rules legitimately contain Chinese
 // string literals (nl-date-core's 今天/明天 rule set, repeat-core's '天'/'周'/'月'/'年' legacy
 // enum map) — they are parser inputs, not user-visible copy. Whitelisted here with a trace;
@@ -121,7 +126,10 @@ function scanFile (p, text, ignoreDebt) {
     // grow the block while the start line's brackets are still open (bounded window)
     let end = i
     let depth = bracketDelta(start)
-    while (depth > 0 && end - i + 1 < BLOCK_MAX_LINES) {
+    // w83 fix(2026-11-25): the window used to grow without an end-of-file guard — an unbalanced
+    // bracket on the LAST line pushed `end` past `lines.length`, `bracketDelta(undefined)` threw
+    // a bare TypeError and crashed the whole gate instead of failing with a verdict.
+    while (depth > 0 && end + 1 < lines.length && end - i + 1 < BLOCK_MAX_LINES) {
       end++
       depth += bracketDelta(lines[end])
     }
@@ -155,7 +163,11 @@ if (process.argv.includes('--all')) {
       // 2026-10-28 anchor fix (W17): the old unanchored /node_modules|vendor|i18n/ substring
       // pruned ANY directory whose NAME contained those substrings (e.g. i18n-helpers/, my-vendor-bridge/)
       // — whole legit subtrees silently left the scan surface. Anchor to whole path segments.
-      if (require('fs').statSync(p).isDirectory()) { if (!/^(node_modules|vendor|i18n)$/.test(f)) walk(p); continue }
+      // W88 F2 (TOCTOU, W21 precedent in check-op-feedback): a bare statSync can throw ENOENT
+      // when the entry vanishes between readdir and stat (concurrent build/clean) — skip instead of crashing.
+      let isDir = false
+      try { isDir = require('fs').statSync(p).isDirectory() } catch { continue }
+      if (isDir) { if (!/^(node_modules|vendor|i18n)$/.test(f)) walk(p); continue }
       if (SCAN_EXT(f) && !IGNORE_FILES.test(p)) files.push(p)
     }
   }
@@ -227,7 +239,15 @@ if (process.argv.includes('--all')) {
 const hits = []
 for (const p of files) {
   if (IGNORE_FILES.test(p)) continue
-  hits.push(...scanFile(p, require('fs').readFileSync(p, 'utf8')))
+  // W96 F3 TOCTOU: the statSync guard above (:211) closed the stat→scan window, but the bare
+  // readFileSync still crashed with a raw ENOENT when the file vanished between that stat and
+  // this read (parallel-lane deletes). Tolerant-read pattern: skip with a note, keep scanning.
+  let text
+  try { text = require('fs').readFileSync(p, 'utf8') } catch (e) {
+    if (e && e.code === 'ENOENT') { console.error('[i18n 扫描] 文件在读入前消失，跳过: ' + p); continue }
+    throw e
+  }
+  hits.push(...scanFile(p, text))
 }
 
 if (hits.length) {

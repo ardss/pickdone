@@ -290,7 +290,7 @@ test('composeReview: sync-up triggers when focus days clearly out-complete no-fo
 // small POSITIVE delta used to fall through to the "down" copy ("focus down 5%").
 const baseMetrics = over => Object.assign({
   label: "test", done: 3, added: 3, focusMins: 105, tomatoCount: 4, giveUps: 0,
-  planned: 6, doneRate: 0.9, days: 7, doneByDay: [], hourDist: [], peakHours: null,
+  planned: 6, doneRate: 0.9, days: 1, doneByDay: [], hourDist: [], peakHours: null,
   catFocus: [], taskFocus: [], giveupNotes: [], focusDaysAvgDone: 0, noFocusDaysAvgDone: 0,
   baseline: { hasHistory: true, focus: 100, done: 3 }
 }, over)

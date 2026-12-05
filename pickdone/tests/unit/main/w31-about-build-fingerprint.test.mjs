@@ -49,8 +49,12 @@ test('SettingsModal About section renders version + git SHA + channel fingerprin
   assert.ok(/\{\{[^}]*buildFingerprint[^}]*\}\}/.test(src), 'template must render the fingerprint string')
   // SHA must not be hardcoded in the component — it comes from build-time injection or git
   assert.ok(!/[0-9a-f]{40}/.test(src), 'SettingsModal must not embed a literal git SHA')
-  // the component must use the SAME pure builder as the diagnostic payload
-  assert.ok(src.includes('shared/build-fingerprint.mjs'), 'SettingsModal must use the shared fingerprint builder')
+  // [re-anchor] the resolver moved to settings/buildInfo.js (structure-size ratchet): the parent
+  // delegates through resolveBuildFingerprint, and THAT module imports the shared pure builder —
+  // the same one the diagnostic payload uses.
+  assert.match(src, /buildFingerprint \(\) \{[^\n]*resolveBuildFingerprint\(\)/, 'SettingsModal must delegate to the shared resolver')
+  const buildInfo = read('renderer/js/components/settings/buildInfo.js')
+  assert.ok(buildInfo.includes('shared/build-fingerprint.mjs'), 'buildInfo must use the shared fingerprint builder')
 })
 
 /* ---- main diagnostic payload carries the same fingerprint ---- */

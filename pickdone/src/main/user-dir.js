@@ -35,7 +35,13 @@ function userDataDir () {
   if (process.platform === 'linux') {
     return path.join(process.env.XDG_CONFIG_HOME || path.join(process.env.HOME || '', '.config'), 'pickdone')
   }
-  return path.join(process.env.APPDATA || '', 'pickdone')
+  // W73-F2 #4: an empty/unset APPDATA used to path.join onto '' → CWD-relative 'pickdone' — the
+  // exact failure class the Linux comment above documents. Fail fast (return null): every caller
+  // path.join()s the result, so null surfaces immediately instead of quietly creating a stray
+  // ./pickdone directory wherever the process happened to start.
+  const appData = process.env.APPDATA
+  if (!appData) return null
+  return path.join(appData, 'pickdone')
 }
 
 /** True when an explicit isolation dir (TODO_DB_DIR or TODO_USER_DATA_DIR) is set */

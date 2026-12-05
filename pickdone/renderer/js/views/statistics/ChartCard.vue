@@ -23,7 +23,6 @@
     <!-- modelType 1/layoutId 0 -> chart-a (icon + content; without backColor, white background with dark text) -->
     <div v-else-if="kind==='a'" class="chart-a single"
          :style="{background:model.backColor||fallbackBg}">
-      <img v-if="model.imageUrl" class="chart-a__icon" :src="model.imageUrl">
       <div class="chart-a__content" :style="model.backColor?null:{color:fallbackText}">{{ model.content }}</div>
     </div>
 
@@ -43,25 +42,45 @@
       <div v-if="model.summary" :class="'chart-'+canvasKind+'__footer'">{{ model.summary }}</div>
     </div>
 
-    <!-- modelType 88 -> chart-h premium account upgrade card -->
-    <div v-else-if="kind==='h'" class="chart-h single">
-      <div class="chart-h__pic"></div>
-      <div class="chart-h__title">{{ model.content }}</div>
-      <div class="chart-h__btn"><button type="button" class="base-button" @click="onUpgrade"> {{ $t('statsA.ChartCard.upgrade') }} </button></div>
-    </div>
-
-    <!-- Fallback: mirrors .none "chart not adapted" + a pre showing the raw data -->
-    <div v-else class="none single" style="color:var(--text-1,#333);font-size:12px"> {{ $t('statsA.ChartCard.notAdapted') }}<br><pre style="white-space:pre-wrap">{{ JSON.stringify(model) }}</pre></div>
+    <!-- [UX-audit row 9] Fallback for an unknown modelType: a plain empty card. The raw payload
+         used to be JSON-dumped on screen next to a "premium account" CTA (there is no account
+         system); the model now goes to console.warn only (see the `kind` watcher). -->
+    <div v-else class="none single" style="color:var(--text-1,#333);font-size:12px">{{ $t('statsE.TodoGroups.emptyHint') }}</div>
   </div>
 </template>
 
 <script lang="ts">
 /**
  * Statistics page chart card component (split out from StatisticsView) — dispatches by modelType to
- * chart-a/d (static card) / double (two columns) / c/e/f/g (canvas charts) / h (upgrade prompt) / none (fallback).
+ * chart-a/d (static card) / double (two columns) / c/e/f/g (canvas charts) / none (fallback: plain
+ * empty card; the unknown modelType is logged, not rendered — [UX-audit row 9]).
  */
 import { chartCConfig, chartEConfig, chartFConfig, chartGConfig, isDarkTheme } from './chartConfigs.js'
 import { loadScript, VENDOR } from '../../utils/lazy-script.js'
+
+/**
+ * [W75-F1] Deep clone for Chart.js configs that keeps callback FUNCTIONS. A JSON round-trip
+ * silently dropped them (custom tooltip labels never ran). structuredClone handles function-free
+ * configs (chart-g) but THROWS DataCloneError on functions, so configs carrying callbacks
+ * (chart-c/e/f) fall through to a manual deep clone that passes functions through by reference —
+ * a Chart.js config is plain data + functions, no other exotic types involved.
+ */
+function deepCloneWithFunctions (value) {
+  if (typeof structuredClone === 'function') {
+    try { return structuredClone(value) } catch (e) { /* DataCloneError on functions: manual clone */ }
+  }
+  const clone = v => {
+    if (typeof v === 'function') return v
+    if (Array.isArray(v)) return v.map(clone)
+    if (v && typeof v === 'object') {
+      const out = {}
+      for (const k of Object.keys(v)) out[k] = clone(v[k])
+      return out
+    }
+    return v
+  }
+  return clone(value)
+}
 
 const ChartCard = {
   name: 'ChartCard',
@@ -76,8 +95,7 @@ const ChartCard = {
       if (m.modelType === 1 && m.layoutId === 1) return 'd'
       if (m.modelType === 2) return 'double'
       if ([3, 4, 5, 6].includes(m.modelType)) return String(m.modelType)
-      if (m.modelType === 88) return 'h'
-      return 'none'
+      return 'none' // unknown modelType (incl. legacy 88) -> plain empty card, see the watcher below
     },
     canvasKind () { return ['3', '4', '5', '6'].includes(this.kind) ? this.kind : null },
     // [w14 P2] modelType 4 is dual-axis: judging emptiness by chartList alone swallowed the card
@@ -115,7 +133,11 @@ const ChartCard = {
     // only $i18n.locale was watched, so the canvas stayed frozen on the mount-time data while the
     // title (plain text, reactive) already showed the new period. Deep-watch the model and re-render;
     // $nextTick because a listAllZero/empty <-> canvas transition swaps this.$refs.canvas.
-    model: { deep: true, handler () { this.$nextTick(() => this.renderChart()) } }
+    model: { deep: true, handler () { this.$nextTick(() => this.renderChart()) } },
+    // [UX-audit row 9] an unadapted modelType renders the plain empty card; the raw payload goes
+    // to the console only (it used to be JSON-dumped into the card). immediate: the fallback can
+    // be the card's FIRST state, and a non-immediate watcher would never fire for it.
+    kind: { immediate: true, handler (k) { if (k === 'none') console.warn('[ChartCard] unadapted statistics modelType — card rendered as empty; raw model:', this.model) } }
   },
   mounted () {
     this.renderChart()
@@ -134,25 +156,17 @@ const ChartCard = {
     destroyChart () {
       if (this._chart) { this._chart.destroy(); this._chart = null }
     },
-    /** Upgrade CTA (chart-h): the button was a dead no-op. There is no in-app purchase flow, so —
-     *  same pattern as SettingsModal.openOfficialSite — hand off to the official site.
-     *  [D17-DOM4] when the IPC bridge is missing (preload not injected / stale window), fall back
-     *  to window.open in a new tab instead of silently swallowing the click. */
-    onUpgrade () {
-      if (window.todoAPI && typeof window.todoAPI.openExternal === 'function') {
-        window.todoAPI.openExternal('https://pickdone.app')
-        return
-      }
-      const url = 'https://pickdone.app'
-      const win = window.open(url, '_blank', 'noopener')
-      if (!win) this.$message.warning(this.$t('statsA.ChartCard.openExternalFallback', { url }))
-    },
     renderChart () {
       // [w33 P3] content-fingerprint dedupe: StatisticsView's 30s nowTick rebuilds the model
       // objects with IDENTICAL data, and the deep `model` watcher then destroyed+recreated every
       // live Chart instance each 30s. When the config payload (data points + labels, which also
       // covers the locale-driven tt() copy) and the theme are unchanged and a chart is already
       // live, skip the destroy/new cycle entirely. nowTick semantics themselves are untouched.
+      // NOTE: the fingerprint is intentionally SHAPE-ONLY (JSON.stringify drops functions): the
+      // callback definitions in chartConfigs are static per chart kind, so two configs differing
+      // only in callback bodies never occur in practice. Data/label/locale changes (what tt()
+      // emits into strings) all still change the fingerprint. Do not "fix" this to include
+      // functions — that would force a chart rebuild on irrelevant callback identity changes.
       const fp = this.config ? JSON.stringify(this.config) + '|' + this.theme : ''
       if (this._chart && fp === this._lastChartFp) return
       this._lastChartFp = fp
@@ -170,7 +184,12 @@ const ChartCard = {
       this.chartFailed = false
       const el = this.$refs.canvas
       if (el) {
-        const cfg = JSON.parse(JSON.stringify(this.config))
+        // [W75-F1] deep clone that PRESERVES functions: JSON round-tripping silently stripped
+        // tooltip/legend callbacks, so custom label formatting (e.g. chart-f's percentage
+        // tooltip) never ran. structuredClone keeps functions by reference in Electron's
+        // renderer; the fallback covers non-structured-clone contexts (and clones plain data
+        // deeply while passing functions through, which is all Chart.js configs need).
+        const cfg = deepCloneWithFunctions(this.config)
         cfg.options = Object.assign({}, cfg.options, { responsive: true, maintainAspectRatio: false })
         // Chart growth animation: unified easing for bars/rings/lines (overriding a possible animation:false in older configs)
         cfg.options.animation = Object.assign({ duration: 700, easing: 'easeOutQuart' }, cfg.options.animation || {})

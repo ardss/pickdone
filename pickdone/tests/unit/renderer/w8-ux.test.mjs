@@ -179,8 +179,10 @@ test('[W8-13] hardware-accel toggle announces the restart requirement via toast 
 test('[W8-8] statistics tablist arrows switch views; timeline bands/segments are labeled images', () => {
   const src = read('renderer/js/views/StatisticsView.vue')
   assert.ok(src.includes('@keydown="onStatTabKey"'), 'tablist keydown bound')
-  const i = src.indexOf('onStatTabKey (e) {')
-  const body = src.slice(i, i + 700)
+  // handler extracted to statistics/uiActions.js (size ratchet) — anchor the module there
+  const uia = read('renderer/js/views/statistics/uiActions.js')
+  const i = uia.indexOf('onStatTabKey (ctx, e) {')
+  const body = uia.slice(i, i + 700)
   assert.ok(body.includes("'ArrowRight'") && body.includes("'ArrowLeft'"), 'left/right gesture')
   assert.ok(body.includes('% keys.length'), 'wraps across the view list')
   assert.ok(body.includes(".stat-view-tab.on"), 'focus follows the selected tab')

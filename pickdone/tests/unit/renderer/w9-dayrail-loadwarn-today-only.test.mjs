@@ -42,6 +42,7 @@ function loadSFC (rel, inject = {}) {
 const inject = {
   FMT: { date: 'YYYY-MM-DD' },
   dayjs,
+  dayStart: ts => +dayjs(ts).startOf('day'),
   FOCUS_INPUT_MAX_MINUTES: 600,
   localDayKey: ts => ts,
   toggleCompleteWithUndo: () => {},
@@ -54,7 +55,17 @@ const inject = {
   mmToHHmm: m => `${Math.floor(m / 60)}:${m % 60}`,
   today0: () => +dayjs().startOf('day'),
   dayShift: (ts, d) => ts + d * 86400000,
-  roleButtonActivate: () => () => {}
+  crossDayMovePatch: (t, d) => ({ dayStart: d, todoTime: d }),
+  roleButtonActivate: () => () => {},
+  // structure-size ratchet: DayRail.vue delegates to day-rail/* modules
+  migratePlansShape: m => m, collectUsedPlanIds: () => new Set(),
+  bucketPlansByHour: () => ({}), applyDropToPlans: () => [],
+  collectPruneKeepKeys: () => new Set(), prunePlansInPlace: () => false,
+  V1_CSS: "", buildRailSegs: () => [], watchRailWidth: () => () => {},
+  minToDate: () => null, dateToMin: () => 0, hhmmToMin: () => 0,
+  railMinuteFromRect: () => 0, entryCardTimestamps: (d, b) => ({ startTs: b, endTs: b }),
+  buildEditDraft: () => ({}), buildCreateDraft: () => ({}),
+  buildCreatedRecord: () => ({}), entryCandidates: () => []
 }
 
 test('W9 source contract: DayRail loadWarn no longer pulls expiredUncompleted into the load', () => {

@@ -239,6 +239,10 @@ for (const d of MAIN_DIRS) {
       if (!(f.endsWith('.js') || f.endsWith('.cjs') || f.endsWith('.mjs')) || f.endsWith('.min.js')) continue
       const rel = path.relative(ROOT, p).split(path.sep).join('/')
       const lines = fs.readFileSync(p, 'utf8').split('\n')
+      // Self-contained bilingual pages (a served HTML document carrying its own zh + en tables,
+      // picked by navigator.language) cannot ride the renderer's i18n runtime. They declare it in
+      // their header; the exemption is per file and visible in review, never a pattern match.
+      if (lines.slice(0, 15).some(l => /i18n-main:\s*bilingual-page/.test(l))) return
       lines.forEach((line, i) => {
       if (!CJK.test(line)) return
       let code = line.includes(' // ') ? line.slice(0, line.indexOf(' // ')) : line

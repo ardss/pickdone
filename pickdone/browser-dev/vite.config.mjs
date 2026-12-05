@@ -28,11 +28,21 @@ function todoBrowserDev() {
   const assetsText = async (req, res, next) => {
     const url = (req.url || '').split('?')[0]
     if (!/^\/assets\/.+\.(css|js|mjs|html)$/.test(url)) return next()
+    // A stylesheet that JS imports (main.js imports assets/css/ui-system.css) has to arrive as
+    // a JS module; Vite's transform cannot see files outside the root, so wrap it here. The
+    // <style> is appended to <head>, i.e. after every <link>, which keeps the cascade order
+    // the packaged build has (ui-system.css last).
+    const asModule = /\.css$/.test(url) && !(req.headers.accept || '').includes('text/css')
     const file = join(ASSETS_DIR, decodeURIComponent(url.slice('/assets/'.length)))
     if (!file.startsWith(ASSETS_DIR + sep)) return next() // 防路径穿越
     try {
       let text = (await readFile(file)).toString('utf8')
       if (text.includes('app://app/')) text = text.split('app://app/').join('/')
+      if (asModule) {
+        res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-store' })
+        res.end('const css = ' + JSON.stringify(text) + '; const s = document.createElement("style"); s.textContent = css; document.head.appendChild(s); export default css;')
+        return
+      }
       res.writeHead(200, { 'Content-Type': MIME[extname(file)] || MIME['.js'], 'Cache-Control': 'no-store' })
       res.end(text)
     } catch {

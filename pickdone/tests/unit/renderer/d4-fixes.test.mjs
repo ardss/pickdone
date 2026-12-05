@@ -101,11 +101,17 @@ test('captureCombo: metaKey is recorded as cmd (Cmd+X no longer recorded as x)',
   assert.equal(captureCombo({ ctrlKey: false, altKey: false, shiftKey: false, metaKey: false }, 'delete'), 'delete')
 })
 
-test('formatShortcutText: stored cmd token renders as the command glyph', () => {
+test('formatShortcutText: Title Case keycaps + the cmd glyph', () => {
   const { formatShortcutText } = pureFns('renderer/js/components/settings/SettingsShortcutsTab.vue', ['formatShortcutText'])
-  assert.equal(formatShortcutText('cmd+x'), '⌘+x')
-  assert.equal(formatShortcutText('ctrl+cmd+x'), 'ctrl+⌘+x')
-  assert.equal(formatShortcutText('ctrl+shift+x'), 'ctrl+shift+x')
+  // settings-ux lane B (2026-12-04): lowercase keycaps read as a raw config dump — every
+  // token renders in Title Case (ctrl+n -> Ctrl+N), F-keys uppercase, cmd -> ⌘
+  assert.equal(formatShortcutText('cmd+x'), '⌘+X')
+  assert.equal(formatShortcutText('ctrl+cmd+x'), 'Ctrl+⌘+X')
+  assert.equal(formatShortcutText('ctrl+shift+x'), 'Ctrl+Shift+X')
+  assert.equal(formatShortcutText('alt+shift+t'), 'Alt+Shift+T')
+  assert.equal(formatShortcutText('f5'), 'F5')
+  assert.equal(formatShortcutText('ctrl+alt+delete'), 'Ctrl+Alt+Delete')
+  assert.equal(formatShortcutText('ctrl+space'), 'Ctrl+Space')
   assert.equal(formatShortcutText(''), '')
 })
 
@@ -134,7 +140,7 @@ test('SettingsShortcutsTab source: metaKey handled, guard wired in startCapture,
 /* ---------- #6 StatisticsView: #c9ced6 light-gray blocks replaced with tokens ---------- */
 
 test('StatisticsView: unit-unfilled/rest segments no longer hardcode #c9ced6', () => {
-  const src = read('renderer/js/views/StatisticsView.vue')
+  const src = read('renderer/js/views/StatisticsView.vue') + read('renderer/js/views/statistics/statisticsView.css') // structure-size ratchet: styles moved verbatim
   assert.ok(!src.includes('#c9ced6') || /var\(--line-strong, #c9ced6\)/.test(src), 'hex only allowed as token fallback')
   assert.match(src, /\.tl-seg\.rest \{ background: var\(--line-strong\)/)
   assert.match(src, /linear-gradient\(to right, var\(--brand\) var\(--ff\), var\(--line-strong\) var\(--ff\)\)/)
@@ -144,7 +150,7 @@ test('StatisticsView: unit-unfilled/rest segments no longer hardcode #c9ced6', (
 /* ---------- #7 CalendarView .work chip dark override ---------- */
 
 test('CalendarView: dark-mode override for the调休 work chip exists with translucent brand tones', () => {
-  const src = read('renderer/js/views/CalendarView.vue')
+  const src = read('renderer/js/views/CalendarView.vue') + read('renderer/js/views/calendarView.css') // structure-size ratchet: styles moved verbatim
   assert.match(src, /html\[data-theme="dark"\] \.fc \.fc-daygrid-day-number \.work\{[^}]*rgba\(15, 157, 143/)
 })
 
@@ -189,8 +195,8 @@ test('RepeatModal: rule-save failure folded into the single summary toast (D6-F7
   assert.match(src, /ruleSaveFailed'\) \+ this\.\$t\('statsD\.RepeatModal\.renewalDisabledWarn'\)/)
   const zh = read('renderer/js/i18n/locales/zh-CN-D.js')
   const en = read('renderer/js/i18n/locales/en-US-D.js')
-  assert.match(zh, /"ruleSaveFailed": "重复规则保存失败，自动续期可能不生效"/)
-  assert.match(en, /"ruleSaveFailed": "Failed to save the repeat rule; auto-renewal may not take effect"/)
+  assert.match(zh, /"ruleSaveFailed": "重复规则保存失败，可能未生效"/)
+  assert.match(en, /"ruleSaveFailed": "Failed to save the repeat rule; it may not take effect"/)
 })
 
 /* ---------- #12 TomatoFocusRecordModal gridlines theme-aware ---------- */
@@ -220,12 +226,15 @@ test('main.js: direct _reloadExternal path clears the pending trailing reload ti
   const m = src.match(/_todosChangedTimer = setTimeout\(\(\) => \{[\s\S]*?\n[ ]{4}\}, 500\)/)
   assert.ok(m, 'onTodosChanged block found')
   const block = m[0].split('\r').join('')
-  const tailPath = block.indexOf('clearTimeout(_todosChangedTail)\n        _todosChangedTail = setTimeout')
-  // 2026-09-19 sync UX round 2: the direct reload now carries the sync-reason flag
-  // ({ preserveHistory }) — anchor on the call prefix, not the full argument list
+  // W71-F1 port: the trailing reload was extracted to _armTodosChangedTail() (it re-checks the
+  // echo window at fire time and re-arms itself) - the tail path now calls the helper
+  const tailPath = block.indexOf('_armTodosChangedTail()')
   const directPath = block.indexOf('clearTimeout(_todosChangedTail)\n      _reloadExternal(')
-  assert.ok(tailPath > -1, 'trailing path schedules the tail timer')
+  assert.ok(tailPath > -1, 'trailing path arms the extracted tail helper')
   assert.ok(directPath > tailPath, 'direct path must clearTimeout(_todosChangedTail) before _reloadExternal()')
+  // the helper itself re-arms while inside the echo window (fire-time re-check contract)
+  const helper = src.match(/const _armTodosChangedTail = \(\) => \{[\s\S]*?\n {2}\}/)
+  assert.ok(helper && /_armTodosChangedTail\(\)/.test(helper[0]), 'tail re-checks and re-arms inside the echo window')
 })
 
 /* ---------- #15 logger: failed sends are re-queued with a cap ---------- */

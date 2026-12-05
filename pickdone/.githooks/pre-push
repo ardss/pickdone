@@ -1,0 +1,102 @@
+#!/bin/sh
+# pre-push TIER-2 gate (lane1 M4, anti-pattern 3) — the slow tier that used to live in
+# pre-commit. Budget: <= 45 seconds of gate work plus the affected unit pool.
+#
+# Why this moved here: check-test-summary.cjs (the full affected unit stage) took 45s+ per
+# commit on a hot tree and failed red on FOREIGN parallel-session churn (other agents' dirty
+# worktrees share the same gates), which normalized `git commit --no-verify` across W34..W76.
+# Commit stays fast (static tier only); the unit pool rides the push, where the whole branch —
+# not a single commit — is the unit of risk. CI's check:all remains Tier 3 (full 32 gates).
+#
+# Stage order: the fast demoted static gates first (cheap, they fail in seconds), then the
+# unit stage. If any static gate is red the unit pool never spawns.
+# W96 F3 multi-ref collection (see the 2/2 section for rationale) — defined up front so the
+# testability seam below can expose it without sourcing the gate bodies.
+collect_push_ranges () {
+  ZERO=0000000000000000000000000000000000000000
+  RANGES=""
+  while read -r oldrev newrev refname; do
+    # Skip deletes (newrev = zeros) and non-branch/tag refs
+    [ -z "$newrev" ] && continue
+    [ "$newrev" = "$ZERO" ] && continue
+    case "$refname" in refs/heads/*|refs/tags/*) ;; *) continue ;; esac
+    if [ "$oldrev" != "$ZERO" ] && git rev-parse --verify --quiet "$oldrev" >/dev/null 2>&1; then
+      RANGES="$RANGES $oldrev..$newrev"
+    else
+      # oldrev is zeros (new branch) or unresolvable in this repo (shallow fetch):
+      # fall back to the upstream delta for the new tip.
+      RANGES="$RANGES @{u}..$newrev"
+    fi
+  done
+  echo "$RANGES"
+}
+# Testability seam: PRE_PUSH_LIB_ONLY=1 sources this file from the regression suite to
+# exercise collect_push_ranges() against a stubbed `git` on PATH, without running any gate.
+case "${PRE_PUSH_LIB_ONLY-}" in
+  1) return 0 2>/dev/null || exit 0 ;;
+esac
+cd "$(git rev-parse --show-toplevel)/pickdone" || { echo "  ✗ pickdone directory not found"; exit 1; }
+
+echo "[pre-push] 1/2 demoted static gates (version consistency / tokens / css freeze / boot order / esm graph)"
+# Full-tree modes: at push time the staged set is empty (everything is committed), so --staged
+# variants would scan zero files. The full modes are still seconds each (measured on the lane1
+# worktree: boot-order 1.4s over 148 src/main files).
+node cli/check-version-consistency.cjs || exit 1
+node cli/check-tokens.js || exit 1
+node cli/check-css-freeze.mjs || exit 1
+node cli/check-boot-order.cjs || exit 1
+node cli/check-esm-graph.cjs || exit 1
+# W82-F4 (2026-11-25): identity had no push-boundary defense — check-commit-identity.js only
+# sweeps EXISTING history (log -10) and ran only at pre-commit, so a `--no-verify` commit
+# carrying personal metadata reached the public remote unchallenged. The tip is re-checked here.
+node cli/check-commit-identity.js --head || exit 1
+
+echo "[pre-push] 2/2 unit stage (core tier, affected scope, pool budget 60 files)"
+# W93 F4: --affected used to scope via `git diff --cached`, which is EMPTY at push time —
+# scopeFor([]) failed wide to 'full' with the 60-file max, run-all emitted
+# "# DEFERRED N files (max 60)" and exited 0: zero tests ran on every clean push.
+# The real unit of risk at push time is the PUSHED commit range, so scope from the hook's
+# stdin refs (oldrev..newrev). Fallbacks: the upstream delta (@{u}..HEAD), then
+# origin/main..HEAD. If NO range can be resolved, the stage runs WITHOUT --range — which
+# fails wide to the full tier exactly as before (safe default preserved).
+#
+# W96 F3: the loop used to `break` after the FIRST resolvable branch ref, so a multi-ref
+# push (e.g. `git push origin main feature/x`) scoped --affected to the first ref's range
+# only — the second branch's changes were silently outside the tested scope. All resolvable
+# refs are now collected. A SINGLE range keeps the exact W93 behavior; MULTIPLE ranges
+# cannot be expressed as one --range token (the downstream scoping pipeline is single-range
+# and whitespace-free), so a multi-ref push fails WIDE to the full core tier — a deliberate
+# superset of any per-ref union, never a silent under-scope.
+PUSH_RANGES=$(collect_push_ranges)
+set -- $PUSH_RANGES
+PUSH_RANGE=""
+MULTI_REF_WIDE=0
+if [ $# -eq 1 ]; then
+  PUSH_RANGE="$1"
+elif [ $# -gt 1 ]; then
+  echo "[pre-push] $# pushed ranges (multi-ref push) — no single --range can cover the union, failing WIDE to the full core tier"
+  MULTI_REF_WIDE=1
+fi
+if [ -z "$PUSH_RANGE" ] && [ "$MULTI_REF_WIDE" -ne 1 ]; then
+  if git rev-parse --verify --quiet "@{u}" >/dev/null 2>&1; then
+    PUSH_RANGE="@{u}..HEAD"
+  elif git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
+    PUSH_RANGE="origin/main..HEAD"
+  fi
+fi
+if [ -n "$PUSH_RANGE" ] && git rev-parse --verify --quiet "${PUSH_RANGE%%..*}" >/dev/null 2>&1; then
+  echo "[pre-push] unit stage scope: pushed range $PUSH_RANGE"
+  RANGE_FLAG="--range=$PUSH_RANGE"
+else
+  echo "[pre-push] no pushed range resolvable — failing WIDE to the full core tier"
+  RANGE_FLAG=""
+fi
+# --affected maps the changed set (pushed range, W93 F4) to test dirs via
+# cli/check-test-scope.cjs; unmapped surfaces fail WIDE to the full core tier. Over-budget
+# pools print DEFERRED and exit 0 — the local full run is `npm run check:core`, and CI runs
+# the whole pool after push anyway.
+# --retry-once is retired (run-all has built-in per-file precise retry; outer re-runs only
+# doubled the red path, same policy as check-all.js since 2026-10-24).
+TEST_CONCURRENCY="${TEST_CONCURRENCY:-8}" node cli/check-test-summary.cjs --core --affected $RANGE_FLAG --max-files="${PICKDONE_COMMIT_TEST_MAX:-60}" || exit 1
+
+echo "[pre-push] all tiers passed ✓"

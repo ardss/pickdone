@@ -33,9 +33,16 @@ const { buildHandoff } = require('../shared/handoff.mjs') // require(esm), Node 
 
 // The note field serializes the three form fields with the SAME round-trip the EditPanel uses
 // (renderer EditPanelWork.noteFromForm) — plain notes stay legible as the goal line.
+// W94 F4: multi-line values are sanitized to single lines before serialization. A raw '\n'
+// inside goal/outcome/nextAction used to inject a fabricated `outcome:`/`nextAction:` field
+// key on read-back (parseNote splits on the FIRST match, so an embedded "\noutcome: hacked"
+// line hijacked the real outcome). Same guard class as the subtask EMPTY_CONTENT fix:
+// hostile content is neutralized, never silently stored raw.
+const ONE_LINE = v => String(v == null ? '' : v).replace(/\r?\n+/g, ' ').trim()
 function noteFromFields (goal, outcome, nextAction) {
+  goal = ONE_LINE(goal)
   if (!outcome && !nextAction) return goal
-  return 'goal: ' + goal + '\noutcome: ' + outcome + '\nnextAction: ' + nextAction
+  return 'goal: ' + goal + '\noutcome: ' + ONE_LINE(outcome) + '\nnextAction: ' + ONE_LINE(nextAction)
 }
 
 // Parse the storage note back into the three fields (same regexes as EditPanelWork.parseNote —

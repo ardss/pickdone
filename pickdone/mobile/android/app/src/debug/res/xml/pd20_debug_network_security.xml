@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-  <base-config cleartextTrafficPermitted="false" />
-  <!-- Android emulator's host-loopback gateway; no public/LAN wildcard. -->
-  <domain-config cleartextTrafficPermitted="true">
-    <domain includeSubdomains="false">10.0.2.2</domain>
-  </domain-config>
+  <!-- Debug & release share the same private-LAN policy enforced in native-transport.js. -->
+  <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

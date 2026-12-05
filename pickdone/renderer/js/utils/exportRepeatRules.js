@@ -32,10 +32,12 @@ export function ruleMapFromMetaRows (rows) {
   return map
 }
 
-/** column-11 cell for one todo: the serialized rule when known, else the bare repeatId, else '' */
+/** column-11 cell for one todo: the serialized rule when known, else the bare repeatId, else ''.
+ *  W90 F1: the legacy 'null' string sentinel is not a repeat (isRepeatTask semantics) — it used to
+ *  land as a literal "null" cell in the xlsx. */
 export function repeatRuleCell (t, ruleMap = {}) {
   const rid = t && t.repeatId
-  if (!rid) return ''
+  if (!rid || rid === 'null') return ''
   const rule = ruleMap[rid]
   return rule != null && rule !== '' ? rule : String(rid)
 }

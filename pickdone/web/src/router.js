@@ -9,6 +9,8 @@ export function parseHash(hash) {
   const path = raw.startsWith('#') ? raw.slice(1) : raw
   const parts = path.split('/').filter(Boolean)
   if (parts[0] === 'task' && parts[1]) return { name: 'task', id: parts[1] }
+  // Accept VS Code / Desktop deep-link format (#/todo-list/task/:id) seamlessly
+  if (parts[0] === 'todo-list' && parts[1] === 'task' && parts[2]) return { name: 'task', id: parts[2] }
   if (parts.length === 1 && TABS.includes(parts[0])) return { name: parts[0] }
   return { name: 'today' }
 }

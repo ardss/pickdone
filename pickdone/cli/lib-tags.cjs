@@ -90,6 +90,15 @@ module.exports = ({ liveTasks, recycleTasks, CliError, patchTodo, toggleComplete
   /** Add/remove one #tag on a single task — same title/description rewrite path as `tag rename`/`tag rm`
    *  (TAG_RE boundary regex); add appends " #name" to the title like the App's EditPanel.addTag. */
   function batchTagOne (t, name, remove) {
+    // W60-F2 #7: the batch channel skipped the isValidTagName guard the single-task rewriteTag
+    // path has — `batch tag --add '#a.b'` wrote a tag that TAG_RE could never extract again
+    // (ghost tag) and that `tag rename` would then refuse as illegal. Same single-source
+    // validation (shared/tag-name.mjs) on the add path; remove stays lenient (legacy cleanup).
+    if (!remove) {
+      const norm = normalizeTagName(name)
+      if (!isValidTagName(norm)) throw new CliError(`invalid tag name "${norm}": a tag name must not contain spaces, #, , ， . 。 ! ！ ？ or similar separators (it would never be extractable again)`, 'TAG_NAME_INVALID')
+      name = norm
+    }
     const esc = tagEsc(name)
     if (remove) {
       const re = new RegExp('\\s*#' + esc + '(?=' + TAG_BOUNDARY + '|$)', 'g')
@@ -128,6 +137,12 @@ module.exports = ({ liveTasks, recycleTasks, CliError, patchTodo, toggleComplete
       tagName = String(hasAdd ? add : rm).replace(/^#/, '')
       if (!tagName) throw new CliError('tag name required (--add <tag> | --rm <tag>)', 'USAGE')
       removing = hasRm
+      // W60-F2 #7: batch add validates the name UP FRONT (single USAGE-family error before any
+      // task is touched) instead of one per-task TAG_NAME_INVALID failure per id — same
+      // single-source guard (shared/tag-name.mjs) as rewriteTag/batchTagOne.
+      if (!removing && !isValidTagName(normalizeTagName(tagName))) {
+        throw new CliError(`invalid tag name "${normalizeTagName(tagName)}": a tag name must not contain spaces, #, , ， . 。 ! ！ ？ or similar separators (it would never be extractable again)`, 'TAG_NAME_INVALID')
+      }
     } else if (op !== 'done') {
       throw new CliError(`unknown batch op "${op}" (valid: done/date/category/tag)`, 'USAGE')
     }

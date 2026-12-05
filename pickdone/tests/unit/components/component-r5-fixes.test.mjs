@@ -127,8 +127,8 @@ test('CompletedView: help tip popover keyboard/touch reachable (click trigger + 
 
 test('DayDateStrip: day-shift arrows have aria-label; selected day cell has aria-current=date', () => {
   const src = read('components/DayDateStrip.vue')
-  assert.match(src, /class="ds-arrow"[^>]*aria-label="\$t\('statsD\.DayDateStrip\.prevDay'\)"/)
-  assert.match(src, /class="ds-arrow"[^>]*aria-label="\$t\('statsD\.DayDateStrip\.nextDay'\)"/)
+  assert.match(src, /class="ds-arrow ds-arrow--prev"[^>]*aria-label="\$t\('statsD\.DayDateStrip\.prevDay'\)"/)
+  assert.match(src, /class="ds-arrow ds-arrow--next"[^>]*aria-label="\$t\('statsD\.DayDateStrip\.nextDay'\)"/)
   assert.match(src, /class="ds-day"[^>]*:aria-current="d\.isSel \? 'date' : null"/)
 })
 

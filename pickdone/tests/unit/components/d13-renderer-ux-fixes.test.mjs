@@ -86,7 +86,10 @@ test('A8: close() during generation sets a cancelled flag and the addTodo loop c
   // without the fix close() unconditionally closed and the awaited loop kept creating the series
   const close = REPEAT.slice(REPEAT.indexOf('close () {'))
   assert.match(close, /if \(this\.generating\) \{ this\.genCancelled = true; return \}/, 'close during generation must cancel, not dismiss')
-  const loop = REPEAT.slice(REPEAT.indexOf('for (let i = 0; i < dates.length; i++)'), REPEAT.indexOf("this.$store.commit('ui/askRepeatEdit', null)"))
+  // slice-end anchor: search the sentinel AFTER the loop start — generate() gained an earlier
+  // askRepeatEdit(null) cleanup path that sits before the loop body
+  const loopStart = REPEAT.indexOf('for (let i = 0; i < dates.length; i++)')
+  const loop = REPEAT.slice(loopStart, REPEAT.indexOf("this.$store.commit('ui/askRepeatEdit', null)", loopStart))
   assert.match(loop, /if \(this\.genCancelled\) break/, 'the instance loop must stop on cancellation')
 })
 

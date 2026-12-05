@@ -22,6 +22,7 @@ Read commands:
   category rename <name|id> <newName>                     rename a category
   category move <name|id> --parent <folder|root>          move a category under a folder or back to root (folder→folder rejected: the App renders folders as roots only)
   category rm <name|id> [--yes]   soft-delete a category (--dry-run to preview; tasks kept, recoverable in App)
+  category cleanup-empty [--yes] [--dry-run]   re-point tasks out of empty/whitespace-named junk categories and tombstone them (dry-run preview by default; writes a JSON backup first)
   tag    [list]                   list tags (derived from #tag in titles/descriptions)
   tag rename <old> <new>          rewrite #old → #new across all tasks
   tag rm <name>                   strip a tag from all tasks
@@ -57,9 +58,10 @@ Read commands:
                                   --rationale, --findings id,id, --supersedes decisionId);
                                   list-decision reads the decision list (supersedes/supersededBy shown)
   plan set <taskId|keyword> <HH:mm> [--date D] [--replace]   put a task on the day timeline at HH:mm
+  plan <taskId|keyword> <HH:mm>   shortcut for the form above (no --date/--replace)
   plan rm <taskId|keyword> [--at HH:mm] [--date D]           remove a chip (--at targets one chip; default clears the task's chips that day)
   settings [list|get <key>]       list all known settings with current values
-  settings set <key> <value>      change a setting (e.g. backupDir "D:\\backups", colorMode dark, dailyTomatoTarget 10; running App applies within ~2s; protected keys like lock password are rejected)
+  settings set <key> <value>      change a setting (e.g. backupDir "<backup-dir>", colorMode dark, dailyTomatoTarget 10; running App applies within ~2s; operator-allowlist keys need --force — the key stays machine-local and never syncs; hard-denied keys like the lock password are rejected even with --force)
   log    [--n 20] [--action x]    external write audit trail (every AI change is traceable)
 
 Write commands:
@@ -104,6 +106,7 @@ Write commands:
   tomato record rm <tomatoId|prefix>   delete an erroneous focus record (irrecoverable; tomato list to browse ids; works without the App)
   sync status                    LAN sync status (enabled/listening, peers with online state/pending count/last round, discovered nearby devices, pending pair requests)
   sync enable | disable          headless node toggle (same path as the settings switch: starts/stops listening + mDNS advertise)
+  sync v2 on|off|state           toggle/show sync-v2 revision recording (immediate effect, no App restart)
   sync pair --host <ip> [--port N] [--timeout S]   initiate two-way pairing with a peer (prints our 6-digit code too; waits for the peer to accept)
   sync pair-respond [--code NNNNNN] [--reject]     accept a pending pair request; with no pending request, pair via the peer's 6-digit code
   sync unpair --device <id>      unpair a peer (rotates the shared secret — every remaining peer must re-pair)
@@ -117,13 +120,25 @@ Write commands:
 Global options:
   --json   structured output (recommended for AI; write responses include a next suggestions field)
   --limit N  list/search result cap (default 200, max 5000, protects context)
+  --dry-run  on write commands (add/done/undo/delete/restore/deps/sort/subtask/repeat/events/batch/import/
+             purge/category cleanup-empty): print the per-task plan, write nothing
+  --force   settings set: bypass the operator allowlist for manifest-declared machine-local keys
+            (the key is never synced; hard-denied keys are rejected even with --force)
 Version & updates:
   version                         show CLI/App version (--version / -v also work; --json for structured output)
   update                          check GitHub for a newer release (installing stays in the App's updater)
+MCP (Model Context Protocol, AI host integration):
+  mcp [--allow-writes]            run the zero-dependency MCP server on stdio (JSON-RPC 2.0;
+                                  11 closed-loop tools: overview / list_tasks / search_tasks /
+                                  add_task / complete_task / update_task / plan_task /
+                                  tomato_backfill / tomato_list / audit_log / weekly_review_context).
+                                  Read-only by default; writes require --allow-writes plus either
+                                  Settings -> AI write access or an isolated TODO_DB_DIR.
+  mcp config [--client <name>]    print copy-ready MCP config for claude|cursor|codex|opencode|zcode
 Skills (AI agent integration):
-  skill install                   install the PickDone SKILL.md into the local skill dirs
-                                  (~/.zcode, ~/.claude and ~/.cursor skill dirs), so coding
-                                  agents discover how to drive this CLI. Re-run after App updates.
+  skill status                    show detection & install state for Claude Code / Codex / Cursor / OpenCode / ZCode / .agents
+  skill install [--targets ...]   install/update PickDone SKILL.md into local agent skill dirs
+  skill uninstall [--targets ...] remove PickDone SKILL.md from local agent skill dirs
   -h       help
 
 Environment:
@@ -149,8 +164,9 @@ const VALUE_KEYS = [
   'priority', 'important', 'urgent', 'after', 'created-at', 'at', 'to', 'add', 'rm',
   'format', 'file', 'view', 'quad', 'keyword', 'action', 'from',
   'project', 'parent', 'color', 'reason', 'minutes', 'rest', 'succeed', 'task',
-  'host', 'port', 'timeout', 'code', 'account', 'base-url', 'root-key',
-  'type', 'interval', 'weekdays', 'monthday', 'count', 'remind-offset', 'remind-extra', 'status'
+  'host', 'port', 'timeout', 'code', 'account', 'base-url', 'root-key', 'enrollment',
+  'type', 'interval', 'weekdays', 'monthday', 'count', 'remind-offset', 'remind-extra', 'status',
+  'targets', 'client'
 ]
 const CMD_FLAGS = {
   overview: [],
@@ -166,8 +182,11 @@ const CMD_FLAGS = {
   delete: [], restore: [],
   import: ['format', 'category', 'no-lists', 'lists'],
   open: ['dev'], doctor: [],
-  clean: ['all', 'dry'], purge: ['dryRun'],
-  events: ['file'], skill: [], update: []
+  // W42 F3: purge's dead 'dryRun' entry removed -- --dry-run is a GLOBAL_FLAGS key, so a CMD_FLAGS
+  // entry under the parser's OPTS key namespace could never match anything (silent dead whitelist).
+  clean: ['all', 'dry'], purge: [],
+  events: ['file'], skill: ['targets'], update: [],
+  mcp: ['allow-writes', 'client']
 }
 const GLOBAL_FLAGS = new Set(['json', 'help', 'yes', 'yesIKnow', 'dry-run'])
 // Flags whose long name the parser renames (--yes-i-know → opts.yesIKnow, --no-date → noDate,

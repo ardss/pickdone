@@ -21,7 +21,7 @@ to desktop feature sources, no changes to `shared/` (verified via pathspec commi
    - Verified visually: light and dark themes, settings modal (left tab rail) and sync tab
      all render correctly.
 
-2. **UX contract** — `pickdone/docs/design/ux-contract-20261110.md`
+2. **UX contract** — `docs/design/ux-contract-20261110.md`
    - SHA-256: `ad5ef2674b9c9e5b832116f669d23d8ef1387e39cd549ef6167abbdd72cbddfe`
    - Contains: extracted (not invented) design-token inventory from `assets/css/base.css`
      (2298 ln) + `theme-dark.css` (365 ln) incl. dark-theme fallback gaps (text-4,
@@ -54,7 +54,7 @@ S1 journey), shared/ui extraction (Wave 2).
 
 - Isolated Electron processes killed (5 PIDs); `curl http://127.0.0.1:9333/json/version`
   refused afterwards; 0 electron processes remain.
-- `K:/tmp/lr-ux-data` and all scratch scripts deleted. Real user data untouched.
+- `<tmp>/lr-ux-data` and all scratch scripts deleted. Real user data untouched.
 
 ## Next step
 
@@ -66,7 +66,7 @@ Wave 2: close dark-token gaps in desktop CSS first (small, gated), then freeze
 # LR-REPORT — S5 Web/PWA Continuity (Dev-4b)
 
 Date: 2026-11-10
-Branch / worktree: `lr/web-20261110` @ `K:\Project\1-Active-Projects\TodoList\.wt-lr-web-20261110\pickdone`
+Branch / worktree: `lr/web-20261110` @ `<repo>/.wt-lr-web-20261110/pickdone`
 Baseline: `afa01c34` (403/CORS bridge fix + single-machine regression)
 Mission: MEGA-MISSION.md §06[S5], §05, §09[J2]/[J5]; UX contract `ux-contract-20261110.md` (read-only)
 

@@ -30,39 +30,17 @@ const { createTrayCluster } = require('./tray-lease')
 const { createCriticalBackupRestore } = require('./critical-backup-restore')
 
 app.setName('pickdone') // standalone userData directory, does not affect the project baseline
+
 // Windows toast notifications resolve the app name/icon via the AppUserModelID; without this they show "electron.app". // Must match package.json build.appId — the electron-builder Start Menu shortcut carries the same AUMID.
 app.setAppUserModelId('com.pickdone.app')
 
-// EPIPE tolerance: in dev, when the parent shell exits it takes the inherited stdout/stderr pipes with it; after that, any write from console.log / // electron-log's console transport raises an uncaught EPIPE exception → the main process pops an error dialog (verified P0 on 2026-08-30). Node's default behavior for failed pipe writes is to throw; swallow it here: failing to write logs must not drag down the whole app.
-for (const stream of [process.stdout, process.stderr]) {
-  if (stream && typeof stream.on === 'function') stream.on('error', () => {})
-}
-process.on('uncaughtException', (e) => {
-  // Fully tolerate pipe/stream-destroyed errors (a broken log stream does not affect functionality); rethrow everything else through the default dialog without masking real bugs
-  if (e && (e.code === 'EPIPE' || e.code === 'ERR_STREAM_DESTROYED' || e.code === 'ERR_STREAM_WRITE_AFTER_END')) return
-  // P2 2026-09-17: leave a breadcrumb before the rethrow — the default dialog can be dismissed/skipped // and the crash then leaves no trace in the log file for post-mortem diagnosis
-  try { log.error('[uncaughtException]', e && e.stack || e) } catch {}
-  throw e
-})
-// Promise 侧兜底:只记日志不退出(与 uncaughtException 的 rethrow 不同——rejection 多为单点 IO 失败, // 静默吞掉比整窗崩溃更符合本地优先应用的可用性;但必须留痕,否则不可诊断)(2026-09-05 终审 P2)
-process.on('unhandledRejection', (reason) => {
-  try { log.warn('[unhandledRejection]', reason && (reason.stack || reason.message || reason)) } catch {}
-})
+// Process-level error guards (EPIPE tolerance / uncaughtException breadcrumb / unhandledRejection
+// logging) extracted to ./process-error-guards (W79 size-split; registration side effects run here).
+require('./process-error-guards')
 
-// Disable HTTP disk cache for renderer ESM modules (app:// already sends no-cache but Chromium still caches, // which once made revised JS ineffective — the root cause of both blank-screen and stale-logic incidents); reading local resources directly has no performance cost
-app.commandLine.appendSwitch('disable-http-cache')
-// Test isolation: TODO_USER_DATA_DIR gives test instances a separate data directory coexisting with the dev instance (SQLite WAL multi-process safety is backstopped by external-write detection)
-// Data-location priority: TODO_USER_DATA_DIR env (test isolation, unchanged) > boot redirect file (data-location.cjs) > electron default userData.
-const bootRedirect = require('./data-location.cjs').readBootRedirect()
-if (process.env.TODO_USER_DATA_DIR) app.setPath('userData', process.env.TODO_USER_DATA_DIR)
-else if (bootRedirect) app.setPath('userData', bootRedirect)
-// Boot-location honesty (boot-notice.cjs): snapshotted at module init — before whenReady.
-const bootRedirectState = require('./data-location.cjs').readBootRedirectState()
-// Hardware acceleration switch (aligned with the reference enableHardwareAcceleration; must be called before ready)
-try {
-  const c = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'config.json'), 'utf8'))
-  if (c.enableHardwareAcceleration === false) app.disableHardwareAcceleration()
-} catch (e) { /* no config on first launch */ }
+// Boot-environment switches (disable-http-cache / userData resolution / hardware accel) extracted
+// to ./boot-env (W79 size-split); must run before ready — bootRedirectState consumed by boot-notice.
+const { bootRedirectState } = require('./boot-env')
 
 // tray handle + display lease live in tray-lease.js; thin delegators below keep every call site and test anchor unchanged
 const trayCluster = createTrayCluster({ Tray, Menu, log, i18n: i18nM, tomatoTaskbar, tomatoFloat, showMainOrLock, quitFromTray })
@@ -104,6 +82,11 @@ const windowManager = createWindowManager({
   tomatoTaskbar, updater, applyShortcuts, shortcuts, scheduler,
   isLocked, lockAppNow, showMainOrLock,
   isQuitting: () => quitting, getState: () => state, getTray: trayCluster.getTray,
+  // W73-F2 #1: expose the quit chain's in-flight state to the close handler — while the quit-confirm
+  // dialog is open a second X click must not resolve to the 'close' intent and destroy the window
+  // (a Cancel then left a windowless resident app). Arrow closure: quitFromTrayGuard is declared
+  // below, but only dereferenced at close time (same deferred-reference pattern as quitFromTray).
+  isQuitConfirmBusy: () => quitFromTrayGuard.busy,
   // F1 (2026-10-22): exit-mode X must reach the same guarded quit chain as the tray (quitFromTray is a hoisted declaration — safe to reference here)
   requestUserQuit: quitFromTray,
   // D10 (2026-09-27): renderer-death hooks — clear the stale tomato countdown lease and let the // crash counter health window live in windows.js (see crashRelaunchDecision in handlers/shared).
@@ -113,7 +96,7 @@ const createMainWindow = windowManager.createMainWindow
 function getMainWindow () { return windowManager.getMainWindow() }
 
 /* ---------------- Broadcast DB changes to all windows (reference: todos-changed) — impl in broadcast.js ---------------- */
-const { broadcastTomatoRecordsChanged, broadcastTodosChanged, broadcastWhiteNoiseUpdated } = createBroadcasts({ BrowserWindow })
+const { broadcastTomatoRecordsChanged, broadcastTodosChanged, broadcastHabitsChanged, broadcastWhiteNoiseUpdated } = createBroadcasts({ BrowserWindow })
 
 /* ---------------- Tiered recovery from DB corruption (P0 data-loss prevention) — implementation extracted to dbRecovery.cjs (independently testable) ---------------- */
 function attemptDbRecovery (ud, retryInit) { return dbRecovery.attemptDbRecovery(ud, retryInit) }
@@ -155,10 +138,18 @@ async function quitFromTray () {
   } finally { quitFromTrayGuard.exit() }
 }
 async function quitFromTrayInner () {
+  // W79 F2: a tray-quit click (or deferred exit-mode requestUserQuit) landing inside the 0.5-2.5s
+  // flush window (quitting) or after it (flushDone) used to re-enter and pop the "focus is active,
+  // quit?" confirm dialog MID-TEARDOWN over an unstoppable quit (the durable session row is only
+  // cleared inside flushNow). Pure decision unit-tested in quit-guards tests.
+  if (!shouldRunQuitConfirm({ quitting, flushDone })) return
   state.quitByUser = true
-  // P2 2026-09-23: a running pomodoro used to die silently on tray-quit — the ledger only ever // records on completeFocus/giveUp, so the in-progress session vanished with no confirm and no record. Ask before tearing everything down (the tray stays alive until confirmed).
-  // TQ-1 (2026-10-03): the confirm gate now consults the DURABLE 'tomatoRunningSession' meta row // (written by every renderer FSM transition, main or float window), not the tray-text lease. // The lease (tomatoLiveText) was a display artifact: a throttled/crashed renderer let a live
-  // focus quit with no confirm, and a float-originated focus never refreshed the lease at all // (update-tomato-taskbar is main-window-gated). The lease remains for the tooltip detail text // only; isLiveTextFresh stays exported for its lease-semantics unit tests.
+  // P2 2026-09-23: a running pomodoro used to die silently on tray-quit (ledger only recorded on
+  // completeFocus/giveUp) — ask before tearing down. TQ-1 2026-10-03: the gate consults the DURABLE
+  // 'tomatoRunningSession' meta row (written by every renderer FSM transition, main or float), not
+  // the tray-text lease — that lease was a display artifact: a throttled/crashed renderer let a live
+  // focus quit unconfirmed, and float-originated focus never refreshed it. Lease remains tooltip-only
+  // (isLiveTextFresh kept for its lease-semantics unit tests).
   const sessionLive = tomatoSession ? tomatoSession.hasRunningSession() : false
   if (sessionLive) {
     try {
@@ -191,6 +182,13 @@ async function quitFromTrayInner () {
   if (qw) { windowManager.persistBoundsState(qw) }
   // Destroy the tray icon first (why: see tray-lease.js destroyTray) — the icon only disappears on Windows when the process exits, while the quit path can take seconds
   trayCluster.destroyTray()
+  // W78: release the W73 confirm guard BEFORE app.quit(). Electron runs before-quit AND the
+  // window-close phase synchronously inside app.quit(), while the wrapper's finally only runs on
+  // a microtask — the quit's own close re-entered windows.js with the guard still busy, was
+  // swallowed (W73-F2 check), and the app hung resident with exit-mode X (no will-quit, no
+  // fallback). The guard only owns the dialog-in-flight window; past this line the quit is
+  // committed and its own close must pass. Idempotent with the wrapper's finally.
+  quitFromTrayGuard.exit()
   app.quit()
 }
 
@@ -262,6 +260,16 @@ if (!app.requestSingleInstanceLock(...__multiLockArgs)) {
     // recovery, testable without electron); whenReady keeps one-line calls. Behavior unchanged:
     // 无 todos.db 但 .plain-bak 存在 = 加密迁移两步 rename 间崩溃的'两头都没有'窗口(2026-09-04 深审 P0),
     // 必须在此显式把 plain-bak 放回去;pending-delete-<ts>-* 是上次「重置数据」被占用改名挂起的文件。
+    // W50 F2 (2026-11-13): the two promised calls had never actually been wired here — the comment
+    // claimed the chain, but grep showed zero production callers. Crash-between-two-renames residue
+    // (todos.db absent + plain-bak intact) let dbm.init take the create-new-file path and "succeed",
+    // so attemptDbRecovery's init-failure catch never fired and the user silently ran on a fresh
+    // empty db with the plain-bak stranded forever. Restore BOTH lines BEFORE dbm.init, as promised.
+    {
+      const ud0 = app.getPath('userData')
+      require('./dbRecovery.cjs').preflightMigrateResidue(ud0, log)
+      require('./dbRecovery.cjs').sweepPendingDeletes(ud0, log)
+    }
     require('./boot-notice.cjs').surfaceMissingBootTarget({ getMainWindow, i18n: i18nM, log }, bootRedirectState)
     try {
       dbm.init(app.getPath('userData'))
@@ -481,18 +489,15 @@ if (!app.requestSingleInstanceLock(...__multiLockArgs)) {
     // let go (wrong-window binds / silent OWN_WINDOW-DESKTOP misses). prewarm never rejects and
     // is deliberately NOT called per-IPC.
     try { require('./win-bind').prewarm() } catch { /* best-effort boot prewarm */ }
-    try {
-      require('./capture-port-sentinel').wireCaptureDoor(require('./capture-endpoint').start(), log)
-    } catch (e) { log.warn('[Init] capture endpoint failed to start:', e && e.message) }
+    require('./cross-platform/bridge-bootstrap').bootExternalDoors({ isLocked, broadcastTodosChanged, broadcastHabitsChanged, scheduler, dbApi, extWatch, dbm, log })
     // Perf (2026-10-02): reloadAll + Meta GC moved AFTER registerIpc/extWatch — they used to run
     // before the IPC/bus wiring, blocking the window-ready path on synchronous GC work. No
     // behavior change: registerIpc is synchronous wiring, reloadAll's fingerprint gate
     // (scheduler.js) makes re-entry safe, and the bus fanout hooks are wired by the time the GC
     // commits run (strictly better peer propagation).
-    // P2 2026-10-09: boot-time belt-and-braces around reloadAll — any residual throw (unexpected
-    // failure mode beyond the in-module queryTodos guard) must not escalate to showErrorBox+exit;
-    // reminders degrade until the next write/watch-triggered rebuild instead.
+    // P2 2026-10-09: belt-and-braces (a residual reloadAll throw must not escalate to showErrorBox+exit). W67 F2 (2026-11-19): the watcher's mtime baseline was built at watchDbForExternalWrites() BEFORE this reloadAll — whose reminder-watermark write (db.setMeta, bypasses the command bus / no undo-barrier re-baseline) then read as EXTERNAL on the first poll on GC-nothing boots (spurious reloadAll + broadcastTodosChanged wiping the renderer undo stack + needless kickSyncRound) — so we re-baseline right after the boot reload (the same our-own-write hook lan-sync init uses).
     try { scheduler.reloadAll(dbApi()) } catch (e) { log.warn('[Init] scheduler.reloadAll failed at boot; reminders degraded until next rebuild:', e && e.message) }
+    try { extWatch.resyncExternalWatch() } catch { /* watcher not started: nothing to re-baseline */ }
     // Meta GC: clean up orphan keys (residue after a repeat rule is deleted / project deadline & milestones become permanent orphans after a category is deleted)
     try {
       // P1 2026-09-19: getAll({deleted:null}) included recycle-bin rows, so a repeatId referenced
@@ -508,13 +513,51 @@ if (!app.requestSingleInstanceLock(...__multiLockArgs)) {
         pairedDeviceIds = new Set(lanSync.loadPairedPeers().map(p => String((p && p.deviceId) || '')))
         ownDeviceId = lanSync.ensureIdentity().deviceId
       } catch { /* sync module/settings read unavailable: family rule inert */ }
-      for (const k of computeMetaGc(dbm.call('listMetaKeys'), dbm.call('getAllCategories'), dbm.call('getAll', {}), { pairedDeviceIds, ownDeviceId })) {
-        require('./command-bus').commit('meta', 'delete', k, { preserveStamp: true }) // Phase-2: GC via the bus
-      }
-      // D6 P2 (2026-09-21): historical note — the GC loop used to run BEFORE registerIpc wired the
-      // bus fanout hooks, so an explicit sync kick was needed. The GC now runs after the wiring;
-      // the kick is retained as a belt-and-suspenders no-op while sync is lazy-not-initialized.
-      try { require('./lan-sync-bootstrap').kickSyncRound('meta-gc') } catch { /* sync lazy-not-init */ }
+      // W59 F2 (2026-11-16, P2): wire metaStamps so W7's 24h grace-period shield for replicated
+      // sync-state meta families actually runs in production (it was dead code — the call site
+      // omitted them, and computeMetaGc's `grace > 0 && opts.metaStamps` gate then skipped the
+      // whole W7 filter, falling back to legacy local-activity GC that could delete a
+      // peer-referenced rule/deadline/docs row and fan the deletion out). The meta table has no
+      // age column, so stamps come from the sync_oplog ring's per-key pointer ts (the same
+      // honest-stamp channel sync-apply's meta arms write) — one clamped aggregate read over at
+      // W62 F2 (2026-11-17): the stamps now come from a SQL aggregate (syncOplogMetaStamps —
+      // per-key MAX(ts) over the meta arm only) instead of materializing the whole ring; the
+      // newest-wins fold and junk-row guards below stay as belt-and-suspenders so the W59 F2
+      // stamp semantics are byte-identical. Keys the ring has already trimmed get no row → no
+      // stamp → legacy per-key behavior inside computeMetaGc; if the read throws, metaStamps
+      // stays null and the shared.js fail-closed backstop keeps sync families un-GC'd this round.
+      let metaStamps = null
+      try {
+        metaStamps = new Map()
+        for (const r of dbm.call('syncOplogMetaStamps') || []) {
+          if (!r || r.entity !== 'meta') continue
+          const k = String(r.entityId || ''); const ts = Number(r.ts)
+          if (!k || !(ts > 0)) continue
+          const prev = metaStamps.get(k)
+          if (prev === undefined || ts > prev) metaStamps.set(k, ts)
+        }
+      } catch { metaStamps = null /* oplog unavailable: fail-closed skip protects sync families */ }
+      // W62 F2: GC input snapshot (same reads as before — meta keys, categories, ALL rows) is
+      // taken synchronously here, but the compute + commit loop is deferred to the first idle
+      // tick so it no longer sits between reloadAll and window-ready as a second synchronous
+      // full-table pass. Semantics safe: the inputs are snapshotted BEFORE the defer (the GC
+      // decides on boot-time state, exactly as the synchronous version did), the bus fanout
+      // hooks are wired by the time the callback runs, and the deferred commits land at most one
+      // tick later — nothing reads the GC's effects during the synchronous boot tail.
+      const gcMetaKeys = dbm.call('listMetaKeys')
+      const gcCategories = dbm.call('getAllCategories')
+      const gcRows = dbm.call('getAll', {})
+      setImmediate(() => {
+        try {
+          for (const k of computeMetaGc(gcMetaKeys, gcCategories, gcRows, { pairedDeviceIds, ownDeviceId, metaStamps })) {
+            require('./command-bus').commit('meta', 'delete', k, { preserveStamp: true }) // Phase-2: GC via the bus
+          }
+          // D6 P2 (2026-09-21): historical note — the GC loop used to run BEFORE registerIpc wired the
+          // bus fanout hooks, so an explicit sync kick was needed. The GC now runs after the wiring;
+          // the kick is retained as a belt-and-suspenders no-op while sync is lazy-not-initialized.
+          try { require('./lan-sync-bootstrap').kickSyncRound('meta-gc') } catch { /* sync lazy-not-init */ }
+        } catch (e) { log.warn('[MetaGC] skipped:', e && e.message) }
+      })
     } catch (e) { log.warn('[MetaGC] skipped:', e && e.message) }
     // P3a LAN sync (lazy; never auto-enables — see lan-sync-bootstrap.js header)
     require('./lan-sync-bootstrap').initLanSync({
@@ -574,7 +617,11 @@ function dbApi () { return proxyDb() }
 let quitting = false // re-entrancy guard for the will-quit flush window (see below)
 let flushDone = false // flush window finished; second will-quit passes through so the native quit event (updater autoInstallOnAppQuit) fires
 // D10 (2026-09-27): quit-chain guards (extracted to quit-guards.js for plain-node testability).
-const { createHangFallback, createReentrancyGuard, shouldRunQuitFlush } = require('./quit-guards')
+const { createHangFallback, createReentrancyGuard, shouldRunQuitFlush, shouldRunQuitConfirm } = require('./quit-guards')
+// W79 F2: thread the SAME quit predicate into the float's destroy+reopen rebuild paths that
+// securityLock/createWindowManager already receive, so a float crash/handshake failure right
+// before quit commitment cannot schedule a fresh BrowserWindow into teardown.
+tomatoFloat.setQuitProbe(() => quitting)
 // D10 (2026-09-27): the 3s hang fallback is armed BEFORE the awaited flush steps (see flushNow) —
 // the old code created it only after the sync stop / dbm.close() resolved, so a never-settling
 // await left the windowless process hung forever with no timer.
@@ -664,6 +711,10 @@ app.on('before-quit', () => {
 // P3 (2026-10-09): Windows shutdown/logoff fires Electron's `session-end` and kills the process WITHOUT running the before-quit/will-quit chain (preventDefault is not honored),
 // so the scheduler's reminder-dedupe watermark (flushFiredNow, 60s debounce) was silently lost on every plain OS shutdown. Sync best-effort ONLY (session-end cannot do async work reliably);
 // the renderer's debounced dbMirror writes (≤2s) live in renderer memory with no sync channel, so they CANNOT be flushed from main — main persists only its own state; the rest is a known limit.
+// W79 F2 honest-skip ledger: session-end CANNOT do async work, so the will-quit flush steps are skipped here BY DESIGN, each with its own backstop —
+//   1) dbm.close() / WAL checkpoint: skipped; a lost checkpoint is the same hard-kill class as a power cut (SQLite replays the WAL on next boot, no torn state).
+//   2) LAN/relay sync stop (stopSyncForQuit / relay stopForQuit): skipped; their async settle-point persists never run, but peer watermarks/TTL and the next round reconcile the missed round.
+//   3) tomatoSession.clear(): skipped; startup reconciliation books-or-voids the durable running-session row on the next boot (a phase that survives only because a crash skipped the clear is exactly what reconciliation exists for).
 app.on('session-end', () => { try { scheduler.flushFiredNow() } catch { /* scheduler not initialized / flush failed — best-effort */ } })
 app.on('window-all-closed', e => { /* stay resident in the tray, do not quit */ })
 app.on('will-quit', (event) => {
@@ -703,6 +754,8 @@ app.on('will-quit', (event) => {
     // Round-3 stability (2026-09-26): AWAIT the stop — the settle-point persists (security ring +
     // peer watermarks) run via db.call and must beat dbm.close(); fire-and-forget lost the
     // in-flight round's watermark confirmations.
+    try { await require('./capture-endpoint').stop() } catch { /* capture door never initialized */ }
+    try { await require('./cross-platform/bridge-bootstrap').stopCrossPlatformBridge() } catch { /* bridge never initialized */ }
     try { await require('./lan-sync-bootstrap').stopSyncForQuit() } catch { /* sync never initialized */ }  try { await require('./relay-sync-bootstrap').stopForQuit() } catch { /* relay never initialized */ } // relay: halt poller + let an in-flight round's persist beat dbm.close()
     // TQ-1 (2026-10-03): the quit is now committed (confirm resolved / will-quit teardown) — clear
     // the durable running-session row before the DB closes, so the next boot does not reconcile a
@@ -758,18 +811,11 @@ function registerIpc () {
     // behavior. Re-add only with a concrete handler consumer.
   }
 
-  const handlers = Object.assign({},
-    require('./handlers/todo')(hctx),
-    require('./handlers/settings')(hctx),
-    require('./handlers/security')(hctx),
-    require('./handlers/backup')(hctx),
-    require('./handlers/attachments')(hctx),
-    require('./handlers/csv-import')(hctx),
-    require('./handlers/tomato')(hctx),
-    require('./handlers/system')(hctx),
-    require('./win-bind')(hctx), // T7: five dedicated win-bind:* channels (win-bind/index.js)
-    require('./cross-platform/bridge-ipc').bridgeIpcHandlers(hctx) // Lane A: crossplatform:* settings channels
-  )
+  // W71 F2 (P3): the Object.assign bulk merge silently made duplicate channel keys LAST-WINS —
+  // a handler module re-exporting an existing channel shadowed the earlier one with no trace,
+  // bypassing ipcMain.handle's duplicate-registration throw entirely. Merge incrementally and
+  // assert uniqueness instead: a collision is a programming error and fails LOUD at boot.
+  const handlers = require('./handlers/registry').collectIpcHandlers(hctx)
   // Flush-ack handshake receiver (see will-quit): renderer sends this after dispatching its debounced
   // flush writes on app-quitting-flush. fire-and-forget (ipcMain.on, not handle) — the main process is
   // on its way out and must not throw back into a dying renderer.

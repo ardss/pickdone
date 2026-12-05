@@ -75,22 +75,41 @@ function sleepBackoff (ms, { forceSpin = false, spinCapMs = FALLBACK_SPIN_CAP_MS
 // quarantine RENAME failing (file still in place + locked — retrying would fail again over
 // live state), which a successful read clears alongside _readFailed.
 let _quarantineRenameFailed = false
+// W52 F2b: the flag above was cleared only by a SUCCESSFUL read/ENOENT — but it exists precisely
+// because no successful read is possible (the file is corrupt/locked), so one transient AV/EBUSY
+// lock on the rename silenced every config write for the whole session. A failed rename now arms
+// a bounded exponential retry window; past the window the next read retries the quarantine, and
+// a successful rename (or read/ENOENT) clears the gate. Past the attempt cap it stays sticky —
+// a live lock means retrying forever is churn.
+const QUARANTINE_RETRY_BASE_MS = 500
+const QUARANTINE_RETRY_MAX_ATTEMPTS = 4
+let _quarantineRetryAt = 0
+let _quarantineRetryAttempts = 0
 function quarantineConfig () {
   // P2 2026-09-20: the rename itself used to be swallowed silently; when it FAILS the unreadable
   // file is still in place, so writes must be gated off (no clobber) instead of proceeding.
-  if (_quarantineRenameFailed) return
+  if (_quarantineRenameFailed) {
+    // W52 F2b: hold the gate only INSIDE the retry window / under the attempt cap.
+    if (_quarantineRetryAttempts >= QUARANTINE_RETRY_MAX_ATTEMPTS) return
+    if (Date.now() < _quarantineRetryAt) return
+    _quarantineRetryAttempts++
+  }
   try {
     fs.renameSync(configFile(), configFile() + '.bad')
     _readFailed = false
     _quarantineRenameFailed = false
+    _quarantineRetryAt = 0
+    _quarantineRetryAttempts = 0
     // Round-3 stability (2026-09-26): a SUCCESSFUL quarantine was the one fully silent path —
     // only the failed rename logged. Warn here too and raise the user-visible notice flag.
     _quarantineNotice = true
     console.warn('[config-store] unreadable config.json quarantined as config.json.bad — previous settings preserved there; security lock disabled until re-enabled')
   } catch (renameErr) {
-    console.warn('[config-store] quarantine of unreadable config.json failed:', renameErr && renameErr.message, '- writes are gated off until a read succeeds')
+    console.warn('[config-store] quarantine of unreadable config.json failed:', renameErr && renameErr.message, '- writes are gated off until a read succeeds (bounded retry armed)')
     _readFailed = true
     _quarantineRenameFailed = true
+    _quarantineRetryAttempts = Math.max(1, _quarantineRetryAttempts) // the pre-gate already counted this consumed retry
+    _quarantineRetryAt = Date.now() + QUARANTINE_RETRY_BASE_MS * Math.pow(2, _quarantineRetryAttempts - 1)
   }
 }
 function readConfig () {
@@ -102,7 +121,7 @@ function readConfig () {
     try { raw = fs.readFileSync(configFile(), 'utf8') } catch (e) { readErr = e }
     if (readErr) {
       // Only a genuinely missing file is a first install — return defaults silently.
-      if (readErr.code === 'ENOENT') { _readFailed = false; _quarantineRenameFailed = false; return { shortcutKeySettings: { ...DEFAULT_SHORTCUTS } } }
+      if (readErr.code === 'ENOENT') { _readFailed = false; _quarantineRenameFailed = false; _quarantineRetryAt = 0; _quarantineRetryAttempts = 0; return { shortcutKeySettings: { ...DEFAULT_SHORTCUTS } } }
       // D10: transient IO (AV scan / EBUSY lock) — retry before giving up; the file may be fine.
       if (TRANSIENT_READ_CODES.has(readErr.code)) { transientExhausted = attempt === TRANSIENT_ATTEMPTS - 1; continue }
       break // non-transient IO (e.g. EISDIR): quarantining is the only path forward
@@ -115,6 +134,8 @@ function readConfig () {
       if (c.shortcutKeySettings.quickAddGlobal === 'ctrl+shift+a') c.shortcutKeySettings.quickAddGlobal = DEFAULT_SHORTCUTS.quickAddGlobal
       _readFailed = false
       _quarantineRenameFailed = false
+      _quarantineRetryAt = 0
+      _quarantineRetryAttempts = 0
       return c
     } catch (e) {
       // D10: JSON parse error = the content is definitively corrupt — quarantine immediately

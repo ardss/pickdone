@@ -63,10 +63,13 @@ test('R2: commitRename emits rename with (row, trimmed text) keyed by _key and i
 
 test('R2: EditPanel binds @rename and routes it through the unified save pipeline', () => {
   assert.match(PARENT, /@rename="renameSub"/)
-  const fn = PARENT.slice(PARENT.indexOf('renameSub (sub, text)'))
+  // [re-anchor] renameSubInList moved to editpanel/subtaskOps.js (structure-size ratchet); the
+  // parent's renameSub delegates with the host as vm.
+  const fn = read('renderer/js/components/editpanel/subtaskOps.js').slice(read('renderer/js/components/editpanel/subtaskOps.js').indexOf('renameSubInList'))
   assert.match(fn, /_key === sub\._key/, 'the row is resolved by its stable _key')
   assert.match(fn, /sub2\.text = t/)
-  assert.match(fn, /markDirty\('subtasks'\); this\.queueSave\(\{\}\)/)
+  assert.match(fn, /markDirty\('subtasks'\); vm\.queueSave\(\{\}\)/)
+  assert.match(PARENT, /renameSub \(sub, text\) \{ return subtaskOps\.renameSubInList\(this, sub, text\) \}/)
 })
 
 /* ---------------- R15: EpTags Enter-only commit (no @blur commit) ---------------- */

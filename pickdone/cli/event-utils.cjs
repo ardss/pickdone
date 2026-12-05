@@ -1,7 +1,15 @@
 /* Pure helpers for the events-import path (extracted from lib.js for the line ratchet). eventKey needs the lib's dayStartOf/parseDate — passed in. */
+const { FOCUS_MAX_MINUTES } = require('../shared/limits.mjs')
 function eventFocusMinutes (mins) {
   // Focus duration = wall-clock duration ×0.75 (reserving breaks), rounded to 25-min whole tomatoes, minimum one tomato
-  return Math.max(25, Math.round(mins * 0.75 / 25) * 25)
+  const raw = Math.max(25, Math.round(mins * 0.75 / 25) * 25)
+  // W85-F2: clamp to the DB-layer focus cap — a 09:00-24:00 all-day event (960 ×0.75 = 720) used to
+  // flow into backfillRecord unclamped, which throws USAGE > FOCUS_MAX_MINUTES, and importEvents then
+  // rolled back the already-created task: the event landed permanently in `failed`. We truncate
+  // instead of splitting into multiple ledger rows because the row represents ONE event's focus
+  // block — splitting would fabricate several tomato sessions for a single wall-clock block and
+  // skew per-day focus stats; truncation keeps the row (matching how estimate clamps behave).
+  return Math.min(FOCUS_MAX_MINUTES, raw)
 }
 /** cli-5: strict HH:mm validator for the events-import path. Returns {h, m} or null.
  *  Garbage like '9:xx' or '25:99' used to flow through `String(e.start).split(':').map(Number)`

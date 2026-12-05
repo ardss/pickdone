@@ -115,6 +115,12 @@ module.exports = function restoreBackup ({ opts, lib, emit }) {
   try { snap = JSON.parse(fs.readFileSync(file, 'utf8')) } catch (e) {
     throw new lib.CliError(`snapshot is not valid JSON: ${file} (${e.message})`, 'SNAPSHOT_INVALID')
   }
+  // W86 F3: `null` (or any non-object scalar) parses fine but used to crash later with a raw
+  // TypeError on property access instead of the structured SNAPSHOT_INVALID error. (Arrays stay
+  // legal: legacy flat-shape dumps are handled below.)
+  if (snap === null || typeof snap !== 'object') {
+    throw new lib.CliError(`snapshot is valid JSON but not a JSON object: ${file}`, 'SNAPSHOT_INVALID')
+  }
   // F14 (dw wave6 2026-09-24): the old summary read legacy top-level keys (todos/todoList/
   // categories/meta/savedAt) that real renderer dumps never carry — every real snapshot
   // nests everything under dump.backup.* as JSON strings, so validation printed "Snapshot OK"

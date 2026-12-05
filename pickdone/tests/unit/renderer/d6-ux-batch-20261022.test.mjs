@@ -156,6 +156,6 @@ test('D6-7 TodoBox genuinely-empty state offers the QuickAdd create entry (error
   assert.match(fn, /document\.querySelector\('\.qa-wrap'\)/)
   assert.match(fn, /new CustomEvent\('todo:focus-quickadd'\)/, 'same summon channel as main.js focusQuickAdd')
   assert.match(fn, /router\.push\(\{ name: 'todo-list-today' \}\)/, 'fallback route when the bar is not mounted')
-  assert.match(ZH_C, /emptyCreate: '去新建任务'/)
+  assert.match(ZH_C, /emptyCreate: '去新建待办'/)
   assert.match(EN_C, /emptyCreate: 'Create a task'/)
 })

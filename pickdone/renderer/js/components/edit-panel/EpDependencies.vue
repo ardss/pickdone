@@ -2,7 +2,7 @@
   <div class="ep-row ep-cat-row" role="button" tabindex="0" :aria-expanded="depOpen ? 'true' : 'false'"
        @click="depOpen=!depOpen" @keydown.enter.prevent="depOpen=!depOpen">
     <span class="ep-field-label ep-field-ico" :title="$t('statsJ.EditPanel.depsLabel')"><app-icon name="link" :size="13"/></span>
-    <span class="ep-cat-name is-placeholder">{{ $t('statsJ.EditPanel.depsN', { n: depPreds.length }) }}</span>
+    <span class="ep-cat-name" :class="{ 'is-placeholder': !depPreds.length }">{{ depPreds.length ? $t('statsJ.EditPanel.depsN', { n: depPreds.length }) : $t('statsJ.EditPanel.depsNone') }}</span>
     <span class="ml-auto"></span>
     <span class="ep-row-arrow" :class="{on: depOpen}">▾</span>
   </div>
@@ -32,7 +32,7 @@ import { wouldCycle } from '../../utils/deps.js'
  * (experimental feature). Reads the todo store directly for names/candidates and
  * emits the merged/filtered predecessors JSON; EditPanel applies it to the task
  * snapshot through the unified save pipeline. Rendered only under the devMode
- * gate owned by the parent (developerMode && showDepsModule).
+ * gate owned by the parent (showDepsModule alone since the pd20 promotion).
  */
 export default {
   name: 'EpDependencies',

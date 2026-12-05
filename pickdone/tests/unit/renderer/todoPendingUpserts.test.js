@@ -193,6 +193,26 @@ test('[TL-6a] undo across a purge never durably writes a purged id and drops it 
   assert.equal(changed.length, 1, 'only the existing row counts as changed')
 })
 
+test('[W92-F3] supersedePendingRow persists the LS mirror immediately when it splices an upsert entry', async () => {
+  localStorage.removeItem(QKEY)
+  globalThis.window.todoAPI = {
+    dbCall: async () => { throw new Error('db down at enqueue time') },
+    onAppQuittingFlush () {}
+  }
+  const m = await import('../../../renderer/js/store/helpers/todoPendingUpserts.js?w92f3')
+  m.safeUpsert({ taskId: 'w92_f3', taskContent: 'queued failed write', updateTime: 1 })
+  await sleep(10)
+  assert.ok(m.pendingUpserts().some(e => e.params && e.params.taskId === 'w92_f3'), 'sanity: the failed write is queued')
+  assert.ok(JSON.parse(localStorage.getItem(QKEY)).entries.some(e => e.params && e.params.taskId === 'w92_f3'),
+    'sanity: the queued write is mirrored to localStorage')
+  // A newer write supersedes the queued copy — the in-memory splice used to leave the stale entry
+  // in the LS mirror until some LATER queue mutation re-persisted.
+  m.supersedePendingRow('w92_f3')
+  assert.equal(m.pendingUpserts().length, 0, 'the in-memory queue drops the superseded entry')
+  assert.equal(JSON.parse(localStorage.getItem(QKEY)).entries.length, 0,
+    'INVARIANT: the localStorage mirror is re-persisted by the splice itself (no stale entry survives a restart)')
+})
+
 test('[TL-6b] a purge installs a historyBarrier (targeted re-baseline), not a whole-stack historyClear', async () => {
   const { default: todo } = await import('../../../renderer/js/store/todo.js?tl6b')
   const state = todo.state()

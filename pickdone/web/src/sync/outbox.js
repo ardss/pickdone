@@ -4,7 +4,7 @@
 // The queue is only drained after a real push+pull convergence cycle succeeds —
 // "queued" never silently pretends to be "synced" (mission §09[J5]).
 
-export const QUEUE_STORES = Object.freeze(['tasks', 'projects', 'episodes'])
+export const QUEUE_STORES = Object.freeze(['tasks', 'projects', 'episodes', 'habits'])
 
 /** Append one durable mutation. Pure: returns a NEW array. */
 export function enqueueMutation(queue, { store, rowId, kind = 'upsert', ts = Date.now(), id }) {

@@ -18,10 +18,22 @@ let mainWin = null
 let baseTitle = '' // original window title captured at init; base name for the countdown suffix
 let last = { mode: 'none', title: '' } // debounce: repeated progress/title sets flicker
 let buttonsSet = false
+let lastBtnSig = '' // W52 F2b: tooltip signature — re-attach the thumbar when btnStopText/phase changes
 let tray = null
 let trayIconPath = '' // original icon restored when idle
 let traySig = '' // tray redraw debounce: setImage only when phase+minutes change
 let badgeSig = '' // badge debounce: setOverlayIcon only when today's count changes
+let trayFailCount = 0
+let badgeFailCount = 0
+const MAX_ICON_FAILS = 3
+
+/** Wrap raw BGRA pixel arrays from pixel-icons.js into Electron NativeImage; pass through mocks/null */
+function toNativeIcon (px, size) {
+  if (px instanceof Uint8Array) {
+    return nativeImage.createFromBuffer(Buffer.from(px.buffer, px.byteOffset, px.byteLength), { width: size, height: size })
+  }
+  return px
+}
 
 /** 16×16 BGRA bitmap composition (premultiplied BGRA, white glyph on transparent base) */
 function icon (kind) {
@@ -41,9 +53,10 @@ function clearButtons () {
   // it either) — after the main window was destroyed and recreated, update() saw buttonsSet=true and
   // never re-attached the thumbnail toolbar; it stayed lost until restart. Every exit path here must
   // converge on buttonsSet=false so the next live window re-arms.
-  if (!mainWin || mainWin.isDestroyed() || process.platform !== 'win32') { buttonsSet = false; return }
+  if (!mainWin || mainWin.isDestroyed() || process.platform !== 'win32') { buttonsSet = false; lastBtnSig = ''; return }
   try { mainWin.setThumbarButtons([]) } catch (e) { /* early windows may not support it */ }
   buttonsSet = false
+  lastBtnSig = ''
 }
 
 
@@ -51,19 +64,41 @@ function clearButtons () {
 function trayAndBadge (p, status, paused, remain, total) {
 
   // 4) Tray progress ring: redraw only when phase+minutes change (tray setImage has system overhead)
+  //    W45-F2 (P2): the renderer pushes one last idle payload (status 'default') with the FULL
+  //    remainSec when a pomodoro ends — the old sig `${status}|${paused}|${minutes}` happily drew
+  //    a grey full-duration ring + minute text and the brand icon never came back (reset() had no
+  //    caller). A terminal idle push must restore trayIconPath instead of drawing; the sig
+  //    collapses the whole idle state to one token so repeated idle pushes stay debounced.
+  const running = status === 'startTomatoTime' || status === 'startRestTime'
+  const idleTerminal = !running && !paused
   const minutes = Math.ceil(remain / 60)
-  const tSig = `${status}|${paused}|${minutes}`
-  if (tray && !tray.isDestroyed() && tSig !== traySig) {
-    traySig = tSig
-    try { tray.setImage(drawTrayPixels(1 - remain / total, minutes, status === 'startRestTime' ? BRAND_REST : BRAND_WORK)) } catch (e) { /* */ }
+  const tSig = idleTerminal ? 'idle' : `${status}|${paused}|${minutes}`
+  // W53 F2b: the signature is written ONLY on the success path (same pattern as the progress
+  // bar above). Writing it before the try latched it even when setImage threw, so one tray
+  // rebuild glitch froze the focus ring on a stale frame and one overlay throw lost the
+  // day's badge — the debounce must debounce successes, not failures.
+  if (tray && !tray.isDestroyed() && tSig !== traySig && trayFailCount < MAX_ICON_FAILS) {
+    try {
+      if (idleTerminal && trayIconPath) tray.setImage(trayIconPath)
+      else tray.setImage(toNativeIcon(drawTrayPixels(1 - remain / total, minutes, status === 'startRestTime' ? BRAND_REST : BRAND_WORK), 32))
+      traySig = tSig
+      trayFailCount = 0
+    } catch (e) {
+      if (++trayFailCount === MAX_ICON_FAILS) log.warn('[tomato-taskbar] tray icon update paused after repeated errors:', e && e.message)
+    }
   }
 
   // 5) Today's pomodoro badge: redraw only when the count changes; no badge at 0
   const count = Math.max(0, Number(p.todayDone) || 0)
   const bSig = String(count)
-  if (bSig !== badgeSig) {
-    badgeSig = bSig
-    try { mainWin.setOverlayIcon(count > 0 ? drawBadgePixels(count) : null, p.overlayDesc || mt('appName')) } catch (e) { /* */ }
+  if (bSig !== badgeSig && badgeFailCount < MAX_ICON_FAILS) {
+    try {
+      mainWin.setOverlayIcon(count > 0 ? toNativeIcon(drawBadgePixels(count), 16) : null, p.overlayDesc || mt('appName'))
+      badgeSig = bSig
+      badgeFailCount = 0
+    } catch (e) {
+      if (++badgeFailCount === MAX_ICON_FAILS) log.warn('[tomato-taskbar] overlay badge update paused after repeated errors:', e && e.message)
+    }
   }
 }
 
@@ -106,7 +141,12 @@ function update (p = {}) {
   if (process.platform !== 'win32') return
   const wantButtons = running || paused
   if (!wantButtons) { if (buttonsSet) clearButtons(); return }
-  if (buttonsSet) return
+  // W52 F2b: the old `if (buttonsSet) return` captured the tooltip once per run — a language
+  // switch or focus→rest phase flip (new fallback label / new btnStopText) never re-attached,
+  // so the give-up button showed a stale tooltip for the whole pomodoro. Re-attach when the
+  // tooltip signature changes; identical pushes stay debounced.
+  const btnSig = `${status}|${paused}|${p.btnStopText || ''}`
+  if (buttonsSet && btnSig === lastBtnSig) return
   try {
     // F2 (2026-10-22 review): the tooltip fallback used to borrow the tray menu's QUIT-APP
     // label ('Quit') for a button that gives up the pomodoro — vocabulary drift, the same
@@ -117,6 +157,7 @@ function update (p = {}) {
       { tooltip: p.btnStopText || fallbackTooltip, icon: icon('stop'), click: () => send('giveup') }
     ])
     buttonsSet = true
+    lastBtnSig = btnSig
   } catch (e) { log.warn('[TomatoTaskbar] thumbar 设置失败', e) }
 }
 
@@ -132,6 +173,8 @@ module.exports = {
     mainWin = win
     last = { mode: 'none', title: '' }
     buttonsSet = false // P1 2026-09-12: a new window never has the old toolbar — re-arm for update()
+    badgeSig = '' // W52 F2b: a new window has no overlay either — badgeSig must re-arm with buttonsSet, or the rebuilt window stayed badge-less until today's count changed again
+    lastBtnSig = '' // W52 F2b: same re-arm for the thumbar tooltip signature
     try { baseTitle = (win.getTitle() || '').trim() } catch (e) { baseTitle = '' }
   },
   /** Base title refreshed on language switch (set-app-locale): without this the countdown kept the old
@@ -162,6 +205,10 @@ module.exports = {
     if (mainWin && !mainWin.isDestroyed()) {
       try { mainWin.setProgressBar(-1) } catch (e) { /* */ }
       try { mainWin.setOverlayIcon(null, '') } catch (e) { /* */ }
+      // W73-F2 #6: restore the plain base title — a lost final renderer push used to leave a stale
+      // mm:ss countdown in the taskbar/Alt-Tab title until restart. Mirrors setBaseTitle's idle
+      // path (apply immediately; no further per-second push will arrive after a reset).
+      try { mainWin.setTitle(baseTitle); last.title = baseTitle } catch (e) { /* */ }
     }
     // P1 2026-09-12: call unconditionally — clearButtons is dead-window-safe now and must converge
     // buttonsSet=false even when the window is already gone (stale flag = toolbar lost after rebuild)

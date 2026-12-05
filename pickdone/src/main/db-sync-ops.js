@@ -19,9 +19,21 @@ const dynamicHandlers = Object.create(null)
  * from ANY renderer window (whitelisted in handlers/todo.js, not main-window-only). Implemented
  * here (not in db.js) for the size ratchet — same split as the sync op siblings — and registered
  * STATICALLY (not via initLanSync) so it works before/independent of LAN sync init. */
+/* W67 F2 (2026-11-19): ingress cap on the renderer-supplied key array — repo doctrine caps every
+ * other renderer batch (commands:commit ≤1000 C6, log:write ≤200, backup 64MB), but this list was
+ * unbounded: a compromised/buggy renderer could hand over an arbitrarily large array and tie up
+ * the main process with that many getMeta dispatches. Legit consumers (renderer meta mirrors)
+ * read well under a few hundred keys. Rejected with a coded error mirroring the C6 style
+ * (err.code = 'TOO_LARGE') BEFORE any key resolves. */
+const GET_META_MANY_MAX = 500
 handlers.getMetaMany = (keys) => {
   const list = Array.isArray(keys) ? keys : (keys && Array.isArray(keys.keys) ? keys.keys : null)
   if (!list) throw new Error('[db-sync-ops] getMetaMany: keys must be an array of strings')
+  if (list.length > GET_META_MANY_MAX) {
+    const err = new Error('getMetaMany batch too large: ' + list.length + ' > ' + GET_META_MANY_MAX)
+    err.code = 'TOO_LARGE'
+    throw err
+  }
   const dbm = require('./db')
   return list.map(k => {
     const key = String(k)

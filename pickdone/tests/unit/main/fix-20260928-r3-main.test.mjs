@@ -150,9 +150,9 @@ test('r3-3: command-manifest and sync-apply-hydrate share ONE isMachineLocalMeta
 
 /* ---------- 4. dead IPC channels deleted on all three ends ---------- */
 
-const DEAD_FACADE = ['decryptSecret', 'hideWindow', 'downloadAndOpen', 'saveToDownloads', 'syncNow', 'mimeByType']
+const DEAD_FACADE = ['decryptSecret', 'hideWindow', 'downloadAndOpen', 'saveToDownloads', 'mimeByType']
 
-test('r3-4: the 6 dead todoAPI methods are gone from preload, the shim, and contracts', () => {
+test('r3-4: the dead todoAPI methods are gone from preload, the shim, and contracts', () => {
   const preload = read('src/preload/index.js')
   const shim = read('browser-dev/todo-browser-shim.js')
   const contracts = read('renderer/js/contracts.d.ts')
@@ -161,6 +161,11 @@ test('r3-4: the 6 dead todoAPI methods are gone from preload, the shim, and cont
     assert.ok(!shim.includes(k + ':'), 'browser shim: ' + k + ' stub removed')
     assert.ok(!contracts.includes(k), 'contracts.d.ts: ' + k + ' member removed')
   }
+  // syncNow was on the original dead list, but the Sync v2 relay lane (2026-12-03) revived the
+  // NAME as a live syncRelayAPI member invoking the dedicated syncRelay:sync-now channel — the
+  // dead thing is the old todoAPI member, not the name. Pin the revival explicitly.
+  assert.doesNotMatch(preload, /^ {2}syncNow: \(\) => invoke\('sync:sync-now'\)/m, 'the old todoAPI syncNow channel stays dead')
+  assert.match(preload, /^ {2}syncNow: \(\) => invoke\('syncRelay:sync-now'\)/m, 'the live syncRelayAPI syncNow remains')
   // and the renderer never called them (the premise of the removal)
   for (const k of DEAD_FACADE) {
     const uses = []
@@ -177,6 +182,19 @@ test('r3-4: the 6 dead todoAPI methods are gone from preload, the shim, and cont
     walk(path.join(ROOT, 'renderer', 'js'))
     assert.deepEqual(uses, [], 'renderer must have zero todoAPI.' + k + ' calls')
   }
+  // the old todoAPI.syncNow member stays uncalled too (syncRelayAPI.syncNow is the live one)
+  const usesSyncNow = []
+  const walkSyncNow = d => {
+    for (const f of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, f.name)
+      if (f.isDirectory()) walkSyncNow(p)
+      else if (/\.(js|vue)$/.test(f.name) && !f.name.includes('shim')) {
+        if (/todoAPI\.syncNow\b/.test(fs.readFileSync(p, 'utf8'))) usesSyncNow.push(p)
+      }
+    }
+  }
+  walkSyncNow(path.join(ROOT, 'renderer', 'js'))
+  assert.deepEqual(usesSyncNow, [], 'renderer must have zero todoAPI.syncNow calls')
 })
 
 test('r3-4: the 6 dead IPC channels are unregistered in the main handlers', () => {

@@ -26,8 +26,53 @@ export const TASK_DTO_FIELDS = [
   // Handoff targeting (v13, G2 zone-2): the desktop's addressed-device fields ride the
   // pull verbatim; rows without them (pre-v13, ordinary tasks) simply omit the keys —
   // pickKnown only copies fields present on the row, so old payloads stay byte-compatible.
-  'handoffTo', 'handoffFrom', 'handoffNote', 'handoffAckedAt'
+  'handoffTo', 'handoffFrom', 'handoffNote', 'handoffAckedAt',
+  // Rich task payload (2026-11-24): the remaining persisted todos columns, so a mobile push
+  // can carry the full row and a pull can hydrate it — without these, every bridge put landed
+  // on the desktop with defaults for subtasks/reminders/priority/sort/recurrence/images/
+  // attachments (the alias branch in db-rows todoToRow mapped only the scalar columns).
+  // pickKnown still copies only fields present on the row, so legacy payloads stay
+  // byte-compatible; names are the db column names 1:1 (no second alias table).
+  'syncTime', 'status', 'tz', 'priority', 'sort', 'focusMinutes', 'difficulty',
+  'important', 'urgent', 'recurGroupId', 'subtasks', 'predecessors',
+  'imageUrls', 'reminders', 'completedAt',
+  // Workload & V2 project fields (optional — omitted when absent for wire compatibility)
+  'estimate', 'projectId'
+  // NOTE: 'fileAttach' is deliberately NOT here — it holds device-local filesystem paths
+  // and must never cross the wire (pinned by dto-mapping's "no device-private filesystem
+  // path" contract). Raw-row callers (LAN sync upsert) still carry it outside the DTO.
 ]
+
+/**
+ * Canonical scheduledDay unit conversion shared by Android, Web, and Desktop clients.
+ * Desktop SQLite stores `dayStart` as local-midnight epoch ms; mobile/web UIs often
+ * represent calendar dates as YYYYMMDD integers (e.g. 20261203). Keeping the exact
+ * round-trip in one shared helper eliminates the mobile/web unit-mismatch class of bugs.
+ */
+export function scheduledDayToEpochMs (val) {
+  if (val == null || val === 0 || val === '') return 0
+  const n = Number(val)
+  if (!Number.isFinite(n) || n <= 0) return 0
+  // Already epoch ms (>= 1e11)
+  if (n >= 100000000000) return Math.trunc(n)
+  // YYYYMMDD integer (19700101..99991231)
+  const y = Math.floor(n / 10000)
+  const m = Math.floor((n % 10000) / 100)
+  const d = n % 100
+  if (y < 1970 || m < 1 || m > 12 || d < 1 || d > 31) return 0
+  return new Date(y, m - 1, d, 0, 0, 0, 0).getTime()
+}
+
+export function epochMsToScheduledDay (val) {
+  if (val == null || val === 0 || val === '') return 0
+  const n = Number(val)
+  if (!Number.isFinite(n) || n <= 0) return 0
+  // Already YYYYMMDD integer
+  if (n >= 19700101 && n <= 99991231) return Math.trunc(n)
+  const dt = new Date(n)
+  if (Number.isNaN(dt.getTime())) return 0
+  return dt.getFullYear() * 10000 + (dt.getMonth() + 1) * 100 + dt.getDate()
+}
 
 export const CATEGORY_DTO_FIELDS = [
   'id', 'name', 'color', 'isFolder', 'parentId', 'deleted', 'deletedAt', 'updatedAt'
@@ -48,6 +93,16 @@ export const SOURCE_REF_DTO_FIELDS = [
 export const SOURCE_LINK_DTO_FIELDS = [
   'id', 'taskId', 'sourceRefId', 'deleted', 'deletedAt', 'updatedAt'
 ]
+
+export const HABIT_DTO_FIELDS = [
+  'id', 'name', 'color', 'createdAt', 'frequency',
+  'records', 'recordsAt', 'uncheckedAt',
+  'deleted', 'deletedAt', 'updatedAt'
+]
+
+function plainRecordMap (v) {
+  return (v && typeof v === 'object' && !Array.isArray(v)) ? { ...v } : {}
+}
 
 /** Keep only the known persisted columns present on `row`. */
 function pickKnown (row, fields) {
@@ -192,5 +247,37 @@ export function sourceLinkFromDto (dto) {
   if (!Object.prototype.hasOwnProperty.call(row, 'deletedAt')) row.deletedAt = 0
   if (!Object.prototype.hasOwnProperty.call(row, 'updatedAt')) row.updatedAt = 0
   carryUnknown(dto, row, [...SOURCE_LINK_DTO_FIELDS, 'dtoVersion'])
+  return row
+}
+
+/** Habit row -> outbound DTO. Carries records, per-day stamps/uncheck tombstones, and delete tombstones. */
+export function habitToDto (row) {
+  if (!row || typeof row !== 'object') throw new TypeError('habitToDto: row object required')
+  if (row.id == null || row.id === '') throw new TypeError('habitToDto: id required')
+  const dto = pickKnown(row, HABIT_DTO_FIELDS)
+  dto.id = String(row.id)
+  dto.records = plainRecordMap(row.records)
+  if (Object.prototype.hasOwnProperty.call(row, 'recordsAt')) dto.recordsAt = plainRecordMap(row.recordsAt)
+  if (Object.prototype.hasOwnProperty.call(row, 'uncheckedAt')) dto.uncheckedAt = plainRecordMap(row.uncheckedAt)
+  dto.deleted = row.deleted ? 1 : 0
+  dto.deletedAt = Number(row.deletedAt || 0)
+  dto.updatedAt = Number(row.updatedAt || 0)
+  dto.dtoVersion = DTO_VERSION
+  return dto
+}
+
+/** Inbound habit DTO -> canonical row shape. Normalizes record maps; preserves unknown fields verbatim. */
+export function habitFromDto (dto) {
+  if (!dto || typeof dto !== 'object') throw new TypeError('habitFromDto: dto object required')
+  if (dto.id == null || dto.id === '') throw new TypeError('habitFromDto: id required')
+  const row = pickKnown(dto, HABIT_DTO_FIELDS)
+  row.id = String(dto.id)
+  row.records = plainRecordMap(dto.records)
+  row.recordsAt = plainRecordMap(dto.recordsAt)
+  row.uncheckedAt = plainRecordMap(dto.uncheckedAt)
+  row.deleted = dto.deleted ? 1 : 0
+  row.deletedAt = Number(dto.deletedAt || 0)
+  row.updatedAt = Number(dto.updatedAt || 0)
+  carryUnknown(dto, row, [...HABIT_DTO_FIELDS, 'dtoVersion'])
   return row
 }
