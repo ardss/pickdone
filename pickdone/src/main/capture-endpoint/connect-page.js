@@ -1,4 +1,7 @@
 /**
+ * i18n-main: bilingual-page — every string below exists in a zh table and an en table in this
+ * file; the page picks one by navigator.language (it is served to a browser, so the renderer
+ * i18n runtime is not available here).
  * capture-endpoint/connect-page — the GET /connect handshake page (2026-12-04 redesign,
  * fixed extension id + loopback handshake; replaces the native-messaging bridge) plus the
  * GET /capture|/ explainer page for browser navigation (P1-1: a user opening
