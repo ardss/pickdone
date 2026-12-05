@@ -34,8 +34,11 @@ test('F-A1 shared predicate: machine-level config keys are machine-local, user k
     'hideMainWindowOnStartup', 'sync.deviceId', 'securityLockPassword', '_cliLastSeen']) {
     assert.equal(shared.isMachineLocalSettingKey(k), true, k + ' must be machine-local')
   }
-  // user-data rows must stay syncable (predicate only tightened, never loosened)
-  for (const k of ['appLocale', 'closeActionMinimize', 'enableTomatoFloating', 'habits']) {
+  // user-data rows must stay syncable (predicate only tightened, never loosened).
+  // W95 FB (2026-12-05): appLocale / closeActionMinimize moved to machine-local — the W16
+  // float-IPC filter (FLOAT_FORBIDDEN_SETTINGS_KEYS) classifies them as device config, and
+  // that classification now carries into the sync predicate too (peers must not push them).
+  for (const k of ['enableTomatoFloating', 'habits', 'whiteNoiseAudio', 'themeAccent']) {
     assert.equal(shared.isMachineLocalSettingKey(k), false, k + ' must stay syncable')
   }
 })

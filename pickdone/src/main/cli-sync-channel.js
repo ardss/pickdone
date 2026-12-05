@@ -77,7 +77,15 @@ function createSyncCmdHandler ({ dispatch, setMeta, log, getMeta, deleteMeta, is
   // wedge monitoring of an idle machine). Locked behavior: consume the seq and write an explicit
   // { ok:false, error:'app-locked' } receipt — the CLI's waitForSyncAck surfaces it and the user
   // retries after unlocking (silently dropping the slot would hang the CLI forever).
-  const LOCKED_BLOCKED_ACTIONS = new Set(['pairing-code', 'pair', 'pair-respond', 'relay-enable', 'unpair'])
+  // W95 FB (2026-12-05 P2): the lock gate covered only the pairing/secret-minting commands, but
+  // state-mutating transport actions escaped while locked: set-enabled (flips the LAN listener/
+  // mDNS/transport lifecycle — same caliber as relay-enable), relay-disable, relay-forget and
+  // relay-sync (pushes the whole DB on demand). The documented carve-out exempts READ-ONLY
+  // status queries only (status / relay-status stay open below); every mutating action is gated.
+  const LOCKED_BLOCKED_ACTIONS = new Set([
+    'pairing-code', 'pair', 'pair-respond', 'relay-enable', 'unpair',
+    'set-enabled', 'relay-disable', 'relay-forget', 'relay-sync',
+  ])
   async function handle (cmd) {
     const { action, seq } = cmd
     try {

@@ -25,6 +25,20 @@ export const MACHINE_LOCAL_SETTING_KEYS = [
   'runWhenComputerStart',
   'hideMainWindowOnStartup',
   'colorMode', // each device owns its display appearance
+  // W95 FB (2026-12-05 P2): the W16 float-IPC expansion (FLOAT_FORBIDDEN_SETTINGS_KEYS in
+  // src/main/handlers/shared.js) classified 8 MORE keys as machine-config, but that expansion
+  // was never carried into THIS sync predicate — sync-apply.js gates settings ingress only on
+  // isMachineLocalSettingKey, so a peer could push these rows into device config via ingress.
+  // Worst case: aiAllowWrite (the AI write-authorization gate) flipped remotely. Follows the
+  // W16 list verbatim; the security predicate is TIGHTENED (only ever tightened, never loosened).
+  'winBounds', // main-window geometry on next launch (windows.js)
+  'winIsMaximized',
+  'closeActionMinimize', // X quits vs hides (close-behavior.js)
+  'closeTrayNotified', // tray-notice suppression (close-behavior.js)
+  'appLocale', // app-wide language on next boot (i18n.js boot cache)
+  'enableHardwareAcceleration', // HW accel on next launch (index.js)
+  'autoDownloadUpdates', // updater auto-download consent (updater.js)
+  'aiAllowWrite', // AI write-authorization gate — never peer-writable
 ]
 
 export function isMachineLocalSettingKey (id) {
