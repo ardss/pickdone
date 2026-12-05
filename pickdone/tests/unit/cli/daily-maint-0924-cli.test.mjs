@@ -76,8 +76,12 @@ test('B8: FilterView.vue sorts its filtered list by taskSort DESCENDING', () => 
 test('B10: appLocale manifest entry is the zh-CN|en-US enum and the CLI rejects other locales', () => {
   assert.deepEqual(SETTINGS_MANIFEST.enum.appLocale, ['zh-CN', 'en-US'])
   assert.ok(!SETTINGS_MANIFEST.string.includes('appLocale'), 'appLocale must not remain in the string family (a key lives in exactly one family)')
-  assert.throws(() => lib.settingsSet('appLocale', 'fr-FR'), /expects one of/, 'a locale the main process would silently normalize away must be rejected at the CLI')
-  lib.settingsSet('appLocale', 'en-US') // legal value still writes
+  // W95 FB: appLocale joined the machine-local predicate (W16 device-config parity) — the
+  // operator allowlist now fronts the enum validation: a bare set is DENIED_KEY, --force
+  // reaches the enum gate, and a legal forced value still writes (machine-local, never synced).
+  assert.throws(() => lib.settingsSet('appLocale', 'fr-FR'), /machine-local key/, 'a machine-local key is denied without --force')
+  assert.throws(() => lib.settingsSet('appLocale', 'fr-FR', { force: true }), /expects one of/, 'a locale the main process would silently normalize away must still be rejected behind --force')
+  lib.settingsSet('appLocale', 'en-US', { force: true }) // legal forced value still writes (never synced)
 })
 
 /* ---------- B11: blob-only synced maps are registered, not silently missing ---------- */

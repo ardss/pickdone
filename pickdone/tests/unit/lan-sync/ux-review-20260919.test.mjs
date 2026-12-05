@@ -111,20 +111,22 @@ test('P1-2 regression (two writers, one field changed each): fold keeps blob==ro
   // appLocale, so a later whole-blob mirror of the blob produces no re-stamped (newer-ts) rows.
   // NOTE: the fixture originally used colorMode, which is machine-local (F-A1) and no longer
   // syncs — the fixture now uses a syncable settings key pair (weekStartDay / appLocale).
-  const blob = JSON.stringify({ weekStartDay: 'sun', appLocale: 'en' })
+  // W95 FB: appLocale joined the machine-local predicate, so the fixture now uses the
+  // syncable pair weekStartDay / theme.
+  const blob = JSON.stringify({ weekStartDay: 'sun', theme: 'en' })
   const m = fresh({
     ...EMPTY_TABLES,
     getMeta: k => (k === 'db.settingsState' ? blob : null),
     settingsRowsAll: () => ([
       { key: 'weekStartDay', value: 'sun', updatedAt: 100, deleted: false, deletedAt: 0 },
-      { key: 'appLocale', value: 'zh', updatedAt: 90, deleted: false, deletedAt: 0 },
+      { key: 'theme', value: 'zh', updatedAt: 90, deleted: false, deletedAt: 0 },
     ]),
   })
-  __test.applyRow({ entity: 'setting', id: 'appLocale', seq: 11, ts: 200, updatedAt: 200, deleted: false, deletedAt: 0, data: { key: 'appLocale', value: '"en"' } })
+  __test.applyRow({ entity: 'setting', id: 'theme', seq: 11, ts: 200, updatedAt: 200, deleted: false, deletedAt: 0, data: { key: 'theme', value: '"en"' } })
   __test.emitAppliedRound()
   const setMeta = m.calls.find(c => c.op === 'setMeta' && c.params[0] === 'db.settingsState')
   const folded = JSON.parse(setMeta.params[1])
-  assert.equal(folded.appLocale, 'en')
+  assert.equal(folded.theme, 'en')
   assert.equal(folded.weekStartDay, 'sun', "the local user's own changed field is untouched by the fold")
 })
 
