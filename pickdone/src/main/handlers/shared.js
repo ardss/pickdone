@@ -219,6 +219,12 @@ function computeMetaGc (metaKeys, categories, todos, opts = {}) {
     if (m && !liveTaskIds.has(m[1])) { dead.push(k); continue }
     m = k.match(/^snowDedup:(.+?):/)
     if (m && !liveTaskIds.has(m[1])) { dead.push(k); continue }
+    // W95 FC: `pd.taskProject.v2:<taskId>` joins the same per-task lifecycle rule — the per-task
+    // project-assignment meta is a sync entity, so a row orphaned before (or via any path missing)
+    // the hardDelete/hardDeleteMany/purge cascades never converged on its own. Owning task id gone
+    // from the task set → the key can never be read again.
+    m = k.match(/^pd\.taskProject\.v2:(.+)$/)
+    if (m && !liveTaskIds.has(m[1])) { dead.push(k); continue }
     m = k.match(/^(?:projectDeadline|projectMilestones):(.+)$/)
     // W49 F2 (2026-11-13): this was the loop's ONLY dead-push without a `continue` — a matched
     // key kept falling through the remaining family rules instead of terminating its iteration

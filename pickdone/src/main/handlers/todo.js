@@ -237,7 +237,13 @@ module.exports = function todoHandlers (ctx) {
           }
           if (collected.length) {
             let allRows = null
-            try { allRows = dbm.call('getAll', { deleted: null }) || [] } catch { allRows = null }
+            // W95 FC (W62-F2 parity): the batch guard scan is narrowed to rowsWithLocalAttachmentRefs —
+            // only rows whose image/file columns contain a local:// key can contribute references to
+            // filterSharedAttachmentFiles (its keyOfUrl returns null for anything else), so skipping
+            // the non-attachment rows is outcome-equivalent for the guard without materializing the
+            // whole todos table for a batch purge. (db:purge-recycle-bin keeps its full read — its
+            // row set is load-bearing for id derivation, not just the guard.)
+            try { allRows = dbm.call('rowsWithLocalAttachmentRefs') || [] } catch { allRows = null }
             const doomed = filterSharedAttachmentFiles(collected, { rows: allRows, excludeIds: batchIds })
             const dir = attachDir()
             for (const f of doomed) {

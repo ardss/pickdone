@@ -14,7 +14,7 @@
 const log = require('electron-log')
 require('../log-isolation') // test isolation: redirect electron-log file transport
 const categoryOps = require('../db-category-ops') // W42-F2: guard refusals live on the module exports, not the OPS map
-const { isBlankishName } = require('../blankish-name.cjs')
+const filterGuardOps = require('./filters.js') // W95 FC: same introspection rule as categories — the filter guard's structured refusal lives on its module exports
 
 module.exports = (getDb, getOps) => ({
   // Sync-5 result-awareness (moved from db.js, structure-size ratchet): both ops return the
@@ -29,7 +29,7 @@ module.exports = (getDb, getOps) => ({
     const gc = require('./meta-gc.cjs')(getDb)
     const tr = getDb().transaction(() => {
       getDb().prepare('DELETE FROM plan_chips WHERE taskId=?').run(String(id))
-      gc.deleteSnowDedupKeysFor([id]); gc.deleteChipsSnapshotKeysFor([id]); gc.deleteEstimateKeysFor([id])
+      gc.deleteSnowDedupKeysFor([id]); gc.deleteChipsSnapshotKeysFor([id]); gc.deleteEstimateKeysFor([id]); gc.deleteTaskProjectKeysFor([id])
       if (getDb().prepare('DELETE FROM todos WHERE id = ?').run(id).changes > 0) ids = [String(id)]
     })
     tr()
@@ -49,7 +49,7 @@ module.exports = (getDb, getOps) => ({
     const gc = require('./meta-gc.cjs')(getDb)
     const tr = getDb().transaction(() => ids.forEach(i => {
       getDb().prepare('DELETE FROM plan_chips WHERE taskId=?').run(String(i))
-      gc.deleteSnowDedupKeysFor([i]); gc.deleteChipsSnapshotKeysFor([i]); gc.deleteEstimateKeysFor([i])
+      gc.deleteSnowDedupKeysFor([i]); gc.deleteChipsSnapshotKeysFor([i]); gc.deleteEstimateKeysFor([i]); gc.deleteTaskProjectKeysFor([i])
       if (getDb().prepare('DELETE FROM todos WHERE id = ?').run(i).changes > 0) deleted.push(String(i))
     }))
     tr()
@@ -107,23 +107,17 @@ module.exports = (getDb, getOps) => ({
     const tr = getDb().transaction(() => list.forEach((f, i) => {
       const r = upsert(f)
       if (r !== false) { changed.push(r); return }
-      // db-filter-ops is outside this module's boundary (W41-F2/W51-F2 own that guard), so its
-      // blank-name refusals are mirrored here by their exact predicates:
-      //  (1) no-id INSERT path (W41-F2): a false with a blank/whitespace-only name on a row
-      //      WITHOUT an id is a guard refusal;
-      //  (2) explicit-id INSERT fallback (W51-F2, db-filter-ops "if (blankName) return false"
-      //      under info.changes === 0): a false with a blank name on an id ABSENT locally is
-      //      the same guard refusal. (The UPDATE path never refuses blank names - it keeps
-      //      cur.name - so a false on an EXISTING id with a blank name stays the
-      //      identical-content no-op suppression, not a rejection; and the UPDATE has no
-      //      deleted filter, so "row absent" is exactly what sends the op down the fallback.)
-      // Any other false remains the identical-content no-op suppression (not a rejection).
-      const blankName = !f || isBlankishName(String(f.name || '').slice(0, 50))
-      if (!f || !f.id) {
-        if (blankName) rejected.push({ index: i, id: null, reason: 'FILTER_BLANK_NAME: a new filter row refuses a blank/whitespace-only name' })
-      } else if (blankName && !getDb().prepare('SELECT 1 FROM filters WHERE id = ?').get(f.id)) {
-        rejected.push({ index: i, id: f.id, reason: 'FILTER_BLANK_NAME: an absent filter row refuses a blank/whitespace-only name (explicit-id INSERT fallback)' })
-      }
+      // W95 FC: classify by the guard's OWN structured refusal surface (filters.js exports
+      // lastFilterGuardError, cleared at the top of every filterUpsert call — same introspection
+      // rule as upsertCategoryMany's lastCategoryGuardError above) instead of hand-mirroring the
+      // guard's predicates. The old hand copy classified only the two refusal shapes that existed
+      // at W41-F2/W51-F2 (no-id INSERT blank name; explicit-id INSERT fallback blank name); a
+      // THIRD refusal shape added inside db-filter-ops would have silently folded into an
+      // identical-content no-op ack — the W42-F2 divergence class, filter edition. Behavior for
+      // the existing two shapes is unchanged (the guard's messages are the exact strings the
+      // mirror used), and a false with NO guard error remains the no-op suppression.
+      const guard = filterGuardOps.lastFilterGuardError
+      if (guard) rejected.push({ index: i, id: (f && f.id) || null, reason: guard.message || guard.code || 'filter guard refusal' }) // the guard message already carries the code prefix — verbatim keeps the old mirror strings
     }))
     tr()
     if (rejected.length) log.warn(`[TodoDB] filterUpsertMany: rejected ${rejected.length} of ${list.length} rows (${rejected.map(r => r.reason).join('; ').slice(0, 300)})`)

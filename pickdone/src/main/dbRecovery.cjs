@@ -156,17 +156,29 @@ function encryptedProbe (file, keyFile) {
   // healthy library plus a JSON restore that carries no sync.* machine-local rows (pairing
   // state permanently evaporated). A failed OPEN carries no decryption verdict → 'unknown'
   // (conservative: no rename). Only "open succeeded, key accepted, page read failed" is 'no'.
+  // [J4 2026-10-24] transient-evidence class shared by BOTH phases: the same AV-hold / predecessor
+  // handle / lock messages that can fail the OPEN can also fail the first page READ.
+  const transientRe = /disk i\/o|sqlite_ioerr|can'?t open|unable to open|database is locked|database table is locked|EBUSY|EPERM/i
   try {
     db = new Database(file, { readonly: true })
   } catch (e) {
-    if (/disk i\/o|sqlite_ioerr|can'?t open|unable to open|database is locked|database table is locked|EBUSY|EPERM/i.test(String(e && e.message))) return 'unknown'
+    if (transientRe.test(String(e && e.message))) return 'unknown'
     return 'no'
   }
   try {
     db.pragma(`key='${key}'`)
     db.prepare('SELECT count(*) FROM sqlite_master').get()
     return 'yes'
-  } catch { /* open succeeded + key accepted at pragma time + page read failed = genuine decrypt failure */ return 'no' } finally { try { db.close() } catch { /* already closed on probe failure */ } }
+  } catch (e) {
+    // W95 FC (J4 parity): "open succeeded + key accepted at pragma time" no longer means every
+    // read failure is a genuine decrypt failure — a transient page-read error (disk i/o error,
+    // SQLITE_IOERR, EBUSY/EPERM hold, lock) carries NO decryption verdict either, and answering
+    // 'no' here authorized rename + stale-backup rollback of a possibly-healthy encrypted db.
+    // Same split as the open phase: transient evidence → 'unknown' (conservative); anything else
+    // is a real decrypt failure → 'no'.
+    if (transientRe.test(String(e && e.message))) return 'unknown'
+    return 'no'
+  } finally { try { db.close() } catch { /* already closed on probe failure */ } }
 }
 
 /** M-1 (2026-09-20): make sure a stale db.key is OUT of the way before the restored (plaintext)

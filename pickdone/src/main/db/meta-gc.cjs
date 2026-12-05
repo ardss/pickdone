@@ -47,6 +47,16 @@ module.exports = (getDb) => ({
       getDb().prepare("DELETE FROM meta WHERE key = 'tomatoEstimateState:' || ?").run(String(id))
     }
   },
+  // W95 FC: per-task project-assignment meta (`pd.taskProject.v2:<taskId>`) is a SYNC entity —
+  // a hard delete that leaves it behind orphans the row forever AND fans the stale assignment
+  // out to peers. Same lifecycle rule and same exact-key delete idiom (no LIKE — task ids are
+  // renderer-supplied) as purge-ops.cjs's local helper (W80-F3); hoisted here so hardDelete /
+  // hardDeleteMany share it instead of re-implementing it a third time.
+  deleteTaskProjectKeysFor (ids) {
+    for (const id of ids) {
+      getDb().prepare("DELETE FROM meta WHERE key = 'pd.taskProject.v2:' || ?").run(String(id))
+    }
+  },
   // bumpSnow's per-bump prune (runs OUTSIDE the bump transaction; legacy '1' stamps cast to epoch
   // 0 and age out). W33: with ALL keys young the age-based DELETE matches 0 rows — prune the
   // oldest excess by stamp ASC so the cap always converges.
