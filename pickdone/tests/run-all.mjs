@@ -97,42 +97,45 @@ const KNOWN_SUITES = new Set(['unit', 'integration', 'visual'])
 // list; `--tier=deep` = this list only; no --tier = everything (CI / full check:all unchanged).
 // The split never silently drops a suite from the FULL pool — it only re-routes where a tier
 // runs. Exclusion is by bare FILENAME across all suites (same doctrine as EXCLUDE above):
-// never reuse these names elsewhere.
-const DEEP_FILES = new Set([
+// never reuse these names elsewhere. W95 (maintenance wave): DEEP_FILES is now a Map of bare
+// name -> REGISTERED repo-relative path (mirroring EXCLUDE's W81-F4 shape) so the tier routing
+// — also a bare-name filter — can hard-red on a collision instead of silently re-routing a
+// newly added spec that reuses a reserved deep-pool basename (see the guard below).
+const DEEP_FILES = new Map([
   // Real resident PowerShell + interactive Windows desktop. Under the parallel core pool
   // its subprocess startup can exceed the live adapter's timeout; run as an isolated
   // deep/live acceptance test instead (still discovered by full and deep runs).
-  'adapter-live.test.mjs',
+  ['adapter-live.test.mjs', 'tests/unit/main/win-bind/adapter-live.test.mjs'],
   // live Electron, boots the real app twice (exit-mode quit + tray-mode hide)
-  'e2e-exit-close.test.mjs',
+  ['e2e-exit-close.test.mjs', 'tests/e2e-exit-close.test.mjs'],
   // two real paired instances, multi-minute journey (J4 reconnect lives here)
-  'lan-sync-journey.test.mjs',
+  ['lan-sync-journey.test.mjs', 'tests/integration/lan-sync-journey.test.mjs'],
   // two real paired instances, episode-level W1-W5 (boot + CDP + two-way pairing) — same live
   // Electron class as lan-sync-journey; on mapped network drives CDP eval exceeds the 10s
   // ceiling under core-pool contention. Routed to deep tier (2026-11-19 takeover audit).
-  'lan-sync-episode.test.mjs',
+  ['lan-sync-episode.test.mjs', 'tests/integration/lan-sync-episode.test.mjs'],
   // loopback server suites — bind real ports / long socket lifecycles
-  'lan-sync-loopback.test.mjs',
+  ['lan-sync-loopback.test.mjs', 'tests/integration/lan-sync-loopback.test.mjs'],
   // 2026-11-20 (commit-speed wave, measured): its F2 case advertises two real UDP sockets and
   // polls up to 6s for a cross-socket discovery — under the core pool's load it timed out in 2 of
   // 3 runs (twice in isolation, once under load), i.e. a false red that blocks commits. Live-network
   // class: same treatment as the other lan-sync drills, still exercised by check:all / CI.
-  'round2-p1-20260921.test.mjs',
-  'v2-acceptance-drill.test.mjs',
-  'd9-loopback-mesh-scale.test.mjs',
-  'd9-loopback-two-machine-drill.test.mjs',
-  'd9-loopback-restart-conflict.test.mjs',
-  'd9-concurrency-smoke.test.mjs',
-  'same-host-instance-20261015.test.mjs',
-  'relay-413-forceexit-teardown.test.mjs',
+  ['round2-p1-20260921.test.mjs', 'tests/unit/lan-sync/round2-p1-20260921.test.mjs'],
+  ['v2-acceptance-drill.test.mjs', 'tests/unit/lan-sync/v2-acceptance-drill.test.mjs'],
+  ['d9-loopback-mesh-scale.test.mjs', 'tests/unit/lan-sync/d9-loopback-mesh-scale.test.mjs'],
+  ['d9-loopback-two-machine-drill.test.mjs', 'tests/unit/lan-sync/d9-loopback-two-machine-drill.test.mjs'],
+  ['d9-loopback-restart-conflict.test.mjs', 'tests/unit/lan-sync/d9-loopback-restart-conflict.test.mjs'],
+  ['d9-concurrency-smoke.test.mjs', 'tests/unit/lan-sync/d9-concurrency-smoke.test.mjs'],
+  ['same-host-instance-20261015.test.mjs', 'tests/unit/lan-sync/same-host-instance-20261015.test.mjs'],
+  ['relay-413-forceexit-teardown.test.mjs', 'tests/unit/lan-sync/relay-413-forceexit-teardown.test.mjs'],
   // cross-process relay drill, self-declared 120s timeout (unit/main)
-  'relay-cross-process-outbox.test.mjs',
+  ['relay-cross-process-outbox.test.mjs', 'tests/unit/main/relay-cross-process-outbox.test.mjs'],
   // 2026-11-21 (core 4→8 wave): both files assert a REAL elapsed wall time (sleepBackoff's capped
   // busy-spin fallback: "elapsed is a real delay, but capped"). These are the fixed-budget asserts
   // that turned the 2026-10-23 evening full gate red at concurrency 8 — not product bugs, just a
   // stopwatch under a busy box. Routed to deep so the core tier can run at 8.
-  'd15-c10-c14-peer-extras-config.test.mjs',
-  'd19-dom1-domain-fixes.test.mjs',
+  ['d15-c10-c14-peer-extras-config.test.mjs', 'tests/unit/lan-sync/d15-c10-c14-peer-extras-config.test.mjs'],
+  ['d19-dom1-domain-fixes.test.mjs', 'tests/unit/main/d19-dom1-domain-fixes.test.mjs'],
   // D6 (2026-10-23): c1-parse-ux was routed here for the fixture-suite lock/ceiling burn.
   // Root-caused as a SEQUENTIAL-SPAWN WALL-TIME problem, not a db lock: ~40 strictly serial
   // CLI children inflate to 6-23s each under full-suite process-creation contention and the
@@ -222,7 +225,7 @@ const discoveredAll = discover(path.join(appRoot, 'tests'))
 // (GATE_META_APP_ROOT, gate-mechanics meta-tests only) carry no deep files by construction.
 if (!process.env.GATE_META_APP_ROOT) {
   const discovered = new Set(discoveredAll.map(f => path.basename(f)))
-  const missing = [...DEEP_FILES].filter(n => !discovered.has(n))
+  const missing = [...DEEP_FILES.keys()].filter(n => !discovered.has(n))
   if (missing.length) {
     console.error(`✗ [run-all] DEEP_FILES entries matching no discovered test file: ${missing.join(', ')}`)
     process.exit(1)
@@ -256,6 +259,35 @@ if (!process.env.GATE_META_APP_ROOT) {
     process.exit(1)
   }
 }
+// W95 (maintenance wave) — DEEP_FILES collision guard, mirroring the EXCLUDE W81-F4 guard
+// above: tier routing is ALSO a bare-name filter, so a NEW test file reusing a reserved
+// deep-pool basename silently vanished from BOTH the core pool (--tier=core drops it with
+// the run still green) and its own tier slot. Each DEEP_FILES entry now carries its registered
+// repo-relative path — a bare-name hit at any OTHER path is a hard red naming the collision.
+// Runs in GATE_META_APP_ROOT sandboxes too (they carry no deep names by construction, so the
+// guard is silent there unless the regression suite seeds a collision on purpose).
+{
+  const hitsByBase = new Map()
+  for (const f of discoveredAll) {
+    const base = path.basename(f)
+    if (DEEP_FILES.has(base)) {
+      if (!hitsByBase.has(base)) hitsByBase.set(base, [])
+      hitsByBase.get(base).push(f)
+    }
+  }
+  const collisions = []
+  for (const [name, knownRel] of DEEP_FILES) {
+    for (const hit of hitsByBase.get(name) || []) {
+      const rel = path.relative(appRoot, hit).split(path.sep).join('/')
+      if (rel !== knownRel) collisions.push(`  ${name}: discovered at ${rel}, registered only at ${knownRel}`)
+    }
+  }
+  if (collisions.length) {
+    console.error(`✗ [run-all] DEEP_FILES bare-name collision(s) — these file(s) reuse a reserved deep-pool filename and would be silently re-routed out of their own tier; rename them:`)
+    console.error(collisions.join('\n'))
+    process.exit(1)
+  }
+}
 const all = discoveredAll.filter(f => !EXCLUDE.has(path.basename(f)))
 // Fail-closed: refuse to run (instead of silently misclassifying) when a test file lives under an
 // unknown top-level directory — force an explicit suite classification. Sibling specs
@@ -269,7 +301,7 @@ if (unclassified.length) {
 let files = suites.length ? all.filter(f => suites.includes(suiteOf(f))) : all
 let tierNote = ''
 if (tierArg === 'core') {
-  tierNote = ` (deep pool: ${[...DEEP_FILES].length} file(s) re-routed to --tier=deep / full runs)`
+  tierNote = ` (deep pool: ${DEEP_FILES.size} file(s) re-routed to --tier=deep / full runs)`
   files = files.filter(f => !DEEP_FILES.has(path.basename(f)))
 } else if (tierArg === 'deep') {
   tierNote = ' (deep pool only)'
@@ -504,6 +536,11 @@ function spawnRunner (fileArgsOverride = null, { live = true, concurrency = null
 // (verified 2026-10-26), so consumers read only the composed plan while the raw pass1 above it
 // stays on record. Retry passes that may be composed/appended stay buffered ({ live: false }).
 let r = await spawnRunner()
+// W95: set when the flake-retry path REPLACES pass1 with the retry runner (see the
+// "did NOT absorb" branch) — the authoritative not-ok count across pass1's kept blocks AND
+// the retry TAP. The coverage summary below prefers it over a raw count on r.stdout, which
+// after the replacement only saw the retried files' TAP.
+let authoritativeFailCount = null
 // Native-crash retry (2026-10-10 nightly R2b): on Windows, per-file child processes die at
 // teardown to a libuv assertion (`!(handle->flags & UV_HANDLE_CLOSING)`, src/win/async.c)
 // surfacing as exitCode 3221226505 (0xC0000409) — a Node bug, NOT a test failure, and the
@@ -517,19 +554,6 @@ let r = await spawnRunner()
 // i.e. the per-file child died at STARTUP before running any test. Process-creation storms
 // under a loaded host (concurrency 8 + parallel agent lanes) trigger it; same class as the
 // libuv teardown assert: a Node-native abort, never a product red, random file per run.
-const NATIVE_CRASH_RE = /exitCode: (?:3221226505|134)\b/
-const onlyNativeCrash = tap => {
-  const notOk = tap.match(/^not ok .*(?:\n(?!not ok ).*)*/gm) || []
-  return notOk.length > 0 && notOk.every(block => NATIVE_CRASH_RE.test(block))
-}
-if (r.status !== 0 && r.stdout && onlyNativeCrash(String(r.stdout))) {
-  console.error('[run-all] native teardown crash(s) (0xC0000409 libuv async assert) were the only failures — retrying the suite once (CI rerun doctrine)')
-  // The rerun stays BUFFERED (live:false), not live-streamed (2026-10-26 W12): pass1's raw
-  // crash TAP is already on stdout (pass1 streams live) as evidence; the buffered rerun becomes
-  // the authoritative LAST plan (parseSummary anchors the last plan) — every downstream branch
-  // emits its bytes exactly once and nothing double-plans.
-  r = await spawnRunner(null, { live: false })
-}
 // Flake-retry per FILE (2026-10-24, generalizes the rerun doctrine above): under gate
 // self-load a rotating set of 1-6 fs/timing-sensitive files red per full run while
 // passing solo (observed in one night: usage-quota relay restart, migrateData
@@ -605,6 +629,40 @@ const recordFlake = async entries => {
   } catch (e) { console.error(`[run-all] flake ledger write failed: ${e.message}`) }
 }
 
+const NATIVE_CRASH_RE = /exitCode: (?:3221226505|134)\b/
+const onlyNativeCrash = tap => {
+  const notOk = tap.match(/^not ok .*(?:\n(?!not ok ).*)*/gm) || []
+  return notOk.length > 0 && notOk.every(block => NATIVE_CRASH_RE.test(block))
+}
+// non-null ONLY when the crash branch above actually fired (guarding the ledger write below
+// against ordinary green runs — they ran no crash rerun and must record nothing).
+let pass1CrashStdout = null
+if (r.status !== 0 && r.stdout && onlyNativeCrash(String(r.stdout))) {
+  console.error('[run-all] native teardown crash(s) (0xC0000409 libuv async assert) were the only failures — retrying the suite once (CI rerun doctrine)')
+  // The rerun stays BUFFERED (live:false), not live-streamed (2026-10-26 W12): pass1's raw
+  // crash TAP is already on stdout (pass1 streams live) as evidence; the buffered rerun becomes
+  // the authoritative LAST plan (parseSummary anchors the last plan) — every downstream branch
+  // emits its bytes exactly once and nothing double-plans.
+  pass1CrashStdout = r.stdout
+  r = await spawnRunner(null, { live: false })
+}
+// W95 (maintenance wave): the whole-corpus crash rerun above used to absorb a GREEN second
+// pass WITHOUT touching the flake ledger, breaking the 2026-10-25 signal-integrity doctrine
+// ("every absorbed red is: counted, persisted, loud" — see the flake-retry observability
+// block below): downstream hasFlakeLedgerHistory never learned the crash-flake class, so the
+// 30s settle never fired for a file whose only red was a native abort. A green crash rerun is
+// now persisted through the same recordFlake path with a loud nativeCrash class marker. A
+// rerun that stays red needs no entry — the run exits red anyway (evidence on stdout).
+if (pass1CrashStdout && r.status === 0) {
+  const crashFiles = failedFileList(String(pass1CrashStdout || ''))
+  console.error('[run-all] native-crash rerun GREEN — pass absorbed, ⚑FLAKY ledger records the crash class')
+  await recordFlake([{
+    at: new Date().toISOString(), absorbed: true, deepPool: false, nativeCrash: true,
+    files: crashFiles.map(f => path.relative(appRoot, f)),
+    note: 'native abort (0xC0000409/CSPRNG class) was the only pass1 failure; whole-corpus rerun green'
+  }])
+}
+
 // Split a TAP stream into { head, blocks, tail } and its block consumers (resultLine /
 // isNotOkBlock / renumber) live in tests/lib/tap-blocks.mjs (W93 F4 extraction along the
 // "parse node:test TAP" responsibility boundary — unit-testable against REAL-shaped TAP
@@ -613,7 +671,7 @@ const recordFlake = async entries => {
 // COMMENT line — the three consumers below now anchor the result line at ANY index
 // (isNotOkBlock) instead of b[0], which blinded keptNotOk/notOkInRetry/renumber and
 // bypassed the fail-closed keptNotOk===0 guard (silent fake green on un-retried failures).
-import { splitTapBlocks, isNotOkBlock, renumber } from './lib/tap-blocks.mjs'
+import { splitTapBlocks, isNotOkBlock, renumber, countRedsAcrossCorpora } from './lib/tap-blocks.mjs'
 import { hasFlakeLedgerHistory } from './lib/flake-ledger.mjs'
 const blockFile = block => {
   const m = /(?:^|\n)\s*location: '?([^'\r\n]+)'?/.exec(block.join('\n'))
@@ -852,6 +910,17 @@ if (r.status !== 0 && !r.error && r.stdout) {
       console.error('[run-all] flake-retry did NOT absorb — real red, retry TAP below is authoritative')
       // W12 2026-10-26 (Fix 4): pass1's raw TAP is already on stdout from the live pass1 —
       // emitting r.stdout here would double-plan; only the authoritative retry TAP is appended.
+      // W95 (maintenance wave): r = retry REPLACES pass1, and the coverage summary's failCount
+      // is computed from r.stdout alone — i.e. from the retry TAP, which only saw the retried
+      // files. pass1's kept red blocks OUTSIDE the retried set (unlocated failures in shared
+      // helpers, severed interleaved blocks) used to vanish from failCount, so a genuinely red
+      // run could write failCount:0 and the coverage ratchet would treat the summary as
+      // reusable-from-green. Preserve the authoritative red count across BOTH corpora, using
+      // the same splitTapBlocks/isNotOkBlock machinery as the composition branch above
+      // (extracted to tests/lib/tap-blocks.mjs so the counting is unit-testable).
+      const pass1Blocks = splitTapBlocks(String(r.stdout || '')).blocks
+      const retryBlocks = splitTapBlocks(String(retry.stdout || '')).blocks
+      authoritativeFailCount = countRedsAcrossCorpora(pass1Blocks, retryBlocks, new Set(failedFiles), blockFile)
       r = retry
     }
   }
@@ -890,7 +959,12 @@ if (forwardArgs.includes('--experimental-test-coverage')) {
     // String() is mandatory: spawnSync without `encoding` returns Buffers, and Buffer.match
     // throws — the throw used to abort the whole summary write (first CI run after the edit).
     const stdoutText = String(r.stdout || '')
-    const failCount = (stdoutText.match(/^not ok /gm) || []).length
+    // W95: after a flake-retry replacement (r = retry) the raw r.stdout regex only counts the
+    // RETRIED files' TAP — the authoritative cross-corpus count preserved above takes precedence
+    // so a genuinely red run can never write failCount:0 (the ratchet's reuse guard).
+    const failCount = authoritativeFailCount != null
+      ? authoritativeFailCount
+      : (stdoutText.match(/^not ok /gm) || []).length
     // suite tag: the coverage ratchet only auto-raises its baseline from the suite it was
     // calibrated on ('unit'); a full-suite summary must be visibly labeled so the ratchet
     // can tell the instruments apart instead of silently mixing them. A --tier run is a

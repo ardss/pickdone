@@ -61,3 +61,21 @@ export const renumber = blocks => blocks.map((b, i) => {
   if (idx !== -1) lines[idx] = lines[idx].replace(/^(ok|not ok) \d+/, (m0, kw) => `${kw} ${i + 1}`)
   return lines
 })
+
+/** W95 (maintenance wave): the authoritative red count when run-all's flake-retry pass
+ *  REPLACES pass1 with the retry runner. The retry TAP only saw the retried files, so a raw
+ *  count on it alone drops pass1's kept red blocks OUTSIDE the retried set (unlocated
+ *  failures in shared helpers / severed interleaved blocks) — a genuinely red run could
+ *  write coverage failCount:0 and the ratchet would treat the summary as reusable-from-green.
+ *  Count = pass1 kept not-ok blocks whose located file is NOT retried + retry not-ok blocks.
+ *  `locate` maps a block to its file (run-all's blockFile; injected so this stays a pure
+ *  TAP-shape function). */
+export const countRedsAcrossCorpora = (pass1Blocks, retryBlocks, retriedSet, locate) => {
+  let reds = 0
+  for (const b of pass1Blocks) {
+    const f = locate(b)
+    if (f && retriedSet.has(f)) continue // the retry's verdict is authoritative for this file
+    if (isNotOkBlock(b)) reds++
+  }
+  return reds + (retryBlocks || []).filter(b => isNotOkBlock(b)).length
+}

@@ -179,7 +179,18 @@ const resolveDay = (v, fallbackDays = 0) => {
   const dayjs = require('dayjs')
   if (v == null || v === '') return dayjs().add(fallbackDays, 'day').format('YYYY-MM-DD')
   const s = String(v)
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    // W95 (maintenance wave): the shape check alone let impossible calendar dates through —
+    // {date:"2026-02-30"} silently returned an EMPTY tomato ledger (the shape passed, the day
+    // never existed) while tomato backfill caught the same input via lib-focus's strict parse.
+    // Validate calendar validity so both tools fail loud with a USAGE-class error.
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
+    const month = Number(m[2])
+    const day = Number(m[3])
+    const valid = month >= 1 && month <= 12 && day >= 1 && day <= dayjs(`${m[1]}-${m[2]}-01`).daysInMonth()
+    if (!valid) throw new lib.CliError(`invalid calendar date: ${s}`, 'USAGE')
+    return s
+  }
   return dayjs(lib.parseDate(s)).format('YYYY-MM-DD')
 }
 

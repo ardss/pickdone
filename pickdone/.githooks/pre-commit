@@ -38,7 +38,10 @@ fail=0
 jslist=/tmp/hook-staged-js.$$
 errfile=/tmp/hook-check.err.$$ # $$ suffix: concurrent hook instances overwrite each other's error file
 trap 'rm -f "$jslist" "$errfile" /tmp/hook-blob.$$.* 2>/dev/null' EXIT
-git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR | tr -d '\r' | grep -E '\.[cm]?js$' > "$jslist" || true
+# -i: uppercase extensions (FOO.JS / FOO.MJS) must enter the checked set too — with the old
+# case-sensitive grep they were dropped from BOTH the list and the checked count, so the
+# zero-checked breaker never fired and node --check was silently skipped (W95).
+git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR | tr -d '\r' | grep -iE '\.[cm]?js$' > "$jslist" || true
 checked=0
 missing=0
 while IFS= read -r f; do
@@ -64,6 +67,17 @@ while IFS= read -r f; do
       fail=1
       break
     fi
+  fi
+  # W95: node --check itself cannot parse an uppercase-extension path (ERR_UNKNOWN_FILE_EXTENSION
+  # for ".JS"), so an uppercase file that enters the checked set would false-red even when clean.
+  # Normalize the check target to a lowercase extension via a temp copy (cleaned by the trap).
+  ext="${f##*.}"
+  lcext=$(printf '%s' "$ext" | tr '[:upper:]' '[:lower:]')
+  if [ "$ext" != "$lcext" ]; then
+    # copy the RESOLVED check target (the staged blob when diverged, else the worktree file)
+    chk_src="$target"
+    target="/tmp/hook-blob.$$.normalized.$lcext"
+    cp "$chk_src" "$target" 2>/dev/null || { echo "  ✗ 无法复制待检文件: $f —— 拒绝放行"; fail=1; break; }
   fi
   if ! node --check "$target" 2>"$errfile"; then
     echo "  ✗ 语法错误: $f"

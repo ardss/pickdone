@@ -133,6 +133,11 @@ module.exports = ({ open, commit, audit, CliError, dayjs, resolveTask, liveTasks
     // (the free branch won, last-writer-wins on contradictory targets). Loud-warn convention:
     // contradictory flags are a USAGE error, not a silent pick.
     if (free === true && task) throw new CliError('--task and --free are mutually exclusive (pick one rebinding target)', 'USAGE')
+    // W95 (maintenance wave): a bare `--succeed` parses to true and used to SKIP the whole B11
+    // validation branch below (succeed !== true guard), exiting 0 with "✓ record fixed" while
+    // patching nothing. Mirror the bare-flag fail-loud convention (lib-views.cjs view add):
+    // a bare flag is a missing value, not a silent no-op.
+    if (succeed === true) throw new CliError('--succeed needs a value (true|false|yes|no|1|0) — bare flag would patch nothing', 'USAGE')
     const rec = resolveRecord(ref)
     const patch = {}
     // FOCUS_MAX_MINUTES is the DB-layer clamp (shared/limits.mjs, db.js _recToRow). D17 strict parse

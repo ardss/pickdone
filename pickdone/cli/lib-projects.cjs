@@ -219,6 +219,10 @@ function removeMilestone (categoryInput, index) {
   const categoryId = resolveMilestoneScope(categoryInput)
   const { raw, list } = msParseRaw(categoryId)
   const milestones = msNormalize(list)
+  // W95 (maintenance wave): parseInt('2.9')===2 used to slip past the range check and delete
+  // the WRONG milestone with a success message. Strict integer guard (same /^\d+$/ convention
+  // as lib-focus.cjs) — fractional/garbage input is a USAGE error, never a silent floor.
+  if (!/^\d+$/.test(String(index).trim())) throw new CliError(`milestone index must be a positive integer (1-based); got ${JSON.stringify(String(index))}`, 'USAGE')
   const i = parseInt(index, 10) - 1
   if (!(i >= 0 && i < milestones.length)) throw new CliError(`milestone index out of range: ${index} (${milestones.length} total; use milestone list)`, 'MS_NOT_FOUND')
   const [removed] = milestones.splice(i, 1)
@@ -234,6 +238,9 @@ function linkMilestone (categoryInput, index, taskInput, link = true) {
   const categoryId = resolveMilestoneScope(categoryInput)
   const { raw, list } = msParseRaw(categoryId)
   const milestones = msNormalize(list)
+  // W95 (maintenance wave): same strict integer guard as removeMilestone — parseInt('2.9')===2
+  // used to link the task to the WRONG milestone with a success message.
+  if (!/^\d+$/.test(String(index).trim())) throw new CliError(`milestone index must be a positive integer (1-based); got ${JSON.stringify(String(index))}`, 'USAGE')
   const i = parseInt(index, 10) - 1
   if (!(i >= 0 && i < milestones.length)) throw new CliError(`milestone index out of range: ${index} (${milestones.length} total)`, 'MS_NOT_FOUND')
   const t = resolveTask(taskInput, liveTasks())
