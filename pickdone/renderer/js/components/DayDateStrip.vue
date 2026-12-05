@@ -23,11 +23,11 @@
           @mouseenter="calEnter" @mouseleave="calLeave">
       <app-icon name="calendar" :size="13"/>{{label}}
     </span>
-    <!-- Locate today: persistent icon button, highlighted when the selected day = today, otherwise click to jump back — constant width, zero layout shift -->
-    <button class="ds-today-ico" :class="{on:isToday}" :title="$t('statsD.DayDateStrip.backTodayTitle')"
-            :aria-pressed="isToday ? 'true' : 'false'" @click="backToday">
-      <app-icon name="locate" :size="14"/>
-    </button>
+    <!-- Back to today: a text button beside the date, and only on days that are not today (owner
+         report 2026-12-05: a lone tinted icon floating between the week and the view switch read
+         as a stray control). On today there is nothing to go back to, so nothing is shown. -->
+    <button v-if="!isToday" class="ds-today-btn" :title="$t('statsD.DayDateStrip.backTodayTitle')"
+            @click="backToday">{{ $t('statsD.DayDateStrip.today') }}</button>
 
     <!-- Right-side extension slot: in-page tools like the view switch mount here (Option A, user-finalized) -->
     <slot name="append"></slot>
@@ -231,7 +231,7 @@ export default {
 </script>
 <style>
 /* Layout (2026-12-04 UI system pass): one flat toolbar row, no box —
-     [‹ ›] [date title, opens the calendar] ···· [week: weekday over number ×7] [locate today] [#append]
+     [‹ ›] [date title, opens the calendar] [today, only off today] ···· [week ×7] ···· [#append]
    The DOM keeps its historical order (arrows, days, label, locate); `order` below arranges it.
    Weekday and selected date are shown ONCE each (the title no longer repeats the weekday). */
 .day-strip { display: flex; }
@@ -243,9 +243,9 @@ export default {
 .ds-arrow--next { margin-right: 2px; }
 .ds-arrow:hover { color: var(--brand); background: var(--gray-bg); }
 .ds-label { order: 1; margin-right: 0; }
+.ds-today-btn { order: 1; }
 /* the week sits centred in the free space between the title and the right-hand tools */
 .ds-days { order: 2; display: inline-flex; align-items: center; gap: var(--space-1); margin: 0 auto; }
-.ds-today-ico { order: 3; }
 .day-strip > .pd-view-seg { order: 4; }
 .ds-day {
   position: relative; min-width: 40px; height: 42px; padding: 3px 0 1px; box-sizing: border-box;
@@ -282,15 +282,13 @@ export default {
 }
 .ds-label:hover, .ds-label.on { background: var(--gray-bg); color: var(--brand); }
 .ds-label svg { stroke: currentColor; }
-/* Locate today: constant-width icon button — tinted while the selected day is today, grey otherwise */
-.ds-today-ico {
-  width: 28px; height: 28px; align-self: center; margin-left: 4px; flex-shrink: 0; order: 3;
-  display: inline-flex; align-items: center; justify-content: center;
-  border: 0; border-radius: var(--radius-ctl, 6px); background: none; color: var(--text-3); cursor: pointer;
-  transition: color var(--dur-fast), background-color var(--dur-fast);
+/* Back to today: same 28px control height as everything else in the row, quiet until hovered */
+.ds-today-btn {
+  height: 28px; margin-left: 4px; padding: 0 10px; border: 0; border-radius: var(--radius-ctl, 6px);
+  background: none; color: var(--text-3); font-size: var(--fs-sm); line-height: 1; white-space: nowrap;
+  cursor: pointer; transition: color var(--dur-fast), background-color var(--dur-fast);
 }
-.ds-today-ico:hover { color: var(--brand); background: var(--brand-light); }
-.ds-today-ico.on { color: var(--brand-text); background: var(--brand-light); }
+.ds-today-btn:hover { color: var(--brand); background: var(--brand-light); }
 .ds-cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--space-2); }
 .ds-cal-head button { border: 0; background: none; color: var(--text-3); font-size: var(--fs-base); cursor: pointer; padding: 2px 6px; }
 .ds-cal-head b { font-size: var(--fs-md); color: var(--text-1); }

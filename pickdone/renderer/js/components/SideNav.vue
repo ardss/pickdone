@@ -548,7 +548,7 @@ export default {
 /* ============ 交互控件禁选（连点/双击不再拉出选区；任务标题/描述等内容区不受影响） ============ */
 .sn-nav-item, .sn-cat-item, .sn-sec-head, .sn-sec-tools, .sn-section,
 .tg-head, .grp-toggle-btn,
-.day-strip, .ds-day, .ds-arrow, .ds-label, .ds-today-ico, .ds-cal-pop,
+.day-strip, .ds-day, .ds-arrow, .ds-label, .ds-today-btn, .ds-cal-pop,
 .ep-row, .ep-cat-row, .ep-tags-row, .ep-date-chip, .ep-tag-chip, .ep-collapse-btn, .ep-done-row,
 .td-subs, .td-meta, .td-sub, .td-sub-check { user-select: none; }
 

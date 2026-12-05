@@ -2,8 +2,9 @@
  * [unified-load 2026-12-05] TodayView band merges onto ONE planned-load model.
  *
  * Owner decision: the today page used to show three different workload/harvest numbers.
+ * Owner correction (later on 2026-12-05): the numerator is the sum of ENTERED estimates only;
  * The top band's numerator must now be the shared engine utils/loadWarn.js dayPlannedLoad
- * (unfinished tasks of the day, a missing/0 estimate still counts as one tomato) fed with
+ * unestimated tasks are counted separately (unestimatedCount) and shown as a task count) fed with
  * today's groups only (overdue/expired groups excluded). The DENOMINATOR is always
  * dailyTomatoTarget; dailyLoadWarnThreshold (0 = off) only drives the warning colour /
  * the Over-by-n chip when planned exceeds it. The old "remaining" figure (余 n) and the
@@ -26,7 +27,7 @@ globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: 
 
 const dayjs = (await import('dayjs')).default
 globalThis.window = { dayjs }
-const { dayPlannedLoad, loadLevel } = await import('../../../renderer/js/utils/loadWarn.js')
+const { dayPlannedLoad, loadLevel, unestimatedCount } = await import('../../../renderer/js/utils/loadWarn.js')
 const zhR = (await import('../../../renderer/js/i18n/locales/zh-CN-R.js')).default.loadR
 const enR = (await import('../../../renderer/js/i18n/locales/en-US-R.js')).default.loadR
 
@@ -51,6 +52,7 @@ const Comp = loadSFC('renderer/js/views/TodayView.vue', {
   ensureEstimate: () => {},
   dayPlannedLoad,
   loadLevel,
+  unestimatedCount,
   roleButtonActivate: () => () => {},
   ddMenuKey: () => {},
   TodoGroups: {}, DayDateStrip: {}, MatrixGrid: {}, DayDeck: {}, DepView: {}, DayRail: {}, EmptyState: {}
@@ -66,14 +68,15 @@ function ctxWith (groups, settings) {
 
 const G = (key, todos) => ({ key, todos })
 
-test('band numerator = shared engine: unfinished only, missing estimate = 1, overdue groups excluded', () => {
+test('band numerator = shared engine: unfinished only, real estimates only, overdue groups excluded', () => {
   const groups = [
     G('today-today', [{ taskId: 't2', complete: false }, { taskId: 'tx', complete: false }]), // 2 + 1 (missing est)
     G('today-done', [{ taskId: 'td', complete: true }]), // completed: engine skips
     G('expired-123', [{ taskId: 't9', complete: false }]) // overdue group: NOT today's plan
   ]
   const s = Comp.computed.workloadSummary.call(ctxWith(groups, { dailyTomatoTarget: 8, dailyLoadWarnThreshold: 10 }))
-  assert.equal(s.planned, 3, '2 (est) + 1 (missing est fallback) = 3')
+  assert.equal(s.planned, 2, 'only the entered estimate counts; the unestimated task is a task, not a tomato')
+  assert.equal(s.estimated, true)
   assert.equal(s.openCount, 2)
   assert.equal(s.unestimated, 1)
   assert.equal(s.overBy, 0)
@@ -90,15 +93,15 @@ test('denominator is ALWAYS dailyTomatoTarget; threshold only drives the warning
   assert.equal(s1.overBy, 0, 'over target? 6 <= 8 -> no Over-by chip')
   assert.equal(s1.pct, 75, 'meter % rides on the target (6/8)')
 
-  const heavy = [G('today-today', [{ taskId: 't9', complete: false }, { taskId: 'x1' }, { taskId: 'x2' }])] // 9 + 1 + 1
+  const heavy = [G('today-today', [{ taskId: 't9', complete: false }, { taskId: 'x1' }, { taskId: 'x2' }])] // 9 entered + 2 unestimated
   const s2 = Comp.computed.workloadSummary.call(ctxWith(heavy, { dailyTomatoTarget: 8, dailyLoadWarnThreshold: 10 }))
-  assert.equal(s2.overBy, 3, 'planned 11 > target 8 -> Over-by 3')
-  assert.equal(s2.level, 'danger', 'planned 11 > threshold 10 -> warning colour')
+  assert.equal(s2.overBy, 1, 'planned 9 > target 8 -> Over-by 1')
+  assert.equal(s2.level, 'ok', 'planned 9 <= threshold 10 -> no warning colour')
   assert.equal(s2.pct, 100, 'meter clamps at the target')
 
   // threshold 0 (off): over target still shows Over-by, but no warning colour
   const s3 = Comp.computed.workloadSummary.call(ctxWith(heavy, { dailyTomatoTarget: 8, dailyLoadWarnThreshold: 0 }))
-  assert.equal(s3.overBy, 3)
+  assert.equal(s3.overBy, 1)
   assert.equal(s3.level, 'ok', 'warnings off -> no warning colour even when over target')
 })
 
@@ -113,6 +116,13 @@ test('the threshold-derived cap and the remaining figure are gone (computed + te
   assert.ok(!src.includes('bandRemaining'), 'template must not render the remaining figure')
   assert.ok(!src.includes('bandNoEst'), 'bandNoEst chip is unreachable under the engine (every unfinished task counts >= 1)')
   assert.ok(src.includes('dayPlannedLoad'), 'band numerator must come from the shared loadWarn engine')
+  // owner report 2026-12-05: a day where nothing is estimated shows a task count, not a made-up tomato figure
+  const none = [G('today-today', [{ taskId: 'x1' }, { taskId: 'x2' }])]
+  const sn = Comp.computed.workloadSummary.call(ctxWith(none, { dailyTomatoTarget: 8, dailyLoadWarnThreshold: 10 }))
+  assert.equal(sn.planned, 0)
+  assert.equal(sn.estimated, false)
+  assert.equal(sn.unestimated, 2)
+  assert.equal(sn.overBy, 0)
 
   assert.ok(!('bandRemaining' in zhR) && !('bandNoEst' in zhR), 'zh loadR drops the dead keys')
   assert.ok(!('bandRemaining' in enR) && !('bandNoEst' in enR), 'en loadR drops the dead keys')

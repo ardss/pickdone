@@ -10,6 +10,7 @@ export default {
     bandPlanned: "{planned} / {target} pomodoros",
     bandOverload: "Over by {n}",
     bandAllDone: "All done",
-    bandUnestimated: "{n} items without estimate"
+    bandUnestimated: "{n} not estimated",
+    bandUnestimatedAll: "{n} tasks · not estimated yet"
   }
 }

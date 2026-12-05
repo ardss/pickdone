@@ -10,6 +10,7 @@ export default {
     bandPlanned: '{planned} / {target} 番茄',
     bandOverload: '超出 {n}',
     bandAllDone: '今日已全部完成',
-    bandUnestimated: '{n} 项未设番茄数'
+    bandUnestimated: '{n} 项未估时',
+    bandUnestimatedAll: '{n} 项任务 · 尚未估时'
   }
 }

@@ -31,7 +31,7 @@
                   <span class="dropdown-select__label" role="button" tabindex="0"
                         :title="$t('todayT.filterLabel')" :aria-label="$t('todayT.filterLabel')"
                         :aria-expanded="openDd === 'proj' ? 'true' : 'false'" aria-haspopup="listbox"
-                        @keydown="onProjTriggerKey"><span class="pd-proj-cur">{{ projFilterLabel }}</span><i class="dd-caret">&#9662;</i></span>
+                        @keydown="onProjTriggerKey"><i v-if="projFilter && projFilterDot" class="pd-proj-opt-dot" :style="{ background: projFilterDot }" aria-hidden="true"></i><span class="pd-proj-cur" :title="projFilterLabel">{{ projFilterLabel }}</span><i class="dd-caret">&#9662;</i></span>
                 </template>
               </el-popover>
             </div>
@@ -43,11 +43,14 @@
              dailyLoadWarnThreshold only drives the warning colour / the over-by chip. -->
         <div v-if="workloadSummary.visible" class="today-workload-band" :class="'today-workload-band--' + workloadSummary.level" role="status">
           <span class="twb-label">{{ workloadSummary.isOtherDay ? $t('loadR.bandLabelDay') : $t('loadR.bandLabel') }}</span>
-          <span class="twb-meter" aria-hidden="true"><i class="twb-meter__fill" :style="{ width: workloadSummary.pct + '%' }"></i></span>
-          <span class="twb-nums">{{ $t('loadR.bandPlanned', { planned: workloadSummary.planned, target: workloadSummary.target }) }}</span>
+          <template v-if="workloadSummary.estimated">
+            <span class="twb-meter" aria-hidden="true"><i class="twb-meter__fill" :style="{ width: workloadSummary.pct + '%' }"></i></span>
+            <span class="twb-nums">{{ $t('loadR.bandPlanned', { planned: workloadSummary.planned, target: workloadSummary.target }) }}</span>
+          </template>
           <span v-if="workloadSummary.allDone" class="twb-chip twb-chip--ok">{{ $t('loadR.bandAllDone') }}</span>
           <span v-else-if="workloadSummary.overBy > 0" class="twb-chip" :class="{ 'twb-chip--danger': workloadSummary.level === 'danger' }">{{ $t('loadR.bandOverload', { n: workloadSummary.overBy }) }}</span>
-          <span v-if="workloadSummary.unestimated > 0" class="twb-unest">{{ $t('loadR.bandUnestimated', { n: workloadSummary.unestimated }) }}</span>
+          <span v-if="!workloadSummary.allDone && !workloadSummary.estimated" class="twb-nums">{{ $t('loadR.bandUnestimatedAll', { n: workloadSummary.unestimated }) }}</span>
+          <span v-else-if="workloadSummary.unestimated > 0" class="twb-unest">{{ $t('loadR.bandUnestimated', { n: workloadSummary.unestimated }) }}</span>
         </div>
         <!-- The timeline is shared by all three today-page views: planning context stays coherent across list/matrix/deck (finalized by user 2026-08-31) -->
         <div v-if="viewMode==='deps' && settings.showDepsModule" class="today-list"><pd-dep-view :project-filter="projFilter || null"/></div>
@@ -73,7 +76,7 @@ import { FMT } from '../utils/core.js'
 import { dayStart } from '../utils/todayBounds.js' // [w17] consumer-side dayStart() normalization for the list bucketing (same caliber as the deck)
 import { maybeRunTour } from '../utils/onboardingTours.js'
 import { getEstimate, ensureEstimate } from '../utils/tomatoEstimate.js'
-import { dayPlannedLoad } from '../utils/loadWarn.js' // unified planned-load engine (band + DayRail badge + project chip)
+import { dayPlannedLoad, unestimatedCount } from '../utils/loadWarn.js' // unified planned-load engine (band + DayRail badge + project chip)
 /** Today's todos —— expired uncompleted (collapsed groups by date) + today + completed today.
  *  The former "recent todos" page was removed (finalized by user on 2026-08-29): expired tasks roll into this page as a hierarchy,
  *  the "roll to today?" prompt logic stays unchanged — choosing "no" keeps the original date, still visible in this page's expired group. */
@@ -211,8 +214,8 @@ export default {
       return this.groups.flatMap(g => g.todos).filter(t => !t.complete)
     },
     // Unified planned-load band (owner decision 2026-12-05): ONE number for the whole app.
-    // planned = shared engine utils/loadWarn.js dayPlannedLoad — unfinished tasks only, a
-    // missing/0 estimate still counts as one tomato — fed with THIS day's groups only
+    // planned = shared engine utils/loadWarn.js dayPlannedLoad — unfinished tasks only, real
+    // estimates only (unestimated tasks are counted as tasks) — fed with THIS day's groups only
     // (today-today / today-done / day-sel / day-done; overdue groups are their own problem and
     // stay out of the number, same caliber as the DayRail badge and the project load chip).
     // The denominator is ALWAYS dailyTomatoTarget; dailyLoadWarnThreshold no longer caps the
@@ -229,13 +232,16 @@ export default {
       const warnEnabled = Number.isFinite(rawWarn) ? rawWarn > 0 : true
       const threshold = warnEnabled ? Math.max(1, Math.round(rawWarn || 10)) : 0
       for (const t of todays) ensureEstimate(t.taskId)
+      // Owner report 2026-12-05: the numerator is the sum of the estimates the user actually
+      // entered; unestimated tasks are counted as tasks, never turned into tomatoes.
       const planned = dayPlannedLoad(todays, t => getEstimate(t.taskId))
       const openCount = todays.reduce((n, t) => n + (t && !t.complete ? 1 : 0), 0)
-      const unestimated = todays.reduce((n, t) => n + (t && !t.complete && !(Number(getEstimate(t.taskId)) > 0) ? 1 : 0), 0)
+      const unestimated = unestimatedCount(todays, t => getEstimate(t.taskId))
+      const estimated = planned > 0
       const overBy = Math.max(0, planned - target)
       const pct = Math.min(100, Math.round((planned / target) * 100))
       const level = threshold > 0 && planned > threshold ? 'danger' : 'ok'
-      return { openCount, planned, unestimated, target, overBy, pct, level, isOtherDay, allDone: openCount === 0 && todays.length > 0, visible: todays.length > 0 }
+      return { openCount, planned, estimated, unestimated, target, overBy, pct, level, isOtherDay, allDone: openCount === 0 && todays.length > 0, visible: todays.length > 0 }
     },
     deckTasks () {
       // The card view buckets across its ±30d window (extendable to the selected day), so it needs
@@ -262,6 +268,10 @@ export default {
       if (!this.projFilter) return this.$t('todayT.filterAll')
       const p = this.projects.find(x => x.categoryId === this.projFilter)
       return p ? p.categoryName : this.$t('todayT.filterAll')
+    },
+    projFilterDot () {
+      const p = this.projects.find(x => x.categoryId === this.projFilter)
+      return p ? p.categoryColor : ''
     },
     emptyText () {
       // With a project filter active the generic "nothing scheduled" copy would mislead — use a filter-specific message
@@ -333,16 +343,20 @@ export default {
 /* ===== Project filter in the day-strip append slot (today-page project association) =====
    The .dropdown-select / .dd-menu / .dd-pop / .dd-caret pill language is bundled app-wide
    from TodoBoxView (statically imported by the router); only today-specific tweaks live here. */
-.pd-proj-filter { flex-shrink: 0; }
-/* Long project names must not stretch the date strip: truncate the current-selection text */
-.pd-proj-filter .dropdown-select__label { max-width: 200px; }
-.pd-proj-cur { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Right-hand tool cluster, after the view switch. Owner report 2026-12-05: the control had no
+   flex order, so it sat beside the date label on the left and grew with the selected project's
+   name, moving everything on the row. Fixed width now; a long name truncates inside it. */
+.pd-proj-filter { flex-shrink: 0; order: 5; }
+.pd-proj-filter .dropdown-select__label { width: 120px; box-sizing: border-box; }
+.pd-proj-cur { flex: 0 1 auto; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Project color dot inside the dropdown options (same dot language as the row badges) */
 .pd-proj-opt-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
 /* Persistent daily workload & capacity band */
 .today-workload-band {
   display: flex; align-items: center; gap: 10px; flex-wrap: nowrap;
-  margin: 4px 16px 6px; padding: 6px 12px;
+  /* owner report 2026-12-05: same left/right edges as the strip above and the list below (the
+     column already has its gutter; the old 16px side margin indented the band a second time) */
+  margin: 4px 0 6px; padding: 6px 12px;
   border-radius: var(--radius-md, 8px);
   background: var(--gray-bg, #f5f7f7);
   border: 1px solid var(--line);
