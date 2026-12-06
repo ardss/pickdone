@@ -188,6 +188,8 @@ interface TodoAPI {
   winBindUnbind: (taskId: string, entryId?: string) => Promise<{ ok: boolean, removed: boolean }>
   /** hydration pull; the renderer filters orphan bindings by its known taskIds */
   winBindList: () => Promise<{ bindings: WinBindEntry[] }>
+  /** hover preview of one bound window: a PNG data URL, captured on request and never stored */
+  winBindPreview: (taskId: string, entryId: string) => Promise<{ ok: boolean, image?: string, reason?: 'NO_BINDING' | 'NO_IMAGE' }>
   /** multi-window badge sync subscription; payload { reason:'bind'|'update'|'unbind', taskId, entryId? }; returns disposer */
   onWinBindChanged: (fn: (payload: { reason: 'bind' | 'update' | 'unbind', taskId: string, entryId?: string }) => void) => () => void
 }

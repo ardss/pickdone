@@ -16,8 +16,14 @@
                 :title="$t('statsJ.winbind.listTip')" :aria-label="$t('statsJ.winbind.listTip')"
                 @click.stop>▾</button>
       </template>
-      <div class="td-winbind__list" role="list">
-        <div v-for="en in entries" :key="en.id" class="td-winbind__row" role="listitem">
+      <!-- Hover preview: a fixed-height slot above the rows, so rows never shift while the
+           pointer travels the list. The picture is the whole window as it is right now. -->
+      <div class="td-winbind__peek" aria-hidden="true">
+        <img v-if="peek && peek.image" :src="peek.image" alt="">
+        <span v-else>{{ peekText }}</span>
+      </div>
+      <div class="td-winbind__list" role="list" @mouseleave="clearPeek()">
+        <div v-for="en in entries" :key="en.id" class="td-winbind__row" role="listitem" @mouseenter="peekAt(en)">
           <app-icon :name="en.ref.url ? 'globe' : 'float'" :size="13" class="td-winbind__row-ico"></app-icon>
           <button type="button" class="td-winbind__row-main" :title="rowTip(en)" @click.stop="activate(en.id)">
             <span class="td-winbind__row-name">{{ rowName(en) }}</span>
@@ -51,7 +57,14 @@ export default {
   props: {
     taskId: { type: String, required: true }
   },
+  data () {
+    return { peek: null as null | { id: string, image: string, state: 'loading' | 'none' } }
+  },
   computed: {
+    peekText (): string {
+      if (!this.peek) return this.$t('statsJ.winbind.peekHint')
+      return this.$t(this.peek.state === 'loading' ? 'statsJ.winbind.peekLoading' : 'statsJ.winbind.peekNone')
+    },
     // Defensive read: older stub stores in unit tests may lack the winbind module
     entries (): Array<any> {
       const wb = this.$store.state.winbind
@@ -88,6 +101,20 @@ export default {
       const ref = en.ref || {}
       return this.$t('statsJ.winbind.openOneTip', { name: ref.url || ref.title || ref.processName || '' })
     },
+    /** Ask main for a picture of the row's window. A reply that arrives after the pointer
+     *  moved to another row (or left the list) is dropped. Absent bridge key = no preview. */
+    async peekAt (en: any) {
+      const api = (window as any).todoAPI
+      const id = en && en.id
+      if (!api || typeof api.winBindPreview !== 'function' || !id) return
+      if (this.peek && this.peek.id === id && this.peek.image) return
+      this.peek = { id, image: '', state: 'loading' }
+      let r: any = null
+      try { r = await api.winBindPreview(this.taskId, id) } catch (e) { r = null }
+      if (!this.peek || this.peek.id !== id) return
+      this.peek = { id, image: (r && r.ok && r.image) || '', state: r && r.ok ? 'loading' : 'none' }
+    },
+    clearPeek () { this.peek = null },
     activate (entryId?: string) { this.$store.dispatch('winbind/activate', { taskId: this.taskId, entryId }) },
     unbind (entryId: string) { this.$store.dispatch('winbind/unbind', { taskId: this.taskId, entryId }) }
   }
@@ -106,6 +133,9 @@ export default {
 .td-winbind__main:hover, .td-winbind__caret:hover { color: var(--text-1); background: var(--brand-light); }
 .td-winbind__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .td-winbind.is-busy .td-winbind__main { opacity: .6; cursor: progress; }
+/* hover preview slot */
+.td-winbind__peek { height: 162px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--gray-bg); overflow: hidden; display: grid; place-items: center; color: var(--text-3); font-size: var(--fs-xs); }
+.td-winbind__peek img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: top center; }
 /* entry list */
 .td-winbind__list { display: flex; flex-direction: column; gap: 2px; }
 .td-winbind__row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: var(--radius-sm); }

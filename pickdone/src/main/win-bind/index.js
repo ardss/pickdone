@@ -254,9 +254,43 @@ module.exports = function winBindHandlers (ctx) {
       assertMainWindow(e)
       assertUnlocked()
       return { bindings: store.list() }
+    },
+
+    // Preview: a thumbnail of the bound window, for the entry list on hover. Captured on
+    // request only and never stored. null image = the window is gone or shows nothing
+    // (minimized, another desktop).
+    'win-bind:preview': async (e, taskId, entryId) => {
+      assertMainWindow(e)
+      assertUnlocked()
+      const entry = store.get(typeof taskId === 'string' ? taskId : '', entryId)
+      if (!entry || !entry.ref || !entry.ref.hwnd) return { ok: false, reason: 'NO_BINDING' }
+      let image = null
+      try { image = await (injected.capture || defaultCapture)(entry.ref.hwnd, entry.ref.processName) } catch (err) { warn('preview capture failed', err) }
+      return image ? { ok: true, image } : { ok: false, reason: 'NO_IMAGE' }
     }
   }
 }
+
+/** Window thumbnail through Electron's own window capture (no shell, no native module).
+ *  The source id on Windows is "window:<hwnd>:…". One capture per window per two seconds:
+ *  hovering along the list must not capture the same window for every row. */
+const previewCache = new Map() // hwnd → { at, image }
+const PREVIEW_TTL_MS = 2000
+async function defaultCapture (hwnd, processName) {
+  const { desktopCapturer } = require('electron') // lazy: tests inject ctx.__winBindDeps.capture
+  const hit = previewCache.get(hwnd)
+  if (hit && Date.now() - hit.at < PREVIEW_TTL_MS) return hit.image
+  const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 640, height: 400 } })
+  const prefix = 'window:' + hwnd + ':'
+  const src = sources.find(s => typeof s.id === 'string' && s.id.startsWith(prefix))
+  let image = null
+  if (src && src.thumbnail && !src.thumbnail.isEmpty()) {
+    try { image = src.thumbnail.toDataURL() } catch { image = null }
+  }
+  previewCache.set(hwnd, { at: Date.now(), image })
+  return image
+}
+module.exports.__resetPreviewCacheForTests = () => previewCache.clear()
 
 /** Kill the resident PS child on app quit — wired into the will-quit flushNow chain by
  *  src/main/index.js (try/catch there). Safe to call any number of times. */

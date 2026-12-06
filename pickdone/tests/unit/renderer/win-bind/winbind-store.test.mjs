@@ -347,7 +347,7 @@ test('store/index.js registers the winbind module', async () => {
 test('contract lock: store win-bind key usage matches the preload exposed surface', async () => {
   const fs = await import('node:fs')
   const preloadSrc = fs.readFileSync(new URL('../../../../src/preload/index.js', import.meta.url), 'utf8')
-  const FROZEN = ['winBindIdentify', 'winBindBind', 'winBindActivate', 'winBindUnbind', 'winBindList', 'onWinBindChanged']
+  const FROZEN = ['winBindIdentify', 'winBindBind', 'winBindActivate', 'winBindUnbind', 'winBindList', 'winBindPreview', 'onWinBindChanged']
   for (const k of FROZEN) {
     assert.match(preloadSrc, new RegExp('\\b' + k + '\\s*:'), 'preload must expose ' + k + ' (frozen contract)')
   }

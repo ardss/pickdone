@@ -72,7 +72,12 @@ function trayAndBadge (p, status, paused, remain, total) {
   const running = status === 'startTomatoTime' || status === 'startRestTime'
   const idleTerminal = !running && !paused
   const minutes = Math.ceil(remain / 60)
-  const tSig = idleTerminal ? 'idle' : `${status}|${paused}|${minutes}`
+  // The ring advances in 120th turns of its own sweep (a 25-minute focus redraws about every
+  // 12 s, a 5-minute rest every 2.5 s). It used to redraw when the MINUTE changed: 26 frames
+  // for a whole focus, the arc jumping a segment at a time instead of running down.
+  const steps = 120
+  const sweepSteps = Math.round(Math.min(1, Math.max(0, 1 - remain / total)) * steps)
+  const tSig = idleTerminal ? 'idle' : `${status}|${paused}|${minutes}|${sweepSteps}`
   // W53 F2b: the signature is written ONLY on the success path (same pattern as the progress
   // bar above). Writing it before the try latched it even when setImage threw, so one tray
   // rebuild glitch froze the focus ring on a stale frame and one overlay throw lost the

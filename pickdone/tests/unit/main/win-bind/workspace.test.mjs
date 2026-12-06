@@ -345,6 +345,28 @@ test('unbind: one entry leaves the rest; no entryId clears the workspace', async
   assert.equal(all.bindings[0].taskId, 't2')
 })
 
+test('preview: the picture is captured for the entry window on request and never written to the store', async () => {
+  const asked = []
+  const store = createWinBindStore({ log: quietLog, file: path.join(tmpDir(), 'p.json') })
+  const h = winBindHandlers({
+    log: quietLog, getMainWindow: () => ({ webContents: MAIN_WC, isDestroyed: () => false }), isLocked: () => false, broadcastWinBindChanged: () => {},
+    __winBindDeps: { store, capture: async (hwnd, proc) => { asked.push([hwnd, proc]); return 'data:image/png;base64,AAA' } }
+  })
+  const entry = store.put({ taskId: 't1', ref: M.makeRef(NOTEPAD) }).entry
+  assert.deepEqual(await h['win-bind:preview'](eMain, 't1', entry.id), { ok: true, image: 'data:image/png;base64,AAA' })
+  assert.deepEqual(asked, [[NOTEPAD.hwnd, NOTEPAD.processName]])
+  // an unknown entry answers without asking for a capture; a failed capture is NO_IMAGE, not a throw
+  assert.deepEqual(await h['win-bind:preview'](eMain, 't1', 'nope'), { ok: false, reason: 'NO_BINDING' })
+  assert.equal(asked.length, 1)
+  h.__noop = true
+  const h2 = winBindHandlers({
+    log: quietLog, getMainWindow: () => ({ webContents: MAIN_WC, isDestroyed: () => false }), isLocked: () => false, broadcastWinBindChanged: () => {},
+    __winBindDeps: { store, capture: async () => { throw new Error('capture down') } }
+  })
+  assert.deepEqual(await h2['win-bind:preview'](eMain, 't1', entry.id), { ok: false, reason: 'NO_IMAGE' })
+  assert.equal(JSON.stringify(store.list()).includes('base64'), false, 'the picture is never persisted')
+})
+
 /* ---------- adapter: page ops and the script file ---------- */
 
 function fakeChild () {

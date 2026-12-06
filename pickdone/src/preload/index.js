@@ -127,6 +127,9 @@ contextBridge.exposeInMainWorld('todoAPI', {
   winBindUnbind: (taskId, entryId) => invoke('win-bind:unbind', taskId, entryId),
   // hydration pull; the renderer filters orphan bindings by its known taskIds.
   winBindList: () => invoke('win-bind:list'),
+  // hover preview of one bound window: { ok:true, image: dataURL } | { ok:false, reason }
+  // (NO_BINDING | NO_IMAGE — the window is gone, minimized or on another desktop).
+  winBindPreview: (taskId, entryId) => invoke('win-bind:preview', taskId, entryId),
   // Multi-window badge sync: main broadcasts { reason:'bind'|'update'|'unbind', taskId, entryId? }
   // to all windows ('update' = a browser page URL was read after the entry was written).
   onWinBindChanged: fn => {
