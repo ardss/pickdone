@@ -812,7 +812,12 @@ if (r.status !== 0 && !r.error && r.stdout) {
           // on the paths it exists to guard. W14 semantics preserved: only `ok N`/`not ok N` lines
           // match (the `ok`/`not ok` anchor cannot match a diagnostic text line), indentation now
           // allowed.
-          const skips = all.reduce((n, b) => n + b.filter(l => /^\s*(?:not )?ok\b.*#\s*(?:SKIP|skip)\b/.test(l)).length, 0)
+          // 2026-12-06: node:test escapes a literal '#' in a test NAME as `\#`, and a real skip
+          // directive is a bare `#`. The old pattern matched both, so a PASSING test whose name
+          // quotes a directive ("… emits a pool-total `\# skip N` …") was counted as skipped and
+          // the composed path turned the skip ratchet red whenever any file needed a flake retry.
+          const SKIP_DIRECTIVE = /^\s*(?:not )?ok\b.*(?<!\\)#\s*(?:SKIP|skip)\b/
+          const skips = all.reduce((n, b) => n + b.filter(l => SKIP_DIRECTIVE.test(l)).length, 0)
           // [2026-10-31 P2] `# pass` must be in the same unit as `# skip` (test points), not
           // blocks-minus-skips — the old `all.length - skips` mixed FILE blocks with TEST-POINT
           // skips and could even go negative (multi-test-point files). Count test points: every
