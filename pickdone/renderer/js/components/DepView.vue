@@ -138,6 +138,7 @@
  *  FS 语义与 store/todo.js 的 isTaskReady 同源;parsePredecessors 单源在 utils/core.js。 */
 import { dayjs, FMT, parsePredecessors } from '../utils/core.js'
 import { toggleTomatoAttach } from '../utils/taskRow.js'
+import { setDraggingTask } from '../utils/dragTask.js'
 import { toggleCompleteWithUndo } from '../utils/completeAction.js'
 import { deleteWithUndo, moveWithUndo, isRepeatTask } from '../utils/confirm.js'
 import { taskContextMenu } from '../utils/taskMenu.js'
@@ -542,8 +543,9 @@ export default {
       this.dragTid = t.taskId
       try { e.dataTransfer.setData('text/plain', t.taskId) } catch (err) { /* IE 形态忽略 */ }
       e.dataTransfer.effectAllowed = 'link'
+      setDraggingTask(t.taskId) // lets drop targets preview the drop (time rail), same as TodoItem
     },
-    onDragEnd () { this.dragTid = ''; this.dropTid = ''; this.dropSide = '' },
+    onDragEnd () { this.dragTid = ''; this.dropTid = ''; this.dropSide = ''; setDraggingTask('') },
     onDragOver (t, e) {
       if (!this.dragTid || this.dragTid === t.taskId) return
       this.dropTid = t.taskId

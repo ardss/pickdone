@@ -321,9 +321,17 @@ html[data-theme="dark"] .todo-list-item-group { box-shadow: none; }
 /* Edit panel: the deadline / reminder clear chip keeps its slot when there is nothing to clear */
 .ep-remind-clear.ghost { visibility: hidden; pointer-events: none; }
 /* Todo-box toolbar: a long category name widened its dropdown and pushed the sort / order
-   dropdowns left (the title row is space-between) */
-.title__append .dropdown-select__label { max-width: 160px; min-width: 0; }
-.title__append .dropdown-select__label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+   dropdowns left (the title row is space-between). The label is inline-flex with the name as a
+   bare text node, so a cap alone wrapped it onto several lines and grew the title row
+   (measured 88px tall); one line with an ellipsis instead, the caret pinned at the right */
+.title__append .dropdown-select__label {
+  display: block; position: relative; max-width: 160px; min-width: 0;
+  padding-right: 27px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.title__append .dropdown-select__label > .dd-caret {
+  position: absolute; right: 11px; top: 50%; transform: translateY(-50%);
+}
 /* Habit cards: the check circle only exists on habits due today, so names started 36px further
    in on those cards; the circle now hangs in a reserved gutter and every name shares one x */
 .habit-card__head { position: relative; padding-left: 36px; }
