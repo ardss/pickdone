@@ -57,3 +57,9 @@ if (!globalThis.localStorage) {
     key (i) { return Array.from(mem.keys())[i] != null ? Array.from(mem.keys())[i] : null }
   }
 }
+// 2026-12-06: pin the unit-test language to zh-CN. The i18n shim above serves the zh lexicon
+// whatever the machine language is, but a pool that wires the real vue-i18n resolves its
+// locale from navigator.language — zh-CN on a Chinese dev machine, en-US on the CI runners,
+// where every copy assertion then read the English strings (dates/unit calTitle failed on
+// both OSes). Tests that want English call setLocale('en-US') themselves.
+try { globalThis.localStorage.setItem('appLocale', 'zh-CN') } catch (e) { /* storage-blocked stub */ }

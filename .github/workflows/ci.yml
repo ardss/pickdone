@@ -46,6 +46,11 @@ jobs:
       TZ: Etc/GMT-8 # both node-V8 and sqlite-CRT resolve to UTC+8 (IANA name split them after 16:00Z)
     steps:
       - uses: actions/checkout@v7
+        with:
+          # 2026-12-06: the unit suite exercises the push-time scoping CLI against real commit
+          # history (tests/unit/cli/pre-push-range-scoping.test.mjs, HEAD~2..HEAD~1). The default
+          # depth-1 clone has no such range and failed that test on every run.
+          fetch-depth: 5
 
       # Node TZ alone does not change native Windows CRT/system-local date behavior.
       # Use the same UTC+8 calendar for JS and native SQLite paths in Windows CI.

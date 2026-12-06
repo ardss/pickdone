@@ -30,7 +30,7 @@ const SMOKE = path.join(PICKDONE, 'tests', 'ui-smoke.mjs')
 // Kept in lockstep intentionally — this is the minimal logic pin, not a reimplementation
 // of the CDP plumbing (send/sleep are stubbed; the verdict table is what's under test).
 async function walkTabs (evalJson, send) {
-  const tabCount = Number(await evalJson(`document.querySelectorAll('.setting_tabs .el-tabs__item').length`)) || 0
+  const tabCount = Number(await evalJson(`document.querySelectorAll('.settings-nav__item[role="tab"]').length`)) || 0
   let tabErr = null
   for (let i = 0; i < tabCount; i++) {
     await send(i)

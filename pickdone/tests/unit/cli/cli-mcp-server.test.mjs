@@ -67,11 +67,14 @@ test('garbage framing returns a parse error with id null', () => {
   assert.ok(res.result || res.error)
 })
 
-/* End-to-end: drive the stdio loop of a spawned server process */
+/* End-to-end: drive the stdio loop of a spawned server process. `env` is layered OVER the
+ * runner's environment; a session that must NOT inherit it (a stripped copy) passes __FULL_ENV__. */
 function rpcSession (args, env, requests) {
   return new Promise((resolve, reject) => {
+    const childEnv = env && env.__FULL_ENV__ ? { ...env } : { ...process.env, ...env }
+    delete childEnv.__FULL_ENV__
     const child = spawn(process.execPath, [CLI, 'mcp', ...args], {
-      env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe']
+      env: childEnv, stdio: ['pipe', 'pipe', 'pipe']
     })
     let out = ''
     const timer = setTimeout(() => { child.kill(); reject(new Error('MCP session timed out; got: ' + out)) }, 60000)
@@ -158,11 +161,23 @@ test('write gate stays shut for a plain read-only server even with an isolated T
 })
 
 test('a server started with --allow-writes still refuses writes without an isolated data dir', async () => {
-  const [res] = await rpcSession(['--allow-writes'], {}, [
-    { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'pickdone_complete_task', arguments: { taskId: 'nope' } } }
-  ])
+  // The child must see NO isolation variable and NO real user data: a value inherited from the
+  // runner's environment turns this into the "isolated dir" case, and the platform default data
+  // dir (APPDATA / XDG_CONFIG_HOME / HOME) may hold a real profile whose AI-write authorization
+  // would let the write through. Point the defaults at a throwaway home for this one session.
+  const childEnv = { ...process.env }
+  for (const k of Object.keys(childEnv)) if (k.toUpperCase() === 'TODO_DB_DIR' || k.toUpperCase() === 'TODO_USER_DATA_DIR') delete childEnv[k]
+  const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'pickdone-mcp-home-'))
+  Object.assign(childEnv, { APPDATA: fakeHome, XDG_CONFIG_HOME: path.join(fakeHome, '.config'), HOME: fakeHome, __FULL_ENV__: true })
+  let res
+  try {
+    const replies = await rpcSession(['--allow-writes'], childEnv, [
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'pickdone_complete_task', arguments: { taskId: 'nope' } } }
+    ])
+    res = replies[0]
+  } finally { try { fs.rmSync(fakeHome, { recursive: true, force: true }) } catch {} }
   assert.equal(res.result.isError, true)
-  assert.ok(res.result.content[0].text.includes('TODO_DB_DIR'), 'the refusal points at the isolation contract')
+  assert.ok(res.result.content[0].text.includes('TODO_DB_DIR'), 'the refusal points at the isolation contract; got: ' + res.result.content[0].text)
 })
 
 test('startServer: a non-JSON input line answers with a parse error and the loop survives', async () => {

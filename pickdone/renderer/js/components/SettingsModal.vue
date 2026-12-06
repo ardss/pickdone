@@ -14,7 +14,7 @@
               <button v-if="searchQ" type="button" class="settings-search__clear close-x close-x--sm" :aria-label="$t('statsE.SettingsModal.clearSearch')" @click="clearSearch"></button>
             </div>
           </div>
-          <button v-for="t in tabs" :key="t[0]" type="button" role="tab" class="settings-nav__item"
+          <button v-for="t in tabs" :key="t[0]" type="button" role="tab" class="settings-nav__item" :data-tab="t[0]"
                   :class="{ 'is-active': !searching && tab === t[0] }" :aria-selected="!searching && tab === t[0]" :tabindex="tab === t[0] ? 0 : -1"
                   @click="selectTab(t[0])" @keydown.up.prevent="moveNav(-1)" @keydown.down.prevent="moveNav(1)"
                   @keydown.home.prevent="moveNav('home')" @keydown.end.prevent="moveNav('end')">

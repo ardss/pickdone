@@ -443,17 +443,17 @@ console.log('[5.8] modal render gate (open + walk tabs + zero Vue errors)')
     // walk loop never executed and the trailing "all tabs render" assertion was unreachable
     // (fake green). Fix: treat `tabs` as the count itself; the success assertion now lives
     // OUTSIDE the loop and only fires when the walk actually covered every tab.
-    const tabCount = Number(await evalJson(`document.querySelectorAll('.setting_tabs .el-tabs__item').length`)) || 0
+    const tabCount = Number(await evalJson(`document.querySelectorAll('.settings-nav__item[role="tab"]').length`)) || 0
     let tabErr = null
     for (let i = 0; i < tabCount; i++) {
-      await send('Runtime.evaluate', { expression: `document.querySelectorAll('.setting_tabs .el-tabs__item')[${i}].click()` })
+      await send('Runtime.evaluate', { expression: `document.querySelectorAll('.settings-nav__item[role="tab"]')[${i}].click()` })
       await sleep(450)
       const e = await evalJson(getErr)
       if (e !== null) { tabErr = e; break }
     }
     if (tabErr !== null) ok('settings tab walk hit a Vue error', false, tabErr)
     else if (tabCount > 0) ok(`all ${tabCount} settings tabs render without errors`, true)
-    else ok('settings tabs present (walk actually ran)', false, `0 tab items matched .setting_tabs .el-tabs__item — the walk loop never ran`)
+    else ok('settings tabs present (walk actually ran)', false, `0 tab items matched .settings-nav__item[role="tab"] — the walk loop never ran`)
     // Data tab version row (end-to-end assertion of the appVersion single source)
     // const dataIdx = await evalJson // unused: the data-tab switch is already covered by the tabs loop; keeping this comment to avoid accidental deletion(`(()=>{const its=[...document.querySelectorAll('.setting_tabs .el-tabs__item')];const i=its.findIndex(x=>/数据|Data/.test(x.textContent));its[i]&&its[i].click();return i})()`)
     await sleep(450)
