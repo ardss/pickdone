@@ -33,17 +33,24 @@ test('isBindableWindow: hwnd+pid present, not own pid, not desktop', () => {
   assert.equal(M.isBindableWindow({ ...ok, processName: 'explorer', title: 'Program Manager' }, 9999), false)
 })
 
-test('makeRef: WindowInfo → six-field WindowRef, boundAt 0, normalized processName, storage caps', () => {
+// 2026-12-06: window binding became a per-task workspace — makeRef grew to the eight-field ref
+// (the old six plus url cap 2048 and tabTitle cap 512, both '' at identify time; boundAt stays 0).
+test('makeRef: WindowInfo → eight-field WindowRef, boundAt 0, normalized processName, storage caps', () => {
   const ref = M.makeRef({ hwnd: 723854, pid: 45504, processName: 'Notepad.exe', execPath: 'C:\\Windows\\system32\\notepad.exe', title: '*无标题 - 记事本' })
   assert.deepEqual(ref, {
     processName: 'notepad', execPath: 'C:\\Windows\\system32\\notepad.exe', title: '*无标题 - 记事本',
-    pidHint: 45504, hwnd: 723854, boundAt: 0
+    pidHint: 45504, hwnd: 723854,
+    url: '', tabTitle: '',
+    boundAt: 0
   })
-  // storage caps: title 512 / execPath 1024 / processName 256
-  const long = M.makeRef({ hwnd: 1, pid: 2, processName: 'p'.repeat(300), execPath: 'e'.repeat(2000), title: 't'.repeat(600) })
+  // storage caps: title 512 / execPath 1024 / processName 256 / url 2048 / tabTitle 512
+  const long = M.makeRef({ hwnd: 1, pid: 2, processName: 'p'.repeat(300), execPath: 'e'.repeat(2000), title: 't'.repeat(600), url: 'u'.repeat(3000), tabTitle: 'b'.repeat(600) })
   assert.equal(long.title.length, 512)
   assert.equal(long.execPath.length, 1024)
   assert.equal(long.processName.length, 256)
+  assert.equal(long.url.length, M.CAP_URL)
+  assert.equal(M.CAP_URL, 2048)
+  assert.equal(long.tabTitle.length, 512)
 })
 
 test('decideIdentify: BUTTON_DOWN wins over everything; null/undefined buttonDown does not block', () => {

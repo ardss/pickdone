@@ -113,7 +113,6 @@ export default {
     },
     layout: {
       navToday: 'Today',
-      navTodayX: 'Today (Lab)',
       navTodoBox: 'Todo Box',
       navStatistics: 'Statistics',
       navCalendar: 'Schedule',

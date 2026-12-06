@@ -59,7 +59,14 @@ interface WinBindWindowRef {
   hwnd: number
   /** Date.now() ms stamped by the main process at bind() (0 in identify results) */
   boundAt: number
+  /** the page the window showed at bind time ('' for a plain app window). Read after the entry
+   *  is written, so it arrives through a 'win-bind-changed' { reason:'update' }, not in the
+   *  bind result. Main reconstructs the scheme the address bar hides (https://, http:// locally). */
+  url?: string
 }
+/** one bound window/page of a task's workspace */
+interface WinBindEntry { id: string, taskId: string, ref: WinBindWindowRef }
+type WinBindVia = 'HWND_FASTPATH' | 'PID' | 'PID_TITLE' | 'PROCESS_UNIQUE' | 'PROCESS_TITLE' | 'PAGE_SHOWING' | 'TAB_SELECTED' | 'URL_OPENED'
 interface TodoAPI {
   /** DB 白名单调用面:渲染端所有持久化读写必须经此(db.call);op 联合与主进程白名单同源 */
   dbCall (op: DbCallOp, params?: any): Promise<any>
@@ -170,17 +177,19 @@ interface TodoAPI {
   /** T7 win-bind (dedicated channels, NOT dbCall): zero-arg identify — PS owns the cursor;
    *  { window: WinBindWindowRef|null, reason } with window non-null ⟹ reason null */
   winBindIdentify: () => Promise<{ window: WinBindWindowRef | null, reason: 'NO_WINDOW' | 'OWN_WINDOW' | 'DESKTOP' | 'BUTTON_DOWN' | 'ADAPTER_ERROR' | 'TIMEOUT' | null }>
-  /** ref must be this process's identify result verbatim; re-binding a taskId overwrites */
-  winBindBind: (taskId: string, ref: WinBindWindowRef) => Promise<{ ok: true, binding: { taskId: string, ref: WinBindWindowRef } } | { ok: false, reason: 'BAD_ARGS' | 'STALE_REF' | 'OWN_WINDOW' | 'STORE_ERROR' }>
-  /** bring the bound window to the foreground; flashed=true means degraded to a taskbar flash;
-   *  candidates (current same-name windows) only present on AMBIGUOUS */
-  winBindActivate: (taskId: string) => Promise<{ ok: true } | { ok: false, reason: 'NO_BINDING' | 'NOT_FOUND' | 'AMBIGUOUS' | 'ACTIVATE_FAILED' | 'ADAPTER_ERROR', flashed?: boolean, candidates?: Array<{ hwnd: number, pid: number, processName: string, execPath: string, title: string }> }>
-  /** idempotent removal: { ok:true, removed } never rejects */
-  winBindUnbind: (taskId: string) => Promise<{ ok: boolean, removed: boolean }>
+  /** ref must be this process's identify result verbatim; the entry is ADDED to the task's
+   *  workspace (dropping the same window twice replaces that entry) */
+  winBindBind: (taskId: string, ref: WinBindWindowRef) => Promise<{ ok: true, binding: WinBindEntry } | { ok: false, reason: 'BAD_ARGS' | 'STALE_REF' | 'OWN_WINDOW' | 'STORE_ERROR' }>
+  /** one entry (entryId given) or the whole workspace (no entryId), one after another; a page
+   *  entry puts its tab in front or opens the URL again (via); flashed=true means degraded to a
+   *  taskbar flash; candidates (current same-name windows) only present on AMBIGUOUS */
+  winBindActivate: (taskId: string, entryId?: string) => Promise<{ ok: true, via: WinBindVia } | { ok: boolean, entries: number, failed: number, results: Array<{ id: string, ok: boolean, reason?: string, via?: WinBindVia }>, reason?: 'SOME_FAILED' } | { ok: false, reason: 'NO_BINDING' | 'NOT_FOUND' | 'AMBIGUOUS' | 'ACTIVATE_FAILED' | 'ADAPTER_ERROR' | 'OPEN_FAILED', flashed?: boolean, candidates?: Array<{ hwnd: number, pid: number, processName: string, execPath: string, title: string }> }>
+  /** one entry (entryId given) or the task's whole workspace; idempotent: { ok:true, removed } never rejects */
+  winBindUnbind: (taskId: string, entryId?: string) => Promise<{ ok: boolean, removed: boolean }>
   /** hydration pull; the renderer filters orphan bindings by its known taskIds */
-  winBindList: () => Promise<{ bindings: Array<{ taskId: string, ref: WinBindWindowRef }> }>
-  /** multi-window badge sync subscription; payload { reason:'bind'|'unbind', taskId }; returns disposer */
-  onWinBindChanged: (fn: (payload: { reason: 'bind' | 'unbind', taskId: string }) => void) => () => void
+  winBindList: () => Promise<{ bindings: WinBindEntry[] }>
+  /** multi-window badge sync subscription; payload { reason:'bind'|'update'|'unbind', taskId, entryId? }; returns disposer */
+  onWinBindChanged: (fn: (payload: { reason: 'bind' | 'update' | 'unbind', taskId: string, entryId?: string }) => void) => () => void
 }
 
 interface Window {

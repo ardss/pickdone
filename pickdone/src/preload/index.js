@@ -116,14 +116,19 @@ contextBridge.exposeInMainWorld('todoAPI', {
   // ref must be the identify result verbatim (main re-verifies hwnd+pid against a fresh
   // snapshot before persisting — forged/closed windows come back STALE_REF).
   winBindBind: (taskId, ref) => invoke('win-bind:bind', taskId, ref),
-  // ActivationResult: { ok:true } | { ok:false, reason, flashed?, candidates? } — flashed=true
-  // means main degraded to a taskbar flash; candidates only on AMBIGUOUS.
-  winBindActivate: taskId => invoke('win-bind:activate', taskId),
-  // idempotent: a missing taskId resolves { ok:true, removed:false }, never rejects.
-  winBindUnbind: taskId => invoke('win-bind:unbind', taskId),
+  // ActivationResult: one entry (entryId given) → { ok:true, via } | { ok:false, reason, flashed?,
+  // candidates? }; the whole workspace (no entryId) → { ok, entries, failed, results:[{ id, ok,
+  // reason, via }] }. flashed=true means main degraded to a taskbar flash; candidates only on
+  // AMBIGUOUS. via: HWND_FASTPATH|PID|PID_TITLE|PROCESS_UNIQUE|PROCESS_TITLE|PAGE_SHOWING|
+  // TAB_SELECTED|URL_OPENED — a page entry either puts its tab in front or opens the URL again.
+  winBindActivate: (taskId, entryId) => invoke('win-bind:activate', taskId, entryId),
+  // one entry (entryId given) or the task's whole workspace; idempotent: a missing taskId
+  // resolves { ok:true, removed:false }, never rejects.
+  winBindUnbind: (taskId, entryId) => invoke('win-bind:unbind', taskId, entryId),
   // hydration pull; the renderer filters orphan bindings by its known taskIds.
   winBindList: () => invoke('win-bind:list'),
-  // Multi-window badge sync: main broadcasts { reason:'bind'|'unbind', taskId } to all windows.
+  // Multi-window badge sync: main broadcasts { reason:'bind'|'update'|'unbind', taskId, entryId? }
+  // to all windows ('update' = a browser page URL was read after the entry was written).
   onWinBindChanged: fn => {
     const h = (_e, p) => fn(p)
     ipcRenderer.on('win-bind-changed', h)

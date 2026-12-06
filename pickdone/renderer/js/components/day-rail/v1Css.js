@@ -32,6 +32,10 @@ export const V1_CSS = `
 .day-rail.collapsed .dr-head:hover { background: var(--hover-bg, #fbfbfb); }
 .day-rail .dr-head:focus-visible { outline: 2px solid var(--brand, #0f9d8f); outline-offset: -2px; }
 .day-rail .dr-head__text { flex: 1; min-width: 0; }
+/* Bare rail (no plan chip today): the column shrinks to the hour ticks, so the one-line hint
+   would wrap; the header keeps the day label and the load badge only */
+.day-rail.bare .dr-head__text > span:not(.dr-load-warn) { display: none; }
+.day-rail.bare .dr-slot { padding-right: 0; }
 .day-rail .dr-fold-ico { flex-shrink: 0; margin-top: 1px; color: var(--text-3, #6d7278); transition: color .15s; }
 .day-rail.collapsed .dr-head:hover .dr-fold-ico { color: var(--brand, #0f9d8f); }
 .day-rail .dr-head b { font-size: 13.5px; display: block; }

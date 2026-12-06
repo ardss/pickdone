@@ -164,22 +164,24 @@ export function buildTaskMenu (vm, t, caps = {}, extra = []) {
       }
     })
   }
-  // [win-bind T8] window rows appear only for tasks WITH a binding, and only in views that opted
-  // in via caps.winbind (scope freeze: TodoItem today/list rows; other views unchanged).
+  // [win-bind T8] workspace rows appear only for tasks WITH at least one bound entry, and only in
+  // views that opted in via caps.winbind (scope freeze: TodoItem today/list rows; other views
+  // unchanged). One row opens the whole workspace (several windows/pages), one clears it.
   // Defensive module read: stub stores in unit tests may not register the winbind module.
   if (c.winbind) {
     const wb = vm.$store.state.winbind
-    const wbRef = (wb && wb.bindings && wb.bindings[t.taskId]) || null
-    if (wbRef) {
+    const wbOwn = (wb && wb.bindings && wb.bindings[t.taskId]) || null
+    const wbEntries = Array.isArray(wbOwn) ? wbOwn : []
+    if (wbEntries.length) {
       items.push({
         icon: 'locate',
-        label: vm.$t('statsJ.winbind.activateMenu', { name: wbRef.processName || '' }),
-        fn: () => vm.$store.dispatch('winbind/activate', t.taskId)
+        label: vm.$t('statsJ.winbind.activateMenu', { n: wbEntries.length }),
+        fn: () => vm.$store.dispatch('winbind/activate', { taskId: t.taskId })
       })
       items.push({
         icon: 'x',
         label: vm.$t('statsJ.winbind.unbindMenu'),
-        fn: () => vm.$store.dispatch('winbind/unbind', t.taskId)
+        fn: () => vm.$store.dispatch('winbind/unbind', { taskId: t.taskId })
       })
     }
   }

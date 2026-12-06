@@ -5,7 +5,6 @@
  */
 export const NAV_ITEMS = [
   { route: 'todo-list-today', path: '/todo-list/today', navKey: 'today', icon: 'app-icon:sun', labelKey: 'statsH.layout.navToday' },
-  { route: 'todo-list-today-x', path: '/todo-list/today-x', navKey: 'todayX', icon: 'app-icon:sparkles', labelKey: 'statsH.layout.navTodayX' },
   { route: 'todo-list-calendar', path: '/todo-list/calendar', navKey: 'calendar', icon: 'app-icon:calendar', labelKey: 'statsE.SideNav.calendarNav' },
   { route: 'todo-list-todo-box', path: '/todo-list/todo-box', navKey: 'todoBox', icon: 'app-icon:inbox', labelKey: 'statsE.SideNav.inboxNav' },
   // Completed promoted into the main nav (user-finalized): the counterpart of the todo box — one handles unfinished, the other finished; review = analysis, completed = archive

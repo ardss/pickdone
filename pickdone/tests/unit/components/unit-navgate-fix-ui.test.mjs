@@ -2,8 +2,8 @@
  * Renderer UI fixes locked to the 2026-09-10 nav-gate doctrine, as amended by the pd20
  * graduations (projects 2026-11-07; deps view + work episodes 2026-12-04 ride their own
  * switch alone; habit 2026-12-04 settings-ux promotion rides its own switch alone too —
- * developerMode is required only for today-x now) plus the P1/P2 behavior fixes from the
- * same review:
+ * 2026-12-06: the Today (Lab) view was retired, so developerMode no longer gates any
+ * sidebar entry) plus the P1/P2 behavior fixes from the same review:
  *   - DayDeck accepts a pre-filtered tasks prop (project filter now works in card view)
  *   - Today view restores a gated-off 'deps' preference back to 'list'
  *   - Todo box batch delete diverts recurring tasks to the scope-confirm modal and routes the

@@ -12,7 +12,6 @@
  *   [V6]  sideNavHandlers.createTag — duplicate tag warns instead of silent return
  *   [V7]  QuickAdd.onEnter — pure date-word input (restText === '') refuses creation
  *   [V8]  EpSubtasks — delete key visible on :focus-within (keyboard path)
- *   [V9]  TodayXView settled/settledTotal depend on tick (midnight re-cut)
  *   [V10] confirm.restoreAndToast — missing recycle row warns and closes the stale toast
  *   [V11] EditPanel Esc — .el-picker-panel in the DOM owns the Esc press
  *   [V12] ProjectOverviewView.deadlineText — day count anchored to todayTimestamp, d===0
@@ -32,7 +31,8 @@ const src = {
   cal: read('renderer/js/views/CalendarView.vue'),
   proj: read('renderer/js/views/ProjectView.vue'),
   overview: read('renderer/js/views/ProjectOverviewView.vue'),
-  todayx: read('renderer/js/views/TodayXView.vue'),
+  // 2026-12-06: the Today (Lab) view was retired; the V9 TodayXView tick reactivity subtest
+  // was removed with the page (no other subtest read this source).
   acct: read('renderer/js/components/TaskAccountModal.vue'),
   epSub: read('renderer/js/components/edit-panel/EpSubtasks.vue'),
   quick: read('renderer/js/components/QuickAdd.vue'),
@@ -247,18 +247,6 @@ test('[V8] the delete/drag keys are visible when focus is inside the subtask row
     '.ep-sub:focus-within .ep-sub-x joins the hover selector (same shape as .ep-sub-move)')
   assert.ok(/\.ep-sub:hover \.ep-sub-x, \.ep-sub:hover \.ep-sub-drag,\s*\n\.ep-sub:focus-within \.ep-sub-x, \.ep-sub:focus-within \.ep-sub-drag \{ opacity: 1; \}/.test(src.epSub),
     'one rule block reveals ✕ and ≡ on hover AND focus-within')
-})
-
-/* ===== [V9] TodayXView wall-clock reactivity ===== */
-
-test('[V9] settled and settledTotal read this.tick so the today-cut recomputes at midnight', () => {
-  for (const name of ['settledTotal () {', 'settled () {']) {
-    const i = src.todayx.indexOf(name)
-    assert.ok(i > -1, name + ' found')
-    const body = src.todayx.slice(i, i + 400)
-    assert.ok(body.includes('void this.tick'),
-      name + ' declares the tick dependency (same wall-clock family as remainSec)')
-  }
 })
 
 /* ===== [V10] restoreAndToast dead link ===== */

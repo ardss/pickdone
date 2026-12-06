@@ -26,8 +26,8 @@ export const DEFAULT_SETTINGS = {
   maxRepeat: '2',
   showNoDate: true,
   showComplete: true,
-  developerMode: false, // developer mode: master gate for unfinished/structural experiments (today-x)
-  showTodayXModule: false, // today experimental view (two-layer gate: developerMode && this)
+  developerMode: false, // developer mode: switches unfinished/structural extras (repeat-group cap, edit-panel category wrap)
+  showTodayXModule: false, // retired 2026-12-06 (owner: the Today (Lab) view is gone); nothing reads it, kept so stored blobs still validate
   autoDownloadUpdates: true, // Auto-update: download in background when a new version is found (off = notify only; manual download on the settings page)
   // [settings-ux lane B 2026-12-04] habit tracking PROMOTED off the developer-mode master gate
   // (cross-platform habit sync is complete): the sidebar entry rides showHabitModule alone

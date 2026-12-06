@@ -145,7 +145,7 @@ test('EditPanel: dependency candidate truncation is announced', () => {
   assert.match(src, /depTotal \(\)/, 'depTotal computed present')
 })
 
-/* ---------------- SearchView / TodoItem / DayDateStrip / QuickAdd / TodayXView ---------------- */
+/* ---------------- SearchView / TodoItem / DayDateStrip / QuickAdd ---------------- */
 
 test('SearchView: clear button handles Enter AND Space (shared roleButtonActivate)', () => {
   const src = read('renderer/js/views/SearchView.vue')
@@ -170,12 +170,7 @@ test('QuickAdd: hidden calendar picker input is removed from the Tab chain on mo
   assert.match(src, /setAttribute\('tabindex', '-1'\)/)
 })
 
-test('TodayXView: collapsed drawer is visibility:hidden (content out of Tab chain)', () => {
-  const src = read('renderer/js/views/TodayXView.vue')
-  assert.match(src, /\.tx-drawer\{[^}]*visibility:hidden/)
-  assert.match(src, /\.tx-drawer\.open\{[^}]*visibility:visible/)
-})
-
+// 2026-12-06: the Today (Lab) view was retired; the TodayXView drawer a11y test was removed with it.
 test('TodoBoxView: dropdown triggers are focusable, advertise listbox state, and open via Enter/Space', () => {
   const src = read('renderer/js/views/TodoBoxView.vue')
   const triggers = src.match(/dropdown-select__label" role="button" tabindex="0" aria-haspopup="listbox"/g) || []

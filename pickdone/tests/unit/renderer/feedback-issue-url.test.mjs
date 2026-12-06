@@ -84,9 +84,10 @@ test('attachLog=true: diagnostics block carries version/platform/locale/flags + 
     appVersion: '0.40.0',
     platform: 'win32',
     locale: 'zh-CN',
-    // pd20 promotion (2026-12-04): workEpisode/showDepsModule are FEATURE switches now — only
-    // developerMode / today-x / habit stay in the experimental group.
-    flags: ['developerMode', 'showTodayXModule'],
+    // pd20 promotion (2026-12-04): workEpisode/showDepsModule are FEATURE switches now.
+    // 2026-12-06: the Today (Lab) view was retired — only developerMode / habit stay in the
+    // experimental group (FeedbackModal EXPERIMENT_FLAG_KEYS).
+    flags: ['developerMode', 'showHabitModule'],
     featureFlags: ['showDepsModule', 'workEpisode'],
     recentErrors: errs,
     labels: { ...LABELS, featureFlags: 'ZZFEATZZ', featureFlagsNone: 'ZZFEATNONEZZ' }
@@ -96,7 +97,7 @@ test('attachLog=true: diagnostics block carries version/platform/locale/flags + 
   assert.ok(body.includes('ZZVERSIONZZ: 0.40.0'), 'app version line present')
   assert.ok(body.includes('ZZPLATFORMZZ: win32'), 'platform line present')
   assert.ok(body.includes('ZZLOCALEZZ: zh-CN'), 'locale line present')
-  assert.ok(body.includes('ZZFLAGSZZ: developerMode, showTodayXModule'), 'experimental flag summary present')
+  assert.ok(body.includes('ZZFLAGSZZ: developerMode, showHabitModule'), 'experimental flag summary present')
   assert.ok(body.includes('ZZFEATZZ: showDepsModule, workEpisode'), 'graduated features report under the feature-switch caption, not as experiments')
   assert.ok(body.includes('boom 39'), 'the newest errors are kept (ring keeps the tail)')
   assert.ok(!body.includes('boom 0\n'), 'oldest beyond the cap dropped')

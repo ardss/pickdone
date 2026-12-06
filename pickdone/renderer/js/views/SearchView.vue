@@ -109,7 +109,7 @@ export default {
     // w19-family (P3): wall-clock reactivity — matchTasks cuts its date windows with an inline
     // start-of-day constant that has no reactive dependency, so a page left mounted across
     // midnight kept serving yesterday's frozen last7/last30 slices. `tick` bumps when the day
-    // flips and matchTasks reads it (same pattern as TodayXView.settledTotal's `void this.tick`).
+    // flips and matchTasks reads it (a read of the tick keeps the slice reactive to the day flip).
     return { qText: '', tick: 0 } // day-flip watcher fields (_dayCheckTimer/_lastSeenDay) are non-reactive instance fields, like _qTimer
   },
   created () {

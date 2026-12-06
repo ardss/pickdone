@@ -1,6 +1,6 @@
 <template>
 
-  <aside class="day-rail" :class="{ collapsed: railCollapsed, armed: dragOverHour >= 0 }" :style="{ width: railCollapsed ? '48px' : '236px', padding: railCollapsed ? '26px 4px 10px' : '14px 12px 16px' }" :aria-label="$t('statsG.DayRail.label')" :title="railCollapsed ? $t('statsG.DayRail.label') : ''"
+  <aside class="day-rail" :class="{ collapsed: railCollapsed, armed: dragOverHour >= 0, bare: railBare }" :style="{ width: railCollapsed ? '48px' : (railBare ? '124px' : '236px'), padding: railCollapsed ? '26px 4px 10px' : '14px 12px 16px' }" :aria-label="$t('statsG.DayRail.label')" :title="railCollapsed ? $t('statsG.DayRail.label') : ''"
          v-bind="railCollapsed ? { role: 'button', tabindex: 0, 'aria-label': $t('statsG.DayRail.foldAria') } : {}"
          @click="onRailClick" @keydown="onRailKey">
     <!-- Collapsed = whole rail is the expand button. Expanded = clicking blank areas (padding/slot gaps/hour labels) also collapses, so the gesture is symmetric; clicks on interactive content (fact segments, plan chips, entry card, the fact axis itself, controls) pass through untouched. While a pomodoro is running the rail never collapses on blank clicks (user-finalized 2026-09-06: the running block must stay visible). -->
@@ -271,6 +271,11 @@ export default {
       for (const h of Object.keys(this.plansByHour)) set.add(Number(h))
       return set
     },
+    /* Bare (owner report 2026-12-06, "很多白边"): the column is 236px wide for the plan chips,
+       so on a day without a single chip it was a blank white stripe between the sidebar and the
+       task list. With nothing to show it shrinks to the hour ticks; it widens again the moment a
+       chip exists, a task is dragged over it, or the entry card is open. */
+    railBare () { return !this.railCollapsed && this.planHours.size === 0 && this.dragOverHour < 0 && !this.entryDraft },
     /* Category color quick lookup: used to color record segments by their task's category */
     catColorById () {
       const cats = this.$store.state.category.list || []

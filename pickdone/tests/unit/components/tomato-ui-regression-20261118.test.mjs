@@ -66,11 +66,13 @@ test('deck and rail tomato controls are square and centered', () => {
   }
 })
 
-// U03 (2026-11-19 takeover): once a focus session starts, the TodayX card swaps its primary button to
+// U03 (2026-11-19 takeover): once a focus session starts, the primary button swaps to
 // "give up", which was painted 18% black over the green gradient — visibly still green.
+// 2026-12-06: the Today (Lab) view was retired; the same contract is pinned on the floater's
+// give-up button, the remaining primary give-up surface (the in-bar red work state is covered above).
 test('today-focus give-up button is red, not a translucent overlay on the green card', () => {
-  const view = read('renderer/js/views/TodayXView.vue')
-  const give = styleBlock(view, '.tx-giveup')
+  const floater = read('renderer/js/views/TomatoFloatPage.vue')
+  const give = styleBlock(floater, '.abandon-btn--giveup')
   assert.match(give, /background:\s*var\(--danger-strong/)
   assert.ok(!/background:\s*rgba\(0,0,0/.test(give), 'give-up must not be a black overlay on the green card')
 })

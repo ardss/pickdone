@@ -102,17 +102,16 @@ test('A5 toggleSub awaits the dispatch, reverts s.checked and toasts on failure'
   for (const loc of ['zh-CN-E.js', 'en-US-E.js']) assert.match(read('renderer/js/i18n/locales/' + loc), /subSaveFailed/)
 })
 
-/* ---------- A11: TodayXView +N done chip ---------- */
+/* ---------- A11: hiddenCount overflow helper ---------- */
 
-test('A11 hiddenCount floors at zero and TodayXView renders an overflow chip', () => {
+// 2026-12-06: the Today (Lab) view was retired; the TodayXView render pin was removed with it.
+// The pure hiddenCount contract stays, and the surviving consumer (TomatoPanel) is pinned by A15.
+test('A11 hiddenCount floors at zero (overflow +N helper)', () => {
   assert.equal(hiddenCount(9, 5), 4)
   assert.equal(hiddenCount(5, 5), 0)
   assert.equal(hiddenCount(2, 5), 0)
   assert.equal(hiddenCount(undefined, 5), 0)
-  const src = read('renderer/js/views/TodayXView.vue')
-  assert.match(src, /doneHidden \(\) \{ return hiddenCount\(\(this\.v\.todayDoneList \|\| \[\]\)\.length, 5\) \}/)
-  assert.match(src, /v-if="doneHidden"[\s\S]*\+\{\{ doneHidden \}\}/, '+N chip rendered after the capped chips')
-  assert.match(src, /import \{ hiddenCount \} from '\.\.\/utils\/limits\.js'/)
+  assert.match(read('renderer/js/components/TomatoPanel.vue'), /import \{ hiddenCount \} from '\.\.\/utils\/limits\.js'/)
 })
 
 /* ---------- A12: RecycleBinView alert date uses the danger token ---------- */

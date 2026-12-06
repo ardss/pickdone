@@ -67,7 +67,7 @@ export function remainingSecOfState (s, now) {
   const running = remainSecOf(s.status, s.startedAt, s.tomatoTime, s.restTime, Number(now) || Date.now())
   if (running !== null) return running
   // Idle fallback — same defaults as remainSecOf: focus ||25, rest ||5 (r5: the rest half used to
-  // fall back to 25, making a missing restTime show 25:00 in float/panel vs 5:00 in TodayXView).
+  // fall back to 25, making a missing restTime show 25:00 in float/panel vs 5:00 in the today views).
   return ((s.status === 'startRestTime' ? s.restTime : s.tomatoTime) || (s.status === 'startRestTime' ? 5 : 25)) * 60
 }
 

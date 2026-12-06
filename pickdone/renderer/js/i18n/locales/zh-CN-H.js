@@ -113,7 +113,6 @@ export default {
     },
     layout: {
       navToday: '今日待办',
-      navTodayX: '今日·实验',
       navTodoBox: '待办箱',
       navStatistics: '数据复盘',
       navCalendar: '日程概览',

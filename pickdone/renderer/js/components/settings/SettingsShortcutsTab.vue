@@ -113,9 +113,6 @@ export default {
         { key: 'switchToSchedule', label: this.$t('statsE.SettingsModal.scNavCalendar') },
         { key: 'switchToInbox', label: this.$t('statsE.SettingsModal.scNavInbox') }
       ]
-      if (st.developerMode && st.showTodayXModule) {
-        defs.splice(10, 0, { key: 'switchToRecentTodos', label: this.$t('statsE.SettingsModal.scNavRecent') })
-      }
       return defs
     },
     shortcutDirty () {

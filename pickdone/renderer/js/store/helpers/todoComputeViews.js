@@ -43,11 +43,6 @@ export function buildViews (todoState, settings) {
   const upcomingList = []
   const noDateList = []
   const todayDoneList = []
-  // Round-3 perf (ux-perf-finding-10): precompute TodayXView's two groups here (sorted later
-  // with the exact comparator the view used inline: dayStart, then todoTime). x-next = today +
-  // ALL overdue uncompleted (UNCAPPED — cannot reuse recent.expiredUncompleted); x-open = the
-  // no-date uncompleted set, always shown (unlike recent.noDate, gated by showNoDate).
-  const todayXNext = []
 
   live.forEach(t => {
     const ds = t.dayStart
@@ -76,8 +71,7 @@ export function buildViews (todoState, settings) {
     const diff = Math.round((dsNum - today) / DAY_MS)
     if (diff < 0) {
       if (-diff <= expUncompletedDays) recentExpiredUncompleted.push(t)
-      todayXNext.push(t)
-    } else if (diff === 0) { todayList.push(t); todayXNext.push(t) } else if (diff === 1) tomorrowList.push(t)
+    } else if (diff === 0) { todayList.push(t) } else if (diff === 1) tomorrowList.push(t)
     else if (diff === 2) after2List.push(t)
     else if (diff <= upcomingDays) upcomingList.push(t)
   })
@@ -114,7 +108,6 @@ export function buildViews (todoState, settings) {
 
   // Todo box: no-date incomplete
   let box = noDateList.filter(t => !t.complete)
-  const todayXOpen = box.slice() // TodayX "Unscheduled" group: same set, unsorted, no category filter (TodayX always shows it)
   if (settings.todoBoxCategoryId !== -1) box = box.filter(t => t.categoryId === settings.todoBoxCategoryId)
   const dir = settings.todoBoxSortOrder === 'asc' ? 1 : -1
   // Review P3 (2026-09-22): NaN-safe comparators — a NaN createTime/todoTime used to make the
@@ -167,8 +160,6 @@ export function buildViews (todoState, settings) {
     // [w19 NaN-guard] same ||0 fallback caliber as the Review-P3 comparators above — the array
     // itself only ever holds rows with a finite numeric dayStart (the dsNum gate), but a drifted
     // NaN todoTime made the second subtraction return NaN (implementation-defined order).
-    todayXNext: todayXNext.sort((x, y) => ((x.dayStart || 0) - (y.dayStart || 0)) || ((x.todoTime || 0) - (y.todoTime || 0))),
-    todayXOpen,
     // Completed-group sort matches the grouping basis (completedAt first, avoiding sort misplacement when editing after completion)
     // [nan-comparator fix] same ||0 fallback as the Review-P3 (2026-09-22) comparators above —
     // a completed row with NaN completedAt/updateTime made this subtraction return NaN

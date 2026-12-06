@@ -40,7 +40,8 @@ test('buildViews groups by the reactive todayTimestamp: a midnight flip alone re
   const after = viewsOf({ todoList: [row], recycleList: [], todayTimestamp: today0 + DAY })
   assert.deepEqual(after.todayTodoList, [], 'the row left Today after the midnight flip')
   assert.ok(after.recent.expiredUncompleted.some(t => t.taskId === 'a'), 'the un-done row is now overdue')
-  assert.ok(after.todayXNext.some(t => t.taskId === 'a'), 'TodayX still surfaces the overdue row')
+  // 2026-12-06: the Today (Lab) view was retired — the retired x-next group must not linger.
+  assert.ok(!('todayXNext' in after) && !('todayXOpen' in after), 'the retired TodayX groups are gone from buildViews output')
 })
 
 test('buildViews normalizes a non-midnight todayTimestamp to its own day (setTodayTs caliber)', () => {

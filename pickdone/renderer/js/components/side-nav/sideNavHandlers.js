@@ -49,12 +49,11 @@ export function navLabel (vm, n) {
   return (v && v.i18n) ? i18n.global.t(v.i18n) : v
 }
 
-/* Experimental nav items carry their disclaimer (the string already written for the settings
-   toggle) as a tooltip — label when collapsed, hint when expanded — and as aria text, so a
-   developer hovering the bare "今日·实验" entry can tell what it is without opening settings.
-   Returns '' for ordinary items: they keep the previous no-hint behavior. */
+/* Experimental nav items would carry their disclaimer as a tooltip and as aria text. No entry
+ * is experimental any more (the Today (Lab) view was retired 2026-12-06), so every item gets
+ * the no-hint behavior; the hook stays so the call sites and the aria composition keep their shape. */
 export function navHint (vm, n) {
-  return n === 'todo-list-today-x' ? i18n.global.t('statsE.SettingsModal.sTodayX') : ''
+  return ''
 }
 
 /* Full aria-label: visible label plus the hint when one exists so screen readers announce both;

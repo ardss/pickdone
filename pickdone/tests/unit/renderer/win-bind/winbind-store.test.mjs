@@ -84,12 +84,15 @@ function dropApi () {
 
 const REF = { processName: 'notepad', execPath: 'C:\\Windows\\system32\\notepad.exe', title: '*无标题 - 记事本', pidHint: 45504, hwnd: 723854, boundAt: 0 }
 
+// 2026-12-06: window binding became a per-task workspace — state.bindings is
+// { [taskId]: Array<{ id, ref }> }, hydrated from the entries win-bind:list returns.
 test('initFromList hydrates bindings and filters orphan taskIds (deleted tasks)', async () => {
-  stubApi({ list: async () => ({ bindings: [{ taskId: 'a', ref: REF }, { taskId: 'gone', ref: { processName: 'x' } }] }) })
+  stubApi({ list: async () => ({ bindings: [{ id: 'e1', taskId: 'a', ref: REF }, { id: 'e2', taskId: 'gone', ref: { processName: 'x' } }] }) })
   const ctx = makeCtx({ todoList: [{ taskId: 'a' }, { taskId: 'b' }] })
   await mod.actions.initFromList(ctx)
   assert.deepEqual(Object.keys(ctx.state.bindings), ['a'])
-  assert.equal(ctx.state.bindings.a.processName, 'notepad')
+  assert.deepEqual(ctx.state.bindings.a, [{ id: 'e1', ref: REF }])
+  assert.equal(ctx.state.bindings.a[0].ref.processName, 'notepad')
 })
 
 test('initFromList survives a missing API (feature not wired yet) without touching state', async () => {
@@ -99,16 +102,18 @@ test('initFromList survives a missing API (feature not wired yet) without touchi
   assert.deepEqual(ctx.state.bindings, {})
 })
 
-test('releaseOutside: identify -> window -> bind ok = SET_BINDING + bound feedback + success toast', async () => {
+// 2026-12-06: window binding became a per-task workspace — a bind ADDS one entry
+// ({ id, ref }) to the task's list instead of replacing a single ref.
+test('releaseOutside: identify -> window -> bind ok = ADD_BINDING entry + bound feedback + success toast', async () => {
   stubApi({
     identify: async () => ({ window: REF, reason: null }),
-    bind: async (taskId, ref) => ({ ok: true, binding: { taskId, ref } })
+    bind: async (taskId, ref) => ({ ok: true, binding: { id: 'wb1', taskId, ref } })
   })
   const ctx = makeCtx({ todoList: [{ taskId: 'a' }] })
   await mod.actions.releaseOutside(ctx, { taskId: 'a' })
   assert.deepEqual(ipc.map(c => c[0]), ['identify', 'bind'], 'identify then bind, zero extra IPC')
   assert.equal(ipc[1][1], 'a'); assert.equal(ipc[1][2], REF, 'ref passed through verbatim (identify returnee)')
-  assert.equal(ctx.state.bindings.a, REF)
+  assert.deepEqual(ctx.state.bindings.a, [{ id: 'wb1', ref: REF }])
   assert.deepEqual(ctx.state.lastFeedback, { taskId: 'a', kind: 'bound' })
   assert.equal(ctx.state.identifying, null, 'identifying flag cleared')
   assert.equal(toasts.length, 1); assert.equal(toasts[0][0], 'success')
@@ -177,12 +182,12 @@ test('releaseOutside: wasCancelled=true drops the identify snapshot silently (Es
 test('releaseOutside: wasCancelled=false (async probe ok) proceeds to bind the snapshot', async () => {
   stubApi({
     identify: async () => ({ window: REF, reason: null }),
-    bind: async (taskId, ref) => ({ ok: true, binding: { taskId, ref } })
+    bind: async (taskId, ref) => ({ ok: true, binding: { id: 'wb1', taskId, ref } })
   })
   const ctx = makeCtx({ todoList: [{ taskId: 'a' }] })
   await mod.actions.releaseOutside(ctx, { taskId: 'a', wasCancelled: async () => false, cancelRecheckDelayMs: 0 })
   assert.deepEqual(ipc.map(c => c[0]), ['identify', 'bind'], 'no Esc evidence → the rejected release still binds')
-  assert.equal(ctx.state.bindings.a, REF)
+  assert.deepEqual(ctx.state.bindings.a, [{ id: 'wb1', ref: REF }])
   assert.deepEqual(ctx.state.lastFeedback, { taskId: 'a', kind: 'bound' })
   assert.equal(toasts[0][0], 'success')
 })
@@ -254,19 +259,26 @@ test('activate: ADAPTER_ERROR maps to the detection-unavailable copy', async () 
   assert.match(toasts[0][1], /探测|detection/i)
 })
 
+// 2026-12-06: window binding became a per-task workspace — unbind drops one entry (entryId) or
+// the task's whole workspace; a bare taskId payload still works (compatibility).
 test('unbind: removes the binding, unbound feedback, idempotent when absent', async () => {
   stubApi({ unbind: async () => ({ ok: true, removed: true }) })
-  const ctx = makeCtx({ state: { bindings: { a: REF } } })
+  const ctx = makeCtx({ state: { bindings: { a: [{ id: 'wb1', ref: REF }] } } })
   await mod.actions.unbind(ctx, 'a')
   assert.equal(ctx.state.bindings.a, undefined)
   assert.deepEqual(ctx.state.lastFeedback, { taskId: 'a', kind: 'unbound' })
   assert.equal(toasts[0][0], 'success')
   // idempotent path: store says removed=false, still ok, still clears local state
   stubApi({ unbind: async () => ({ ok: true, removed: false }) })
-  const ctx2 = makeCtx({ state: { bindings: { b: REF } } })
+  const ctx2 = makeCtx({ state: { bindings: { b: [{ id: 'wb2', ref: REF }] } } })
   await mod.actions.unbind(ctx2, 'b')
   assert.equal(ctx2.state.bindings.b, undefined)
   assert.equal(ctx2.state.lastFeedback.kind, 'unbound')
+  // one-entry unbind ({taskId, entryId}): only that entry goes, the rest of the workspace stays
+  const ctx3 = makeCtx({ state: { bindings: { c: [{ id: 'wb1', ref: REF }, { id: 'wb2', ref: REF }] } } })
+  await mod.actions.unbind(ctx3, { taskId: 'c', entryId: 'wb2' })
+  assert.deepEqual(ctx3.state.bindings.c, [{ id: 'wb1', ref: REF }])
+  assert.equal(ctx3.state.lastFeedback.kind, 'unbound')
 })
 
 test('mutations: PATCH_STATUS drives identifying/activating; SET_FEEDBACK replaces', () => {
@@ -279,12 +291,20 @@ test('mutations: PATCH_STATUS drives identifying/activating; SET_FEEDBACK replac
   assert.equal(s.lastFeedback, null)
 })
 
+// 2026-12-06: window binding became a per-task workspace — state fields are unchanged, but a
+// bindings map value is now an ARRAY of { id, ref } entries behind the winbind/of getter.
 test('module shape: namespaced, contract state fields present', () => {
   assert.equal(mod.namespaced, true)
   const s = mod.state()
   assert.deepEqual(Object.keys(s).sort(), ['activating', 'bindings', 'identifying', 'lastFeedback'])
-  for (const m of ['SET_BINDINGS', 'SET_BINDING', 'REMOVE_BINDING', 'PATCH_STATUS', 'SET_FEEDBACK']) assert.ok(mod.mutations[m], 'mutation ' + m)
+  for (const m of ['SET_BINDINGS', 'ADD_BINDING', 'UPDATE_BINDING', 'REMOVE_BINDING', 'PATCH_STATUS', 'SET_FEEDBACK']) assert.ok(mod.mutations[m], 'mutation ' + m)
   for (const a of ['initFromList', 'refresh', 'releaseOutside', 'activate', 'unbind']) assert.ok(mod.actions[a], 'action ' + a)
+  const s2 = mod.state()
+  mod.mutations.SET_BINDINGS(s2, { a: [{ id: 'wb1', ref: REF }] })
+  assert.ok(Array.isArray(s2.bindings.a), 'a bindings map value is an array of entries')
+  assert.equal(typeof mod.getters.of, 'function', 'winbind/of getter present')
+  assert.deepEqual(mod.getters.of(s2)('a'), [{ id: 'wb1', ref: REF }])
+  assert.deepEqual(mod.getters.of(s2)('ghost'), [])
 })
 
 /* [QA r1 #4] the win-bind-changed broadcast finally has a renderer consumer: initFromList arms
@@ -293,7 +313,7 @@ test('module shape: namespaced, contract state fields present', () => {
  * (any window, including echoes) re-pulls the list through 'refresh' with the same orphan filter. */
 test('initFromList arms onWinBindChanged: main-side broadcast refreshes bindings (orphan-filtered)', async () => {
   let cb = null
-  stubApi({ list: async () => ({ bindings: [{ taskId: 'a', ref: REF }] }) })
+  stubApi({ list: async () => ({ bindings: [{ id: 'e1', taskId: 'a', ref: REF }] }) })
   globalThis.window.todoAPI.onWinBindChanged = fn => { cb = fn; return () => {} }
   const ctx = makeCtx({ todoList: [{ taskId: 'a' }, { taskId: 'b' }] })
   await mod.actions.initFromList(ctx)
@@ -301,7 +321,7 @@ test('initFromList arms onWinBindChanged: main-side broadcast refreshes bindings
   await mod.actions.refresh(ctx) // seed the initial binding state through the shared action
   assert.deepEqual(Object.keys(ctx.state.bindings), ['a'])
   // simulate the broadcast after a main-side change: one new binding + one orphan of a deleted task
-  globalThis.window.todoAPI.winBindList = async () => ({ bindings: [{ taskId: 'a', ref: REF }, { taskId: 'b', ref: REF }, { taskId: 'gone', ref: { x: 1 } }] })
+  globalThis.window.todoAPI.winBindList = async () => ({ bindings: [{ id: 'e1', taskId: 'a', ref: REF }, { id: 'e2', taskId: 'b', ref: REF }, { id: 'e3', taskId: 'gone', ref: { x: 1 } }] })
   await cb()
   assert.deepEqual(Object.keys(ctx.state.bindings).sort(), ['a', 'b'], 'broadcast re-pulled with orphan filter')
   // a second initFromList (next row mount) must not re-arm (session-once)
@@ -367,19 +387,22 @@ test('TodoItem mounts WinBindBadge in the meta strip and passes winbind caps to 
   assert.match(src, /taskContextMenu\([^\n]*winbind:\s*true/, 'ctxMenu opts into winbind menu rows')
 })
 
+// 2026-12-06: window binding became a per-task workspace — the menu reads the task's entry
+// ARRAY (bindings[taskId] = [{ id, ref }, …]) and the rows carry the entry count { n }.
 test('taskMenu buildTaskMenu: window rows only for bound tasks under the winbind cap', async () => {
   globalThis.window.dayjs = globalThis.window.dayjs || (await import('dayjs')).default
   const { buildTaskMenu } = await import('../../../../renderer/js/utils/taskMenu.js')
   const REFb = { processName: 'notepad', execPath: 'x', title: 't', pidHint: 1, hwnd: 2, boundAt: 0 }
   const vm = {
     $t: (k, p) => k + (p ? ':' + JSON.stringify(p) : ''),
-    $store: { state: { todo: { todoList: [{ taskId: 'a' }] }, winbind: { bindings: { a: REFb } } }, getters: {} },
+    $store: { state: { todo: { todoList: [{ taskId: 'a' }] }, winbind: { bindings: { a: [{ id: 'wb1', ref: REFb }, { id: 'wb2', ref: REFb }] } } }, getters: {} },
     $message: { success () {}, error () {}, info () {}, warning () {} },
     $announce () {}, $prompt: async () => ({ value: '5' })
   }
   const items = buildTaskMenu(vm, { taskId: 'a' }, { winbind: true })
   const labels = items.map(i => i.label || 'sep')
   assert.ok(labels.some(l => /^statsJ\.winbind\.activateMenu/.test(l)), 'activate row present')
+  assert.ok(labels.some(l => l === 'statsJ.winbind.activateMenu:{"n":2}'), 'activate label carries the workspace entry count')
   assert.ok(labels.some(l => l === 'statsJ.winbind.unbindMenu'), 'unbind row present')
   // unbound task under the same cap: no winbind rows
   const items2 = buildTaskMenu(vm, { taskId: 'zzz' }, { winbind: true })

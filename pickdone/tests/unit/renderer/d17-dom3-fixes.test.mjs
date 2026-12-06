@@ -127,17 +127,9 @@ test('F1: EditPanel.restoreFromBin dispatches todo/restoreFromRecycle (single-pa
   assert.ok(!/all\.delete = false/.test(body), 'stale manual delete-flag patch removed')
 })
 
-test('F4: TodayXView renders a running rest phase — no lying Start button', () => {
-  const src = read('renderer/js/views/TodayXView.vue')
-  assert.match(src, /resting \(\) \{ return this\.tomato\.status === 'startRestTime'/, 'resting computed reads the store rest phase')
-  assert.match(src, /v-else-if="resting"/, 'rest branch sits between running and idle')
-  const restBranch = src.match(/<template v-else-if="resting">[\s\S]*?<\/template>/)
-  assert.ok(restBranch, 'rest branch found')
-  assert.ok(!restBranch[0].includes('startSelected'), 'no Start button in the rest branch (was a silent no-op)')
-  assert.ok(restBranch[0].includes('timerLabel'), 'rest countdown reuses remainingSecOfState via timerLabel')
-  assert.match(src, /restingTag/, 'rest tag copy present')
-})
-
+// 2026-12-06: the Today (Lab) view was retired; the F4 rest-phase render pin only covered
+// TodayXView internals, so it was removed with the page (the live tomato surfaces keep their
+// rest-phase contracts in tomato-ui-regression-20261118.test.mjs).
 test('F6: SettingsSyncTab.connectPeer warns inline on a malformed address', () => {
   // 2026-12-04 size split: connectPeer moved verbatim into the syncLanPairMethods mixin module.
   const src = read('renderer/js/components/settings/SettingsSyncTab.vue') + '\n' + read('renderer/js/components/settings/syncLanPairMethods.js')

@@ -1,10 +1,14 @@
 /**
- * Window-binding store (win-bind feature, T8 renderer side).
+ * Workspace store (win-bind feature, renderer side).
  *
- * State machine (rendererContract):
- *   bindings: { [taskId]: WindowRef }   — hydrated from winBindList at mount, filtered
+ * A task's workspace is the set of windows and pages bound to it (owner decision 2026-12-06:
+ * "一个任务可以多窗口，并且需要绑定到具体网页…它的定位其实是一个工作区").
+ *
+ * State machine:
+ *   bindings: { [taskId]: Array<{ id, ref }> }   — hydrated from winBindList at mount, filtered
  *              against the known todo list (orphan bindings of deleted tasks are hidden,
- *              main-process data is never pruned from the renderer)
+ *              main-process data is never pruned from the renderer). ref.url is filled in by the
+ *              main process after the bind, for a browser page; it arrives as a change event.
  *   identifying / activating: taskId|null — in-flight flags for the two async flows
  *   lastFeedback: { taskId, kind, reason? }|null
  *     kind ∈ 'bound'|'bind-failed'|'activated'|'activate-failed'|'unbound'
@@ -12,8 +16,9 @@
  *
  * The single binding entry point is releaseOutside(taskId), dispatched from
  * TodoItem.onDragEnd when the geometry gate says the release happened outside
- * the window. Identify is zero-argument (the main process reads the cursor
- * itself); the identify returnee `window` is passed to bind VERBATIM.
+ * the window — every such release ADDS one entry. Identify is zero-argument (the
+ * main process reads the cursor itself); the identify returnee `window` is passed
+ * to bind VERBATIM.
  *
  * Feature-detect: while the preload/main side is absent (window.todoAPI without
  * the winBind* keys — e.g. older host during rollout), every action degrades
@@ -44,6 +49,15 @@ function winBindApi () {
   // an "UnderCursor"-suffixed name here made winBindApi() permanently null — every UI action silently off.
   return (a && a.winBindIdentify && a.winBindBind && a.winBindActivate && a.winBindUnbind && a.winBindList) ? a : null
 }
+/** Entries of one task, oldest first; [] for a task without a workspace. */
+function entriesOf (state, taskId) {
+  return (state && state.bindings && Array.isArray(state.bindings[taskId])) ? state.bindings[taskId] : []
+}
+/** Short name of an entry for the UI: the page's address for a page entry, the process otherwise. */
+export function entryLabel (ref) {
+  const r = ref || {}
+  return r.url || r.processName || ''
+}
 
 /** Session-once hydration guard: every TodoItem row dispatches initFromList on mount; the FIRST
  *  successful pull settles it for the whole renderer session (a failed pull retries on the next
@@ -52,10 +66,9 @@ function winBindApi () {
 let hydratedOnce = false
 
 /** [QA r1 #4] Session-once subscription arming: the main process broadcasts 'win-bind-changed'
- *  {reason:'bind'|'unbind', taskId} to ALL windows on every main-side binding mutation, but
- *  nothing consumed it — other windows' badges never refreshed. initFromList arms the
- *  subscription once per renderer session; the callback re-pulls the list (idempotent full
- *  refresh — the originator window's echo just converges to the same truth, no loop). */
+ *  {reason:'bind'|'update'|'unbind', taskId} to ALL windows on every main-side binding mutation.
+ *  initFromList arms the subscription once per renderer session; the callback re-pulls the list
+ *  (idempotent full refresh — the originator window's echo just converges to the same truth, no loop). */
 let changeSubscribed = false
 function armChangeSubscription (a, dispatch) {
   if (changeSubscribed || !a || typeof a.onWinBindChanged !== 'function') return
@@ -78,14 +91,32 @@ export default {
     activating: null,
     lastFeedback: null
   }),
+  getters: {
+    /** Entries of a task, oldest first ([] when it has no workspace). */
+    of: state => taskId => entriesOf(state, taskId)
+  },
   mutations: {
     SET_BINDINGS (s, map) { s.bindings = map || {} },
-    SET_BINDING (s, { taskId, ref }) { s.bindings = { ...s.bindings, [taskId]: ref } },
-    REMOVE_BINDING (s, taskId) {
-      if (!(taskId in s.bindings)) return
-      const next = { ...s.bindings }
-      delete next[taskId]
-      s.bindings = next
+    ADD_BINDING (s, { taskId, entry }) {
+      const list = entriesOf(s, taskId).filter(x => x.id !== entry.id)
+      s.bindings = { ...s.bindings, [taskId]: [...list, entry] }
+    },
+    UPDATE_BINDING (s, { taskId, entry }) {
+      const list = entriesOf(s, taskId)
+      if (!list.some(x => x.id === entry.id)) { // an entry we have not seen yet (change event raced the bind reply)
+        s.bindings = { ...s.bindings, [taskId]: [...list, entry] }
+        return
+      }
+      s.bindings = { ...s.bindings, [taskId]: list.map(x => x.id === entry.id ? entry : x) }
+    },
+    REMOVE_BINDING (s, { taskId, entryId }) {
+      const list = entriesOf(s, taskId)
+      if (!list.length) return
+      const next = entryId ? list.filter(x => x.id !== entryId) : []
+      const map = { ...s.bindings }
+      if (next.length) map[taskId] = next
+      else delete map[taskId]
+      s.bindings = map
     },
     PATCH_STATUS (s, { key, value }) {
       if (key === 'identifying' || key === 'activating') s[key] = value
@@ -93,7 +124,7 @@ export default {
     SET_FEEDBACK (s, fb) { s.lastFeedback = fb }
   },
   actions: {
-    /** Pull bindings and keep only tasks the renderer still knows (orphan filtering — main
+    /** Pull every entry and keep only tasks the renderer still knows (orphan filtering — main
      *  never GCs deleted tasks' bindings by contract). Shared by hydration and the
      *  win-bind-changed refresh; resolves true on success. */
     async refresh ({ commit, rootState }) {
@@ -104,7 +135,10 @@ export default {
         const known = new Set(((rootState && rootState.todo && rootState.todo.todoList) || []).map(x => x && x.taskId).filter(Boolean))
         const map = {}
         for (const b of bindings || []) {
-          if (b && b.taskId && known.has(b.taskId) && b.ref) map[b.taskId] = b.ref
+          if (b && b.id && b.taskId && known.has(b.taskId) && b.ref) {
+            if (!map[b.taskId]) map[b.taskId] = []
+            map[b.taskId].push({ id: b.id, ref: b.ref })
+          }
         }
         commit('SET_BINDINGS', map)
         return true
@@ -152,14 +186,15 @@ export default {
           if (await payload.wasCancelled()) return // Esc-cancelled after all — drop the snapshot, stay silent
         }
         const b = await a.winBindBind(taskId, r.window)
-        if (b && b.ok) {
-          commit('SET_BINDING', { taskId, ref: r.window })
+        if (b && b.ok && b.binding) {
+          const entry = { id: b.binding.id, ref: b.binding.ref }
+          commit('ADD_BINDING', { taskId, entry })
           commit('SET_FEEDBACK', { taskId, kind: 'bound' })
-          toast('success', t('statsJ.winbind.bound', { name: r.window.processName || '' }))
+          toast('success', t('statsJ.winbind.bound', { name: r.window.processName || '', n: entriesOf(state, taskId).length }))
         } else {
           const reason = (b && b.reason) || 'BAD_ARGS'
           commit('SET_FEEDBACK', { taskId, kind: 'bind-failed', reason })
-          toast('error', t('statsJ.winbind.boundFailed'))
+          toast('error', t(reason === 'STORE_ERROR' ? 'statsJ.winbind.taskFull' : 'statsJ.winbind.boundFailed'))
         }
       } catch (e) {
         // rejected identify/bind promise: never swallow silently (F8 doctrine)
@@ -170,16 +205,25 @@ export default {
         if (state.identifying === taskId) commit('PATCH_STATUS', { key: 'identifying', value: null })
       }
     },
-    /** One-click window wake-up. Every failure reason has user-facing copy — none silent. */
-    async activate ({ commit, state }, taskId) {
+    /** Open one entry (entryId) or the whole workspace (no entryId). Every failure reason has
+     *  user-facing copy — none silent. */
+    async activate ({ commit, state }, payload) {
       const a = winBindApi()
+      const taskId = payload && typeof payload === 'object' ? payload.taskId : payload
+      const entryId = payload && typeof payload === 'object' ? payload.entryId : undefined
       if (!a || !taskId) return
       commit('PATCH_STATUS', { key: 'activating', value: taskId })
       try {
-        const r = await a.winBindActivate(taskId)
+        const r = await a.winBindActivate(taskId, entryId)
+        if (r && r.ok && Array.isArray(r.results)) {
+          const reopened = r.results.filter(x => x.via === 'URL_OPENED').length
+          commit('SET_FEEDBACK', { taskId, kind: 'activated' })
+          toast('success', t('statsJ.winbind.workspaceOpened', { n: r.entries, opened: reopened }))
+          return
+        }
         if (r && r.ok) {
           commit('SET_FEEDBACK', { taskId, kind: 'activated' })
-          toast('success', t('statsJ.winbind.activated'))
+          toast('success', t(r.via === 'URL_OPENED' ? 'statsJ.winbind.pageReopened' : 'statsJ.winbind.activated'))
           return
         }
         const reason = (r && r.reason) || 'ACTIVATE_FAILED'
@@ -189,6 +233,8 @@ export default {
         } else if (reason === 'AMBIGUOUS') {
           const n = (r.candidates && r.candidates.length) || 0
           toast('error', t('statsJ.winbind.ambiguous', { n }))
+        } else if (reason === 'SOME_FAILED') {
+          toast('warning', t('statsJ.winbind.someFailed', { failed: r.failed, n: r.entries }))
         } else if (reason === 'ADAPTER_ERROR') {
           toast('error', t('statsJ.winbind.adapterUnavailable'))
         } else if (r.flashed) {
@@ -208,23 +254,24 @@ export default {
         if (state.activating === taskId) commit('PATCH_STATUS', { key: 'activating', value: null })
       }
     },
-    /** Idempotent unbind: main returns {ok:true,removed:false} for unknown taskIds — never an error. */
-    async unbind ({ commit }, taskId) {
+    /** Idempotent unbind of one entry (entryId) or the whole workspace: main returns
+     *  {ok:true,removed:false} for unknown ids — never an error. */
+    async unbind ({ commit }, payload) {
       const a = winBindApi()
+      const taskId = payload && typeof payload === 'object' ? payload.taskId : payload
+      const entryId = payload && typeof payload === 'object' ? payload.entryId : undefined
       if (!a || !taskId) return
-      // [W51-F1] F8 contract ("rejections are NEVER swallowed"): the old catch only logged and then
-      // fell through to REMOVE_BINDING + success toast — a failed IPC unbind LOOKED successful, the
-      // badge vanished and got revived by the next win-bind-changed echo (flicker). Now the binding
-      // stays on rejection (bind-failed feedback + error toast); only success removes it.
+      // [W51-F1] F8 contract ("rejections are NEVER swallowed"): a failed IPC unbind must not
+      // LOOK successful — the entry stays, with an error toast.
       try {
-        await a.winBindUnbind(taskId)
+        await a.winBindUnbind(taskId, entryId)
       } catch (e) {
         console.error('[winbind] unbind failed:', e)
         commit('SET_FEEDBACK', { taskId, kind: 'bind-failed', reason: 'UNBIND_FAILED' })
         toast('error', t('statsJ.winbind.boundFailed'))
         return
       }
-      commit('REMOVE_BINDING', taskId)
+      commit('REMOVE_BINDING', { taskId, entryId })
       commit('SET_FEEDBACK', { taskId, kind: 'unbound' })
       toast('success', t('statsJ.winbind.unbound'))
     }

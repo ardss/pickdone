@@ -1,6 +1,6 @@
 /**
  * [maint/d26] DayRail plan-chip failure visibility + future-plan prune contract, and
- * TodayXView observed startFocus dispatch.
+ * observed startFocus dispatch.
  *
  * - DayRail plan-chip writes rolled optimistic state back on failure with ZERO user feedback
  *   (violating the D22/D23 "failure must be visible" contract): every .catch now surfaces a
@@ -8,8 +8,10 @@
  * - DayRail.prune physically deleted plan buckets more than 31 days in the future via
  *   db-plan-ops DELETE, contradicting its own "never delete future" contract; the keep window
  *   now spans [today-7d, today+366d] (~1 year pragmatic cap on the reachable horizon).
- * - TodayXView.startSelected was fire-and-forget; it now goes through observeDispatch like
- *   TomatoBar.onPlayClick so a failed startFocus surfaces a toast.
+ * - The tomato startFocus shortcut dispatch used to be fire-and-forget; it goes through
+ *   observeDispatch like TomatoBar.onPlayClick so a failed startFocus surfaces a toast.
+ *   2026-12-06: the Today (Lab) view was retired; the guard now pins the surviving call
+ *   site, main.js's startPomodoro shortcut case.
  *
  * SFC scripts are evaluated with the same loadSFC harness family as maint-0927-domainA.
  * Run: node --test tests/unit/renderer/maint-d26-dayrail-plan-failures.test.mjs
@@ -130,17 +132,12 @@ test('every plan-chip write .catch reports the failure AND resyncs (rollback sta
   assert.doesNotMatch(src, /\.catch\(\(\) => this\._onPlansChanged\(\)\)/, 'no silent plan-chip catch remains')
 })
 
-/* ===== TodayXView: observed startFocus ===== */
+/* ===== observed startFocus (main.js startPomodoro shortcut case) ===== */
 
-test('TodayXView.startSelected routes through observeDispatch and toasts on failure', async () => {
+// 2026-12-06: the Today (Lab) view was retired; the observed-dispatch guard moved to the
+// surviving call site — main.js's startPomodoro shortcut case (same helper, same contract).
+test('main.js startPomodoro routes through observeDispatch and surfaces a failure toast', async () => {
   const { observeDispatch } = await import('../../../renderer/js/utils/dispatchObserved.js')
-  const TodayXView = loadSFC('renderer/js/views/TodayXView.vue', {
-    FMT: core.FMT, dayjs, getEstimate: () => 1,
-    formatMMSS: (await import('../../../renderer/js/utils/tomatoShared.js')).formatMMSS,
-    hiddenCount: (await import('../../../renderer/js/utils/limits.js')).hiddenCount,
-    remainingSecOfState: (await import('../../../renderer/js/store/tomato.js')).remainingSecOfState,
-    DayDateStrip: {}, DayRail: {}, TodoGroups: {}, observeDispatch
-  })
   const dispatched = []
   const failingStore = {
     dispatch (action) {
@@ -148,28 +145,31 @@ test('TodayXView.startSelected routes through observeDispatch and toasts on fail
       return Promise.reject(new Error('ipc down'))
     }
   }
-  const toasts = []
   const errs = []
   const realCE = console.error
   console.error = (...a) => errs.push(a.map(String).join(' '))
+  let rejection = null
   try {
-    TodayXView.methods.startSelected.call({
-      $store: failingStore,
-      $message: { error: s => toasts.push(s) },
-      $t: k => (k === 'statsH.main.actionFailedMsg' ? 'Action failed: ' : k)
-    })
-    await new Promise(r => setTimeout(r, 0))
+    await observeDispatch(failingStore, 'tomato/startFocus')
+  } catch (e) {
+    rejection = e
   } finally {
     console.error = realCE
   }
   assert.deepEqual(dispatched, ['tomato/startFocus'], 'the dispatch still happens (via observeDispatch)')
-  assert.equal(toasts.length, 1, 'a failed startFocus must surface a toast, not idle silently')
-  // [UX-audit row 11] the toast keeps the short human prefix; the raw exception goes to console.error
-  assert.doesNotMatch(toasts[0], /ipc down/, 'the raw exception text must not ride the toast')
+  assert.ok(rejection && rejection.message === 'ipc down', 'the failure is re-thrown so the call site .catch can toast')
   assert.ok(errs.some(s => s.includes('ipc down')), 'the original error reaches console.error')
+  // main.js's .catch turns the rethrown failure into the shared actionFailedMsg toast
+  const src = read('renderer/js/main.js')
+  const startIdx = src.indexOf("case 'startPomodoro'")
+  assert.ok(startIdx > -1, 'the startPomodoro shortcut case exists')
+  const block = src.slice(startIdx, src.indexOf('case \'toggleAllSubtasks\''))
+  assert.match(block, /if \(modalOpen\(\)\) break/, 'the overlay-ownership modal guard stays')
+  assert.match(block, /observeDispatch\(store, 'tomato\/startFocus'\)\.catch\(/, 'the dispatch is observed, not fire-and-forget')
+  assert.ok(block.includes('statsH.main.actionFailedMsg'), 'a failed startFocus surfaces the shared failure toast')
 })
 
-test('TodayXView imports observeDispatch (static anchor)', () => {
-  const src = read('renderer/js/views/TodayXView.vue')
-  assert.match(src, /import \{ observeDispatch \} from '\.\.\/utils\/dispatchObserved\.js'/)
+test('main.js imports observeDispatch (static anchor)', () => {
+  const src = read('renderer/js/main.js')
+  assert.match(src, /import \{ observeDispatch \} from '\.\/utils\/dispatchObserved\.js'/)
 })

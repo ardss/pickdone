@@ -8,8 +8,9 @@
  *    predecessor section and work-episode block, and the project handoff render with
  *    developerMode false.
  *  - OPT-OUT: an explicit stored false survives the load()-shaped merge for both flags.
- *  - TodayX is UNCHANGED: still the two-layer gate (developerMode && showTodayXModule) and
- *    still defaults false.
+ *  - 2026-12-06: the Today (Lab) view was retired. Its settings key stays in the manifest with
+ *    default false purely so stored blobs still validate; the sidebar no longer filters it and
+ *    no locale copy or FeedbackModal experiment entry lingers.
  *  - COPY: the promoted settings rows carry no experimental wording in either locale, and the
  *    FeedbackModal no longer reports the promoted flags as experiments.
  * Run: node --test tests/unit/components/pd20-feature-promotion.test.mjs
@@ -73,17 +74,21 @@ test('reachability: the EditPanel predecessor section and work block ride the mo
     'work-episode block gated on workEpisode alone')
 })
 
-test('TodayX unchanged: still the two-layer gate with default false', async () => {
+// 2026-12-06: the Today (Lab) view was retired; the key stays default-false only so stored blobs validate.
+test('TodayX retired: the settings key stays default false and the nav gate no longer filters it', async () => {
   const { DEFAULT_SETTINGS } = await import('../../../renderer/js/store/settings-schema.js')
-  assert.equal(DEFAULT_SETTINGS.showTodayXModule, false, 'TodayX still defaults OFF')
+  assert.equal(DEFAULT_SETTINGS.showTodayXModule, false, 'the retired key still defaults OFF (blob-validation only)')
   const { visibleNavRoutes } = await import('../../../renderer/js/utils/nav-gate.js')
   const ORDER = ['todo-list-today', 'todo-list-today-x', 'todo-list-stats']
-  assert.deepEqual(visibleNavRoutes({ developerMode: false, showTodayXModule: true }, ORDER),
-    ['todo-list-today', 'todo-list-stats'], 'TodayX stays hidden without developerMode even when its own switch is on')
-  assert.deepEqual(visibleNavRoutes({ developerMode: true, showTodayXModule: true }, ORDER),
-    ORDER, 'TodayX appears only with BOTH switches on')
-  assert.deepEqual(visibleNavRoutes({ developerMode: true, showTodayXModule: false }, ORDER),
-    ['todo-list-today', 'todo-list-stats'], 'TodayX own-switch false still hides it')
+  for (const st of [
+    { developerMode: false, showTodayXModule: true },
+    { developerMode: true, showTodayXModule: true },
+    { developerMode: true, showTodayXModule: false },
+    {}
+  ]) {
+    assert.deepEqual(visibleNavRoutes(st, ORDER), ORDER,
+      'today-x is never filtered: an unknown route name passes through untouched')
+  }
 })
 
 test('copy: promoted settings rows carry no experimental wording in either locale', () => {
@@ -98,17 +103,19 @@ test('copy: promoted settings rows carry no experimental wording in either local
   }
 })
 
-test('copy: TodayX wording stays experimental in both locales', () => {
+// 2026-12-06: the Today (Lab) view was retired; a missing key must not linger in either locale.
+test('copy: the retired TodayX settings key is gone from both locales', () => {
   const zh = read('renderer/js/i18n/locales/zh-CN-E.js')
   const en = read('renderer/js/i18n/locales/en-US-E.js')
-  assert.match(zh, /"sTodayX": "今日·实验（实验性/, 'TodayX keeps its experimental label (zh)')
-  assert.match(en, /"sTodayX": "Today Lab \(experimental/, 'TodayX keeps its experimental label (en)')
+  assert.ok(!zh.includes('"sTodayX"'), 'zh no longer carries the sTodayX key')
+  assert.ok(!en.includes('"sTodayX"'), 'en no longer carries the sTodayX key')
 })
 
-test('feedback diagnostics: promoted flags report as feature switches, TodayX stays an experiment', () => {
+// 2026-12-06: the Today (Lab) view was retired; the experiment group shrank to developerMode/habit.
+test('feedback diagnostics: promoted flags report as feature switches, the experiment group keeps developerMode/habit only', () => {
   const src = read('renderer/js/components/FeedbackModal.vue')
-  assert.match(src, /const EXPERIMENT_FLAG_KEYS = \['developerMode', 'showTodayXModule', 'showHabitModule'\]/,
-    'the experimental group keeps only developerMode/today-x/habit')
+  assert.match(src, /const EXPERIMENT_FLAG_KEYS = \['developerMode', 'showHabitModule'\]/,
+    'the experimental group keeps only developerMode/habit (today-x retired)')
   assert.match(src, /const FEATURE_FLAG_KEYS = \['showDepsModule', 'showProjectsModule', 'workEpisode'\]/,
     'the promoted flags moved to the feature-switch group')
   assert.ok(!src.includes("const FLAG_KEYS"), 'the old mixed list is gone')

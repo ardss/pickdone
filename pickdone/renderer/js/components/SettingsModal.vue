@@ -135,7 +135,6 @@
                 </div>
                 <div class="form-item__control"><el-switch :model-value="st.developerMode === true" @change="v=>set({developerMode:v})"/></div></div>
               <div v-show="st.developerMode === true">
-                <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.sTodayX') }}</span><div class="form-item__control"><el-switch :model-value="st.showTodayXModule === true" @change="v=>set({showTodayXModule:v})"/></div></div>
                 <div class="form-item"><span class="form-item__label">{{ $t('statsE.SettingsModal.maxRepeatGroupLabel') }}</span>
                   <div class="form-item__control">
                     <el-radio-group size="small" :model-value="st.maxRepeat" @change="v=>set({maxRepeat:v})" :aria-label="$t('statsE.SettingsModal.maxRepeatGroupLabel')">

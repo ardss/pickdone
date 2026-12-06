@@ -653,7 +653,7 @@ async function bootstrap () {
         store.commit('ui/toggleTomatoPanel', true)
         // W55-F1: the dispatch used to be fire-and-forget — a rejected action was an unhandled
         // rejection with zero feedback (panel force-opened while start silently idled). Observed
-        // dispatch + shared actionFailedMsg toast, same contract as TodayXView.startSelected /
+        // dispatch + shared actionFailedMsg toast, same contract as
         // TomatoFloatPage.btnMain (maint/d26).
         observeDispatch(store, 'tomato/startFocus').catch(e => {
           window.appUI && window.appUI.$message && window.appUI.$message.error(i18n.global.t('statsH.main.actionFailedMsg') + ((e && e.message) || ''))
@@ -668,15 +668,9 @@ async function bootstrap () {
       }
       // F3: view-switch shortcuts stay silent under an open dialog
       case 'switchToDaytodo': if (!modalOpen()) router.push({ name: 'todo-list-today' }).catch(() => {}); break
-      // D6-F6: "Recent todos" was hard-wired to todo-list-today-x, which nav-gate hides for non-dev
-      // users — the shortcut teleported to a page the sidebar refuses to show. Only route to the
-      // experimental view under the same two-layer gate; everyone else lands on Today.
-      case 'switchToRecentTodos': {
-        if (modalOpen()) break
-        const s = store.state.settings
-        router.push({ name: (s.developerMode && s.showTodayXModule === true) ? 'todo-list-today-x' : 'todo-list-today' }).catch(() => {})
-        break
-      }
+      // The "Recent todos" page (Today Lab) was retired 2026-12-06; the key is kept so a binding
+      // stored under it still resolves — it opens Today.
+      case 'switchToRecentTodos': if (!modalOpen()) router.push({ name: 'todo-list-today' }).catch(() => {}); break
       case 'switchToSchedule': if (!modalOpen()) router.push({ name: 'todo-list-calendar' }).catch(() => {}); break
       case 'switchToInbox': if (!modalOpen()) router.push({ name: 'todo-list-todo-box' }).catch(() => {}); break
       // D6-F3: 'addEvent' was registered in the binding table (src/main/shortcuts.js) but never

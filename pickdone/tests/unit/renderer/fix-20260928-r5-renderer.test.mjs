@@ -95,11 +95,13 @@ test('r5[2]: remainingSecOfState delegates to remainSecOf — rest fallback is 5
   assert.doesNotMatch(src, /remainingSec \(s\)/, 'the unused `tomato/remainingSec` getter is removed')
 })
 
-test('r5[3]: TodayXView consumes remainingSecOfState; grep-equivalence guard — no .vue hand-writes the formula', () => {
-  const view = read('renderer/js/views/TodayXView.vue')
+// 2026-12-06: the Today (Lab) view was retired; the consumer pin moved to TomatoPanel.vue,
+// the remaining in-app .vue consumer of remainingSecOfState (the repo-wide grep guard stays).
+test('r5[3]: TomatoPanel consumes remainingSecOfState; grep-equivalence guard — no .vue hand-writes the formula', () => {
+  const view = read('renderer/js/components/TomatoPanel.vue')
   assert.ok(view.includes("from '../store/tomato.js'") && view.includes('remainingSecOfState'),
-    'TodayXView imports the single source')
-  assert.ok(!view.includes('tomatoTime * 60'), 'TodayXView no longer hand-writes the countdown')
+    'TomatoPanel imports the single source')
+  assert.ok(!/\btomatoTime\s*\*\s*60\b(?!0)/.test(view), 'TomatoPanel no longer hand-writes the countdown')
   // Mechanical guard over ALL renderer .vue files: the only surviving `tomatoTime * 60`-style
   // inline countdowns must be none (store keeps *60000 ms conversions — different unit, exempt).
   const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e =>

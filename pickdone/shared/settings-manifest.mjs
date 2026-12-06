@@ -95,6 +95,7 @@ export const SETTINGS_MANIFEST = {
     // showHabitModule (settings-ux lane B 2026-12-04 promotion): rides its own switch alone in
     // the App (no developerMode requirement), but the default stays FALSE — an opt-in Feature
     // toggle, so the mirror keeps false in lockstep with DEFAULT_SETTINGS.
+    // showTodayXModule is retired 2026-12-06 (the Today (Lab) view is gone); kept so stored blobs validate.
     developerMode: false, showTodayXModule: false, showHabitModule: false, showProjectsModule: true,
     // pd20 promotion (2026-12-04): showDepsModule graduated — mirrors renderer DEFAULT_SETTINGS
     // (default ON, own switch alone; no developerMode requirement), same lockstep convention as

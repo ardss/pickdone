@@ -54,7 +54,6 @@ export default {
       "feedbackDiagSection": "Feedback & Diagnostics",
       "themeSearchAlias": "theme dark light night mode",
       "soundSearchAlias": "chime bell ring sound alert",
-      "sTodayX": "Today Lab (experimental — not recommended for daily use)",
       "sDeps": "Dependency view",
       "sDepsTip": "Set predecessor tasks and show a task dependency graph on the Today and project pages",
       "sWork": "Work episodes",
@@ -453,35 +452,6 @@ export default {
       "groupViewOptions": "View options",
       "groupSettingsAria": "Open view settings",
       "rescheduleBtn": "Reschedule"
-
-    },
-    "TodayX": {
-      "capacity": "Plan progress",
-      "now": "Now",
-      "focusingTag": "Focusing · tomato #{n}",
-      "selectedTag": "Selected",
-      "startBtn": "Start focus",
-      "estN": "est. {n} tomatoes",
-      "doneN": "{n} invested",
-      "giveUp": "Give up",
-      "idleTag": "Not focusing",
-      "idleHint": "Pick one, press Start",
-      "restingTag": "Resting",
-      "restingHint": "The next focus starts when the break ends",
-      "settled": "Settled",
-      "focusMin": "{n} min focus",
-      "freeFocus": "Free focus (no task)",
-      "next": "Next up",
-      "overdue": "overdue",
-      "start": "Start",
-      "focusing": "Focusing",
-      "emptyNext": "Nothing for today — check the inbox",
-      "unscheduled": "No date",
-      "doneGroup": "Completed today",
-      "emptyOpen": "No tasks without a date",
-      "drawerOpen": "📅 Schedule",
-      "drawerClose": "◂ Close",
-      "drawerTitle": "Schedule"
 
     },
     "HabitView": {

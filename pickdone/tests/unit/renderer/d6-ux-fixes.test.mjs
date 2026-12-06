@@ -167,10 +167,14 @@ test('[F5] pin/unpin announces state and refuses silently no-op when sort is not
   assert.ok(src.includes('statsH.main.pinned') && src.includes('statsH.main.unpinned'), 'pin/unpin result is announced')
 })
 
-test('[F6] switchToRecentTodos respects the today-x nav gate', () => {
+// 2026-12-06: the Today (Lab) view was retired — the kept shortcut key routes to Today and
+// no today-x gate remains in main.js.
+test('[F6] switchToRecentTodos lands on Today (the retired today-x page is gone)', () => {
   const src = read('renderer/js/main.js')
-  assert.ok(/switchToRecentTodos[\s\S]{0,200}showTodayXModule === true[\s\S]{0,120}todo-list-today-x[\s\S]{0,80}todo-list-today/.test(src),
-    'dev-gated today-x route; everyone else lands on Today')
+  assert.ok(/case 'switchToRecentTodos': if \(!modalOpen\(\)\) router\.push\(\{ name: 'todo-list-today' \}\)/.test(src),
+    'the kept key opens Today for everyone; the modal guard stays')
+  assert.ok(!src.includes('todo-list-today-x'), 'no today-x route or gate residue in main.js')
+  assert.ok(!src.includes('showTodayXModule'), 'no showTodayXModule gate residue in main.js')
 })
 
 test('[F11] deleteEvent with no selection shows an info instead of staying silent', () => {

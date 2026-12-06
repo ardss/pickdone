@@ -209,14 +209,17 @@ test('TomatoFocusRecordModal: timeline gridlines use var(--line), not rgba(0,0,0
 
 /* ---------- #13 main.js switchToRecentTodos routing ---------- */
 
-test('main.js: switchToRecentTodos routes to todo-list-today-x, distinct from switchToDaytodo', () => {
+// 2026-12-06: the Today (Lab) view was retired — the kept key now routes to Today and the
+// today-x route name must appear nowhere in main.js or router.js.
+test('main.js: switchToRecentTodos routes to todo-list-today (retired today-x page is gone)', () => {
   const src = read('renderer/js/main.js')
   // 2026-10-18 modal guard: view switches short-circuit while any modal is open
   assert.match(src, /case 'switchToDaytodo': if \(!modalOpen\(\)\) router\.push\(\{ name: 'todo-list-today' \}\)/)
-  // D6-F6: the shortcut is dev-gated — non-dev users land on Today instead of the hidden page
-  assert.match(src, /case 'switchToRecentTodos': \{[\s\S]{0,260}'todo-list-today-x' : 'todo-list-today'/)
+  // 2026-12-06: the key is kept so a stored binding still resolves — it opens Today
+  assert.match(src, /case 'switchToRecentTodos': if \(!modalOpen\(\)\) router\.push\(\{ name: 'todo-list-today' \}\)\.catch\(\(\) => \{\}\); break/)
+  assert.ok(!src.includes('todo-list-today-x'), 'the retired today-x route name is gone from main.js')
   const router = read('renderer/js/router.js')
-  assert.match(router, /name: 'todo-list-today-x'/, 'target route exists in router.js')
+  assert.ok(!router.includes("name: 'todo-list-today-x'"), 'the today-x route was removed from router.js')
 })
 
 /* ---------- #14 main.js trailing-reload timer cancelled on the direct path ---------- */

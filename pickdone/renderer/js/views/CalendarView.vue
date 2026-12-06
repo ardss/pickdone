@@ -36,8 +36,8 @@
         <button :class="{on:view==='timeblock'}" @click="setView('timeblock')">{{ $t('statsE.CalendarView.timeBlocksViewLabel') }}</button>
       </span>
       <label class="chk"><input type="checkbox" :checked="settings.isShowCalendarCompleted" @change="$store.commit('settings/updateSettings',{isShowCalendarCompleted:$event.target.checked})">{{ $t('statsE.CalendarView.showCompletedToggle') }}</label>
-      <!-- Blur schedule moved behind developer-mode gating (decided 2026-09-01: the toggle causes layout jumps; treat as experimental and hide by default) -->
-      <label v-if="settings.developerMode" class="chk"><input type="checkbox" :checked="settings.isShowCalendarPrivacyMode" @change="$store.commit('settings/updateSettings',{isShowCalendarPrivacyMode:$event.target.checked})">{{ $t('statsE.CalendarView.blurScheduleToggle') }}</label>
+      <!-- Blur schedule: a regular control since 2026-12-06 (owner graduated the calendar page; it was developer-only from 2026-09-01) -->
+      <label class="chk"><input type="checkbox" :checked="settings.isShowCalendarPrivacyMode" @change="$store.commit('settings/updateSettings',{isShowCalendarPrivacyMode:$event.target.checked})">{{ $t('statsE.CalendarView.blurScheduleToggle') }}</label>
       <!-- Back to today: icon button at the right edge, always fully visible.
            Two earlier treatments both failed user acceptance: v-if removal caused toolbar width jumps,
            ghost dimming (opacity .35) made the icon effectively invisible — users read it as "no button".

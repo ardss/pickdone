@@ -55,7 +55,6 @@ export default {
       "feedbackDiagSection": "反馈与诊断",
       "themeSearchAlias": "主题 浅色 深色 夜间 模式 theme dark light",
       "soundSearchAlias": "风铃 铃声 提示音 chime bell sound",
-      "sTodayX": "今日·实验（实验性 · 不建议日常使用）",
       "sDeps": "依赖视图",
       "sDepsTip": "为待办设置前置依赖，并在「今天」页与项目页展示待办依赖关系图",
       "sWork": "工作续接",
@@ -453,35 +452,6 @@ export default {
       "groupViewOptions": "视图设置",
       "groupSettingsAria": "打开视图设置",
       "rescheduleBtn": "重新安排"
-
-    },
-    "TodayX": {
-      "capacity": "排程消化",
-      "now": "现在",
-      "focusingTag": "正在专注 · 第 {n} 个番茄",
-      "selectedTag": "已选中",
-      "startBtn": "开始专注",
-      "estN": "预估 {n} 番茄",
-      "doneN": "已投 {n}",
-      "giveUp": "放弃专注",
-      "idleTag": "未在专注",
-      "idleHint": "选一件事，点开始",
-      "restingTag": "休息中",
-      "restingHint": "休息结束后开始下一个专注",
-      "settled": "已沉淀",
-      "focusMin": "专注 {n} 分钟",
-      "freeFocus": "自由专注（未关联待办）",
-      "next": "接下来",
-      "overdue": "逾期",
-      "start": "开始",
-      "focusing": "专注中",
-      "emptyNext": "今天没有待办，去待办箱看看",
-      "unscheduled": "没有日期",
-      "doneGroup": "今日已完成",
-      "emptyOpen": "暂无没有日期的待办",
-      "drawerOpen": "📅 排程",
-      "drawerClose": "◂ 收起排程",
-      "drawerTitle": "排程"
 
     },
     "HabitView": {

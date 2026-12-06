@@ -178,14 +178,8 @@ test('A5: DepView waiting-on shows a +N chip past the 3-item cap', () => {
   assert.match(en, /waitMore: '[^']*\{n\}/, 'en waitMore declares {n}')
 })
 
-test('A6: TodayXView settled badge shows the true count, list stays capped', () => {
-  const src = read('renderer/js/views/TodayXView.vue')
-  assert.ok(!src.includes('settled.length }}</span>'), 'badge no longer reads the sliced array')
-  assert.match(src, /\{\{ settledTotal \}\}/, 'badge uses the uncapped counter')
-  assert.match(src, /settledTotal \(\)[\s\S]*?return n/, 'counter walks the full record list')
-  assert.match(src, /\.slice\(0, 6\)/, 'visible list stays capped at 6')
-})
-
+// 2026-12-06: the Today (Lab) view was retired; the A6 settled-badge/cap test only pinned
+// TodayXView internals, so it was removed with the page (A5/A7 still guard the live surfaces).
 test('A7: float-window attach menu shows a truncation notice past the 30-item cap', () => {
   const src = read('renderer/js/views/TomatoFloatPage.vue')
   assert.match(src, /tasksTruncated/, 'truncation flag computed')

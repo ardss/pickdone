@@ -69,9 +69,9 @@ const DRAFT_KEY = 'feedbackDraft'
 
 /** Experimental settings keys surfaced in the diagnostic block (identifiers, not copy).
  *  [pd20 promotion 2026-12-04] the graduated modules (deps view, projects, work episodes) are
- *  reported as FEATURE switches, not experiments — only developerMode / today-x / habit stay in
+ *  reported as FEATURE switches, not experiments — only developerMode / habit stay in
  *  the experimental group (two lists, two i18n captions in the diagnostics block). */
-const EXPERIMENT_FLAG_KEYS = ['developerMode', 'showTodayXModule', 'showHabitModule']
+const EXPERIMENT_FLAG_KEYS = ['developerMode', 'showHabitModule']
 const FEATURE_FLAG_KEYS = ['showDepsModule', 'showProjectsModule', 'workEpisode']
 
 export default {
