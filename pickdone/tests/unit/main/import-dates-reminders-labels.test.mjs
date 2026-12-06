@@ -30,7 +30,7 @@
  *
  * Isolation: TODO_DB_DIR + TODO_USER_DATA_DIR point at temp dirs; process TZ is pinned to
  * America/New_York BEFORE any require so the cross-timezone scenarios are deterministic.
- * Run: node --test tests/unit/main/w77-f2-import.test.mjs
+ * Run: node --test tests/unit/main/import-dates-reminders-labels.test.mjs (formerly w77-f2-import.test.mjs)
  */
 process.env.TZ = 'America/New_York'
 import { test } from 'node:test'

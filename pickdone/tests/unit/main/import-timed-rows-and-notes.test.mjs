@@ -21,7 +21,7 @@
  * into numeric ms first, which is why the original identity side was dead code). They now
  * exercise the REAL pipeline (rowsToItems -> importItems), keeping their intent unchanged.
  *
- * Run: node --test tests/unit/main/w68-f2-fixes.test.mjs
+ * Run: node --test tests/unit/main/import-timed-rows-and-notes.test.mjs (formerly w68-f2-fixes.test.mjs)
  */
 process.env.TZ = 'America/New_York'
 import { test } from 'node:test'

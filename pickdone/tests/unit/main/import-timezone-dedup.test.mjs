@@ -18,7 +18,7 @@
  *
  * Isolation: TODO_DB_DIR + TODO_USER_DATA_DIR point at temp dirs; process TZ is pinned to
  * America/New_York BEFORE any require so this test is deterministic on any dev machine.
- * Run: node --test tests/unit/main/w53-f2b-import-tz-dedup.test.mjs
+ * Run: node --test tests/unit/main/import-timezone-dedup.test.mjs (formerly w53-f2b-import-tz-dedup.test.mjs)
  */
 process.env.TZ = 'America/New_York'
 import { test } from 'node:test'

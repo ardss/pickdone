@@ -15,7 +15,7 @@
  *       now cover `.tmp-` prefixed fixture orphans, the family that leaked two repo-tree
  *       fossil dirs (.tmp-gate-golden-i18n-nonascii-*, .tmp-w36-i18n-mixed-*).
  *
- * Run: node --test pickdone/tests/unit/cli/w77-f3-hygiene.test.mjs
+ * Run: node --test pickdone/tests/unit/cli/locale-and-sweeper-hygiene.test.mjs (formerly w77-f3-hygiene.test.mjs)
  */
 import fs from 'node:fs'
 import path from 'node:path'

@@ -9,7 +9,7 @@
  *   - a plain child row keeps the exact { text, checked } shape (no `lost` key) so existing
  *     consumers and the dedup write path stay pinned;
  *   - the Todoist W77 pins stay green (its branch is untouched — covered by the existing
- *     tests/unit/main/w77-f2-import.test.mjs, which must keep passing).
+ *     tests/unit/main/import-dates-reminders-labels.test.mjs (formerly w77-f2-import.test.mjs), which must keep passing).
  *
  * Isolation: TODO_DB_DIR + TODO_USER_DATA_DIR point at temp dirs; TZ pinned for determinism.
  * Run: node --test tests/unit/main/import-dida-subtask-honesty-w96.test.mjs

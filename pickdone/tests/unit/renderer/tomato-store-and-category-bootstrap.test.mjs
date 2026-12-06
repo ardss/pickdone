@@ -18,7 +18,7 @@
  *   [fix5] tomato giveUp on the idle/default path (nothing running here or in the shared mirror)
  *          early-returns instead of emitting reportRunningTransition('clear') +
  *          announceCrossDevice('idle') for a phase this window never saw running.
- * Run: node --test tests/unit/renderer/w77-f1-store.test.mjs
+ * Run: node --test tests/unit/renderer/tomato-store-and-category-bootstrap.test.mjs (formerly w77-f1-store.test.mjs)
  */
 import '../../setup.mjs'
 import { test } from 'node:test'
