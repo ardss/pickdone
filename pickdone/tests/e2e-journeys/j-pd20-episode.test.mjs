@@ -153,6 +153,28 @@ const closeEditPanel = async () => {
   return false
 }
 const section = sel => `.edit-panel .ep-work-section ${sel}`
+// pd20 UX fold (5993ff18, 2026-12-04): the section body ships COLLAPSED — the user expands it
+// through the real head row before any form interaction. The journey mirrors that exact step
+// instead of reaching past the fold.
+const expandWorkSection = async () => {
+  if (await evalJson(ctx, `!!document.querySelector('${section('.ep-work-body')}')`)) return true
+  assert.ok(await untilJson(`!!document.querySelector('${section('.ep-work-head')}')`, 8, 500), 'the work-episode section head never rendered')
+  assert.ok(await clickSec('.ep-work-head'), 'clicking the work-episode head row failed')
+  assert.ok(await untilJson(`!!document.querySelector('${section('.ep-work-body')}')`, 8, 500), 'the work-episode body did not expand after the head click')
+  return true
+}
+// The source form rides inside the 'advanced' disclosure, folded by the same rework — the user
+// opens it with a real summary click before the provider/external-id inputs can be typed.
+const expandWorkAdvanced = async () => {
+  await expandWorkSection()
+  const isOpen = () => untilJson(`(() => { const d = document.querySelector('${section('.ep-work-advanced')}'); return !!(d && d.open) })()`, 2, 200)
+  if (!(await isOpen())) {
+    assert.ok(await clickSec('.ep-work-advanced__summary'), 'clicking the advanced disclosure summary failed')
+    assert.ok(await isOpen(), 'the advanced disclosure did not open after the summary click')
+  }
+  assert.ok(await untilJson(`!!document.querySelector('${section('[data-block="source-form"]')}')`, 6, 400), 'the source form never rendered inside the advanced disclosure')
+  return true
+}
 // USER-MODEL delete: click the row action, then give the read-back the full 5s window; if the
 // row is STILL there, click again — the same as a real user whose click got swallowed re-
 // clicking. (The EditPanelWork quiescent-wait fix, 2026-11-10, removed the silent drop that
@@ -208,6 +230,7 @@ test('T3 episode CRUD through the REAL form: create → state line → read-back
   const taskId = await quickAdd(name)
   await evalJson(ctx, `(async () => { const s = ${storeQ}; if (s) await s.dispatch('settings/update', { workEpisode: true }); return true })()`)
   await openEditPanel(name)
+  await expandWorkSection()
   assert.ok(await untilJson(`!!document.querySelector('${section('[data-block="episode-form"]')}')`, 8, 500), 'the episode form block never rendered')
 
   // CREATE with all three fields
@@ -265,6 +288,7 @@ test('T4 source bind/unbind/delete through the REAL form: link → L0 read-back 
   const taskId = await quickAdd(name)
   await evalJson(ctx, `(async () => { const s = ${storeQ}; if (s) await s.dispatch('settings/update', { workEpisode: true }); return true })()`)
   await openEditPanel(name)
+  await expandWorkAdvanced()
   // LINK: provider select + external id + title (trust is L0-only in this slice)
   await typeInto(section('[data-input="provider"]'), 'github')
   await typeInto(section('[data-input="external-id"]'), extId)
@@ -311,6 +335,7 @@ test('T5 Copy Handoff: real button → clipboard markdown with goal/outcome/next
   await quickAdd(name)
   await evalJson(ctx, `(async () => { const s = ${storeQ}; if (s) await s.dispatch('settings/update', { workEpisode: true }); return true })()`)
   await openEditPanel(name)
+  await expandWorkAdvanced()
   // UI-driven data build: one full episode + one linked source
   await typeInto(section('[data-input="new-goal"]'), goal)
   await typeInto(section('[data-input="outcome"]'), outcome)
@@ -347,6 +372,7 @@ test('T6 RESTART: real process stop → respawn on the SAME userDataDir → gate
   const taskId = await quickAdd(name)
   await evalJson(ctx, `(async () => { const s = ${storeQ}; if (s) await s.dispatch('settings/update', { workEpisode: true }); return true })()`)
   await openEditPanel(name)
+  await expandWorkAdvanced()
   await typeInto(section('[data-input="new-goal"]'), goal)
   assert.ok(await clickSec('.ep-work-save-episode'), 'the episode Save click failed')
   assert.ok(await untilJson(`(() => { const el = document.querySelector('${section('[data-state="episode"]')}'); return el && el.textContent.includes('Saved') })()`, 10, 400), 'the episode did not save')
@@ -374,6 +400,9 @@ test('T6 RESTART: real process stop → respawn on the SAME userDataDir → gate
   // USER-VISIBLE: reopen the panel on the RESTARTED process — everything renders again
   await openEditPanel(name)
   assert.ok(await untilJson(`!!document.querySelector('${section('')}')`, 8, 500), 'the work-episode section did not re-appear after the restart')
+  // the reworked section ships collapsed; the user expands it through the real head row before
+  // the history/resources rows are on screen (same fold step as the pre-restart legs)
+  await expandWorkSection()
   assert.ok(await untilJson(`[...document.querySelectorAll('${section('[data-block="history"] .ep-work-row')}')].some(el => el.textContent.includes(${JSON.stringify(goal)}))`, 8, 500),
     'the episode history row is not visible after the restart')
   assert.ok(await untilJson(`[...document.querySelectorAll('${section('[data-block="resources"] .ep-work-row')}')].some(el => el.textContent.includes(${JSON.stringify('manual://' + extId)})) || [...document.querySelectorAll('${section('[data-block="resources"] .ep-work-row')}')].some(el => el.textContent.includes('docs/restart-'))`, 8, 500),

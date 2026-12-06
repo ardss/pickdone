@@ -199,7 +199,10 @@ try {
 
   console.log('[10] 项目 + 警示徽标')
   await goto('#/todo-list/projects')
-  ok('项目页工具栏渲染', await exists('.proj-toolbar'))
+  // [2026-12-06] the 2026-12-04 page-header rework (5993ff18) retired the old .proj-toolbar
+  // markup on the projects overview: the primary action (new-project) moved into the common
+  // page header like every other list page. Assert the current header structure instead.
+  ok('projects page toolbar renders (page header + new-project entry)', await exists('.projects-page .page__header') && await exists('.projects-page .proj-new-btn'))
   await storeRun(`$s.commit('category/addCategory',{categoryName:'审计项目'});const c=$s.state.category.list.find(x=>x.categoryName==='审计项目');
     $s.commit('category/setProject',{id:c.categoryId,flag:true});
     window.todoAPI.dbCall('setMeta',['projectDeadline:'+c.categoryId,String(Date.now()+3*86400000)])`)

@@ -541,6 +541,10 @@ test('E7 app-side closed loop: captured task → episode via the real form → h
   assert.ok(await appClick(rowSel), 'clicking the captured task row did not open the panel')
   await appUntil(`!!document.querySelector('.edit-panel')`, 10, 500)
   assert.ok(await appUntil(`!!document.querySelector('${section('')}')`, 8, 500), 'the work-episode section never rendered for the captured task')
+  // pd20 UX fold (5993ff18, 2026-12-04): the section body ships COLLAPSED — the user expands it
+  // through the real head row before typing into the form; the journey mirrors that step.
+  assert.ok(await appClick(`document.querySelector('${section('.ep-work-head')}')`), 'clicking the work-episode head row failed')
+  assert.ok(await appUntil(`!!document.querySelector('${section('.ep-work-body')}')`, 8, 400), 'the work-episode body did not expand after the head click')
   await appType(section('[data-input="new-goal"]'), 'Read the captured page and file the notes')
   await appType(section('[data-input="outcome"]'), 'Notes filed')
   assert.ok(await appClick(`document.querySelector('${section('.ep-work-save-episode')}')`), 'the episode Save click failed')
