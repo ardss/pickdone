@@ -4,7 +4,7 @@
     <div class="page__header">
       <div class="title">
         <div class="title__prepend">
-          <i class="icon-prepend"></i>
+          <app-icon name="check" :size="20"/>
           <div class="title__text"> {{ $t('statsC.Completed.title') }} </div>
           <!-- [component-r5] click trigger + focusable reference: keyboard (Enter/Space) and touch can open the tip too; default (closed) rendering unchanged -->
           <el-popover placement="bottom-start" width="320" trigger="click">
@@ -14,7 +14,7 @@
             </ul>
             <template #reference>
               <span class="tip-icon tip-q" role="button" tabindex="0" :aria-label="$t('statsC.Completed.tipAria')"
-                    @keydown="onTipKey">?</span>
+                    @keydown="onTipKey"><app-icon name="help" :size="13"/></span>
             </template>
           </el-popover>
         </div>
@@ -41,7 +41,7 @@
                :aria-label="$t('statsC.Completed.ariaGroup', { name: g.title })"
                @click="toggleCol(g.key)" @keydown="onHeadKey(g.key, $event)">
             <div class="todo-list-item-group__arrow">
-              <svg viewBox="0 0 256 512"><path fill="currentColor" d="M143 352.3L7 216.3c-9.4-9.4-9.4-24.6 0-33.9l22.6-22.6c9.4-9.4 24.6-9.4 34 0l96.4 96.4 96.4-96.4c9.4-9.4 24.6-9.4 34 0l22.6 22.6c9.4 9.4 9.4 24.6 0 33.9l-136 136c-9.2 9.4-24.4 9.4-33.8 0z"/></svg>
+              <app-icon name="chevron-down" :size="12"/>
             </div>
             <div class="todo-list-item-group__title"> {{ $t(g.titleKey || g.title) }} </div>
             <div class="todo-list-item-group__count"> {{ g.todos.length }} </div>
@@ -53,7 +53,8 @@
             <transition-group name="listfade" tag="div">
               <div v-for="t in g.todos" :key="t.taskId" class="done-row-orig row-btn-row">
                 <todo-item :todo="t" :show-date-badge="true"/>
-                <button class="row-btn" @click.stop="undo(t)">{{ $t('statsC.Completed.btnUndo') }}</button>
+                <!-- [unify-2026-12-05] standard .mini grammar; the .row-btn overrides below keep the bare text-button look -->
+                <button class="mini row-btn" @click.stop="undo(t)">{{ $t('statsC.Completed.btnUndo') }}</button>
               </div>
             </transition-group>
           </div>
@@ -69,7 +70,7 @@
  * Completed view (project baseline route todo-list-completed, component scope)
  * Structure aligned with the project baseline render function:
  *   todo-page-layout > .page__header > .title
- *     .title__prepend: i.icon-prepend (completed icon) + .title__text + hover bubble (TipCompleted copy)
+ *     .title__prepend: app-icon check (completed icon) + .title__text + hover bubble (TipCompleted copy)
  *   body: [empty] .empty "no schedules"; [non-empty] grouped by completion time (today/yesterday/2 days ago/7 days ago/30 days ago)
  * Rows still reuse the shared <todo-item> component; "restore to incomplete" reuses the toggleComplete logic.
  */
@@ -93,7 +94,10 @@ export default {
     initError () { return this.$store.state.todo.initError },
     // D14-B5: honor settings.expiredCompletedTodoRange (was a dead hard 30-day cap here, while
     // category/project pages already followed the setting via buildExpiryGroups)
-    groups () { return buildCompletedBuckets(this.list, undefined, this.$store.state.settings.expiredCompletedTodoRange) },
+    // [w68 F5] pass the store's day anchor explicitly: the old `undefined` today fell back to a
+    // bare wall-clock startOf('day') inside buckets.js (zero reactive deps), so the computed's
+    // day bucketing could drift from the store caliber around midnight. Same source sibling views use.
+    groups () { return buildCompletedBuckets(this.list, this.$store.state.todo.todayTimestamp, this.$store.state.settings.expiredCompletedTodoRange) },
     // [F4] completed buckets use stable keys ('done-today'/'done-yesterday'/…, no drifting
     // expired-<ts> prefix) so no TodoGroups-style pruning is needed; defaults keep every
     // group expanded (unchanged behavior)
@@ -102,7 +106,9 @@ export default {
   },
   methods: {
     // [F3 2026-10-18] retry after a failed todo/init — reruns the full load (getAll + computeViews)
-    retryInit () { this.$store.dispatch('todo/init', {}) },
+    // [W52 F1] the retry dispatch was bare: a second failure escaped as an unhandled rejection
+    // with zero feedback. Catch and report (actionFailedMsg), same shape as ProjectView.setColor.
+    retryInit () { this.$store.dispatch('todo/init', {}).catch(() => { this.$message.error(this.$t('statsH.main.actionFailedMsg')) }) },
     isCol (key) { return this.folded.includes(key) },
     // TS cast lives here: the structure guard rejects `as` expressions inside templates
     triggerTip (e) { (e.currentTarget as HTMLElement).click() },
@@ -134,8 +140,10 @@ export default {
 }
 </script>
 <style>/* ---- C. 页头左侧图标（资源沿用，按视图根类区分）---- */
+/* Completed view now renders <app-icon name="check"> directly; the shared .icon-prepend base
+   rule below stays for the sibling views (RecycleBin/TodoBox/Filter/Statistics) that still use
+   the i.icon-prepend placeholder pattern. */
 .icon-prepend{display:block;width:20px;height:20px;background-repeat:no-repeat;background-position:50%;background-size:contain}
-.completed-page .icon-prepend{background-image:url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22><circle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%23ccc%22/></svg>')}
 /* ---- J. 提示问号（原 已达成页 .tip-icon）与分组设置按钮（原 __btn-settings cog）---- */
 .tip-icon{color:var(--text-4)}
 .tip-icon>svg,.icon-append>svg{display:block}

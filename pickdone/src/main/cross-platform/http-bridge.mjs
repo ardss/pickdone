@@ -22,31 +22,36 @@
  */
 
 import { createServer } from 'node:http'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { PairingChallengeService, PAIRING_ERRORS } from '../../../shared/cross-platform/pairing-challenge.mjs'
 import { AuthGate, GATE_ERRORS } from '../../../shared/cross-platform/auth-gate.mjs'
-import { revokeToken, SCOPE_READ } from '../../../shared/cross-platform/capability-token.mjs'
 import {
-  taskToDto, categoryToDto, episodeToDto, sourceRefToDto, sourceLinkToDto,
-  taskFromDto, categoryFromDto, episodeFromDto, sourceRefFromDto, sourceLinkFromDto
+  revokeToken, issueToken, verifyTokenForRefresh,
+  SCOPE_READ, SCOPE_WRITE, TRUSTED_TOKEN_TTL_MS
+} from '../../../shared/cross-platform/capability-token.mjs'
+import {
+  taskToDto, categoryToDto, episodeToDto, sourceRefToDto, sourceLinkToDto, habitToDto,
+  taskFromDto, categoryFromDto, episodeFromDto, sourceRefFromDto, sourceLinkFromDto, habitFromDto
 } from '../../../shared/cross-platform/dto.mjs'
 import { applyInboundBatch } from '../../../shared/cross-platform/dto-service.mjs'
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024
-const ROUTES = new Set(["/crossplatform/pair", "/crossplatform/pull", "/crossplatform/push"])
+const ROUTES = new Set(['/crossplatform/pair', '/crossplatform/refresh', '/crossplatform/pull', '/crossplatform/push'])
 const ENTITY_TO_DTO_IN = {
   todos: taskFromDto,
   categories: categoryFromDto,
   work_episodes: episodeFromDto,
   source_refs: sourceRefFromDto,
-  task_source_links: sourceLinkFromDto
+  task_source_links: sourceLinkFromDto,
+  habits: habitFromDto
 }
 const ENTITY_TO_DTO_OUT = {
   todos: taskToDto,
   categories: categoryToDto,
   work_episodes: episodeToDto,
   source_refs: sourceRefToDto,
-  task_source_links: sourceLinkToDto
+  task_source_links: sourceLinkToDto,
+  habits: habitToDto
 }
 const PAIR_ERROR_STATUS = {
   [PAIRING_ERRORS.NO_CHALLENGE]: 404,
@@ -84,6 +89,8 @@ export class CrossPlatformBridge {
     this.stores = st
     this.log = deps.log || (() => {})
     this.now = deps.now || (() => Date.now())
+    this.isLocked = typeof deps.isLocked === 'function' ? deps.isLocked : (() => false)
+    this.onMutate = typeof deps.onMutate === 'function' ? deps.onMutate : null
 
     // persisted trust root: mint once on first boot, reuse across restarts
     this.pairingSecret = st.pairingSecret.load()
@@ -114,13 +121,48 @@ export class CrossPlatformBridge {
     })
     this.server = null
     this.port = null
+    // per-peer limiter for the two pre-authentication routes (pair, refresh)
+    this._preAuth = { windowMs: 60 * 1000, max: 20, peers: new Map() }
+  }
+
+  /** True when the caller has exceeded the pre-auth route budget for its IP (pair/refresh). */
+  _preAuthLimited (req) {
+    const ip = (req && req.socket && req.socket.remoteAddress) || 'unknown'
+    const now = this.now()
+    let w = this._preAuth.peers.get(ip)
+    if (!w || now - w.start >= this._preAuth.windowMs) {
+      if (this._preAuth.peers.size > 512) this._preAuth.peers.clear()
+      w = { start: now, count: 0 }
+      this._preAuth.peers.set(ip, w)
+    }
+    w.count += 1
+    return w.count > this._preAuth.max
+  }
+
+  /**
+   * A request that carries no Origin header did not come from a browser page (browsers always
+   * stamp Origin on cross-origin POST). It is a native client (CapacitorHttp on Android/iOS,
+   * CLI). Such a peer is trusted past the ORIGIN stage only when the user has put this bridge
+   * on the network on purpose (LAN bind) or when it is this very machine. Every other gate
+   * stage (CSRF, token, scope, replay, rate) still applies unchanged.
+   */
+  _isNativePeer (req) {
+    const origin = req && req.headers && req.headers.origin
+    if (typeof origin === 'string' && origin !== '') return false
+    return this._isLoopbackPeer(req) || this.bindAddress !== '127.0.0.1'
   }
 
   /** Desktop UI side: mint a one-time challenge for a device (returns code to display). */
-  issuePairing (deviceId, { scope = SCOPE_READ } = {}) {
+  issuePairing (deviceId, { scope = SCOPE_READ, label = null } = {}) {
     const ch = this.pairing.issue(deviceId, { scope, pairingSecret: this.pairingSecret })
+    this._pendingLabel = { deviceId: String(deviceId), label: label || String(deviceId) }
     this.log('bridge', `pairing challenge issued for device ${deviceId} scope=${scope}`)
     return ch
+  }
+
+  /** Settings UI: state of the code currently shown, so a burned/expired code can be withdrawn. */
+  challengeState () {
+    return this.pairing.stateOfLatest ? this.pairing.stateOfLatest() : null
   }
 
   /** Desktop UI side: cut a device off immediately (kills all its tokens). */
@@ -135,15 +177,46 @@ export class CrossPlatformBridge {
     this.log('bridge', `device revoked: ${deviceId}`)
   }
 
+  /** Desktop UI side: change what a paired phone/browser may do, without re-pairing. */
+  setDeviceScope (deviceId, scope) {
+    if (scope !== SCOPE_READ && scope !== SCOPE_WRITE) throw new TypeError('scope must be READ or WRITE')
+    const entry = this.devices.get(String(deviceId))
+    if (!entry) throw new Error('unknown device')
+    entry.scope = scope
+    if (this._devicesStore) this._devicesStore.save([...this.devices.values()])
+  }
+
+  /** Desktop UI side: rename a paired phone/browser device in place. */
+  setDeviceLabel (deviceId, label) {
+    const entry = this.devices.get(String(deviceId))
+    if (!entry) throw new Error('unknown device')
+    const clean = String(label || '').trim().slice(0, 40)
+    entry.label = clean || entry.deviceId
+    if (this._devicesStore) this._devicesStore.save([...this.devices.values()])
+  }
+
+  /** Note that a device just talked to us (drives "synced n min ago" instead of a fake green dot). */
+  _touch (deviceId) {
+    const entry = this.devices.get(String(deviceId))
+    if (entry) {
+      entry.lastSeenAt = this.now()
+      if (this._devicesStore) this._devicesStore.save([...this.devices.values()])
+    }
+  }
+
   /** Settings UI: sanitized snapshot - NO secrets, NO user data. */
   status () {
     const running = !!(this.server && this.port != null)
+    let locked = false
+    try { locked = !!(typeof this.isLocked === 'function' && this.isLocked()) } catch { locked = false }
     return {
       running,
+      locked,
       port: running ? this.port : null,
       bindAddress: this.bindAddress,
       lanReachable: this.bindAddress !== '127.0.0.1',
-      devices: [...this.devices.values()].map(d => ({ deviceId: d.deviceId, scope: d.scope, pairedAt: d.pairedAt, revokedAt: d.revokedAt || null })),
+      devices: [...this.devices.values()].map(d => ({ deviceId: d.deviceId, label: d.label || d.deviceId, scope: d.scope, pairedAt: d.pairedAt, lastSeenAt: d.lastSeenAt || null, revokedAt: d.revokedAt || null })),
+      challenge: this.challengeState(),
       lastError: this.lastError || null
     }
   }
@@ -156,7 +229,9 @@ export class CrossPlatformBridge {
    * Start listening. Binds 127.0.0.1 ONLY. Resolves {port, address}.
    */
   start ({ port = 0 } = {}) {
-    if (this.server) return Promise.resolve({ port: this.port, address: '127.0.0.1' })
+    // W88 F3 (P3): report the ACTUAL bound address — bindAddress is injectable for LAN mode, but
+    // both branches hardcoded '127.0.0.1', so a LAN-bound start() still advertised loopback.
+    if (this.server) return Promise.resolve({ port: this.port, address: this.bindAddress })
     return new Promise((resolve, reject) => {
       const server = createServer((req, res) => { this._dispatch(req, res) })
       server.on('error', reject)
@@ -164,7 +239,7 @@ export class CrossPlatformBridge {
         this.server = server
         this.port = server.address().port
         this.log('bridge', `listening on ${this.bindAddress}:${this.port}${this.bindAddress === '127.0.0.1' ? ' (loopback only)' : ' (LAN reachable)'}`)
-        resolve({ port: this.port, address: '127.0.0.1' })
+        resolve({ port: this.port, address: this.bindAddress })
       })
     })
   }
@@ -187,13 +262,17 @@ export class CrossPlatformBridge {
   _corsHeaders (req) {
     const origin = req && req.headers && req.headers.origin
     if (typeof origin !== 'string' || !this.gate.allowedOrigins.has(origin)) return null
-    return {
+    const headers = {
       'Access-Control-Allow-Origin': origin, // exact echo of an ALLOWLISTED origin, never *
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-PickDone-Request',
       'Access-Control-Max-Age': '600',
       'Vary': 'Origin'
     }
+    if (String(req.headers['access-control-request-private-network'] || '').toLowerCase() === 'true') {
+      headers['Access-Control-Allow-Private-Network'] = 'true'
+    }
+    return headers
   }
 
   _send (res, status, body, req) {
@@ -261,7 +340,12 @@ export class CrossPlatformBridge {
         return this._send(res, 400, { error: 'invalid_json' }, req)
       }
 
+      if (this.isLocked()) {
+        return this._send(res, 423, { ok: false, error: 'app_locked' }, req)
+      }
+
       if (path === '/crossplatform/pair') return this._handlePair(res, req, body)
+      if (path === '/crossplatform/refresh') return this._handleRefresh(req, res, body)
       if (path === '/crossplatform/pull') return this._handlePull(req, res, body)
       if (path === '/crossplatform/push') return this._handlePush(req, res, body)
     } catch (e) {
@@ -272,15 +356,67 @@ export class CrossPlatformBridge {
   }
 
   _handlePair (res, req, body) {
-    const r = this.pairing.consume(body)
+    // Browser pages can send a "simple" text/plain POST without any preflight, so this
+    // pre-auth route has its own guard: JSON only, allowlisted Origin when one is present
+    // (a native client sends none), and a per-IP budget.
+    const ctype = String(req.headers['content-type'] || '')
+    if (!/^application\/json\b/i.test(ctype.trim())) {
+      return this._send(res, 415, { ok: false, error: 'unsupported_media_type' }, req)
+    }
+    const origin = req.headers.origin
+    const hasOrigin = typeof origin === 'string' && origin !== ''
+    if (hasOrigin && !this.gate.allowedOrigins.has(origin)) {
+      return this._send(res, 403, { ok: false, error: GATE_ERRORS.ORIGIN }, req)
+    }
+    if (!hasOrigin && !this._isNativePeer(req)) {
+      return this._send(res, 403, { ok: false, error: GATE_ERRORS.ORIGIN }, req)
+    }
+    if (this._preAuthLimited(req)) {
+      return this._send(res, 429, { ok: false, error: 'rate_limited', retryAfterMs: this._preAuth.windowMs }, req)
+    }
+    // Allow 6-digit code pairing when challengeId is omitted (looks up the single active open
+    // challenge while preserving salted code verification, 5-try throttle, and expiry).
+    let consumeBody = body
+    if (body && body.code != null && !body.challengeId && typeof this.pairing.latestOpen === 'function') {
+      const open = this.pairing.latestOpen()
+      if (open) {
+        consumeBody = { ...body, challengeId: open.challengeId, deviceId: body.deviceId || open.deviceId }
+      }
+    }
+    // A fresh, user-approved pairing for this device supersedes an earlier disconnect: without
+    // this the "disconnected" blocklist entry rejected the brand-new token on its first request,
+    // and a phone could never be connected again.
+    const prev = (this.devices.get(String(consumeBody && consumeBody.deviceId))) || null
+    const r = this.pairing.consume(consumeBody, { tokenTtlMs: TRUSTED_TOKEN_TTL_MS })
     if (!r.ok) {
       this.log('bridge', `pairing failed: ${r.code}`)
       return this._send(res, PAIR_ERROR_STATUS[r.code] || 401, { ok: false, error: r.code }, req)
     }
+    this.revocations.delete('device:' + r.deviceId)
+    this._persistRevocations()
     this.log('bridge', `paired device ${r.deviceId} scope=${r.scope}`)
-    this.devices.set(r.deviceId, { deviceId: r.deviceId, scope: r.scope, pairedAt: this.now() })
+    const pending = this._pendingLabel && this._pendingLabel.deviceId === r.deviceId ? this._pendingLabel : null
+    this.devices.set(r.deviceId, {
+      deviceId: r.deviceId,
+      label: (pending && pending.label) || (prev && prev.label) || r.deviceId,
+      scope: r.scope,
+      pairedAt: this.now(),
+      lastSeenAt: null,
+      revokedAt: null
+    })
     if (this._devicesStore) this._devicesStore.save([...this.devices.values()])
-    return this._send(res, 200, { ok: true, token: r.token, expiresAt: r.expiresAt, scope: r.scope, deviceId: r.deviceId, csrfHeader: this.sessionNonce }, req)
+    const nowMs = this.now()
+    this.lastPairedAt = nowMs
+    return this._send(res, 200, {
+      ok: true,
+      token: r.token,
+      expiresAt: r.expiresAt,
+      expiresInMs: Math.max(0, r.expiresAt - nowMs),
+      serverNow: nowMs,
+      scope: r.scope,
+      deviceId: r.deviceId,
+      csrfHeader: this.sessionNonce
+    }, req)
   }
 
   /**
@@ -314,8 +450,16 @@ export class CrossPlatformBridge {
       deviceId: body.deviceId,
       messageId: body.messageId,
       payload: body.payload,
-      isLocalLoopback: !hasOrigin && this._isLoopbackPeer(req)
+      isLocalLoopback: !hasOrigin && this._isNativePeer(req)
     }
+  }
+
+  /** Constant-time string equality (different lengths still burn a compare). */
+  _csrfMatches (given) {
+    if (typeof given !== 'string') return false
+    const a = Buffer.from(given)
+    const b = Buffer.from(this.sessionNonce)
+    return a.length === b.length ? timingSafeEqual(a, b) : (timingSafeEqual(a, a), false)
   }
 
   _bearer (req) {
@@ -332,15 +476,67 @@ export class CrossPlatformBridge {
     return this._send(res, status, out, req)
   }
 
+  _handleRefresh (req, res, body) {
+    const origin = req.headers.origin
+    const hasOrigin = typeof origin === 'string' && origin !== ''
+    const nativePeer = !hasOrigin && this._isNativePeer(req)
+    if (!nativePeer && (!hasOrigin || !this.gate.allowedOrigins.has(origin))) {
+      return this._send(res, 403, { ok: false, error: GATE_ERRORS.ORIGIN }, req)
+    }
+    if (this._preAuthLimited(req)) {
+      return this._send(res, 429, { ok: false, error: 'rate_limited', retryAfterMs: this._preAuth.windowMs }, req)
+    }
+    const csrf = req.headers['x-pickdone-request']
+    if (!this._csrfMatches(csrf)) {
+      return this._send(res, 403, { ok: false, error: GATE_ERRORS.CSRF }, req)
+    }
+    const bearer = this._bearer(req)
+    const v = verifyTokenForRefresh(this.pairingSecret, bearer, { now: this.now(), revocations: this.revocations })
+    if (!v.ok) {
+      this.log('bridge', `refresh rejected: ${v.code}`)
+      return this._send(res, 401, { ok: false, error: v.code }, req)
+    }
+    if (body && body.deviceId && String(body.deviceId) !== String(v.payload.deviceId)) {
+      return this._send(res, 401, { ok: false, error: 'token_bad_payload' }, req)
+    }
+    const nowMs = this.now()
+    const entry = this.devices.get(String(v.payload.deviceId))
+    const effectiveScope = entry && (entry.scope === SCOPE_READ || entry.scope === SCOPE_WRITE)
+      ? entry.scope
+      : v.payload.scope
+    const minted = issueToken(this.pairingSecret, {
+      deviceId: v.payload.deviceId,
+      scope: effectiveScope,
+      ttlMs: TRUSTED_TOKEN_TTL_MS,
+      now: nowMs,
+      revocations: this.revocations
+    })
+    this.log('bridge', `refreshed session deviceId=${v.payload.deviceId}`)
+    return this._send(res, 200, {
+      ok: true,
+      token: minted.token,
+      expiresAt: minted.expiresAt,
+      expiresInMs: Math.max(0, minted.expiresAt - nowMs),
+      serverNow: nowMs,
+      scope: effectiveScope,
+      deviceId: v.payload.deviceId,
+      csrfHeader: this.sessionNonce
+    }, req)
+  }
+
   _handlePull (req, res, body) {
     const verdict = this.gate.handle(this._gateRequest(req, body, 'sync.pull'), deviceId => {
+      this._touch(deviceId)
       try {
       const entities = {}
       for (const [entity, toDto] of Object.entries(ENTITY_TO_DTO_OUT)) {
         entities[entity] = (this.repo.allRows(entity) || []).map(toDto)
       }
+      const projectsV2 = typeof this.repo.listProjectsV2 === 'function' ? this.repo.listProjectsV2() : []
       this.log('bridge', `pull served deviceId=${deviceId} todos=${entities.todos.length}`)
-      return { entities, pulledAt: this.now() }
+      const devEntry = this.devices.get(String(deviceId))
+      const effectiveScope = devEntry && !devEntry.revokedAt ? devEntry.scope : undefined
+      return { entities, projectsV2, pulledAt: this.now(), ...(effectiveScope ? { effectiveScope } : {}) }
       } catch (e) { this.log('bridge', 'pull handler failed: ' + e.message + ' :: ' + (e.stack || '').split(String.fromCharCode(10))[1]); throw e }
     })
     return this._sendGateVerdict(res, req, verdict)
@@ -349,7 +545,11 @@ export class CrossPlatformBridge {
   _handlePush (req, res, body) {
     // NOTE: shape validation lives INSIDE the gated handler so unauthenticated probes
     // get a plain 401 and learn nothing about payload validation.
-    const verdict = this.gate.handle(this._gateRequest(req, body, 'sync.push'), deviceId => {
+    const devEntry = body && body.deviceId ? this.devices.get(String(body.deviceId)) : null
+    const gateReq = this._gateRequest(req, body, 'sync.push')
+    if (devEntry && !devEntry.revokedAt) gateReq.overrideScope = devEntry.scope
+    const verdict = this.gate.handle(gateReq, deviceId => {
+      this._touch(deviceId)
       const ops = body.payload && body.payload.ops
       if (!Array.isArray(ops) || ops.length === 0 || ops.length > 500) {
         return { invalid: true, error: 'push ops[] (1..500) required' }
@@ -363,6 +563,7 @@ export class CrossPlatformBridge {
         }
       }
       const results = []
+      const mutatedEntities = new Set()
       for (const opEntry of ops) {
         const decode = ENTITY_TO_DTO_IN[opEntry.entity]
         const rows = []
@@ -375,9 +576,15 @@ export class CrossPlatformBridge {
           }
         }
         const outcomes = applyInboundBatch(this.repo, opEntry.entity, rows)
+        if (outcomes.some(o => o && (o.verdict === 'applied' || o.verdict === 'conflict_tombstone_wins' || o.verdict === 'conflict_edit_wins'))) {
+          mutatedEntities.add(opEntry.entity)
+        }
         results.push({ entity: opEntry.entity, outcomes, decodeErrors })
       }
       this.log('bridge', `push applied deviceId=${deviceId} ops=${ops.length}`)
+      if (this.onMutate) {
+        try { this.onMutate('crossplatform-push', { entities: [...mutatedEntities] }) } catch { /* best-effort UI notify */ }
+      }
       return { results }
     })
     if (verdict.ok && verdict.result && verdict.result.invalid) {

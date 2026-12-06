@@ -144,7 +144,9 @@ test('F5: DepView quickDelete routes repeatId tasks through ui/askRepeatDelete i
   const qdAt = DEP_VIEW.indexOf('quickDelete (t)')
   assert.ok(qdAt > 0, 'quickDelete present')
   const body = DEP_VIEW.slice(qdAt, DEP_VIEW.indexOf('toggleTomato (t)', qdAt))
-  assert.match(body, /repeatId/, 'quickDelete must inspect the repeatId')
+  // W83-F1: the inspection moved to the shared predicate (the legacy 'null' sentinel is a plain
+  // task, so bare truthy repeatId branch wrongly opened the repeat modal for it)
+  assert.match(body, /isRepeatTask\(todo\)/, 'quickDelete must judge via the shared isRepeatTask predicate')
   assert.match(body, /commit\('ui\/askRepeatDelete'/, 'repeat tasks open the RepeatDeleteModal (globally mounted in layout.vue)')
   assert.match(body, /deleteWithUndo\(this, this\.\$store, todo\)/, 'non-repeat tasks keep the direct deleteWithUndo path')
   // contract parity with TodoItem's delete entry

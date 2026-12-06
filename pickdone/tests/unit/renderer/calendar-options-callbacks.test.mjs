@@ -48,10 +48,10 @@ const mkSelf = (over = {}) => Object.assign({
 }, over)
 function dayStart (x) { const d = globalThis.window.dayjs(x); return +d.startOf('day') }
 
-test('wdLabel maps dayjs day() (Sun=0) onto the Monday-first wd0..wd6 key family', () => {
-  assert.equal(wdLabel(k => k, 0), 'statsJ.CalendarView.wd6', 'Sunday -> wd6 (last slot, Monday-first)')
-  assert.equal(wdLabel(k => k, 1), 'statsJ.CalendarView.wd0', 'Monday -> wd0')
-  assert.equal(wdLabel(k => k, 6), 'statsJ.CalendarView.wd5')
+test('wdLabel maps dayjs day() (Sun=0) onto the Sunday-first wd0..wd6 locale key family', () => {
+  assert.equal(wdLabel(k => k, 0), 'statsJ.CalendarView.wd0', 'Sunday -> wd0')
+  assert.equal(wdLabel(k => k, 1), 'statsJ.CalendarView.wd1', 'Monday -> wd1')
+  assert.equal(wdLabel(k => k, 6), 'statsJ.CalendarView.wd6', 'Saturday -> wd6')
 })
 
 test('buildCalendarOptions: static option shape + locale branch', () => {

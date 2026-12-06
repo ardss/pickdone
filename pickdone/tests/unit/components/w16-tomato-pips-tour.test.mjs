@@ -50,7 +50,7 @@ function makeInstance (tours, seededDone) {
 
 test('W16: a genuine 0→1 first-completion jump pops the pips tour', async () => {
   const run = []
-  const tours = { tourSeenState: () => ({ pips: false }), runTour: name => run.push(name) }
+  const tours = { tourSeenState: () => ({ pips: false }), maybeRunTour: name => run.push(name), runTour: name => run.push(name) }
   const inst = makeInstance(tours, 0)
   inst.todayDone = 1 // the watch fires on the real transition
   inst.maybePipsTour()
@@ -61,7 +61,7 @@ test('W16: a genuine 0→1 first-completion jump pops the pips tour', async () =
 
 test('W16: users starting the session with existing completions get no popup (guard kept)', async () => {
   const run = []
-  const tours = { tourSeenState: () => ({ pips: false }), runTour: name => run.push(name) }
+  const tours = { tourSeenState: () => ({ pips: false }), maybeRunTour: name => run.push(name), runTour: name => run.push(name) }
   const inst = makeInstance(tours, 3)
   inst.todayDone = 4
   inst.maybePipsTour()
@@ -71,7 +71,7 @@ test('W16: users starting the session with existing completions get no popup (gu
 
 test('W16: an already-seen pips tour never pops again', async () => {
   const run = []
-  const tours = { tourSeenState: () => ({ pips: true }), runTour: name => run.push(name) }
+  const tours = { tourSeenState: () => ({ pips: true }), maybeRunTour: name => run.push(name), runTour: name => run.push(name) }
   const inst = makeInstance(tours, 0)
   inst.todayDone = 1
   inst.maybePipsTour()
@@ -82,7 +82,7 @@ test('W16: an already-seen pips tour never pops again', async () => {
 
 test('W16 triage: a bulk ledger replace (recordsReplace) within 2.5s is fill — no tour, prev re-baselined', async () => {
   const run = []
-  const tours = { tourSeenState: () => ({ pips: false }), runTour: name => run.push(name) }
+  const tours = { tourSeenState: () => ({ pips: false }), maybeRunTour: name => run.push(name), runTour: name => run.push(name) }
   const inst = makeInstance(tours, 0)
   inst.s = { lastLedgerReplaceAt: Date.now() - 100 } // a recordsReplace just landed (seeded rows echo)
   inst.todayDone = 7 // 0→7 over the bulk replace — not a teaching moment

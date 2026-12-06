@@ -53,7 +53,7 @@ function cnToNum (t) {
   return 10 * b + a
 }
 
-const NUM_RE = '(\\d{1,4}|[零〇一两三四五六七八九十廿卅]{1,3})'
+const NUM_RE = '(\\d{1,4}|[零〇一二两三四五六七八九十廿卅]{1,3})'
 const WEEK_CN = { '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '日': 7, '天': 7 }
 
 /**
@@ -68,10 +68,15 @@ function parseDateCore (text, base, cnFullFormat = 'YYYY年M月D日') {
   let m = trimmed.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/)
   if (!m) m = trimmed.match(/^(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})[日号]$/)
   if (m) {
-    // Calendar validity: reject carry-over dates like Feb 30 (dayjs setters silently carry)
+    // Calendar validity: reject carry-over dates like Feb 30 (dayjs setters silently carry).
+    // W83 F2: anchor on the 1st BEFORE touching year/month — chained setters keep the CURRENT
+    // day-of-month, so from today the 29th-31st `.year(yy).month(mm-1)` overflowed into the next
+    // month and validated/built the WRONG month (same family cli/lib-date.cjs W82 already fixed;
+    // this shared core was missed — CLI NL fallback + renderer nlDate.js both consume it).
+    const anchored = base.date(1)
     const yy = +m[1]; const mm = +m[2]; const dd = +m[3]
-    if (mm < 1 || mm > 12 || dd < 1 || dd > base.year(yy).month(mm - 1).daysInMonth()) return { date: null, label: '', restText: trimmed }
-    const d = base.year(yy).month(mm - 1).date(dd)
+    if (mm < 1 || mm > 12 || dd < 1 || dd > anchored.year(yy).month(mm - 1).daysInMonth()) return { date: null, label: '', restText: trimmed }
+    const d = anchored.year(yy).month(mm - 1).date(dd)
     return { date: d.startOf('day'), label: d.format(cnFullFormat), restText: '' }
   }
 
@@ -164,10 +169,13 @@ function parseDateCore (text, base, cnFullFormat = 'YYYY年M月D日') {
       // "今年2月30日" into Mar 2 and "今年13月5日" into next Jan; reject the branch (falls back to
       // no-date) instead of silently carrying the invalid date
       const yy = base.year() + yOff
+      // W83 F2: same 1st-of-month anchor as the full-date branch above — from the 29th-31st the
+      // chained month setter overflowed into the next month and validated the wrong daysInMonth
+      const anchored = base.date(1)
       if (mo < 1 || mo > 12) return { date: null, label: '', restText: trimmed }
-      const dim = base.year(yy).month(Math.max(0, mo - 1)).daysInMonth()
+      const dim = anchored.year(yy).month(mo - 1).daysInMonth()
       if (da < 1 || da > dim) return { date: null, label: '', restText: trimmed }
-      const target = base.year(yy).month(mo - 1).date(da)
+      const target = anchored.year(yy).month(mo - 1).date(da)
       return {
         date: target.startOf('day'),
         label: (yearWord || '') + `${mo}月${da}日`,
@@ -190,9 +198,12 @@ function parseDateCore (text, base, cnFullFormat = 'YYYY年M月D日') {
       // Calendar validity: dayjs setters carry out-of-range values (Feb 30 → Mar 2), validate and reject first
       // The month must be validated too: "13月5日" would be silently carried by month(12) into January of the next year (same defect family as Feb 30)
       if (mo < 1 || mo > 12) return { date: null, label: '', restText: trimmed }
-      const days = base.month(Math.max(0, mo - 1)).daysInMonth()
+      // W83 F2: anchor on the 1st before month()/date() — from today the 29th-31st the chained
+      // setters overflowed '2月30日' into March (validation saw 31 days AND the build landed Mar 30)
+      const anchored = base.date(1)
+      const days = anchored.month(mo - 1).daysInMonth()
       if (da < 1 || da > days) return { date: null, label: '', restText: trimmed } // signature consistent with other branches
-      let target = base.month(mo - 1).date(da)
+      let target = anchored.month(mo - 1).date(da)
       // A past month/day rolls to next year (e.g. entering "3月5日" in August)
       if (target.isBefore(base, 'day')) target = target.add(1, 'year')
       return {
@@ -231,6 +242,9 @@ function parseChineseNaturalDate (text, base, cnFullFormat = 'YYYY年M月D日') 
   // 晚上12点 = midnight 00:00 (Chinese convention), NOT 12:00 noon — "晚上12点" anchored to a date
   // must land on that day's midnight; 晚上11点 etc. keep the +12 mapping above
   if ((period === '晚上' || period === '晚' || period === '今晚') && h === 12) h = 0
+  // W86-F3: 凌晨12点(半) = midnight 00:00 (Chinese convention), NOT 12:00 noon; 凌晨1..11点
+  // stay as-is (they are already early-morning hours)
+  if (period === '凌晨' && h === 12) h = 0
   // 中午1点 = 13:00 (not forced to 12:00); 中午11/12点 keep the original hour
   if (period === '中午' && h >= 1 && h <= 3) h += 12
   const date = core.date ? core.date.hour(h).minute(min).second(0) : (function () {
@@ -245,4 +259,40 @@ function parseChineseNaturalDate (text, base, cnFullFormat = 'YYYY年M月D日') 
   }
 }
 
-export { parseChineseNaturalDate, parseDateCore, cnToNum, TIME_RE }
+/** W75-F2: English time-phrase peel (3pm / 3:30pm / 15:00), single-sourced here.
+ *  The renderer (renderer/js/utils/nlDate.js) owned this helper for its English branch and its
+ *  mixed CJK+English dispatch; the CLI had NO equivalent, so am/pm time inputs parsed in the App
+ *  but not the CLI. Both consumers now call this shared peel (renderer: verbatim replacement;
+ *  CLI: peel before the Chinese core, then apply the extracted clock time).
+ *  [W94 F3] the bare H:MM branch now carries the [W88 F1] conservative guard the renderer's
+ *  local copy had: digit boundaries (?<!\d)(?!\d) so an illegal numeric run ("明天 25:00") can no
+ *  longer re-anchor the hour group to "5:00", and the [W76 F5] time-context keyword window so a
+ *  bare H:MM measurement ("比赛回放 ended 2:45") is not booked as a reminder time. The CJK date
+ *  words the Chinese core accepts are in the keyword set so legit "周五 15:00" phrasing keeps
+ *  working; an unmatchable token falls back hasTime:false and the caller's Chinese core keeps it
+ *  visible in restText. W93 return contract preserved ({h, min, hasTime, text}).
+ *  Returns {h, min, hasTime, text} where text is the input minus the phrase. */
+function peelEnglishTime (text) {
+  const m12 = text.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i)
+  if (m12) {
+    let h = parseInt(m12[1], 10)
+    const min = m12[2] != null ? parseInt(m12[2], 10) : 0
+    if (h < 1 || h > 12 || min < 0 || min > 59) return { h: 0, min: 0, hasTime: false, text }
+    const pm = /pm/i.test(m12[3])
+    if (pm && h < 12) h += 12
+    if (!pm && h === 12) h = 0
+    return { h, min, hasTime: true, text: text.replace(m12[0], '').trim() }
+  }
+  const m24 = text.match(/(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)/)
+  if (m24) {
+    const near = text.slice(Math.max(0, m24.index - 32), m24.index + m24[0].length + 16)
+    const hasTimeCtx = /\b(?:at|today|tonight|tomorrow|yesterday)\b|[上下]?午|早上?|晚上?|中午|凌晨|深夜|今晚|明晚|点半|\d{1,2}[点时]/.test(near)
+    const hasDateWord = /\b(?:today|tonight|tomorrow|yesterday|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|sun|sunday|mon|monday|tue|tues|tuesday|wed|weds|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday)\b|\b\d{4}[-/.]\d{1,2}[-/.]\d{1,2}\b|\d{4}\s*年|[今明后]天|大后天|周[一二三四五六日天末]|星期|礼拜|\d{1,2}\s*月|\d{1,2}\s*[日号]|\d+天[后前]/.test(text)
+    if (hasTimeCtx || hasDateWord) {
+      return { h: parseInt(m24[1], 10), min: parseInt(m24[2], 10), hasTime: true, text: text.replace(m24[0], '').trim() }
+    }
+  }
+  return { h: 0, min: 0, hasTime: false, text }
+}
+
+export { parseChineseNaturalDate, parseDateCore, cnToNum, TIME_RE, peelEnglishTime }

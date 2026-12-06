@@ -4,11 +4,12 @@
  * (tests/main-fixes-*.test.mjs), same pattern as close-behavior.js.
  */
 
-/** Local-timezone YYYY-MM-DD key (same shape the DB layer derives via dayjs endTime) */
-function localDayKey (ts) {
-  const d = ts instanceof Date ? ts : new Date(Number(ts) || 0)
-  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
-}
+/** P3-8: local-day key single source. W75-F2: the body that lived here was a byte-identical second
+ *  copy of shared/date-key.mjs's localDayKey (both consumers actively used — cli/lib-chips.cjs,
+ *  cli/lib-tomato.cjs, cli/pickdone.js, src/main/import/index.js), so this module now delegates
+ *  instead of owning the duplication. require(esm), same pattern as cli/lib.js's shared-core
+ *  imports. (same shape the DB layer derives via dayjs endTime) */
+const { localDayKey } = require('../../shared/date-key.mjs')
 
 /** Strict base64 validation: canonical charset + correct length/padding after whitespace stripping.
  *  Node's Buffer.from(base64) is lenient (it stops at the first invalid byte and never throws), so
@@ -86,7 +87,10 @@ function nextFreePath (dir, fileName, existsFn) {
   return path.join(dir, stem + '-' + Date.now() + ext)
 }
 
-module.exports = { localDayKey, strictBase64, checkImportFileSize, pendingDeleteName, classifyBackupError, IMPORT_MAX_BYTES, formatLogLines, nextAvailableName, backupNameTs, sortBackupNamesNewestFirst, parseTomatoMetaBlob, stableRead, nextFreePath, tryForwardTomatoCmd }
+module.exports = { strictBase64, checkImportFileSize, pendingDeleteName, classifyBackupError, IMPORT_MAX_BYTES, formatLogLines, nextAvailableName, backupNameTs, sortBackupNamesNewestFirst, parseTomatoMetaBlob, stableRead, nextFreePath, tryForwardTomatoCmd }
+// W75-F2: localDayKey delegated to shared/date-key.mjs (see the P3-8 note above); attached after
+// the export literal so the literal above cannot overwrite the delegate.
+module.exports.localDayKey = localDayKey
 
 /* ---- 2026-09-10 main-fixes round ---- */
 

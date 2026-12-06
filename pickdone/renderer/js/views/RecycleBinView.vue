@@ -8,7 +8,8 @@
           <div class="title__text"> {{ $t('statsC.RecycleBin.title') }} </div>
         </div>
         <div class="title__append">
-          <el-button v-if="list.length" type="danger" size="small" @click="clearAll"> {{ $t('statsC.RecycleBin.clear') }} </el-button>
+          <!-- [unify-2026-12-05] standard .mini.danger button grammar (was el-button danger small) -->
+          <button v-if="list.length" type="button" class="mini danger" @click="clearAll"> {{ $t('statsC.RecycleBin.clear') }} </button>
           <span v-if="list.length" class="rc-count">{{ $t('statsC.RecycleBin.count', { n: list.length }) }}</span>
         </div>
       </div>
@@ -64,7 +65,7 @@
  * Structure aligned with the project baseline render function + RecycleBinItem (reuses .todo-box-list-item classes, component scope):
  *   todo-page-layout > .page__header > .title
  *     .title__prepend: i.icon-prepend (recycle bin icon) + .title__text
- *     .title__append: [when non-empty] el-button(danger, mini) to clear all
+ *     .title__append: [when non-empty] .mini.danger button to clear all + row count
  *   body: [empty] .empty "no schedules"; [non-empty] .todo-list > .todo-box-list-item*
  * Item = recycle bin item component: .__container (.__content + .__tools>.btn-group pill group)
  *   first, then .__prepend (.datetime date suffix: gray when undated / red when overdue, right-aligned); earlier versions had no category dot
@@ -74,6 +75,7 @@ import { crossDayMovePatch } from '../utils/crossDayMove.js' // [dw-wave6 F1] re
 import { dayStart } from '../utils/todayBounds.js'
 import { taskContextMenu } from '../utils/taskMenu.js'
 import { toggleCompleteWithUndo } from '../utils/completeAction.js'
+import { isRepeatTask, confirmDangerous } from '../utils/confirm.js' // [w36 F1] legacy 'null' repeatId sentinel guard; [UX-B 2026-12-04] cancel-focused dangerous confirms
 import EmptyState from '../components/EmptyState.vue'
 import { roleCheckboxActivate, roleButtonActivate } from '../utils/roleButtonKey.js' // [A8/A9] Space+Enter activation
 
@@ -129,7 +131,8 @@ export default {
       if (!t.dayStart) return this.$t('statsC.RecycleBin.noDate')
       const d = dayjs(t.dayStart).startOf('day')
       const wk = this.$t('statsD.DayDateStrip.wd' + d.day())
-      const sameYear=d.year()===dayjs().year(); const label=sameYear ? this.$t('statsA.core.md',{m:d.month()+1,d:d.date()}) + ' ' + wk : d.format(FMT.cnFull)
+      // day-caliber (W94 F2): the "current year" side reads the store's reactive today owner, not wall clock
+      const sameYear=d.year()===dayjs(this.$store.state.todo.todayTimestamp).year(); const label=sameYear ? this.$t('statsA.core.md',{m:d.month()+1,d:d.date()}) + ' ' + wk : d.format(FMT.cnFull)
       return (this.isOverdue(t) ? this.$t('statsC.RecycleBin.overdue') : '') + label
     },
     /** Recycle bin context menu: capabilities trimmed to restore (original date/today) + delete permanently, completing the last cell of the global ctx coverage matrix */
@@ -150,7 +153,10 @@ export default {
       // re-derived dayStart from the already-restored row and double-toasted (or false-failed).
       if (!t || !t.taskId || this._restoringId === t.taskId) return
       this._restoringId = t.taskId
-      const today = +dayjs().startOf('day')
+      // day-caliber (W94 F2): restore-to-today reads the store's reactive today owner (same source
+      // as isOverdue above) instead of un-routed wall clock — an app open across midnight no longer
+      // restores "to today" onto the previous calendar day before the midnight tick fires.
+      const today = this.$store.state.todo.todayTimestamp
       try {
         // dispatch 必须等待成功再报喜:异步恢复可能失败(db 写入错误),失败走 catch 提示而非假成功
         // [restore single-path fix] the bin view restores through todo/restoreFromRecycle (not bare
@@ -161,12 +167,18 @@ export default {
         // travels to the new day instead of being hard-wiped to 00:00.
         await this.$store.dispatch('todo/restoreFromRecycle', {
           taskId: t.taskId,
-          repeatId: t.repeatId,
+          // [w36 F1] the legacy 'null' string sentinel is not a repeatId — passing it verbatim hit
+          // the store's bare-truthy twin pre-check (REPEAT_TWIN_EXISTS) and cancelled the restore
+          // of a plain task. Single judgment source: utils/confirm.js isRepeatTask.
+          repeatId: isRepeatTask(t) ? t.repeatId : undefined,
           dayPatch: patchToToday ? crossDayMovePatch(t, today, dayStart) : undefined
         })
         this.$message.success(this.$t(patchToToday ? 'statsC.RecycleBin.restoredToToday' : 'statsC.RecycleBin.restored', { name: t.taskContent || this.$t('statsJ.TodoItem.untitled') }))
       } catch (e) {
-        this.$message.error(this.$t('statsC.RecycleBin.restoreFailedMsg') + (e && e.message ? e.message : e))
+        // [UX-E 2026-12-04] raw exception text no longer reaches the toast (short human prefix
+        // only; key text request: 恢复失败，请重试) — the original error goes to the console.
+        console.error('[recycle] restore failed:', e)
+        this.$message.error(this.$t('statsC.RecycleBin.restoreFailedMsg'))
       } finally { this._restoringId = null }
     },
     /** Earlier-version "pick date": a transparent date picker embedded in the button; picking restores to that date */
@@ -183,12 +195,16 @@ export default {
         try {
           await this.$store.dispatch('todo/restoreFromRecycle', {
             taskId: t.taskId,
-            repeatId: t.repeatId,
+            // [w36 F1] same 'null'-sentinel guard as restore(): legacy plain tasks must not hit
+            // the store's twin pre-check (single judgment source: isRepeatTask)
+            repeatId: isRepeatTask(t) ? t.repeatId : undefined,
             dayPatch: crossDayMovePatch(t, day, dayStart)
           })
         this.$message.success(this.$t('statsC.RecycleBin.restoredToDate', { name: t.taskContent || this.$t('statsJ.TodoItem.untitled') }))
       } catch (e) {
-        this.$message.error(this.$t('statsC.RecycleBin.restoreFailedMsg') + (e && e.message ? e.message : e))
+        // [UX-E 2026-12-04] same de-raw rule as restore(): prefix-only toast, error to console
+        console.error('[recycle] pick-date restore failed:', e)
+        this.$message.error(this.$t('statsC.RecycleBin.restoreFailedMsg'))
       } finally { this._restoringId = null }
     },
     /** Clicking the item content = open the right-side edit panel (consistent with the app-wide "click row to edit"); field changes auto-save while keeping the deleted state */
@@ -206,7 +222,14 @@ export default {
       // [P2 fix] raw t.taskContent interpolated an empty title as an empty string; sibling toasts in this file fall back to the untitled label — same guard here
       // [F5 2026-10-21] named confirm button (btnPurge, existing key): the single-item permanent
       // delete must not show a generic "OK" while clear-all's dialogs are already action-named
-      this.$confirm(this.$t('statsC.RecycleBin.purgeConfirm', { name: t.taskContent || this.$t('statsJ.TodoItem.untitled') }), this.$t('statsC.RecycleBin.dangerAction'), { type: 'error', confirmButtonText: this.$t('statsC.RecycleBin.btnPurge') }).then(async () => {
+      // [UX-B 2026-12-04] irreversible purge: title names the outcome (彻底删除), the confirm
+      // button keeps its outcome name, and the DEFAULT FOCUS sits on 取消 — Enter can never fire
+      // the purge (shared confirmDangerous helper, element-plus autofocus:false mechanics).
+      confirmDangerous(this,
+        this.$t('statsC.RecycleBin.purgeConfirm', { name: t.taskContent || this.$t('statsJ.TodoItem.untitled') }),
+        this.$t('statsC.RecycleBin.btnPurge'),
+        { type: 'error', confirmButtonText: this.$t('statsC.RecycleBin.btnPurge') }
+      ).then(async () => {
         // Await the dispatch and converge only on success: purgeIds swallows per-id failures
         // (reportError is console-only), so a silent IPC failure used to leave the row in the
         // bin with no user-visible feedback at all.
@@ -216,15 +239,24 @@ export default {
         // D14-A4: Element's confirm rejects with 'cancel'/'close' on user cancel — only those are
         // "cancelled"; anything else is a REAL dispatch/IPC failure and used to be swallowed by
         // the same catch (same filter as SettingsDataTab.purgeRecycle)
-        if (e !== 'cancel' && e !== 'close') this.$message.error(this.$t('statsC.RecycleBin.purgeFailedMsg') + (e && e.message ? e.message : e))
+        // [UX-E 2026-12-04] prefix-only toast (the key text is already a complete sentence),
+        // original error to the console.
+        if (e !== 'cancel' && e !== 'close') {
+          console.error('[recycle] purge failed:', e)
+          this.$message.error(this.$t('statsC.RecycleBin.purgeFailedMsg'))
+        }
       })
     },
     clearAll () {
       const list = this.list
       if (!list.length) return
       const n = list.length
-      // Triple confirmation: 1) $confirm warning 2) prompt to type a keyword 3) $confirm second confirmation with Enter (guards against accidental triggers)
-      this.$confirm(this.$t('statsC.RecycleBin.clearConfirm', { n }), this.$t('statsC.RecycleBin.dangerAction'), {
+      // Triple confirmation: 1) warning 2) prompt to type a keyword 3) final confirmation with Enter (guards against accidental triggers)
+      // [UX-B 2026-12-04] steps 1 and 3 go through the shared confirmDangerous helper: default
+      // focus = 取消, titles name the object (清空回收站), and the FINAL step's confirm button
+      // names the outcome (彻底删除) instead of a bare 继续. Step 2 stays a $prompt (a prompt
+      // focuses its input by design — typing IS the guard).
+      confirmDangerous(this, this.$t('statsC.RecycleBin.clearConfirm', { n }), this.$t('statsC.RecycleBin.clearKeyword'), {
         type: 'error',
         confirmButtonText: this.$t('statsC.RecycleBin.continueText')
       }).then(() => this.$prompt(
@@ -236,9 +268,9 @@ export default {
           this.$message.warning(this.$t('statsC.RecycleBin.clearKeywordMismatch'))
           return Promise.reject(new Error('keyword-mismatch'))
         }
-        return this.$confirm(this.$t('statsC.RecycleBin.clearFinalConfirm', { n }), this.$t('statsC.RecycleBin.dangerAction'), {
+        return confirmDangerous(this, this.$t('statsC.RecycleBin.clearFinalConfirm', { n }), this.$t('statsC.RecycleBin.clearKeyword'), {
           type: 'error',
-          confirmButtonText: this.$t('statsC.RecycleBin.continueText')
+          confirmButtonText: this.$t('statsC.RecycleBin.btnPurge')
         })
       }).then(async () => {
         // Dedicated purgeAllRecycle: a single clear in the main process + event snapshot before clearing (the previous per-item hardDelete missed the snapshot semantics)
@@ -252,7 +284,8 @@ export default {
         // D14-A4: swallow only the user-cancel rejections ('cancel'/'close' and the deliberate
         // keyword-mismatch reject); a real purgeAllRecycle failure must not be silenced
         if (e !== 'cancel' && e !== 'close' && !(e instanceof Error && e.message === 'keyword-mismatch')) {
-          this.$message.error(this.$t('statsC.RecycleBin.purgeFailedMsg') + (e && e.message ? e.message : e))
+          console.error('[recycle] clear-all failed:', e)
+          this.$message.error(this.$t('statsC.RecycleBin.purgeFailedMsg'))
         }
       })
     },

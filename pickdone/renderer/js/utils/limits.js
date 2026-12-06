@@ -15,7 +15,7 @@ export function clampIntervalN (v) {
 }
 
 /** [A11/A15] Number of items hidden by a fixed display cap: total - cap, floored at 0.
- *  Consumed by TodayXView's done-chips "+N" badge and TomatoPanel's "+N more" row so the
+ *  Consumed by TomatoPanel's "+N more" row so the
  *  overflow indicator and the true total can never disagree. */
 export function hiddenCount (total, cap) {
   return Math.max(0, (Number(total) || 0) - (Number(cap) || 0))

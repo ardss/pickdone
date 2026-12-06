@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+  <!-- Local Wi-Fi sync connects to the user's desktop on private RFC 1918 LAN IPs.
+       Android's <domain-config> does not support CIDR ranges (e.g. 192.168.0.0/16),
+       so cleartext is allowed here and strictly restricted to private LAN / loopback
+       hosts in mobile/src/sync/native-transport.js before any socket is opened. -->
+  <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

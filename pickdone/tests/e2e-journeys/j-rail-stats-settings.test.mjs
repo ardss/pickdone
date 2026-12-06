@@ -238,11 +238,16 @@ test('J8: today overload badge counts ONLY today (2+3 est) not overdue backlog; 
     const badge1 = await evalAwait(`(()=>{const w=document.querySelector('.day-rail .dr-load-warn');return w?w.textContent.trim():null})()`)
     assert.equal(badge1, null, `overload badge must NOT appear when today's planned load (5) ≤ threshold 10 — 30 overdue incomplete leaked into the caliber, badge="${badge1}"`)
 
-    // +6 today tasks (no estimate -> 1 slot each) -> planned 11 > 10 -> badge appears
+    // +6 today tasks, each estimated at 1 -> planned 5 + 6 = 11 > 10 -> badge appears.
+    // 2026-12-05 owner decision (utils/loadWarn.js): an UNestimated task no longer counts as one
+    // tomato — the old seed relied on that ("no estimate -> 1 slot each") and read planned 5.
     await evalAwait(`(async()=>{
       const t0=${today0Expr}; const now=Date.now()
       const rows=[]; for(let i=0;i<6;i++) rows.push({taskId:'${P}b'+i,taskContent:'${P}b'+i,todoTime:t0,dayStart:t0,createTime:now,updateTime:now,complete:false,delete:false})
-      await window.todoAPI.dbCall('upsertMany',rows); return rows.length
+      await window.todoAPI.dbCall('upsertMany',rows)
+      for(let i=0;i<6;i++) await window.todoAPI.dbCall('setMeta',['tomatoEstimateState:${P}b'+i,'1'])
+      try{const c=JSON.parse(localStorage.getItem('tomatoEstimateState')||'{}');for(let i=0;i<6;i++)c['${P}b'+i]=1;localStorage.setItem('tomatoEstimateState',JSON.stringify(c));localStorage.setItem('tomatoEstimateStateAt',String(now))}catch(e){}
+      return rows.length
     })()`)
     created.push(...Array.from({ length: 6 }, (_, i) => `${P}b${i}`))
     await reloadTodos()
@@ -389,7 +394,7 @@ test('J10: statistics reflect seeded today focus minutes; a settings boolean fli
     await sleep(600)
     const after = await evalAwait(`(${STORE_Q}).state.settings.developerMode`)
     assert.equal(after, !(origDevMode === true), `flip did not reach the settings store (before=${origDevMode}, after=${after})`)
-    await evalAwait(`(()=>{const x=document.querySelector('.modal--settings .modal__close, .modal-container--settings .modal__close');if(!x)return false;x.click();return true})()`)
+    await evalAwait(`(()=>{const x=document.querySelector('.modal--settings .modal__close, .modal-container--settings .settings-header__close');if(!x)return false;x.click();return true})()`)
     await sleep(500)
     assert.equal(await evalAwait(`!document.querySelector('.modal--settings, .modal-container--settings')`), true, 'settings modal did not close')
 
@@ -414,7 +419,7 @@ test('J10: statistics reflect seeded today focus minutes; a settings boolean fli
       return sw?sw.classList.contains('is-checked'):null
     })()`, 10, 500)
     assert.equal(uiOn, !(origDevMode === true), 'settings UI switch state does not reflect the persisted value after reload')
-    await evalAwait(`(()=>{const x=document.querySelector('.modal--settings .modal__close, .modal-container--settings .modal__close');if(x)x.click();return true})()`)
+    await evalAwait(`(()=>{const x=document.querySelector('.modal--settings .modal__close, .modal-container--settings .settings-header__close');if(x)x.click();return true})()`)
   } finally {
     await cleanup(); cleanupFn = null // W13 2026-10-26: hand the watchdog back (a late fire must not re-run a finished cleanup)
   }

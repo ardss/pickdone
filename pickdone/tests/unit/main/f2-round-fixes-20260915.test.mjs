@@ -139,7 +139,8 @@ test('F4: open-file / delete-file return false (not TypeError) for non-string ur
   const { h, e, restore } = loadAttachmentHandlers()
   try {
     for (const bad of [undefined, null, 42, {}]) {
-      assert.equal(await h['open-file']({}, bad), false, 'open-file url=' + String(bad))
+      // W50 F2: open-file asserts the main-window sender — use the main-window event like delete-file
+      assert.equal(await h['open-file'](e, bad), false, 'open-file url=' + String(bad))
       assert.equal(h['delete-file'](e, bad), false, 'delete-file url=' + String(bad))
     }
     // r3 2026-09-28: 死通道 download-file-and-open 三端删除,handler 不再注册

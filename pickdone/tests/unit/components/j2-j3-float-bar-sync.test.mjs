@@ -44,8 +44,11 @@ test('J2: TomatoFloatPage writes the ping after its OWN hides (✕ close and min
 })
 
 test('J3: knob glyph is phase-honest — stop ■ while running (give-up is the real action), ▶ only idle', () => {
-  const src = read('renderer/js/views/TomatoFloatPage.vue')
+  // [re-anchor] the float computeds (knobIcon among them) moved to views/tomatoFloatComputed.js;
+  // TomatoFloatPage spreads them into computed. Same glyph contract.
+  const src = read('renderer/js/views/tomatoFloatComputed.js')
   const knobLine = src.split('\n').find(l => l.includes('knobIcon ()'))
   assert.ok(knobLine && !knobLine.includes('❚'), 'pause glyph ❚ must be gone from knobIcon (no pause exists)')
   assert.ok(/knobIcon\s*\(\)\s*\{\s*return\s*\(this\.working\s*\|\|\s*this\.resting\)\s*\?\s*'■'\s*:\s*'▶'\s*\}/.test(src), 'running phases must show the stop glyph ■')
+  assert.match(read('renderer/js/views/TomatoFloatPage.vue'), /\.\.\.tomatoFloatComputed/, 'the page spreads the shared computeds')
 })

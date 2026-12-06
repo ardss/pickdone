@@ -46,6 +46,7 @@ const UPDATE_FIELDS_ALLOWLIST = [
   'components/MatrixGrid.vue', // four-quadrant drag to swap cells (drag exemption)
   'components/DayDeck.vue', // card-stack drag to change day (moveWithUndo)
   'views/CalendarView.vue', // event drag / page-flip compensation / time-block drag (all moveWithUndo or drag exemption + toast)
+  'components/DayRail.vue', // today-rail drop reschedules via crossDayMovePatch (drag exemption: the handler is only reachable from the drop gesture)
   'views/calendarOptions.js', // extracted from CalendarView.vue (pure move, aaf510c5): eventDrop / page-flip writes all inside moveWithUndo (drag gesture)
   'views/TodoBoxView.vue', // batch move-to-today / recategorize (batchMoveWithUndo) + restore (confirm-box context)
   'components/side-nav/categoryDelete.js', // D6: shared category-delete exit — reassignment writes run inside the undo-toast flow (whole delete is one undoable step)
@@ -86,8 +87,19 @@ for (const dir of SCAN_DIRS) {
 // which scan-surface paths still carry each kind of dispatch (kind-keyed sets); rel is already
 // the scan-surface-relative key ('components/DepView.vue') — the exact form the allowlists use
 const allowlistedHits = { deleteTodo: new Set(), updateTodoFields: new Set() }
+// W96 F3 TOCTOU: bare readFileSync after the walk crashed the whole gate with a raw ENOENT
+// when a file vanished between walk and read (parallel-lane deletes). Tolerant-read pattern
+// (same family as the W21/W28 walker fixes): skip the vanished file with a note. A skip does
+// slightly shrink the live-dispatch surface, so the note is printed loudly.
+const readSrc = p => {
+  try { return fs.readFileSync(p, 'utf8') } catch (e) {
+    if (e && e.code === 'ENOENT') { console.error('[op-feedback 扫描] 文件在读入前消失，跳过: ' + p); return null }
+    throw e
+  }
+}
 for (const { rel, p } of files) {
-  const src = fs.readFileSync(p, 'utf8')
+  const src = readSrc(p)
+  if (src == null) continue
   if (/dispatch\(\s*['"]todo\/deleteTodo['"]/.test(src)) allowlistedHits.deleteTodo.add(rel)
   if (/dispatch\(\s*['"]todo\/updateTodoFields['"]/.test(src)) allowlistedHits.updateTodoFields.add(rel)
 }
@@ -99,7 +111,8 @@ for (const name of deadEntries(UPDATE_FIELDS_ALLOWLIST, 'updateTodoFields')) {
 }
 
 for (const { rel, p } of files) {
-  const src = fs.readFileSync(p, 'utf8')
+  const src = readSrc(p)
+  if (src == null) continue
   // R1a: completion must go through toggleCompleteWithUndo (zero tolerance)
   if (/dispatch\(\s*['"]todo\/toggleComplete['"]/.test(src)) {
     hits.push(`${rel}  [R1a 完成绕过统一出口 → toggleCompleteWithUndo(completeAction.js)]`)

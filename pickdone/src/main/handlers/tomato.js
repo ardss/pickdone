@@ -191,6 +191,17 @@ module.exports = function tomatoHandlers (ctx) {
       const { phase, token } = p || {}
       return require('../phase-claims').claims.release(phase, token)
     },
+    // W52 F2b: the SUCCESS path of a completion transition permanently marks the phase done —
+    // a contender finishing the same phase >30s late (expired lease) must never re-win the
+    // CAS and double-book the side effects. Same window gate as claim/release.
+    'tomato-mark-phase-done': (e, phase) => {
+      if (!senderIsMain(e) && !isFloatSelf(e && e.sender)) {
+        log.warn('[IPC] 拒绝非主窗/非浮窗调用 tomato-mark-phase-done, sender:', e && e.sender && e.sender.id)
+        throw new Error('forbidden: main window or tomato float only')
+      }
+      require('../phase-claims').claims.markDone(phase)
+      return true
+    },
 
     // --- Window controls (win may be destroyed: null-guarded via getMainWindow, avoiding throws after destruction) ---
     // main-ipc wave (2026-09-25): side-effecting controls are main-window only + locked-state gate

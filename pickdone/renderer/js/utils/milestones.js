@@ -6,6 +6,7 @@
  * The CLI side (cli/lib.js) reads/writes the same meta key; both ends share one source.
  */
 import { dayjs } from './core.js'
+import { dayStart } from './todayBounds.js'
 import { commit as commitCommand } from "./commandBus.js"
 import { parseMilestoneDateCore } from '../../../shared/parse-date.mjs'
 
@@ -32,6 +33,10 @@ export async function loadMilestones (categoryId) {
           const n = Number(m.date)
           return typeof m.date === 'string' ? { ...m, date: n } : m
         })
+        // [w36 F1] the read side must not depend on the write side's sort: CLI edits / cross-device
+        // merges can land the meta blob out of order, and DepView's projectInfo takes future[0] as
+        // "next milestone" — sort ascending (date only; Array.prototype.sort is stable) at load time
+        .sort((a, b) => (Number(a.date) || 0) - (Number(b.date) || 0))
       : []
   } catch { return [] }
 }
@@ -79,7 +84,7 @@ export function parseMilestoneDate (input) {
  *  dead ids scrubbed. Without this, purging a milestone's last linked task left ids.size > 0 with zero
  *  existing links → milestoneState fell through to the date-driven 'done' branch and an unmet past
  *  milestone flipped to done. */
-export function scrubMilestoneTaskIds (list, purgedIds) {
+function scrubMilestoneTaskIds (list, purgedIds) {
   if (!Array.isArray(list)) return list
   const dead = new Set(purgedIds || [])
   if (!dead.size) return list
@@ -153,7 +158,10 @@ export function milestoneProgress (ms, tasks) {
 
 /** Due-soon warning (N3): milestone or deadline ≤3 days away and not yet due (including today); overdue is reported separately */
 export function dueStateOf (ts, today0 = +dayjs().startOf('day')) {
-  const days = Math.round((ts - today0) / 864e5)
+  // W74-F1: calendar day diff instead of raw-ms division (banned by buckets.js) — a DST 25h day
+  // made the round/ceil division disagree with ProjectView.daysLeft on the same deadline.
+  // dayStart (the todayBounds single source) keeps the day-caliber ratchet honest.
+  const days = dayjs(dayStart(ts)).diff(dayjs(dayStart(today0)), 'day')
   if (days < 0) return 'overdue'
   if (days <= 3) return 'soon'
   return 'ok'

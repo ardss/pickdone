@@ -42,6 +42,8 @@ export const OP_SCOPES = {
 }
 
 const DEFAULT_RATE = { windowMs: 60 * 1000, max: 120 }
+const MAX_SETTLED_ENTRIES = 128
+const MAX_RATE_WINDOWS = 256
 
 export class AuthGate {
   constructor ({ secret, sessionNonce, now = Date.now, allowedOrigins = ['null'], rate = DEFAULT_RATE, dedupeWindowMs = 10 * 60 * 1000, revocations = null } = {}) {
@@ -54,9 +56,9 @@ export class AuthGate {
     this.rate = rate
     this.dedupeWindowMs = dedupeWindowMs
     this.revocations = revocations
-    /** messageId -> {settledAt, result} for idempotent replay of the SAME message */
+    /** messageId -> {settledAt, result} for idempotent replay of the SAME message (LRU-bounded) */
     this.settled = new Map()
-    /** deviceId -> {windowStart, count} */
+    /** deviceId -> {windowStart, count} (LRU-bounded) */
     this.windows = new Map()
   }
 
@@ -65,7 +67,14 @@ export class AuthGate {
     let w = this.windows.get(deviceId)
     if (!w || now - w.windowStart >= this.rate.windowMs) {
       w = { windowStart: now, count: 0 }
+      this.windows.delete(deviceId)
       this.windows.set(deviceId, w)
+      if (this.windows.size > MAX_RATE_WINDOWS) {
+        for (const [k, v] of this.windows) {
+          if (now - v.windowStart >= this.rate.windowMs || this.windows.size > MAX_RATE_WINDOWS) this.windows.delete(k)
+          if (this.windows.size <= MAX_RATE_WINDOWS) break
+        }
+      }
     }
     w.count += 1
     if (w.count > this.rate.max) {
@@ -76,11 +85,11 @@ export class AuthGate {
 
   /**
    * Gate one request.
-   * @param {object} req {op, origin, csrfHeader, bearer, deviceId, messageId, isLocalLoopback}
+   * @param {object} req {op, origin, csrfHeader, bearer, deviceId, messageId, isLocalLoopback, overrideScope?}
    * @param {function} handler (deviceId, payload?) => result — called ONLY when all checks pass
    */
   handle (req, handler) {
-    const { op, origin, csrfHeader, bearer, deviceId, messageId, isLocalLoopback = false } = req || {}
+    const { op, origin, csrfHeader, bearer, deviceId, messageId, isLocalLoopback = false, overrideScope = null } = req || {}
 
     // 1. origin: loopback/native clients pass; browser origins must be allowlisted
     if (isLocalLoopback !== true) {
@@ -112,6 +121,11 @@ export class AuthGate {
     const verdict = verifyToken(this.secret, bearer, { requiredScope, now: this.now(), revocations: this.revocations })
     if (!verdict.ok) return { ok: false, code: verdict.code, status: 401 }
     if (verdict.payload.deviceId !== String(deviceId)) return { ok: false, code: TOKEN_ERRORS.BAD_PAYLOAD, status: 401 }
+    // Live scope override (e.g. desktop downgraded a device from WRITE -> READ): reject cleanly
+    // BEFORE handler execution and BEFORE writing into this.settled, so no messageId is burned.
+    if (overrideScope && requiredScope === 'WRITE' && overrideScope !== 'WRITE') {
+      return { ok: false, code: TOKEN_ERRORS.BAD_SCOPE, status: 401 }
+    }
 
     let result
     try {
@@ -121,6 +135,8 @@ export class AuthGate {
       // fault, weak network, crash mid-handler) must never be cached, or the client's
       // retry of the SAME messageId would be pinned to the cached failure for the whole
       // dedupe window (silent data loss). Repo ops are idempotent, so re-execution is safe.
+      // The wire reply stays opaque (no internals to a remote peer); the operator's log does not.
+      console.error(`[CrossPlatform] ${op} handler failed for device ${deviceId}:`, e && e.stack ? e.stack : e)
       return { ok: false, status: 500, code: 'handler_error', detail: e && e.message }
     }
     this.settled.set(key, { settledAt: this.now(), result })
@@ -132,6 +148,10 @@ export class AuthGate {
     const now = this.now()
     for (const [k, v] of this.settled) {
       if (now - v.settledAt > this.dedupeWindowMs) this.settled.delete(k)
+    }
+    while (this.settled.size > MAX_SETTLED_ENTRIES) {
+      const oldest = this.settled.keys().next().value
+      this.settled.delete(oldest)
     }
   }
 }

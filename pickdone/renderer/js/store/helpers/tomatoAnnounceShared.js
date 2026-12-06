@@ -48,3 +48,46 @@ export function remainSecOfAnnounce (v, now = Date.now()) {
   if (!v || v.status !== 'running' || !v.startedAt || !v.plannedSec) return 0
   return Math.max(0, Math.floor((v.startedAt + v.plannedSec * 1000 - now) / 1000))
 }
+
+// [W48 F1] store-side announce/report helpers moved verbatim out of store/tomato.js (size
+// ratchet: the store module is over its cap and must not grow). Same bodies, same semantics.
+// NOTE: deliberately NO i18n/core.js import here — utils/core pulls the i18n chain which reads
+// window at module top; plain-node hosts (lan-sync tests) load this module without a window.
+
+/** Running-tomato cross-device announce (feature: live remote focus chip). Fire-and-forget;
+ * announce failures never break the focus flow (peers' staleness TTL self-heals). */
+export function announceCrossDevice (ctx, status) {
+  try { if (ctx && ctx.dispatch) ctx.dispatch('tomatoAnnounce/announceLocal', { status }) } catch (e) { /* announce is optional */ }
+}
+
+/** [maint-0924 A9] in-app aria-live announce core (layout.vue's .sr-only[aria-live=polite]
+ * region). The caller resolves the i18n message — this module stays window/i18n-free so
+ * plain-node hosts can import it. Fire-and-forget, never throws. */
+export function announceLive (text) {
+  try {
+    const el = document.querySelector('.sr-only[aria-live], [aria-live]')
+    if (!el) return
+    el.textContent = ''
+    requestAnimationFrame(() => { el.textContent = text })
+  } catch (e) { /* announce is optional */ }
+}
+
+/** TQ-1 (2026-10-03): report an FSM transition to the main process's durable running-session row
+ * ('tomatoRunningSession' meta row via the 'tomato-running-session' channel). This is the
+ * renderer half of the durable-ownership contract: the tray-text lease is display-only, so the
+ * ONLY running-session signal main has is what this writes. Called on every phase boundary from
+ * BOTH windows (main + float) — a float-originated focus must write the row too. Fire-and-forget:
+ * an unreported transition degrades to the previous world (lease-only), never breaks the phase. */
+export function reportRunningTransition (transition, s) {
+  try {
+    if (!window.todoAPI || !window.todoAPI.tomatoRunningSession) return
+    window.todoAPI.tomatoRunningSession({
+      transition,
+      status: s.status,
+      startedAt: s.startedAt || 0,
+      attachTaskId: (s.attachTodo && s.attachTodo.taskId != null) ? s.attachTodo.taskId : null,
+      tomatoTime: s.tomatoTime,
+      restTime: s.restTime
+    })
+  } catch (e) { /* the durable row is main-owned; a missed report must not break the phase */ }
+}

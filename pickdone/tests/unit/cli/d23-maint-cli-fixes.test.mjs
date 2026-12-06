@@ -86,10 +86,11 @@ test('d23 P3: tomato record fix --rest rejects garbage with USAGE instead of zer
   db.call('tomatoUpdateById', { tomatoId: rec.tomatoId, patch: { restDuration: 15, rest: 1 } })
   assert.throws(() => lib.recordFix(rec.tomatoId, { rest: 'abc' }), e => e.code === 'USAGE' && /rest duration/.test(e.message), 'red before the fix: parseInt||0 silently zeroed it')
   assert.throws(() => lib.recordFix(rec.tomatoId, { rest: '-5' }), e => e.code === 'USAGE')
-  assert.throws(() => lib.recordFix(rec.tomatoId, { rest: '0' }), e => e.code === 'USAGE')
-  // The record must be untouched by the failed fix.
-  const after = lib.resolveRecord(rec.tomatoId)
-  assert.equal(after.restDuration, 15, 'a rejected --rest must not write a zeroed restDuration')
+  // W84-F2: explicit 0 is now LEGAL (the DB-layer floor is 0 — a mis-entered rest can be cleared
+  // from the CLI); garbage/negative still USAGE. The failed fix above must not have touched the row.
+  assert.equal(lib.resolveRecord(rec.tomatoId).restDuration, 15, 'a rejected --rest must not write')
+  lib.recordFix(rec.tomatoId, { rest: '0' })
+  assert.equal(lib.resolveRecord(rec.tomatoId).restDuration, 0, 'explicit --rest 0 clears the rest duration')
   // A legitimate value still applies (and still honors the DB-layer REST_MAX_MINUTES clamp as USAGE).
   lib.recordFix(rec.tomatoId, { rest: '20' })
   assert.equal(lib.resolveRecord(rec.tomatoId).restDuration, 20)

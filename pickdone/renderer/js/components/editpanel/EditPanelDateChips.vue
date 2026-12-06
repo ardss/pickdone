@@ -10,7 +10,7 @@
           @click="$emit('set', 'tomorrow')" @keydown="onChipKey('tomorrow', $event)"><app-icon name="calendar" :size="12"/>{{ tomorrowLabel }}</span>
     <span class="ep-date-chip" role="button" tabindex="0" :class="{on: dateChip && dateChip!==todayLabel && dateChip!==tomorrowLabel}"
           @click="openPick" @keydown="onChipKey('pick', $event)"><app-icon name="calendar" :size="12"/>
-      {{dateChip && dateChip!==todayLabel && dateChip!==tomorrowLabel ? dateChip : $t('statsJ.EditPanel.pickDate')}}<span v-if="dateChipTime" class="ep-date-chip__time">{{ dateChipTime }}</span> ▾</span>
+      {{dateChip && dateChip!==todayLabel && dateChip!==tomorrowLabel ? dateChip : $t('statsJ.EditPanel.pickDate')}}<span v-if="dateChipTime" class="ep-date-chip__time">{{ dateChipTime }}</span><app-icon name="chevron-down" :size="12"/></span>
     <span class="ep-date-chip" role="button" tabindex="0" :class="{on: !dateTs}"
           @click="$emit('set', 'none')" @keydown="onChipKey('none', $event)">{{ $t('statsJ.EditPanel.noDateOption') }}</span>
     <!-- The picker sits outside the chip, avoiding ARIA nesting of an input inside a button -->

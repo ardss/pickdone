@@ -45,7 +45,9 @@ test('every tour step selector resolves in a real component template (no dead li
   const homes = {
     '.td-tom': ['renderer/js/components/TodoItem.vue'], // integrated capsule (2026-09-03), replaced td-tomcount
     '.tomato-timer__play': ['renderer/js/components/TomatoBar.vue'],
-    '.day-rail': ['renderer/js/components/DayRail.vue'],
+    // [re-anchor] DayRail's V1 stylesheet was extracted to day-rail/v1Css.js (structure-size
+    // ratchet) — the CSS-selector occurrence lives there now; the template class stays in the SFC
+    '.day-rail': ['renderer/js/components/DayRail.vue', 'renderer/js/components/day-rail/v1Css.js'],
     '.ep-attach-bar': ['renderer/js/components/edit-panel/EpAttachments.vue', 'renderer/js/components/EditPanel.vue']
   }
   for (const sel of selectors) {

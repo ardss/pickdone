@@ -38,9 +38,19 @@ const canonBlobKey = k => k === 'habitsState' ? 'db.habitsState' : k
 // settings mirror can never tombstone them again. Key semantics of habits/moments untouched.
 // NOTE (fold side): folding an applied `deleted`/`deletedMoments` row back into db.habitsState
 // is routed by shared/settings-families.mjs HABITS_BLOB_FIELDS in lan-sync/apply-broadcast.js —
-// that file is outside this fix's scope; until it lists the two keys they fold into the SETTINGS
-// blob (rows still sync; the renderer blob restore needs the routing follow-up).
-const HABITS_BLOB_OWNED = new Set(['habits', 'moments', 'deleted', 'deletedMoments'])
+// that file NOW lists both keys in HABITS_BLOB_FIELDS/HABITS_EXCLUSIVE_FIELDS (W77 F2 #6 comment
+// refresh; the earlier "until it lists the two keys" note was stale — the follow-up landed).
+// W87 F3: HABITS_BLOB_OWNED is no longer a hand-maintained copy — it IS
+// shared/settings-families.mjs HABITS_EXCLUSIVE_FIELDS (same require(esm) door as sync-core's
+// merge.mjs above). JOIN INVARIANT: this set and settings-families must classify each field
+// identically — a field habits-exclusive there MUST be habits-owned here. The old copied set had
+// drifted: it omitted `savedAt` (the habits persist stamp, `_savedAt`'s twin), so
+// blobOwnsRow('db.habitsState','savedAt') returned false while settings-families classified it
+// habits-exclusive → the SETTINGS blob's tombstoneAbsentRows owned the habits-stamped row,
+// tombstoned it; the habits mirror re-inserted it; the settings mirror tombstoned it again — a
+// recurring churn loop each emitting oplog deltas. Deriving kills the drift class outright.
+const { HABITS_EXCLUSIVE_FIELDS } = require('../../shared/settings-families.mjs')
+const HABITS_BLOB_OWNED = HABITS_EXCLUSIVE_FIELDS
 const blobOwnsRow = (blobKey, rowKey) =>
   blobKey === 'db.habitsState' ? HABITS_BLOB_OWNED.has(rowKey) : !HABITS_BLOB_OWNED.has(rowKey)
 
@@ -61,15 +71,34 @@ const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const { stableStringify } = require('../../shared/sync-core/merge.mjs')
 
 module.exports = ({ getDb, log }) => {
-  const rowsAll = () => getDb().prepare('SELECT key, value, updatedAt, deleted, deletedAt FROM settings_rows').all()
+  // Cache prepared SQLite statements per DB handle so high-frequency watchers
+  // (e.g., maxUpdated polled by external-db-watch) do not allocate hundreds of thousands
+  // of native sqlite3_stmt wrappers per day.
+  const stmtCache = new WeakMap()
+  const stmt = sql => {
+    const db = getDb()
+    let map = stmtCache.get(db)
+    if (!map) { map = new Map(); stmtCache.set(db, map) }
+    let s = map.get(sql)
+    if (!s) { s = db.prepare(sql); map.set(sql, s) }
+    return s
+  }
+
+  const rowsAll = () => stmt('SELECT key, value, updatedAt, deleted, deletedAt FROM settings_rows').all()
     .map(r => ({ key: r.key, value: parseValue(r.value), updatedAt: r.updatedAt, deleted: !!r.deleted, deletedAt: r.deletedAt }))
-  const rowGet = k => rowsAll().find(r => r.key === String(k)) || null
+  // W62 F2 (2026-11-17): point query (WHERE key = ?, same shape putRow already uses) instead of
+  // a full-table scan + per-row JSON.parse + JS find. Identical result: hit → the same mapped
+  // row rowsAll() would have produced, miss → null.
+  const rowGet = k => {
+    const r = stmt('SELECT key, value, updatedAt, deleted, deletedAt FROM settings_rows WHERE key = ?').get(String(k))
+    return r ? { key: r.key, value: parseValue(r.value), updatedAt: r.updatedAt, deleted: !!r.deleted, deletedAt: r.deletedAt } : null
+  }
   // Round-3 perf (2026-09-26): the external-write watcher's per-tick settings watermark only
   // needs max(updatedAt) — it used to rowsAll() + JSON.parse every row ~4x/sec for the app's
   // lifetime. A single aggregate returns the IDENTICAL number (MAX over the column covers
   // tombstones too) with zero per-row JSON.parse.
   const maxUpdated = () => {
-    const r = getDb().prepare('SELECT MAX(updatedAt) AS m FROM settings_rows').get()
+    const r = stmt('SELECT MAX(updatedAt) AS m FROM settings_rows').get()
     return (r && r.m) || 0
   }
 
@@ -82,7 +111,7 @@ module.exports = ({ getDb, log }) => {
   // revert loop: stale peer mirror → fresh-ts delta → newer row wins LWW → local user edit lost.
   const putRow = (key, rawValue, now, gateTs) => {
     const value = JSON.stringify(rawValue === undefined ? null : rawValue)
-    const cur = getDb().prepare('SELECT value, deleted, updatedAt FROM settings_rows WHERE key = ?').get(key)
+    const cur = stmt('SELECT value, deleted, updatedAt FROM settings_rows WHERE key = ?').get(key)
     if (cur && !cur.deleted && cur.value === value) return false
     // Sync-11: canonical compare — the same document written with different key insertion
     // order (or a re-serialized nested object) stringifies differently but IS the same value;
@@ -126,7 +155,10 @@ module.exports = ({ getDb, log }) => {
     getDb().prepare(`INSERT INTO settings_rows (key, value, updatedAt, deleted, deletedAt) VALUES (?, ?, ?, 0, 0)
       ON CONFLICT(key) DO UPDATE SET value=excluded.value, updatedAt=excluded.updatedAt, deleted=0, deletedAt=0`)
       .run(key, value, insertTs)
-    return true
+    // W49 F2: return the stamp ACTUALLY LANDED (truthy, so the boolean-truthy callers
+    // rowPut/rowPutMany/mergeDoc behave identically) — the oplog bridge needs the row's
+    // honest age for its delta pointer (W42 honest-stamp), not the caller's now.
+    return insertTs
   }
 
   // Blob -> rows diff-merge used by BOTH the v6 migration and the setMeta bridge: only fields
@@ -141,7 +173,10 @@ module.exports = ({ getDb, log }) => {
     const tr = getDb().transaction(() => {
       for (const [k, v] of Object.entries(doc)) {
         if (UNSAFE_KEYS.has(k)) continue
-        if (putRow(k, v, now, gateTs)) changed.push(k)
+        // W49 F2: putRow returns the landed row stamp — carry it per key ({id, ts}) so the
+        // oplog pointer logs the row's honest age (a stale echo lands at its snapshot age).
+        const stamp = putRow(k, v, now, gateTs)
+        if (stamp) changed.push({ id: k, ts: stamp })
       }
     })
     tr()
@@ -183,7 +218,9 @@ module.exports = ({ getDb, log }) => {
       // potentially minutes before this bridge write); re-aging the tombstone to `now` made it
       // read newest-here and beat a peer's genuinely newer tombstone/edit in LWW.
       const res = getDb().prepare('UPDATE settings_rows SET deleted=1, deletedAt=?, updatedAt=? WHERE key=? AND deleted=0').run(gateTs, gateTs, r.key)
-      if (res.changes > 0) removed.push(r.key)
+      // W49 F2: carry the tombstone's landed stamp (gateTs) for the oplog pointer, same
+      // honest-stamp channel as mergeDoc above.
+      if (res.changes > 0) removed.push({ id: r.key, ts: gateTs })
     }
     return removed
   }
@@ -301,8 +338,13 @@ module.exports = ({ getDb, log }) => {
         if (doc) getDb().prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(snapKey, String(v))
         // Row-granular change capture for the mirrored fields (the ('meta', key) delta from the
         // setMeta op itself is emitted separately by call(); both belong in the log)
-        if (changed.length) oplog.appendOplog(changed.map(id => ({ entity: 'setting', entityId: id, ts: Date.now() })))
-        if (removed.length) oplog.appendOplog(removed.map(id => ({ entity: 'setting', entityId: id, ts: Date.now() })))
+        // W49 F2 (2026-11-13): the pointers carry the LANDED ROW stamp ({id, ts} from
+        // mergeDoc/tombstoneAbsentRows below), not a re-stamped local now — the W42
+        // honest-stamp contract (db-oplog.js `one`): a stale echo that landed a row at its
+        // snapshot age must not advertise a brand-new delta age, or a peer's genuinely
+        // fresher edit loses the next LWW round to the re-aged echo.
+        if (changed.length) oplog.appendOplog(changed.map(e => ({ entity: 'setting', entityId: e.id, ts: e.ts })))
+        if (removed.length) oplog.appendOplog(removed.map(e => ({ entity: 'setting', entityId: e.id, ts: e.ts })))
       }
       return r
     }
@@ -330,7 +372,15 @@ module.exports = ({ getDb, log }) => {
       // D21 (P3 2026-10-02): honor an explicit updatedAt — rowPutMany already does (sync apply
       // path preserves the winner's LWW age), but single rowPut dropped it and stamped every
       // remote-applied row with now, silently re-aging it against LWW merges.
-      return putRow(key, p.value, (p && p.updatedAt) || Date.now())
+      // W83 F3 (2026-11-25): W37 monotonic-stamp guard, same caliber as filters.filterUpsert
+      // (2026-11-06) — the explicit stamp above landed VERBATIM, so a replay/restore of an OLD
+      // stamp rewound the row's LWW age and an older peer edit could overtake it. The stamp is
+      // adopted only when it is >= the local-clock guard (now; the sync-apply skew clamp keeps
+      // legal peer stamps at up to +10min future, which passes); junk/old stamps get the guard.
+      const guard = Date.now()
+      const explicit = Number(p && p.updatedAt) > 0 ? Number(p.updatedAt) : null
+      const stamp = explicit != null && explicit >= guard ? explicit : guard
+      return putRow(key, p.value, stamp)
     },
     rowPutMany: list => {
       const arr = Array.isArray(list) ? list : [list]
@@ -355,8 +405,13 @@ module.exports = ({ getDb, log }) => {
           // commit the valid siblings, surface the poisoned one in `rejected`.
           try {
             // R7 P1-1: an explicit updatedAt (sync apply path) preserves the winner's LWW age;
-            // local writers without a stamp keep the now-stamp behavior
-            if (putRow(key, p.value, (p && p.updatedAt) || now)) changed.push(key)
+            // local writers without a stamp keep the now-stamp behavior.
+            // W83 F3 (2026-11-25): W37 monotonic guard, same as rowPut above — an explicit stamp
+            // is adopted only when >= the batch's now-guard; a replayed OLD stamp (or junk) lands
+            // at the guard instead of rewinding the row's LWW age verbatim.
+            const explicit = Number(p && p.updatedAt) > 0 ? Number(p.updatedAt) : null
+            const stamp = explicit != null && explicit >= now ? explicit : now
+            if (putRow(key, p.value, stamp)) changed.push(key)
           } catch (e) {
             rejected.push({ index: i, key, reason: (e && e.message) || String(e) })
           }

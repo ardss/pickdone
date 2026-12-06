@@ -2,7 +2,8 @@
  * Domain-2 P2 fix: taskMenu's copy-title+desc item guarded the clipboard write with nothing —
  * a rejected navigator.clipboard.writeText (focus loss / permission denial) became an unhandled
  * promise rejection and the user got neither a success nor a failure toast.
- * Now aligned with TodoItem.vue's twin implementation: try/catch → $message.error(copyFailMsg)
+ * Now guarded in taskMenu.js — the SOLE copy site since maint-0925 A16 deliberately removed
+ * the TodoItem.vue twin implementation: try/catch → $message.error(copyFailMsg)
  * on rejection, $message.success(copiedMsg) only after the write resolves.
  * Behavioral test: drives buildTaskMenu's returned copy fn against a stubbed clipboard.
  *

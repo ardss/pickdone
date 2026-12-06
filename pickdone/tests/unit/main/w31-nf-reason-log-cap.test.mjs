@@ -16,7 +16,9 @@ const el = require('electron-log')
 const hook = (message) => { try { warned.push(String(message.data && message.data.join ? message.data.join(' ') : message.data)) } catch (e) { console.error('HOOKTHREW ' + e) } return false }
 el.hooks.push(hook)
 
-const { logNf, _nfReasonLoggedForTest } = require('../../../src/main/protocol.js')
+// W61-F1: protocol.js now exports the live structures instead of a getter seam
+const { logNf, _nfReasonLogged } = require('../../../src/main/protocol.js')
+const _nfReasonLoggedForTest = () => _nfReasonLogged
 
 after(() => {
   const i = el.hooks.indexOf(hook)

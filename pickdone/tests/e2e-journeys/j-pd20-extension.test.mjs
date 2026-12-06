@@ -523,7 +523,9 @@ test('E6 offline queue + retry: app down → capture queues; app restart → pop
 
 test('E7 app-side closed loop: captured task → episode via the real form → handoff carries capture://', { skip: !CHROME }, async () => {
   const taskId = globalThis.__pd20TaskId
-  await evalJson(app.ctx, `(() => { const s = ${storeQ}; return s.dispatch('settings/update', { developerMode: true, workEpisode: { enabled: true } }).then(() => 'ok') })()`)
+  // pd20 promotion (2026-12-04): workEpisode defaults ON and needs no developerMode — the
+  // explicit dispatch stays as a harmless belt-and-braces for the isolated profile.
+  await evalJson(app.ctx, `(() => { const s = ${storeQ}; return s.dispatch('settings/update', { workEpisode: true }).then(() => 'ok') })()`)
   await sleep(1200)
   // open the captured task's edit panel through the real list row
   const rows = await evalJson(app.ctx, `(async () => {
@@ -539,6 +541,10 @@ test('E7 app-side closed loop: captured task → episode via the real form → h
   assert.ok(await appClick(rowSel), 'clicking the captured task row did not open the panel')
   await appUntil(`!!document.querySelector('.edit-panel')`, 10, 500)
   assert.ok(await appUntil(`!!document.querySelector('${section('')}')`, 8, 500), 'the work-episode section never rendered for the captured task')
+  // pd20 UX fold (5993ff18, 2026-12-04): the section body ships COLLAPSED — the user expands it
+  // through the real head row before typing into the form; the journey mirrors that step.
+  assert.ok(await appClick(`document.querySelector('${section('.ep-work-head')}')`), 'clicking the work-episode head row failed')
+  assert.ok(await appUntil(`!!document.querySelector('${section('.ep-work-body')}')`, 8, 400), 'the work-episode body did not expand after the head click')
   await appType(section('[data-input="new-goal"]'), 'Read the captured page and file the notes')
   await appType(section('[data-input="outcome"]'), 'Notes filed')
   assert.ok(await appClick(`document.querySelector('${section('.ep-work-save-episode')}')`), 'the episode Save click failed')

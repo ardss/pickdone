@@ -48,6 +48,14 @@ function writeFileDurable (file, data, fsMod = fs) {
     if (typeof fsMod.openSync === 'function') {
       fd = fsMod.openSync(tmp, 'w')
       fsMod.writeFileSync(fd, data)
+      // W72-F2 (2026-11-21): 'w' open creates 0666&~umask on POSIX — the encryption db.key (and
+      // every other durable write here) was group/other-readable on machines with a lax umask,
+      // on a product that ships Linux builds. Tighten to owner-only BEFORE fsync so the mode is
+      // durable with the data. 0600 is safe for ALL callers through this path (config.json,
+      // disaster-recovery JSON, backup whitelists are same-user files); Windows ignores POSIX
+      // modes (fchmod is a near no-op on win32) — best-effort try so a platform quirk can never
+      // fail the durability contract itself.
+      try { if (typeof fsMod.fchmodSync === 'function') fsMod.fchmodSync(fd, 0o600) } catch { /* best-effort tighten */ }
       // The load-bearing durability step: data hits the disk BEFORE the rename below.
       fsMod.fsyncSync(fd)
       fsMod.closeSync(fd)

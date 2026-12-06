@@ -79,8 +79,11 @@ test('w1 DepView: mouse paths not broken - click still opens edit outside connec
 test('w1 DepView: connect mode highlights source and target via dedicated classes', () => {
   assert.match(depVue, /'depv-task--connect-src': connectSrc === t\.taskId/)
   assert.match(depVue, /'depv-task--connect-target': !!connectSrc && connectSrc !== t\.taskId && connectTargetId === t\.taskId/)
-  assert.match(depVue, /\.depv-task--connect-src \{/)
-  assert.match(depVue, /\.depv-task--connect-target \{/)
+  // [re-anchor] the component's global styles were extracted verbatim to dep-view/depView.css
+  // (structure-size ratchet); the highlight rules live there now.
+  const css = readFileSync(path.join(ROOT, 'renderer/js/components/dep-view/depView.css'), 'utf8')
+  assert.match(css, /\.depv-task--connect-src \{/)
+  assert.match(css, /\.depv-task--connect-target \{/)
 })
 
 test('w1 DepView: connect mode hint is announced (role=status + aria-live=polite) and v-if gated', () => {

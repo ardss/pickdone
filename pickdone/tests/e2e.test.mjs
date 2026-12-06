@@ -95,7 +95,7 @@ test('E2E: settings modal opens (regression: an unclosed template div once broke
     await sleep(1000)
     st = await evalJson(`({
       open: !!document.querySelector('.modal-container--settings'),
-      tabs: [...document.querySelectorAll('.setting_tabs .el-tabs__item')].map(e => e.textContent.trim())
+      tabs: [...document.querySelectorAll('.settings-nav__item[role="tab"]')].map(e => e.textContent.trim())
     })`)
   }
   assert.ok(st, 'modal state evaluation timed out')
@@ -112,8 +112,11 @@ test('E2E: settings modal opens (regression: an unclosed template div once broke
   // settings hydration wins over the localStorage seed, so a fresh isolated DB renders zh-CN. The
   // contract this test owns is "the deliberate tab set", not "the language" — pinning English only
   // made it fail for a locale, not for a UI regression.
-  const EXPECTED_EN = ['General', 'Appearance', 'Calendar', 'Shortcuts', 'Pomodoro', 'Sync', 'Mobile / Web sync', 'Capture', 'Data Management', 'Feedback & About']
-  const EXPECTED_ZH = ['通用', '外观', '日历', '快捷键', '番茄钟', '同步', '手机 / 网页同步', '采集', '数据管理', '反馈与关于']
+  // 2026-12-06 (settings shell rework): 8 nav tabs — Calendar merged into Appearance & Display,
+  // Capture and Mobile / Web sync merged into Sync/Connections, the AI tab added, About merged
+  // with Feedback. Order follows SettingsModal.vue `tabs`.
+  const EXPECTED_EN = ['General', 'Appearance & Display', 'Shortcuts', 'Pomodoro', 'AI Assistant', 'Connections', 'Data Management', 'Feedback & About']
+  const EXPECTED_ZH = ['通用', '外观与显示', '快捷键', '番茄钟', 'AI 助手', '连接', '数据管理', '反馈与关于']
   const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i])
   assert.ok(
     same(st.tabs, EXPECTED_EN) || same(st.tabs, EXPECTED_ZH),
@@ -121,37 +124,33 @@ test('E2E: settings modal opens (regression: an unclosed template div once broke
   )
 })
 
-test('E2E: settings tab underline strictly aligns with text (regression: EP nth-child(2)/last-child padding misalignment)', { skip: !available || !isolated }, async () => {
-  // f6ff114 起弃用 EP 移动条(el-tabs__active-bar display:none),改用活动页签自身 ::after;
-  // 设置弹窗为左导航竖排版式,下划线是页签左缘的竖条(left:0 width:2px top/bottom:9px)。
-  const check = await evalJson(`(() => {
-    const items = [...document.querySelectorAll('.setting_tabs .el-tabs__item')];
-    if (!items.length) return [{ error: 'tabs 未渲染' }];
-    return items.map(el => {
+test('E2E: settings nav active state marks exactly the selected tab (regression: the old underline-bar alignment pin)', { skip: !available || !isolated }, async () => {
+  // 2026-12-06 settings shell rework: the left nav no longer draws an ::after bar; the active
+  // row is a raised panel (class is-active + aria-selected). The contract kept from the old
+  // underline pin: every tab, once clicked, becomes the ONE visibly active row. The class is
+  // Vue-reactive, so each click is its own round trip before the DOM is read.
+  const items = await evalJson(`[...document.querySelectorAll('.settings-nav__item[role="tab"]')].map(e => e.textContent.trim())`)
+  assert.ok(items.length >= 2, 'the nav must render its tabs: ' + JSON.stringify(items))
+  for (const name of items) {
+    const r = await evalJson(`(() => {
+      const el = [...document.querySelectorAll('.settings-nav__item[role="tab"]')].find(x => x.textContent.trim() === ${JSON.stringify(name)});
+      if (!el) return { error: 'tab vanished' };
       el.click();
-      const r = el.getBoundingClientRect();
-      const af = getComputedStyle(el, '::after');
-      return {
-        name: el.textContent.trim(),
-        active: el.classList.contains('is-active'),
-        shown: af.content !== 'none' && af.content !== '',
-        w: parseFloat(af.width), h: parseFloat(af.height),
-        dl: +(parseFloat(af.left) + parseFloat(r.x) - r.x).toFixed(1) // bar left edge vs item left edge
-      };
-    });
-  })()`)
-  await sleep(300)
-  // Restore the first tab
-  await evalJson(`document.querySelector('.setting_tabs .el-tabs__item')?.click()`)
-  for (const r of check) {
-    if (!r.active) continue // 非活动页签不画条,只校验活动页签
-    assert.ok(!r.error && r.shown && Math.abs(r.w - 2) <= 1 && Math.abs(r.dl) <= 1 && r.h >= 10,
-      `tab ${r.name || '?'} vertical underline misaligned: w=${r.w}, leftDiff=${r.dl}, h=${r.h}, shown=${r.shown}`)
+      return new Promise(res => setTimeout(() => res({
+        active: el.classList.contains('is-active'), selected: el.getAttribute('aria-selected'),
+        actives: document.querySelectorAll('.settings-nav__item.is-active').length
+      }), 120));
+    })()`)
+    assert.ok(!r.error, `${name}: ${r && r.error}`)
+    assert.ok(r.active && r.selected === 'true' && r.actives === 1,
+      `tab ${name} must be the single active row after its click: active=${r.active} selected=${r.selected} actives=${r.actives}`)
   }
+  // Restore the first tab
+  await evalJson(`document.querySelector('.settings-nav__item[role="tab"]')?.click()`)
 })
 
 test('E2E: close the settings modal', { skip: !available || !isolated }, async () => {
-  await evalJson(`document.querySelector('.modal__close')?.click()`)
+  await evalJson(`document.querySelector('.settings-header__close')?.click()`)
   await sleep(400)
   assert.equal(await evalJson(`!!document.querySelector('.modal-container--settings')`), false)
 })

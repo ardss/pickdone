@@ -64,7 +64,10 @@ test('B2: sort top puts the task FIRST under the App\'s descending custom-mode r
 
 test('B8: FilterView.vue sorts its filtered list by taskSort DESCENDING', () => {
   const src = fs.readFileSync(path.join(here, '..', '..', '..', 'renderer', 'js', 'views', 'FilterView.vue'), 'utf8')
-  assert.ok(/\(b\.taskSort \|\| 0\) - \(a\.taskSort \|\| 0\)\) \|\| \(\(a\.createTime \|\| 0\) - \(b\.createTime \|\| 0\)\)/.test(src), 'FilterView computed sort must be descending (b - a) with the createTime ASC tiebreaker, matching sortMode.js custom mode')
+  // W80-F2: the comparator gained NaN-safe numOr guards and a missing-taskSort
+  // fallback of -Infinity (bottom of a descending list, sortMode.js parity) — the
+  // descending direction and the createTime ASC tiebreaker are unchanged.
+  assert.ok(/numOr\(b\.taskSort, -Infinity\) - numOr\(a\.taskSort, -Infinity\)\) \|\| \(numOr\(a\.createTime, 0\) - numOr\(b\.createTime, 0\)\)/.test(src), 'FilterView computed sort must be descending (b - a) with the createTime ASC tiebreaker, matching sortMode.js custom mode')
   assert.ok(!/\.sort\(\(a, b\) => \(a\.taskSort \|\| 0\) - \(b\.taskSort \|\| 0\)\)/.test(src), 'the old ascending comparator must be gone')
 })
 
@@ -73,20 +76,30 @@ test('B8: FilterView.vue sorts its filtered list by taskSort DESCENDING', () => 
 test('B10: appLocale manifest entry is the zh-CN|en-US enum and the CLI rejects other locales', () => {
   assert.deepEqual(SETTINGS_MANIFEST.enum.appLocale, ['zh-CN', 'en-US'])
   assert.ok(!SETTINGS_MANIFEST.string.includes('appLocale'), 'appLocale must not remain in the string family (a key lives in exactly one family)')
-  assert.throws(() => lib.settingsSet('appLocale', 'fr-FR'), /expects one of/, 'a locale the main process would silently normalize away must be rejected at the CLI')
-  lib.settingsSet('appLocale', 'en-US') // legal value still writes
+  // W95 FB: appLocale joined the machine-local predicate (W16 device-config parity) — the
+  // operator allowlist now fronts the enum validation: a bare set is DENIED_KEY, --force
+  // reaches the enum gate, and a legal forced value still writes (machine-local, never synced).
+  assert.throws(() => lib.settingsSet('appLocale', 'fr-FR'), /machine-local key/, 'a machine-local key is denied without --force')
+  assert.throws(() => lib.settingsSet('appLocale', 'fr-FR', { force: true }), /expects one of/, 'a locale the main process would silently normalize away must still be rejected behind --force')
+  lib.settingsSet('appLocale', 'en-US', { force: true }) // legal forced value still writes (never synced)
 })
 
 /* ---------- B11: blob-only synced maps are registered, not silently missing ---------- */
 
 test('B11: repeatDefaultSettings/onboardingToursSeen are declared blobOnly in the manifest', () => {
-  // pd20 (2026-11-05): workEpisode={enabled} joins the blobOnly family (EditPanel-managed
-  // complex object — declared, syncable as a blob, never a CLI-settable primitive).
-  assert.deepEqual(SETTINGS_MANIFEST.blobOnly, ['repeatDefaultSettings', 'onboardingToursSeen', 'workEpisode'])
+  // pd20 (2026-11-05 → 2026-12-03 graduation): workEpisode LEFT the blobOnly family — the key
+  // collapsed from the {enabled:boolean} object to a plain boolean and joined the manifest's
+  // boolean family (dev-section settings switch; CLI `settings set workEpisode true|false`).
+  assert.deepEqual(SETTINGS_MANIFEST.blobOnly, ['repeatDefaultSettings', 'onboardingToursSeen'])
   // and they must NOT be CLI-settable primitives
   assert.equal(lib.settingsKnown('repeatDefaultSettings'), null)
   assert.equal(lib.settingsKnown('onboardingToursSeen'), null)
-  assert.equal(lib.settingsKnown('workEpisode'), null)
+  // workEpisode is now a first-class boolean setting (typed, settable, default mirrored)
+  assert.deepEqual(lib.settingsKnown('workEpisode'), { type: 'boolean' })
+  assert.equal(SETTINGS_MANIFEST.boolean.includes('workEpisode'), true)
+  assert.equal(SETTINGS_MANIFEST.defaults.workEpisode, true, 'pd20 promotion (2026-12-04): default ON')
+  const setR = lib.settingsSet('workEpisode', 'true')
+  assert.equal(setR.value, true, 'a boolean workEpisode must be CLI-settable after the graduation')
 })
 
 /* ---------- B12: overview today counts pure-todoTime (dayStart=0) rows like metrics.js ---------- */

@@ -1,7 +1,9 @@
 /**
- * Renderer UI fixes locked to the 2026-09-10 nav-gate doctrine (all experimental surfaces =
- * developerMode && their own module switch; the same-day projects-graduation attempt was
- * reverted by user verdict) plus the P1/P2 behavior fixes from the same review:
+ * Renderer UI fixes locked to the 2026-09-10 nav-gate doctrine, as amended by the pd20
+ * graduations (projects 2026-11-07; deps view + work episodes 2026-12-04 ride their own
+ * switch alone; habit 2026-12-04 settings-ux promotion rides its own switch alone too —
+ * 2026-12-06: the Today (Lab) view was retired, so developerMode no longer gates any
+ * sidebar entry) plus the P1/P2 behavior fixes from the same review:
  *   - DayDeck accepts a pre-filtered tasks prop (project filter now works in card view)
  *   - Today view restores a gated-off 'deps' preference back to 'list'
  *   - Todo box batch delete diverts recurring tasks to the scope-confirm modal and routes the
@@ -75,21 +77,23 @@ test('TodoItem: projCat resolver gates on showProjectsModule; goProject inherits
   assert.ok(/goProject \(\) \{\s*\n\s*if \(!this\.projCat\) return/.test(item), 'goProject still early-returns without a resolved project')
 })
 
-/* ---------- #3 deps two-layer gate in ProjectView and EditPanel ---------- */
+/* ---------- #3 deps gate in ProjectView and EditPanel (pd20 promotion: own switch alone) ---------- */
 
-test('ProjectView: deps tab button and pane both require developerMode && showDepsModule', () => {
+test('ProjectView: deps tab button and pane ride showDepsModule alone (no developerMode requirement)', () => {
   const src = read('renderer/js/views/ProjectView.vue')
   const btn = src.match(/<button v-if="([^"]*)"[^>]*tab === 'deps'/)
-  assert.ok(btn && btn[1] === 'settings.developerMode && settings.showDepsModule', 'tab button double-gated')
+  assert.ok(btn && btn[1] === 'settings.showDepsModule', 'tab button gated on the module switch alone')
   const pane = src.match(/<div v-if="(tab === 'deps'[^"]*)"/)
-  assert.ok(pane && pane[1] === "tab === 'deps' && settings.developerMode && settings.showDepsModule", 'tab pane double-gated')
+  assert.ok(pane && pane[1] === "tab === 'deps' && settings.showDepsModule", 'tab pane gated on the module switch alone')
+  assert.ok(!src.includes("settings.developerMode && settings.showDepsModule"), 'no developerMode residue on the deps tab')
 })
 
-test('EditPanel: devMode computed is the two-condition deps gate (matches TodayView paradigm)', () => {
+test('EditPanel: devMode computed is the single-condition deps gate (pd20 promotion)', () => {
   const src = read('renderer/js/components/EditPanel.vue')
-  assert.ok(/devMode \(\) \{ const s = this\.\$store\.state\.settings; return !!s\.developerMode && !!s\.showDepsModule \}/.test(src),
-    'devMode = developerMode && showDepsModule')
+  assert.ok(/devMode \(\) \{ const s = this\.\$store\.state\.settings; return !!s\.showDepsModule \}/.test(src),
+    'devMode = showDepsModule alone')
   assert.ok(src.includes('<div v-if="devMode" class="ep-cat-wrap">'), 'deps block still keyed on devMode')
+  assert.ok(!src.includes('!!s.developerMode && !!s.showDepsModule'), 'no developerMode residue in the deps gate')
 })
 
 /* ---------- #4 todo box batch delete through the unified exits ---------- */

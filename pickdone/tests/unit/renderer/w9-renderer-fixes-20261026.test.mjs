@@ -22,7 +22,7 @@ import path from 'node:path'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const read = p => readFileSync(path.join(ROOT, p), 'utf8')
 
-const FLOAT = read('renderer/js/views/TomatoFloatPage.vue')
+const FLOAT = read('renderer/js/views/TomatoFloatPage.vue') + read('renderer/js/views/tomatoFloatComputed.js') // computeds extracted (size ratchet)
 const RECYCLE = read('renderer/js/views/RecycleBinView.vue')
 
 /* Extract a computed/method function body from a .vue <script> by name, e.g. "tasks () { ... }"

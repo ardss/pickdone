@@ -14,6 +14,16 @@ module.exports = function securityHandlers (ctx) {
   const lockFailCount = { n: 0, firstAt: 0, lockedUntil: 0 }
   function checkLockRateLimit (plain) {
     const now = Date.now()
+    // W72-F2 (2026-11-21, LOW): a cooldown-expired limiter used to carry n>=5 across the expiry,
+    // so the FIRST attempt after the 60s cooldown re-tripped instantly (n hit the limit again on
+    // a single miss — the cooldown became a life sentence of 60s cycles). Zero the counters the
+    // moment the cooldown expires, BEFORE evaluating. Return contract unchanged: the lock window
+    // script only does `if (ok)` on a boolean; during the cooldown we still return bare false
+    // (the cooldown trip and a wrong password are indistinguishable to the renderer — accepted,
+    // the lock screen shows the generic wrong-password copy either way).
+    if (lockFailCount.lockedUntil && now >= lockFailCount.lockedUntil) {
+      lockFailCount.n = 0; lockFailCount.firstAt = 0; lockFailCount.lockedUntil = 0
+    }
     if (now < lockFailCount.lockedUntil) return false // currently tripped
     if (now - lockFailCount.firstAt > LOCK_FAIL_WINDOW) {
       lockFailCount.n = 0; lockFailCount.firstAt = now

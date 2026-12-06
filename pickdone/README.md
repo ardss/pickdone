@@ -32,3 +32,7 @@
 3. **`contracts.d.ts` 的 `TodoAPI` 不加索引签名**;新 IPC 通道显式声明,op 联合与主进程白名单双向同步。
 4. `renderer-dist/` 不进 git(构建产物),但**必须**进 electron-builder `files` 白名单;`renderer/**` 源码不随包分发。
 5. 模板里引用模块级常量(`dayjs`/`FMT`)依赖 SFC render 闭包,类型层已在 `vue-custom-props.d.ts` 显式声明——新全局常量照此办理,勿用 `as any`。
+
+## 自托管中继同步(高级)
+
+设置 → 连接 →「自托管中继同步」通过你自建的中继服务器同步。当前生产门禁:客户端默认只接受本机回环地址(`127.0.0.1`/`localhost`)的中继端点。**如需连接远程中继(测试/自托管场景),以环境变量 `TODO_RELAY_ALLOW_REMOTE=1` 启动应用显式解锁**——远程中继必须由你自己部署在 HTTPS(TLS)之后。数据在离开设备前已端到端加密,中继只保存密文。

@@ -29,7 +29,8 @@ test('[F4] fallback today uses the dayStart timestamp caliber (was an 8-digit YY
   const asTs = +dayjs().startOf('day') // the fixed expression
   assert.notEqual(asTs, asDate, 'precondition: the two calibers are different quantities (~10^5 apart)')
   assert.equal(asTs, todayBounds.dayStart(Date.now()), "startOf('day') matches the repo-wide t.dayStart caliber")
-  const src = read('renderer/js/views/TomatoFloatPage.vue')
+  // computeds extracted to views/tomatoFloatComputed.js (size ratchet)
+  const src = read('renderer/js/views/TomatoFloatPage.vue') + read('renderer/js/views/tomatoFloatComputed.js')
   assert.ok(src.includes("+window.dayjs().startOf('day') : 0"), 'tasks fallback resolves today as a midnight timestamp')
   assert.ok(!src.includes("+window.dayjs().format('YYYYMMDD')"), 'the never-matching 8-digit date caliber is gone from the float page')
 })

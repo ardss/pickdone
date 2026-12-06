@@ -18,6 +18,7 @@
 const CAP_TITLE = 512
 const CAP_EXEC = 1024
 const CAP_PROC = 256
+const CAP_URL = 2048
 
 /** Process-name normalization: lowercase + strip ONE trailing '.exe'. Get-Process names arrive
  *  without .exe while MainModule.ModuleName arrives with — both sides land on the same form,
@@ -52,8 +53,79 @@ function makeRef (raw) {
     title: String(raw && raw.title != null ? raw.title : '').slice(0, CAP_TITLE),
     pidHint: Number(raw && raw.pid) || 0,
     hwnd: Number(raw && raw.hwnd) || 0,
+    url: String(raw && raw.url != null ? raw.url : '').slice(0, CAP_URL),
+    // The browser tab that was in front at bind time. The window title is NOT the tab's name
+    // (Edge writes "<tab> 和另外 16 个页面 - 个人 - Microsoft Edge Beta"), so page relocation
+    // matches the strip against this, not against `title`.
+    tabTitle: String(raw && raw.tabTitle != null ? raw.tabTitle : '').slice(0, CAP_TITLE),
     boundAt: 0
   }
+}
+
+/* ---------- Page level (workspace, owner decision 2026-12-06: a task binds several windows and a
+   browser window binds the page it shows, "不是粗略的") ---------- */
+
+/** Browser process names whose address bar the adapter can read (Chromium omnibox + Firefox). */
+const BROWSER_PROC_NAMES = new Set(['chrome', 'msedge', 'brave', 'opera', 'vivaldi', 'chromium', 'firefox', 'thorium', 'yandexbrowser', 'edge', 'arc'])
+
+function isBrowserProc (name) { return BROWSER_PROC_NAMES.has(normProcName(name)) }
+
+/** Local/dev hosts: the omnibox drops the scheme of http and https alike, so for these the only
+ *  sensible reconstruction is http; everything else gets https. */
+function isLocalHost (host) {
+  return host === 'localhost' || /^127\./.test(host) || /^0\.0\.0\.0$/.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /^\[::1\]$/.test(host) || host.endsWith('.local') || host.endsWith('.localhost')
+}
+
+/** Omnibox display text → a URL that can be opened later. The omnibox shows "example.com/path"
+ *  for https pages (scheme elided), the full "edge://settings" for internal pages, and plain
+ *  words while the user is typing a search. Anything that is not a URL or a bare host → ''. */
+function canonicalUrl (text) {
+  const s = String(text == null ? '' : text).trim()
+  if (!s || /\s/.test(s)) return ''
+  const m = /^([\w+.-]+):\/\/(.+)$/i.exec(s)
+  if (m) return s.slice(0, CAP_URL)
+  if (/^(edge|chrome|brave|vivaldi|opera|about|file|view-source):/.test(s)) return s.slice(0, CAP_URL)
+  const hm = /^([\w.-]+(?::\d+)?)([/?#].*)?$/i.exec(s)
+  if (!hm) return ''
+  const host = hm[1].replace(/:\d+$/, '').toLowerCase()
+  if (!(host.includes('.') || isLocalHost(host))) return ''
+  return ((isLocalHost(host) ? 'http://' : 'https://') + s).slice(0, CAP_URL)
+}
+
+/** Two URLs are the same page: scheme-insensitive for http(s), trailing slash and fragment ignored. */
+function samePage (a, b) {
+  const norm = u => String(u == null ? '' : u).trim().replace(/^https?:\/\//i, '').replace(/#.*$/, '').replace(/\/$/, '').toLowerCase()
+  const na = norm(a); const nb = norm(b)
+  return !!na && na === nb
+}
+
+/** Tab-strip item names carry what the browser appends after the page title: Edge writes
+ *  "Title - 选项卡组 … - zcode 的一部分" / "Title - 内存使用量 - 120 MB" / "Title - 网络错误", Chrome
+ *  "Title - 属于“…”群组". The bound title and the strip name are the same tab when one starts
+ *  with the other. Very short titles are not trusted as a prefix (a page called "文档" would
+ *  match every tab whose title starts with it). */
+function tabMatches (boundTitle, stripName) {
+  const a = String(boundTitle == null ? '' : boundTitle).trim()
+  const b = String(stripName == null ? '' : stripName).trim()
+  if (!a || !b) return false
+  const shorter = Math.min(a.length, b.length)
+  return shorter >= 4 && (b.startsWith(a) || a.startsWith(b))
+}
+
+/** Where a page entry stands in a live browser window. page = the adapter's readPage result
+ *  { urlText, tabs:[{ name, selected }] }.
+ *    SHOWING      the window is on the bound page → just bring the window forward
+ *    TAB_FOUND    another tab of this window is the page → select it, then bring the window forward
+ *    OPEN_URL     the page is not open in that window any more → open the URL again */
+function decidePage (ref, page) {
+  const url = ref && ref.url
+  if (page && page.urlText && url && samePage(canonicalUrl(page.urlText), url)) return { status: 'SHOWING' }
+  const tabs = (page && Array.isArray(page.tabs)) ? page.tabs : []
+  const title = (ref && (ref.tabTitle || ref.title)) || ''
+  for (let i = 0; i < tabs.length; i++) {
+    if (tabMatches(title, tabs[i].name)) return { status: 'TAB_FOUND', index: i }
+  }
+  return { status: 'OPEN_URL' }
 }
 
 /** F1 identify pipeline. Order (frozen contract):
@@ -139,4 +211,4 @@ function resolveBinding (binding, windows, ownPid) {
   return { status: 'AMBIGUOUS', candidates: procHits.length > 0 ? procHits : sameProc }
 }
 
-module.exports = { normProcName, isDesktopWindow, isBindableWindow, makeRef, decideIdentify, resolveBinding, CAP_TITLE, CAP_EXEC, CAP_PROC }
+module.exports = { normProcName, isDesktopWindow, isBindableWindow, makeRef, decideIdentify, resolveBinding, canonicalUrl, samePage, tabMatches, decidePage, isBrowserProc, isLocalHost, CAP_TITLE, CAP_EXEC, CAP_PROC, CAP_URL }

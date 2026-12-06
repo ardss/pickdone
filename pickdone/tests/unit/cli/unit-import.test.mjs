@@ -108,7 +108,9 @@ test('import: dry-run creates nothing (no tasks, no categories, no audit entry)'
   const auditBefore = lib.readAuditLog({ action: 'import' }).length
   const r = imp.importFile(FIXTURE('dida365-backup.csv'), { format: 'dida365', dryRun: true })
   assert.equal(r.imported, 0, 'dry-run reports create actions but imports nothing')
-  assert.ok(r.tasks.every(t => t.action === 'duplicate' || t.action === 'create'))
+  // W96 F4: the dida subtask honesty contract (W77 F2 #5 twin) surfaces the lossy child
+  // row (due/tags the sub model cannot hold) as a 'skipped' entry with a reason.
+  assert.ok(r.tasks.every(t => t.action === 'duplicate' || t.action === 'create' || t.action === 'skipped'))
   assert.equal(lib.getCategories().length, catsBefore, 'dry-run must not create categories')
   assert.equal(lib.readAuditLog({ action: 'import' }).length, auditBefore, 'dry-run must not write audit')
   // first real dida import happened in an earlier test; this run should now be all-duplicates too

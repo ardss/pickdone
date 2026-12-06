@@ -176,9 +176,20 @@ export default {
     list () { return this.$store.getters['todo/views'].todoBox },
     selectedId () { const ed = this.$store.state.ui.rightSidebarTodoEdit; return ed.visible ? ed.taskId : null }
   },
+  watch: {
+    // [W73 F1] switching the category filter while batch mode is on must drop the checked set:
+    // checkedIds previously kept the now-invisible rows, so the count badge promised N and a
+    // batch op silently hit rows the user could no longer see (toggleBatch clears too, but the
+    // filter switch does not exit batch mode).
+    'settings.todoBoxCategoryId' () {
+      if (this.batchMode && this.checkedIds.length) this.checkedIds = []
+    }
+  },
   methods: {
     // [F3 2026-10-18] retry after a failed todo/init — reruns the full load (getAll + computeViews)
-    retryInit () { this.$store.dispatch('todo/init', {}) },
+    // [W52 F1] the retry dispatch was bare: a second failure escaped as an unhandled rejection
+    // with zero feedback. Catch and report (actionFailedMsg), same shape as CompletedView.
+    retryInit () { this.$store.dispatch('todo/init', {}).catch(() => { this.$message.error(this.$t('statsH.main.actionFailedMsg')) }) },
     // D6 (P3 2026-10-22): empty-box create entry — focus the QuickAdd bar when mounted; on views
     // where it is not mounted, route to Today first (which always mounts it), then focus
     openQuickAdd () {
@@ -426,7 +437,6 @@ export default {
 .dropdown-select.is-open .dropdown-select__label{background:var(--gray-bg);color:var(--text-1)}
 .dropdown-select__label:disabled{cursor:not-allowed;opacity:.5}
 .dropdown-select__label:disabled:hover{background:transparent}
-.dropdown-select__label--placeholder{color:var(--text-3)}
 .dropdown-select__label:hover .dd-caret::before{border-color:var(--text-2)}
 .dropdown-select.is-open .dd-caret::before{transform:rotate(225deg) translate(-1px,-1px)}
 /* 其它 */
@@ -436,7 +446,7 @@ html[data-theme="dark"] .dropdown-select.is-open .dropdown-select__label { backg
 .icon-append{display:block;color:var(--text-4);font-size:16px;line-height:20px}
 /* ---- F1. 待办箱条目（原 TodoBoxListItem scoped，限定于 .todo-box-list 下）---- */
 .todo-box-list .todo-box-list-item{position:relative;border-bottom:1px solid var(--line);background-color:var(--panel, #fff);padding:10px 26px;transition:all var(--dur-slow) cubic-bezier(.23,1,.32,1);box-sizing:border-box;display:flex}
-.todo-box-list .todo-box-list-item__append,.todo-box-list .todo-box-list-item__prepend{flex-shrink:0}
+.todo-box-list .todo-box-list-item__prepend{flex-shrink:0}
 .todo-box-list .todo-box-list-item__category-dot{display:flex;flex-shrink:0;align-items:center;justify-content:center;width:20px;height:20px;margin-right:8px;font-size: var(--fs-sm)}
 .todo-box-list .todo-box-list-item__category-dot>svg{display:block}
 .todo-box-list .todo-box-list-item__container{flex:1;overflow:hidden}
@@ -449,9 +459,6 @@ html[data-theme="dark"] .dropdown-select.is-open .dropdown-select__label { backg
 .todo-box-list .todo-box-list-item:active{background-color:var(--active-bg)}
 /* 键盘可达:行可聚焦,焦点环与 hover 同语义(对照 TodoItem.vue 行 / RecycleBinView .row-btn:focus-visible) */
 .todo-box-list .todo-box-list-item:focus-visible{outline:2px solid var(--brand);outline-offset:-2px;background-color:var(--hover-bg)}
-.todo-box-list .todo-box-list-item--is-drop{pointer-events:none}
-.todo-box-list .todo-box-list-item--is-drop:active,.todo-box-list .todo-box-list-item--is-drop:hover{background-color:var(--hover-bg)}
-.todo-box-list .todo-box-list-item--is-drag{background-color:var(--active-bg)}
 .todo-box-list .todo-box-list-item--selected,.todo-box-list .todo-box-list-item--selected:hover{background-color:var(--brand-light)}
 /* 裸文字按钮仅限待办箱条目（旧 scoped id）；回收站条目用原版药丸组（见 F2 补充） */
 .todo-box-list .todo-box-list-item__tools .btn{padding:0;color:var(--brand-dark);font-size: var(--fs-sm);background:none;border:none;cursor:pointer;transition:all var(--dur-fast)}

@@ -147,10 +147,16 @@ test('W25 lint-staged: the STAGED blob is linted when it differs from the worktr
   assert.match(marker, /STAGEDGOOD/, 'the staged blob content must have reached the eslint runner: ' + marker)
   assert.ok(!marker.includes('/* worktree */'), 'the worktree file content must NOT be linted when staged ≠ worktree: ' + marker)
   const entry = JSON.parse(marker.trim().split('\n').find(l => l.includes('STAGEDGOOD')))
-  assert.match(entry[0], /w25|tmp-w25|lint-staged-blob/, 'staged blob must be linted via the preserved-extension temp chain: ' + entry[0])
+  // [contract update — W81 F2] the blob mirror chain moved back INSIDE the tree to
+  // pickdone/.tmp-staged-lint with a FIXED directory name (gitignored via `.tmp-*`):
+  // eslintrc-mode config resolution walks up from the linted file's directory, and a %TEMP%
+  // ancestor chain never reaches the project .eslintrc.cjs (fake red/green on `git add -p`
+  // partial staging). W28's cache-key stability is preserved by the fixed dir name; the dir
+  // is removed after the run so the repo tree stays clean.
+  assert.match(entry[0], /[\\/]\.tmp-staged-lint[\\/]/, 'staged blob must be linted via the fixed in-tree mirror chain: ' + entry[0])
   assert.match(entry[0], /\.js$/, 'temp path must keep the extension: ' + entry[0])
-  const leftovers = fs.readdirSync(pd).filter(n => n.startsWith('.tmp-staged-lint-'))
-  assert.deepEqual(leftovers, [], 'temp lint dir must be cleaned up after the run')
+  const leftovers = fs.readdirSync(pd).filter(n => n.startsWith('.tmp-staged-lint'))
+  assert.deepEqual(leftovers, [], 'the repo tree must stay clean — the mirror dir is removed after the run')
   void root
 })
 

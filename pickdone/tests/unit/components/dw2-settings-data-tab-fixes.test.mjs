@@ -24,7 +24,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const read = p => readFileSync(path.join(ROOT, p), 'utf8')
 const importSrc = p => import(pathToFileURL(path.join(ROOT, p)).href)
 
-const dataTab = read('renderer/js/components/settings/SettingsDataTab.vue')
+// stamping helpers moved to settingsDataRestore.js (2026-12-04 size split); pins span both
+const dataTab = read('renderer/js/components/settings/SettingsDataTab.vue') + '\n' +
+  read('renderer/js/components/settings/settingsDataRestore.js')
 const settingsStoreSrc = read('renderer/js/store/settings.js')
 const zhE = read('renderer/js/i18n/locales/zh-CN-E.js')
 const enE = read('renderer/js/i18n/locales/en-US-E.js')
@@ -72,7 +74,7 @@ test('F6: poll window covers the store-side 5s debounce (widened past 5s)', () =
 })
 
 test('F8: export row carries the view/archive-only hint; key exists in both locales', () => {
-  const row = dataTab.match(/exportExcelLabel[\s\S]*?<\/div><\/div>/)
+  const row = dataTab.match(/exportExcelLabel[\s\S]*?<\/div>\s*<\/div>/)
   assert.ok(row, 'export row found')
   assert.match(row[0], /exportXlsxTip/)
   for (const [name, src] of [['zh-CN', zhE], ['en-US', enE]]) {

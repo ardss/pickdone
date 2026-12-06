@@ -75,29 +75,39 @@ test('B5: CompletedView passes the setting into the bucket builder', () => {
 
 /* ---------------- A1/A2/A11/A16: FeedbackModal honesty + a11y ---------------- */
 
-test('A1: submit no longer fakes "submitted"; staging is surfaced and overwriting warns', () => {
+test('A1 (rewired 2026-12-03): submit opens a pre-filled GitHub issue — no fake success, no dead local queue', () => {
   const src = read('renderer/js/components/FeedbackModal.vue')
-  assert.ok(!src.includes("$t('feedback.submitted')"), 'the fake success copy is gone from submit()')
-  assert.match(src, /submittedLocal/, 'honest local-staging copy is used')
-  assert.match(src, /dropped \+ \+|dropped\+\+/, 'oldest-entry overwrite is counted')
-  assert.match(src, /pendingDropped/, 'and warned to the user')
-  assert.match(src, /pendingCount/, 'local queue size is surfaced in the modal')
+  assert.ok(!src.includes("$t('feedback.submitted')"), 'the fake success copy is still gone from submit()')
+  assert.match(src, /buildFeedbackIssueUrl/, 'the URL builder (pure, scrubbed) composes the issue')
+  assert.match(src, /openExternal\(url\)/, 'submit opens the pre-filled issue page via the existing bridge')
+  assert.ok(!src.includes('feedbackPending'), 'the dead local-only staging queue is gone')
+  assert.match(src, /feedbackDraft/, 'a local draft keeps the text when the browser fails to open')
   for (const f of ['renderer/js/i18n/zh-CN.js', 'renderer/js/i18n/en-US.js']) {
     const loc = read(f)
-    for (const key of ['submittedLocal', 'pendingNote', 'pendingDropped']) {
+    for (const key of ['githubNote', 'openedGitHub', 'submitFailed']) {
       assert.match(loc, new RegExp('"' + key + '":'), `${key} exists in ${path.basename(f)}`)
+    }
+    for (const dead of ['submittedLocal', 'pendingNote', 'pendingDropped', 'attachLogPending']) {
+      assert.doesNotMatch(loc, new RegExp('"' + dead + '":'), `${dead} retired from ${path.basename(f)}`)
     }
   }
 })
 
-test('A2: attach-log checkbox is disabled with an explanatory tooltip (renderer cannot read the log)', () => {
+test('A2 (rewired 2026-12-03): attach-logs checkbox is ENABLED and honoured via the logger error ring', () => {
   const src = read('renderer/js/components/FeedbackModal.vue')
-  assert.match(src, /type="checkbox" v-model="attachLog" disabled/, 'checkbox disabled — it attaches nothing')
-  assert.match(src, /attachLogPending/, 'tooltip key wired')
+  assert.match(src, /<input type="checkbox" v-model="attachLog"\/>/, 'checkbox is enabled (no disabled attr) — it attaches real diagnostics')
+  assert.match(src, /import \{ recentErrors \} from '\.\.\/utils\/logger\.js'/, 'the retained in-memory error ring is reused (no file reader)')
+  assert.match(src, /recentErrors\(\)/, 'the last renderer error strings travel with the payload when opted in')
   const zh = read('renderer/js/i18n/zh-CN.js')
   const en = read('renderer/js/i18n/en-US.js')
-  assert.match(zh, /"attachLogPending":/, 'zh tooltip key exists')
-  assert.match(en, /"attachLogPending":/, 'en tooltip key exists')
+  assert.match(zh, /"attachLog": "附带诊断信息/, 'zh copy describes what is actually included')
+  assert.match(en, /"attachLog": "Attach diagnostics/, 'en copy describes what is actually included')
+  for (const f of ['renderer/js/i18n/zh-CN.js', 'renderer/js/i18n/en-US.js']) {
+    const loc = read(f)
+    for (const key of ['diagTitle', 'diagVersion', 'diagPlatform', 'diagLocale', 'diagFlags', 'diagFlagsNone', 'diagFeatureFlags', 'diagFeatureFlagsNone', 'diagErrors', 'diagErrorsNone']) {
+      assert.match(loc, new RegExp('"' + key + '":'), `${key} exists in ${path.basename(f)}`)
+    }
+  }
 })
 
 test('A11: type selector is a real radiogroup (role=radio, aria-checked, arrow-key roving)', () => {
@@ -168,14 +178,8 @@ test('A5: DepView waiting-on shows a +N chip past the 3-item cap', () => {
   assert.match(en, /waitMore: '[^']*\{n\}/, 'en waitMore declares {n}')
 })
 
-test('A6: TodayXView settled badge shows the true count, list stays capped', () => {
-  const src = read('renderer/js/views/TodayXView.vue')
-  assert.ok(!src.includes('settled.length }}</span>'), 'badge no longer reads the sliced array')
-  assert.match(src, /\{\{ settledTotal \}\}/, 'badge uses the uncapped counter')
-  assert.match(src, /settledTotal \(\)[\s\S]*?return n/, 'counter walks the full record list')
-  assert.match(src, /\.slice\(0, 6\)/, 'visible list stays capped at 6')
-})
-
+// 2026-12-06: the Today (Lab) view was retired; the A6 settled-badge/cap test only pinned
+// TodayXView internals, so it was removed with the page (A5/A7 still guard the live surfaces).
 test('A7: float-window attach menu shows a truncation notice past the 30-item cap', () => {
   const src = read('renderer/js/views/TomatoFloatPage.vue')
   assert.match(src, /tasksTruncated/, 'truncation flag computed')
@@ -234,7 +238,9 @@ test('A14: EpAttachments invoke-level open failure toasts', () => {
   const src = read('renderer/js/components/edit-panel/EpAttachments.vue')
   const catchBlock = src.match(/open-file invoke failed[\s\S]*?\}\)/)
   assert.ok(catchBlock, 'catch block found')
-  assert.match(catchBlock[0], /ElMessage\(/, 'failure reaches the user, not only the log')
+  // W78-F2: toasts ride the $message wrapper (installToastBelowChrome offset), not raw EP.ElMessage
+  assert.match(catchBlock[0], /\$message\b[\s\S]*?m\(\{ type: 'error'/, 'failure reaches the user via the wrapper, not only the log')
+  assert.doesNotMatch(catchBlock[0], /ElMessage\(/, 'raw EP.ElMessage no longer used')
   for (const f of ['renderer/js/i18n/locales/zh-CN-J.js', 'renderer/js/i18n/locales/en-US-J.js']) {
     assert.match(read(f), /attachmentOpenFailed/, `attachmentOpenFailed exists in ${path.basename(f)}`)
   }

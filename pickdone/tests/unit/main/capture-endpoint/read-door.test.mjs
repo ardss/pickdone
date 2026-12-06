@@ -69,7 +69,7 @@ test('GET /projects filters deleted rows; /sources and /episodes forward taskId'
   const srv = startServer({ port: 7812, query: stubQuery })
   await srv.ready
   const projects = JSON.parse((await request(srv.actualPort, 'GET', '/projects', keyHeaders)).body)
-  assert.deepEqual(projects, [{ categoryId: 3, name: 'Work' }])
+  assert.deepEqual(projects, [{ categoryId: 3, name: 'Work', color: '', kind: 'category' }])
   const sources = JSON.parse((await request(srv.actualPort, 'GET', '/sources?taskId=t1', keyHeaders)).body)
   assert.equal(sources[0].providerId, 'capture')
   const eps = JSON.parse((await request(srv.actualPort, 'GET', '/episodes?taskId=t1', keyHeaders)).body)

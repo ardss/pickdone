@@ -107,12 +107,13 @@ test('QC2: source pin — retryTimer tracked, cleared on closed + did-finish-loa
 
 test('QC3: render-process-gone crash-reload timer is tracked and cleared in the closed handler (D21 parity)', () => {
   const src = readMain('windows.js')
-  assert.match(src, /let crashReloadTimer = null/, 'timer is declared/tracked')
+  // W79 F2 realignment: the timer moved behind the createCrashReloadTimer seam (fire-time
+  // isQuitting() re-check); tracking/cleanup is now cancel() on the seam object.
+  assert.match(src, /const crashReload = createCrashReloadTimer\(\{ isQuitting, log \}\)/, 'timer armed under the seam with the quit probe')
   const goneHandler = src.slice(src.indexOf("win.webContents.on('render-process-gone'"), src.indexOf("win.webContents.on('child-process-gone'"))
-  assert.match(goneHandler, /crashReloadTimer = setTimeout\(/, '300ms reload armed under the tracker')
-  assert.match(goneHandler, /crashReloadTimer = null\s*\n\s*try \{/, 'timer self-nulls at fire time')
+  assert.match(goneHandler, /crashReload\.schedule\(/, '300ms reload armed under the tracker')
   const closed = src.match(/win\.on\('closed', \(\) => \{(.*)\}\)\r?\n/)[1]
-  assert.match(closed, /crashReloadTimer/, 'closed handler clears crashReloadTimer')
+  assert.match(closed, /crashReload\.cancel\(\)/, 'closed handler clears crashReloadTimer')
 })
 
 /* ---------- 4. command-bus runHooks log-isolation is warn-path only ---------- */

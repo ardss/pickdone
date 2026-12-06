@@ -26,7 +26,9 @@ function youtubeCanonical(url) {
     const id = url.pathname.slice(1).split('/')[0];
     if (id) videoId = id;
   } else {
-    videoId = url.searchParams.get('v');
+    // /shorts/<id> and /live/<id> carry the video id in the path; /watch carries it in ?v=.
+    const shortsMatch = url.pathname.match(/^\/(?:shorts|live)\/([A-Za-z0-9_-]{4,})/);
+    videoId = shortsMatch ? shortsMatch[1] : url.searchParams.get('v');
   }
   if (!videoId) return null;
   const t = url.searchParams.get('t') || url.searchParams.get('start');

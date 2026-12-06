@@ -1,9 +1,16 @@
 <template>
 
   <div class="page projects-page">
-    <div class="proj-toolbar">
-      <span class="proj-toolbar__tip">{{ $t('statsB.ProjectsView.toolbarTip') }}</span>
-      <button class="proj-new-btn" @click="createProject"><app-icon name="plus" :size="12"/> {{ $t('statsB.ProjectsView.newProject') }}</button>
+    <!-- Common page header (2026-12-04): the explanatory tagline is gone — a page does not
+         need to describe itself, and the primary action belongs in the title bar like every
+         other list page. -->
+    <div class="page__header page__header--no-shadow">
+      <div class="title">
+        <div class="title__prepend"><div class="title__text">{{ $t('statsE.SideNav.projectsNav') }}</div></div>
+        <div class="title__append">
+          <button class="mini primary proj-new-btn" @click="createProject"><app-icon name="plus" :size="12"/> {{ $t('statsB.ProjectsView.newProject') }}</button>
+        </div>
+      </div>
     </div>
     <div class="page__main page__main--flow-top">
       <!-- Status filter chips (client-side filter; default All) -->
@@ -49,7 +56,10 @@
             <span v-else-if="p.stats.startedAt" class="proj-card__start">{{ $t('statsB.ProjectsView.startedOn', { d: fmtDate(p.stats.startedAt) }) }}</span>
           </div>
           <div class="proj-card__facts">
-            <div><b>{{ $t('statsJ.overview.stage') }}</b> {{ $t(statusKey(p.status)) }}<template v-if="p.facts.nextMilestone"> · {{ $t('statsJ.overview.nextMilestone') }} {{ p.facts.nextMilestone.title }} ({{ fmtDate(p.facts.nextMilestone.date) }})</template></div>
+            <!-- [UX-F 2026-12-04] the old first fact row re-stated the status pill (line above)
+                 as "当前阶段" — the same fact twice on one card (UX audit 二/同一件事说了两遍).
+                 The duplicate row is gone; the pill is the single status surface. The next
+                 milestone remains on the project detail page (ProjectView milestone cards). -->
             <div :class="{'proj-card__risk': p.facts.overdueTasks || p.facts.overdueMilestones}"><b>{{ $t('statsJ.overview.risk') }}</b> {{ p.facts.overdueTasks || p.facts.overdueMilestones ? $t('statsJ.overview.overdueRisk', { tasks: p.facts.overdueTasks, milestones: p.facts.overdueMilestones }) : $t('statsJ.overview.noOverdue') }}</div>
             <div :title="p.facts.recentWork"><b>{{ $t('statsJ.overview.recent') }}</b> {{ p.facts.recentWork || $t('statsJ.ProjectView.handoffNoRecord') }}<span v-if="p.facts.recentAt"> · {{ fmtDate(p.facts.recentAt) }}</span></div>
             <div :title="p.facts.nextAction"><b>{{ $t('statsJ.overview.action') }}</b> {{ p.facts.nextAction || $t('statsJ.ProjectView.handoffNoRecord') }}</div>
@@ -58,15 +68,16 @@
       </div>
       <!-- 过滤无结果 ≠ 真没项目:区分文案 + 一键清除筛选出口;filter=all 仍走原有"暂无项目"空态 -->
       <!-- A legacy project with a damaged category name is still a project record.
-           It must be visible without inventing a replacement name or reassigning tasks. -->
-      <section v-if="unresolvedLegacyProjects.length" class="proj-recovery" aria-label="Legacy project recovery">
-        <h3 class="proj-recovery__title">{{ $t('statsB.ProjectsView.recoveryTitle', { n: unresolvedLegacyProjects.length }) }}</h3>
-        <p class="proj-recovery__explain">{{ $t('statsB.ProjectsView.recoveryExplain') }}</p>
-        <details v-for="p in unresolvedLegacyProjects" :key="String(p.id)" class="proj-recovery__entry">
-          <summary>{{ $t('statsB.ProjectsView.recoveryItem', { id: p.id, count: p.tasks.length, open: p.tasks.filter(t => !t.complete).length }) }}</summary>
+           It must be visible without inventing a replacement name or reassigning tasks.
+           Presented as "unnamed projects": no internal IDs, no integrity lecture — the user
+           only needs the task count and one action, "name it". Records without tasks are kept
+           in the DOM (recovery pin) but not shown: there is nothing for the user to act on. -->
+      <section v-if="unnamedCount" class="proj-recovery" aria-label="Unnamed projects">
+        <h3 class="proj-recovery__title">{{ $t('statsB.ProjectsView.recoveryTitle', { n: unnamedCount }) }}</h3>
+        <details v-for="p in unresolvedLegacyProjects" v-show="p.tasks.length" :key="String(p.id)" class="proj-recovery__entry">
+          <summary>{{ $t('statsB.ProjectsView.recoveryItem', { count: p.tasks.length, open: p.tasks.filter(t => !t.complete).length }) }}</summary>
           <button type="button" class="proj-recovery__recover" @click.stop="recoverLegacy(p.id)">{{ $t('statsB.ProjectsView.recoveryRename') }}</button>
-          <p v-if="!p.tasks.length" class="proj-recovery__empty">{{ $t('statsB.ProjectsView.recoveryEmpty') }}</p>
-          <div v-else class="proj-recovery__tasks">
+          <div class="proj-recovery__tasks">
             <button v-for="t in p.tasks" :key="t.taskId" type="button" class="proj-recovery__task" :title="t.taskContent" @click="openRecoveredTask(t)">{{ t.taskContent }}</button>
           </div>
         </details>
@@ -86,6 +97,7 @@
         </template>
         <template #action>
           <button v-if="filter !== 'all' && projects.length" type="button" class="proj-filter__clear" @click="filter = 'all'">{{ $t('projQ.clearFilter') }}</button>
+          <button v-else type="button" class="mini primary" @click="createProject"><app-icon name="plus" :size="12"/> {{ $t('statsB.ProjectsView.newProject') }}</button>
         </template>
       </empty-state>
     </div>
@@ -100,6 +112,7 @@
  */
 import { dayjs, FMT } from '../utils/core.js'
 import { dueStateOf, loadMilestones } from '../utils/milestones.js'
+import { dayStart } from '../utils/todayBounds.js'
 import { projectOverviewFacts } from '../utils/projectOverviewFacts.mjs'
 import { dayPlannedLoad, loadLevel } from '../utils/loadWarn.js'
 import { getEstimate } from '../utils/tomatoEstimate.js'
@@ -107,22 +120,27 @@ import { PROJECT_STATUSES, normalizeStatus, statusI18nKey, STATUS_FILTER_I18N_KE
 import EmptyState from '../components/EmptyState.vue'
 import { roleButtonActivate } from '../utils/roleButtonKey.js' // [A9] Space+Enter button activation
 
-/** Project stats sharing the same semantics as ProjectView/stats and the CLI's projectStatus */
+/** Project stats sharing the same semantics as ProjectView/stats and the CLI's projectStatus.
+ *  W53 F1: recycle-bin rows are filtered here too (defense in depth beside the projects computed's
+ *  source filter) — done/total/overdue/lastActivity must never count soft-deleted rows. */
 function projectStats (list, today0) {
-  const done = list.filter(t => t.complete)
+  const live = (list || []).filter(t => !t.delete)
+  const done = live.filter(t => t.complete)
   const today0n = today0 || +dayjs().startOf('day')
-  const started = list.reduce((m, t) => Math.min(m, t.createTime || m), Infinity)
+  const started = live.reduce((m, t) => Math.min(m, t.createTime || m), Infinity)
   return {
-    total: list.length,
+    total: live.length,
     doneCount: done.length,
-    progress: list.length ? Math.round(done.length / list.length * 100) : 0,
+    progress: live.length ? Math.round(done.length / live.length * 100) : 0,
     // [D15-A5] `estimate` IS accumulated focus minutes post-X2 (db-rows.js: estimate=r.focusMinutes) —
     // summing it yields MINUTES and the "专注 {n} 分钟" label is the correct rendering. Same field,
     // same semantic as ProjectView's stats.focusMinutes and TodoItem's focus-minutes pill.
-    focusMinutes: list.reduce((s, t) => s + (t.estimate || 0), 0),
+    focusMinutes: live.reduce((s, t) => s + (t.estimate || 0), 0),
     startedAt: isFinite(started) ? started : 0,
     lastActivity: done.reduce((m, t) => Math.max(m, t.completedAt || 0), 0),
-    overdue: list.filter(t => !t.complete && t.dayStart > 0 && t.dayStart < (today0n || today0)).length
+    // [W85 F1] same dayStart caliber as the load chip below: a drifted (non-midnight) dayStart row
+    // of today must count as planned-today, not overdue — normalize both compare sides.
+    overdue: live.filter(t => !t.complete && t.dayStart > 0 && dayStart(t.dayStart) < dayStart(today0n || today0)).length
   }
 }
 
@@ -147,6 +165,8 @@ export default {
         .map(id => ({ id, tasks: tasks.filter(t => String(t.categoryId) === id) }))
         .sort((a, b) => b.tasks.length - a.tasks.length)
     },
+    /** unnamed projects the user can act on (legacy records that still hold tasks) */
+    unnamedCount () { return this.unresolvedLegacyProjects.filter(p => p.tasks.length).length },
     loadThreshold () { return Number(this.$store.state.settings.dailyLoadWarnThreshold) || 0 },
     projects () {
       const today0 = this.$store.state.todo.todayTimestamp || +dayjs().startOf('day')
@@ -165,7 +185,10 @@ export default {
         }
         const todos = allTasks.filter(t => !t.delete && links[t.taskId] === entity.projectId)
         const meta = (this.$store.getters['category/projectMeta'])[sourceId] || {}
-        const load = dayPlannedLoad(todos.filter(t => t.dayStart === today0), t => getEstimate(t.taskId))
+        // [W85 F1] strict `t.dayStart === today0` excluded drifted rows whose dayStart was a
+        // non-midnight ts of today, forking from the DayRail day caliber. Normalize both sides
+        // through dayStart (todayBounds single source) so "planned today" matches the rail.
+        const load = dayPlannedLoad(todos.filter(t => dayStart(t.dayStart) === dayStart(today0)), t => getEstimate(t.taskId))
         return {
           cat: c,
           stats: projectStats(todos, this.$store.state.todo.todayTimestamp),
@@ -182,7 +205,7 @@ export default {
       return this.filter === 'all' ? this.projects : this.projects.filter(p => p.status === this.filter)
     }
   },
-  created () { this.$store.dispatch('projectV2/refresh').then(() => this.reloadEvidence()).catch(() => {}) },
+  created () { this._evAlive = true; this.$store.dispatch('projectV2/refresh').then(() => this.reloadEvidence()).catch(() => {}) },
   mounted () {
     if (window.todoAPI && window.todoAPI.onTodosChanged) {
       this._offTodosChanged = window.todoAPI.onTodosChanged(() => {
@@ -191,9 +214,14 @@ export default {
       })
     }
   },
-  beforeUnmount () { if (this._offTodosChanged) this._offTodosChanged() },
+  beforeUnmount () { this._evAlive = false; if (this._offTodosChanged) this._offTodosChanged() },
   methods: {
     async reloadEvidence () {
+      // Sequence token (same pattern as DepView.loadPos / WeatherWidget._shapeSeq): reloadEvidence
+      // fires from BOTH created() and the onTodosChanged broadcast; overlapping invocations could
+      // resolve out of order and let the older snapshot land last (stale evidence cards). Each
+      // continuation only commits if it is still the newest invocation and the component is alive.
+      const seq = this._evSeq = (this._evSeq || 0) + 1
       const projects = this.$store.getters['projectV2/all']
       const patch = {}
       await Promise.all(projects.map(async project => {
@@ -205,6 +233,7 @@ export default {
         ])
         patch[project.projectId] = { milestones, episodes }
       }))
+      if (seq !== this._evSeq || !this._evAlive) return
       this.projectEvidence = patch
     },
     /* [A9] status pill button: Space joins Enter, stopped so the card's open activation doesn't double-fire */
@@ -231,7 +260,10 @@ export default {
         try {
           await this.$store.dispatch('projectV2/update', { projectId: id, patch: { status: next } })
         } catch (e) {
-          if (this.$message) this.$message.error(this.$t('projQ.statusChangeFailed', { m: (e && e.message) ? e.message : e }))
+          // [UX-E 2026-12-04] the raw exception no longer rides the toast; the {m} param is
+          // dropped (key text request: 项目状态保存失败，请重试) and the error is logged here.
+          console.error('[overview] project status change failed:', e)
+          if (this.$message) this.$message.error(this.$t('projQ.statusChangeFailed'))
           return
         }
         if (this.$message) this.$message.success(this.$t('projQ.statusChanged', { s: this.$t(statusI18nKey(next)) }))
@@ -249,7 +281,9 @@ export default {
       // of the visit — the card flipped between "overdue" and "0 days left" across midnight
       // while the project page (todayTs-based) correctly said "due today".
       const base = this.$store.state.todo.todayTimestamp || dayjs().startOf('day').valueOf()
-      const d = Math.ceil((ts - base) / 864e5)
+      // W83-F1: calendar day diff from the same dueStateOf/dayStart caliber as the styling channel —
+      // raw-ms ceil disagreed with the class channel on DST 25h days (text=2 days, class=soon).
+      const d = dayjs(dayStart(ts)).diff(dayjs(dayStart(base)), 'day')
       if (d < 0) return this.$t('statsB.ProjectsView.overdue')
       if (d === 0) return this.$t('statsB.ProjectView.dueToday')
       return d <= 3 ? this.$t('statsB.ProjectsView.dueInDays3', { n: d }) : this.$t('statsB.ProjectsView.dueInDays', { n: d })
@@ -266,7 +300,11 @@ export default {
     async restoreArchived (projectId) {
       try {
         await this.$store.dispatch('projectV2/update', { projectId, patch: { deleted: false } })
-      } catch (e) { this.$message.error(this.$t('statsB.ProjectsView.recoveryFailed') + ': ' + (e && e.message ? e.message : e)) }
+      } catch (e) {
+        // [UX-E 2026-12-04] prefix-only toast ("项目恢复失败" is already complete); raw error here
+        console.error('[overview] archived-project restore failed:', e)
+        this.$message.error(this.$t('statsB.ProjectsView.recoveryFailed'))
+      }
     },
     async recoverLegacy (legacyCategoryId) {
       // Names are restored only after a deliberate human confirmation. No tag inference.
@@ -284,7 +322,9 @@ export default {
         await this.reloadEvidence()
         this.open(project.projectId)
       } catch (e) {
-        this.$message.error(this.$t('statsB.ProjectsView.recoveryFailed') + ': ' + (e && e.message ? e.message : e))
+        // [UX-E 2026-12-04] prefix-only toast; raw error to the console
+        console.error('[overview] legacy project recovery failed:', e)
+        this.$message.error(this.$t('statsB.ProjectsView.recoveryFailed'))
       }
     },
 
@@ -308,7 +348,10 @@ export default {
         this.$message.success(this.$t('statsB.ProjectsView.created', { name }))
         this.open(project.projectId)
       } catch (e) {
-        this.$message.error(this.$t('statsB.ProjectsView.createFailed', { name }) + ': ' + (e && e.message ? e.message : e))
+        // [UX-E 2026-12-04] the key text already carries the full sentence; the raw exception
+        // goes to the console instead of the toast
+        console.error('[overview] project create failed:', e)
+        this.$message.error(this.$t('statsB.ProjectsView.createFailed', { name }))
       }
     }
   },
@@ -323,7 +366,6 @@ export default {
 .proj-card:hover { box-shadow: 0 4px 16px rgba(0, 0, 0, .08); transform: translateY(-1px); }
 .proj-card__head { display: flex; align-items: center; gap: var(--space-2); }
 .proj-card__name { font-size: var(--fs-base); font-weight: 600; color: var(--text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.proj-card__pct { font-style: normal; margin-left: auto; font-size: var(--fs-md); font-weight: 600; color: var(--text-2); flex-shrink: 0; }
 .proj-card__meta { display: flex; gap: var(--space-3); margin-top: var(--space-2); font-size: var(--fs-xs); color: var(--text-3); flex-wrap: wrap; }
 .proj-card__overdue { color: var(--danger); font-weight: 600; }
 .proj-card__start { margin-left: auto; }
@@ -341,12 +383,7 @@ html[data-theme="dark"] .proj-card { background: rgba(255, 255, 255, .03); }
   padding: 12px 28px 0;
 }
 .proj-toolbar__tip { font-size: var(--fs-xs); color: var(--text-3); }
-.proj-new-btn {
-  margin-left: auto; display: inline-flex; align-items: center; gap: 5px;
-  font-size: var(--fs-sm); color: #fff; background: var(--brand);
-  padding: 5px 12px; border-radius: var(--radius-sm); transition: background var(--t-fast);
-}
-.proj-new-btn:hover { background: var(--brand-dark); }
+.proj-new-btn { display: inline-flex; align-items: center; gap: 5px; }
 /* 进度环（项目卡片右上角，进度=任务完成比） */
 .proj-ring__track { fill: none; stroke: var(--track-bg); stroke-width: 3.4; }
 .proj-ring__fill { fill: none; stroke-width: 3.4; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 16px 16px; transition: stroke-dashoffset var(--t-slow); }

@@ -23,6 +23,11 @@
 
 import { SYNC_SCHEMA_VERSION } from './merge.mjs'
 
+// W48 F2 (P5): the 256KB cap is a WIRE-BYTE cap — measure utf8 bytes, never utf16
+// char counts (a CJK char costs up to 3 utf8 bytes; string .length under-counted ~3x).
+const UTF8_ENCODER = new TextEncoder()
+const utf8Length = s => UTF8_ENCODER.encode(s).length
+
 export const MAX_SEGMENT_BYTES = 256 * 1024
 
 export class SegmentTooLarge extends Error {
@@ -70,7 +75,7 @@ export function pack(rows, { fromSeq, toSeq, deviceId, schemaVersion = SYNC_SCHE
   }
   let body = JSON.stringify(envelope)
   if (codecHooks.encrypt) body = codecHooks.encrypt(body)
-  const bytes = typeof body === 'string' ? body.length : body.byteLength
+  const bytes = typeof body === 'string' ? utf8Length(body) : body.byteLength
   if (bytes > MAX_SEGMENT_BYTES) throw new SegmentTooLarge(bytes)
   return body
 }

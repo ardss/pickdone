@@ -4,12 +4,13 @@
     <div v-if="!hasAny" class="empty-state">
       <img src="app://app/assets/img/todo-list-empty.svg" alt="" draggable="false">
       <p>{{emptyText || $t('statsH.TodoGroups.empty')}}</p>
+      <button type="button" class="mini primary empty-cta-btn" @click="focusQuickAdd">{{ $t('statsC.TodoBox.emptyCreate') }}</button>
     </div>
     <section v-for="g in groups.filter(x=>x.todos.length||!x.hideEmpty)" :key="g.key" class="tg-group">
       <header class="tg-head" role="button" tabindex="0"
               :aria-expanded="isOpen(g.key, g) ? 'true' : 'false'" :aria-label="$t('statsH.TodoGroups.toggleGroup', { label: g.label })"
               @click="toggle(g.key, g)" @keydown="onHeadKey(g, $event)">
-        <i class="arrow" :class="{open:isOpen(g.key, g)}" aria-hidden="true"><svg viewBox="0 0 256 512"><path fill="currentColor" d="M143 352.3L7 216.3c-9.4-9.4-9.4-24.6 0-33.9l22.6-22.6c9.4-9.4 24.6-9.4 34 0l96.4 96.4 96.4-96.4c9.4-9.4 24.6-9.4 34 0l22.6 22.6c9.4 9.4 9.4 24.6 0 33.9l-136 136c-9.2 9.4-24.4 9.4-33.8 0z"/></svg></i>
+        <i class="arrow" :class="{open:isOpen(g.key, g)}" aria-hidden="true"><app-icon name="chevron-down" :size="10"/></i>
         <h3 :class="{brand:g.brand}">{{g.label}}</h3>
         <span v-if="weekLabel(g)" class="tg-week">{{weekLabel(g)}}</span>
         <em v-if="g.count!=null">{{g.count}}</em>
@@ -83,6 +84,9 @@ export default {
     hasAny () { return this.groups.some(g => g.todos.length) }
   },
   methods: {
+    focusQuickAdd () {
+      window.dispatchEvent(new CustomEvent('todo:focus-quickadd'))
+    },
     isOpen (key, g) {
       if (g && g.defaultFold) return this.sessionFold[key] === true
       return !this.folded.includes(key)

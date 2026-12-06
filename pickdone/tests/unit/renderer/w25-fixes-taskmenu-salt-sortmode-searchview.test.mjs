@@ -9,7 +9,8 @@
  *        estimated-workload caliber as todoComputeViews.js (getEstimate, higher first).
  *   [P3] SearchView.vue matchTasks: startOf('day') cut had no reactive dependency — page left
  *        mounted across midnight froze the last7/last30 windows. Now a `tick` counter bumped
- *        by a day-flip watch, read via `void this.tick` (same pattern as TodayXView.settledTotal).
+ *        by a day-flip watch, read via `void this.tick` (2026-12-06: the old TodayXView
+ *        settledTotal precedent was retired with that page; SearchView is the pattern home now).
  *
  * Run: node --test tests/unit/renderer/w25-fixes-taskmenu-salt-sortmode-searchview.test.mjs
  */
@@ -99,7 +100,7 @@ test('[w25] SearchView: day-flip tick invalidates the matchTasks window cut (sou
   // the tick counter is declared reactive, read by the computed chain, and bumped on day flip
   assert.ok(/return \{ qText: '', tick: 0/.test(src), 'tick counter lives in data (reactive)')
   assert.ok(/matchTasks \(\) \{\s*void this\.tick/.test(src),
-    'matchTasks reads the tick (same `void this.tick` wall-clock pattern as TodayXView.settledTotal)')
+    'matchTasks reads the tick (`void this.tick` wall-clock reactivity; 2026-12-06: the old TodayXView.settledTotal precedent was retired with that page)')
   assert.ok(/setInterval/.test(src) && /format\('YYYY-MM-DD'\)/.test(src),
     'a day-flip watcher exists (setInterval comparing the day-key string — not a new inline startOf-day site, per the day-caliber ratchet)')
   assert.ok(/d !== this\._lastSeenDay[\s\S]{0,60}this\.tick\+\+/.test(src),

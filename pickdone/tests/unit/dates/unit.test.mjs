@@ -199,8 +199,9 @@ test('search: extractTags / escapeHtml / highlightHTML', () => {
 
 /* ---------- core ---------- */
 test('core: versionCodeOf / nextSort', () => {
-  assert.equal(versionCodeOf('3.14.0'), 31400)
-  assert.equal(versionCodeOf('3.14.0-beta'), 31400)
+  // [W87 F1] fixed-width 3-digit parts: 3.14.0 -> 003|014|000
+  assert.equal(versionCodeOf('3.14.0'), 3014000)
+  assert.equal(versionCodeOf('3.14.0-beta'), 3014000)
   const bottom = nextSort(false, 100, 200)
   assert.ok(bottom < 100, 'bottom append lands below the current minimum')
   assert.equal(nextSort(true, undefined, 300), 812)

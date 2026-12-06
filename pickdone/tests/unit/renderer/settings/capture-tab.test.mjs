@@ -11,11 +11,14 @@
  * Behavior under test (red-line 4):
  *   - the toggle DEFAULTS OFF (absent meta rows = off; nothing exposed until the user opts in);
  *   - enabling commits the enable meta row AND mints + persists a 48-hex access key;
- *   - an enabled endpoint without a stored key mints one on open (fail-closed);
+ *   - refresh() NEVER mints or writes a key as a read side effect (2026-12-04 UX fix: the old
+ *     mint-on-open silently wrote a key every time the tab rendered with none stored);
  *   - the key text + Copy + Regenerate controls only render while enabled (v-if anchor);
  *   - Regenerate persists a NEW key (different from the old one) through the SAME bus door;
  *   - Copy writes the key text to the clipboard;
- *   - SettingsModal registers the tab (component import + registration + tab entry + panel).
+ *   - SettingsSyncTab hosts the rows inside its "Browser & editor extensions" section, owns
+ *     the service toggle (extDoorEnabled -> toggleCapture via the ref) and collapses the
+ *     manual rows into a "manual setup (fallback)" details block.
  *
  * Run: node --test tests/unit/renderer/settings/capture-tab.test.mjs
  */
@@ -70,7 +73,10 @@ test('the toggle defaults OFF: absent meta rows leave the endpoint disabled and 
   assert.equal(commits.length, 0, 'a closed tab writes nothing')
   // template anchor: the key/copy/regen controls are inside v-if="captureEnabled" (not exposed while off)
   assert.ok(TAB_SRC.includes('v-if="captureEnabled"'), 'key controls are gated on the enabled flag')
-  assert.ok(/:model-value="captureEnabled"/.test(TAB_SRC), 'the switch binds the enabled flag')
+  // the enable switch lives in the PARENT (SettingsSyncTab primary row) since 2026-12-04
+  const SYNC_SRC = read('renderer/js/components/settings/SettingsSyncTab.vue')
+  assert.ok(/:model-value="extDoorEnabled"/.test(SYNC_SRC), 'the parent switch binds the live door status')
+  assert.match(SYNC_SRC, /@change="toggleExtDoor"/, 'the parent toggle routes into toggleCapture via the ref')
 })
 
 /* ---------- 2. enabling persists state + mints a key ---------- */
@@ -97,13 +103,11 @@ test('turning the toggle back OFF commits the enable row with 0', async () => {
   assert.equal(commits.length, 1, 'disabling writes no secret')
 })
 
-test('an enabled endpoint without a stored key mints one when the tab opens (fail-closed)', async () => {
+test('refresh NEVER mints or writes a key as a read side effect (UX fix: no silent mint on open)', async () => {
   const { inst, commits } = await mount({ metaRows: [['_captureEndpointEnabled', '1']] })
   assert.equal(inst.captureEnabled, true)
-  assert.match(inst.captureKey, /^[0-9a-f]{48}$/)
-  const put = commits.filter(([e, v]) => e === 'meta' && v === 'put')
-  assert.equal(put.length, 1)
-  assert.equal(put[0][2][0], '_captureEndpointSecret')
+  assert.equal(inst.captureKey, '', 'no key stored means NO key is shown — and none is written behind the user\'s back')
+  assert.equal(commits.length, 0, 'a mere refresh writes nothing; minting happens only on enable/regen')
 })
 
 /* ---------- 3. refresh shows the stored state ---------- */
@@ -144,12 +148,35 @@ test('copy writes the exact key text to the clipboard', async () => {
   assert.ok(TAB_SRC.includes('capture-copy-btn'), 'the copy button exists in the template')
 })
 
-/* ---------- 5. SettingsModal registration anchors ---------- */
+/* ---------- 5. SettingsSyncTab registration anchors (2026-12-04: the Capture tab merged into
+     the Connections tab as the "Browser & editor extensions" section, below the devices list.
+     2026-12-04 UX polish: the manual rows collapse into a "manual setup (fallback)" details
+     block so normal users see a clean card; the one-click flow + toggle live in the primary row. ---------- */
 
-test('SettingsModal registers the capture tab (import + components + tab entry + panel)', () => {
-  assert.ok(MODAL_SRC.includes("import SettingsCaptureTab from './settings/SettingsCaptureTab.vue'"), 'import line')
-  assert.ok(/components: \{[^}]*SettingsCaptureTab/.test(MODAL_SRC), 'components registration')
-  assert.ok(/\['capture',/.test(MODAL_SRC), "the tabs computed carries a 'capture' entry")
-  assert.ok(/<settings-capture-tab[^>]*v-show="searching \|\| tab==='capture'"/.test(MODAL_SRC),
-    'the panel renders on the capture tab (and in search results), same convention as the sibling tabs')
+test('SettingsSyncTab hosts the extensions section (import + registration + heading + one-click connect stub)', () => {
+  const SYNC_SRC = read('renderer/js/components/settings/SettingsSyncTab.vue')
+  assert.ok(SYNC_SRC.includes("import SettingsCaptureTab from './SettingsCaptureTab.vue'"), 'import line in the sync tab')
+  assert.match(SYNC_SRC, /components: \{[^}]*SettingsCaptureTab/, 'components registration in the sync tab')
+  assert.ok(SYNC_SRC.includes('sync.extensionsSection'), 'the extensions section heading renders inside the sync tab')
+  assert.ok(/ref="extensionsSection"/.test(SYNC_SRC), 'the section is ref-able (the wizard link scrolls to it)')
+  const methodsSrc = SYNC_SRC + read('renderer/js/components/settings/syncCrossPlatformMethods.js')
+  assert.match(methodsSrc, /connectBrowserExtension \(\)/, 'the connectBrowserExtension stub is wired to the section button')
+  assert.ok(SYNC_SRC.includes('sync.connectExtensionBtn'), 'the primary one-click connect button exists')
+  // manual fallback rows live inside the collapsed details block
+  assert.match(SYNC_SRC, /<details class="capture-manual-details">/, 'the manual rows are collapsed behind a details block')
+  assert.ok(SYNC_SRC.includes('sync.captureManualTitle'), 'the details summary uses the localized manual-setup title')
+  assert.match(SYNC_SRC, /<settings-capture-tab ref="captureTab"\/>/, 'the embedded capture rows are ref-able for toggle/refresh')
+  // a bind failure renders a localized error strip (never raw English)
+  assert.match(SYNC_SRC, /v-if="extBindError"/, 'the bind-error strip renders from the live status')
+  assert.ok(SYNC_SRC.includes('sync.connectErrNotListening'), 'the strip copy is localized')
+})
+
+test('SettingsModal: the standalone capture tab is gone; legacy capture/cross keys remap to Connections', () => {
+  assert.ok(!/\['capture',/.test(MODAL_SRC), "the tabs computed no longer carries a 'capture' entry")
+  assert.ok(!MODAL_SRC.includes('<settings-capture-tab'), 'the modal no longer renders a standalone capture panel')
+  assert.match(MODAL_SRC, /LEGACY_TAB_MAP = \{[^}]*cross: 'sync'[^}]*\}/, 'legacy cross key remaps to the Connections hub')
+  assert.match(MODAL_SRC, /LEGACY_TAB_MAP = \{[^}]*capture: 'sync'[^}]*\}/, 'legacy capture key remaps to the Connections hub')
+  assert.equal((MODAL_SRC.match(/LEGACY_TAB_MAP = \{/g) || []).length, 1, 'legacy tab keys declared once')
+  assert.ok(MODAL_SRC.includes('tab: LEGACY_TAB_MAP[initialTab] || initialTab'),
+    "a persisted 'capture' tab lands on the Connections (sync) hub")
 })

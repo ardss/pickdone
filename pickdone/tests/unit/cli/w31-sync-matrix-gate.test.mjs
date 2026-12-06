@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const GATE = path.join(ROOT, 'cli', 'check-sync-matrix.cjs')
-const DOC = path.join(ROOT, 'docs', 'sync-matrix.md')
+// Lane 2 docs consolidation: sync-matrix.md now lives in the repo-root docs/.
+const DOC = path.join(ROOT, '..', 'docs', 'sync-matrix.md')
 
 function runGate(env) {
   const r = spawnSync(process.execPath, [GATE], {

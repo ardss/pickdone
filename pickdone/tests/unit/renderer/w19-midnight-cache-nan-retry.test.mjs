@@ -5,9 +5,11 @@
  *      dependency, so Vue cached the pre-midnight value and the red chip / "today" badge
  *      stayed stale all next day. Both must read the reactive store owner
  *      todo.todayTimestamp (W9 caliber, RecycleBinView.isOverdue precedent).
- *   2. [P3] todoComputeViews todayXNext comparator had no NaN guard: a drifted NaN
- *      todoTime made the subtraction return NaN (implementation-defined order, rows
- *      reshuffling every recompute). Missing numbers must fall back to 0 (Review-P3 caliber).
+ *   2. [P3] todoComputeViews comparators had no NaN guard: a drifted NaN todoTime made a
+ *      subtraction comparator return NaN (implementation-defined order, rows reshuffling
+ *      every recompute). Missing numbers must fall back to 0 (Review-P3 caliber).
+ *      2026-12-06: the Today (Lab) view was retired — todayXNext/todayXOpen are gone from
+ *      the views and DEFAULT_VIEWS; the NaN-guard doctrine is pinned on the surviving groups.
  *   3. [P3] QuickAdd partial-failure retry: `rest.concat(_pendingLines)` put a LATER failed
  *      batch AHEAD of already-queued lines (FIFO violation), and `text = rest[0]` clobbered
  *      a draft the user typed during the await window.
@@ -33,7 +35,7 @@ const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')
 
 const itemSrc = read('renderer/js/components/TodoItem.vue')
 const quickSrc = read('renderer/js/components/QuickAdd.vue')
-const floatSrc = read('renderer/js/views/TomatoFloatPage.vue')
+const floatSrc = read('renderer/js/views/TomatoFloatPage.vue') + read('renderer/js/views/tomatoFloatComputed.js') // computeds extracted (size ratchet)
 
 /* ---------- bug 1: TodoItem cross-midnight stale computeds ---------- */
 
@@ -63,7 +65,7 @@ test('replica: the fixed comparison flips exactly at the midnight rollover', () 
   function dayjsStartOfDay (ts) { return new Date(ts).setHours(0, 0, 0, 0) }
 })
 
-/* ---------- bug 2: todayXNext NaN-safe comparator (behavioral) ---------- */
+/* ---------- bug 2: NaN-safe comparators (behavioral) ---------- */
 
 const DAY = 86400000
 const today = new Date().setHours(0, 0, 0, 0)
@@ -84,7 +86,9 @@ const row = (id, patch = {}) => ({
   ...patch
 })
 
-test('todayXNext comparator: NaN/missing todoTime falls back to 0 (deterministic order)', async () => {
+// 2026-12-06: the Today (Lab) view was retired; todayXNext/todayXOpen are gone from the views,
+// and the NaN-safe comparator doctrine they carried is pinned on the surviving groups.
+test('todayXNext/todayXOpen are absent from the views; NaN/missing todoTime still sorts deterministically', async () => {
   const rows = [
     row('bad-todoTime', { dayStart: today, todoTime: NaN }),
     row('no-todoTime', { dayStart: today }),
@@ -93,23 +97,35 @@ test('todayXNext comparator: NaN/missing todoTime falls back to 0 (deterministic
   ]
   const store = buildStore(rows)
   await store.dispatch('todo/computeViews')
-  const next = store.getters['todo/views'].todayXNext // views are a getter now (derived, not committed state)
-  const ids = next.map(t => t.taskId)
-  assert.ok(ids.includes('bad-todoTime') && ids.includes('no-todoTime'), 'NaN-todoTime rows stay in the x-next group')
+  const views = store.getters['todo/views'] // views are a getter now (derived, not committed state)
+  assert.ok(!('todayXNext' in views) && !('todayXOpen' in views), 'the retired TodayX groups are gone from buildViews output')
+  const { DEFAULT_VIEWS } = await import('../../../renderer/js/store/helpers/todoViews.js')
+  const dv = DEFAULT_VIEWS()
+  assert.ok(!('todayXNext' in dv) && !('todayXOpen' in dv), 'the retired TodayX groups are gone from DEFAULT_VIEWS')
+  // the overdue row re-buckets into the surviving expired group, sorted by the dsOf comparator
+  assert.deepEqual(views.recent.expiredUncompleted.map(t => t.taskId), ['overdue'],
+    'the overdue row lands in recent.expiredUncompleted (the old x-next surface is gone)')
+  // NaN-todoTime rows stay in the today group with a deterministic order
+  const group = views.todayTodoList
+  const ids = group.map(t => t.taskId)
+  assert.ok(ids.includes('bad-todoTime') && ids.includes('no-todoTime'), 'NaN-todoTime rows stay in the today group')
   // every pair comparison must be a real number (no NaN → implementation-defined order)
-  for (let i = 0; i < next.length; i++) {
-    for (let j = i + 1; j < next.length; j++) {
-      const cmp = ((next[i].dayStart || 0) - (next[j].dayStart || 0)) || ((next[i].todoTime || 0) - (next[j].todoTime || 0))
-      assert.equal(Number.isNaN(cmp), false, `pair ${next[i].taskId}/${next[j].taskId} compares to a number`)
+  for (let i = 0; i < group.length; i++) {
+    for (let j = i + 1; j < group.length; j++) {
+      const cmp = ((group[i].dayStart || 0) - (group[j].dayStart || 0)) || ((group[i].todoTime || 0) - (group[j].todoTime || 0))
+      assert.equal(Number.isNaN(cmp), false, `pair ${group[i].taskId}/${group[j].taskId} compares to a number`)
     }
   }
-  assert.equal(ids.indexOf('overdue') < ids.indexOf('good-later'), true, 'dayStart ordering still wins over todoTime')
 })
 
-test('todayXNext comparator guard is present in the helper source', () => {
+test('NaN-comparator guard is present in the helper source for the surviving groups', () => {
   const src = read('renderer/js/store/helpers/todoComputeViews.js')
-  const m = src.match(/todayXNext: todayXNext\.sort\(.*/)
-  assert.ok(m && m[0].includes('|| 0'), 'both subtraction sides carry the ||0 fallback')
+  const done = src.match(/todayDoneList: todayDoneList\.sort\(\(a, b\) => \(.*/)
+  assert.ok(done && done[0].includes('|| 0'), 'todayDoneList comparator keeps the ||0 fallback on both sides')
+  const recycle = src.match(/recycleBin: \[\.\.\.todoState\.recycleList\]\.sort\(.*/)
+  assert.ok(recycle && recycle[0].includes('|| 0'), 'recycleBin comparator keeps the ||0 fallback on both sides')
+  assert.match(src, /const dsOf = t => \(typeof t\.dayStart === 'number' && Number\.isFinite\(t\.dayStart\)\) \? t\.dayStart : 0/,
+    'the expired-group comparator normalizes a drifted dayStart to 0 (total, NaN-free)')
 })
 
 /* ---------- bug 3: QuickAdd retry queue FIFO + draft preservation ---------- */

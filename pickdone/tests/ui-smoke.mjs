@@ -226,14 +226,17 @@ const stats = await evalJson(`({
   tablist: !!document.querySelector('.stat-page [role="tablist"]'),
   exportBtns: document.querySelectorAll('.stat-page button.mini').length,
   qaHidden: !document.querySelector('.qa-input'),
-  tomatoIdleHidden: ![...document.querySelectorAll('.tomato-bar')].length
+  tomatoBars: document.querySelectorAll('.tomato-bar').length
 })`)
 // 视图页签（统计/成就墙）：数量与 ARIA 语义（旧三页签断言随统计页重做失效,已按现结构重写）
 ok('review tabs render (stat + ach)', stats.tabs.length === 2, JSON.stringify(stats.tabs))
 ok('tablist/tab ARIA semantics', stats.tablist)
 ok('review page has export/share entries', stats.exportBtns >= 2, 'got ' + stats.exportBtns)
 ok('review page has no quick-add bar', stats.qaHidden)
-ok('review page has no idle pomodoro bar', stats.tomatoIdleHidden)
+// Owner decision 2026-12-05 (layout.vue tomatoVisible): the focus bar is a PERMANENT shell
+// element rendering on every route in the full 72px form — the idle state no longer hides it
+// on the review page. Assert the presence contract (exactly one) instead of the old absence.
+ok('review page shows the permanent pomodoro bar (owner decision 2026-12-05: shell-level on every route)', stats.tomatoBars === 1, 'got ' + stats.tomatoBars)
 // Statistics tab: heatmap + chart rendering
 await send('Runtime.evaluate', { expression: `[...document.querySelectorAll('.stat-page .stat-view-tab')][0].click()` }); await sleep(1500)
 // Chart.js responsive layout needs the container to settle; retry up to 3 times
@@ -309,11 +312,27 @@ await gotoHash('#/todo-list/habit', '.habit-add-input')
 const habit = await evalJson(`({add: !!document.querySelector('.habit-add-input'), moments: !!document.querySelector('.moment-sec')})`)
 ok('habits page: create input exists', habit.add)
 ok('habits page: countdown/anniversary section exists', habit.moments)
-// The quadrant merged into Day Todo (TodayView list/matrix toggle; icon-only buttons with no text), no longer on the calendar page
+// The quadrant merged into Day Todo (TodayView list/matrix toggle; icon-only buttons with no text), no longer on the calendar page.
+// [2026-12-06] W8 (64943e74): an EMPTY matrix renders the empty-state, not four empty drop
+// quadrants ("they read as broken UI") — by this point the smoke's only seeded task is
+// completed ([3]), so seed one ACTIVE task through the real quick-add before switching (same
+// keep-the-meaning seeding as the day-rail badge journey), and hard-delete it after the
+// assertion so the run leaves no active-task residue (same hygiene as the [4.5] cleanup).
 await gotoHash('#/todo-list/today', '.pd-view-seg button')
+await evalAwait(`(async () => {
+  const el = document.querySelector('.qa-input'); if (!el) return 'no-input'
+  el.focus(); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+  set.call(el, '冒烟_四象限播种任务'); el.dispatchEvent(new Event('input', { bubbles: true }))
+  el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await new Promise(r => setTimeout(r, 900))
+  return 'ok'
+})()`)
 await send('Runtime.evaluate', { expression: `[...document.querySelectorAll('.pd-view-seg button')][1]?.click()` })
-const matrix = await evalJson(`({quads: document.querySelectorAll('.matrix-quadrant').length})`)
-ok('quadrant: all four quadrants render', matrix.quads === 4)
+const matrix = await evalJson(`({quads: document.querySelectorAll('.matrix-quadrant').length, emptyState: !!document.querySelector('.today-list .empty-state')})`)
+ok('quadrant: all four quadrants render', matrix.quads === 4, JSON.stringify(matrix))
+await evalAwait(`window.todoAPI.dbCall('getAll', {}).then(rows => { const ids = rows.filter(t => !t.delete && t.taskContent === '冒烟_四象限播种任务').map(t => t.taskId); if (ids.length) window.todoAPI.dbCall('hardDeleteMany', ids); return ids.length })`)
+// Back to the list view so the rest of the run (route walk, [5.8] row click) sees the
+// fresh-boot chrome — the persisted todayViewMode must not leak a matrix empty-state forward.
+await send('Runtime.evaluate', { expression: `[...document.querySelectorAll('.pd-view-seg button')][0]?.click()` })
 await gotoHash('#/todo-list/calendar', '.cal-seg button')
 await send('Runtime.evaluate', { expression: `[...document.querySelectorAll('.cal-seg button')].find(b => ['Time blocks','时间块'].includes(b.textContent.trim()))?.click()` })
 for (let i = 0; i < 30; i++) { await sleep(1000); if (await evalJson(`document.querySelectorAll('.cal-tb__cell').length > 0`)) break } // 10s→30s:并行满载下 FC 网格首渲染可超 10s(2026-09-25 check:all 实锤 got 0)
@@ -438,14 +457,22 @@ console.log('[5.8] modal render gate (open + walk tabs + zero Vue errors)')
   const opened = await evalJson(`!!document.querySelector('.modal--settings')`)
   ok('settings modal opens with no Vue errors', opened === true && modalErr === null, `opened=${opened} err=${modalErr}`)
   if (opened) {
-    const tabs = await evalJson(`document.querySelectorAll('.setting_tabs .el-tabs__item').length`)
-    for (let i = 0; i < (tabs || []).length; i++) {
-      await send('Runtime.evaluate', { expression: `document.querySelectorAll('.setting_tabs .el-tabs__item')[${i}].click()` })
+    // evalJson returns the raw NUMBER of tab items (querySelectorAll(...).length) — the old
+    // `(tabs || []).length` treated that number as an array and always read undefined, so the
+    // walk loop never executed and the trailing "all tabs render" assertion was unreachable
+    // (fake green). Fix: treat `tabs` as the count itself; the success assertion now lives
+    // OUTSIDE the loop and only fires when the walk actually covered every tab.
+    const tabCount = Number(await evalJson(`document.querySelectorAll('.settings-nav__item[role="tab"]').length`)) || 0
+    let tabErr = null
+    for (let i = 0; i < tabCount; i++) {
+      await send('Runtime.evaluate', { expression: `document.querySelectorAll('.settings-nav__item[role="tab"]')[${i}].click()` })
       await sleep(450)
       const e = await evalJson(getErr)
-      if (e !== null) { ok(`settings tab ${i} renders without errors`, false, e); break }
-      if (i === (tabs || []).length - 1) ok(`all ${tabs.length} settings tabs render without errors`, true)
+      if (e !== null) { tabErr = e; break }
     }
+    if (tabErr !== null) ok('settings tab walk hit a Vue error', false, tabErr)
+    else if (tabCount > 0) ok(`all ${tabCount} settings tabs render without errors`, true)
+    else ok('settings tabs present (walk actually ran)', false, `0 tab items matched .settings-nav__item[role="tab"] — the walk loop never ran`)
     // Data tab version row (end-to-end assertion of the appVersion single source)
     // const dataIdx = await evalJson // unused: the data-tab switch is already covered by the tabs loop; keeping this comment to avoid accidental deletion(`(()=>{const its=[...document.querySelectorAll('.setting_tabs .el-tabs__item')];const i=its.findIndex(x=>/数据|Data/.test(x.textContent));its[i]&&its[i].click();return i})()`)
     await sleep(450)
@@ -505,6 +532,6 @@ try {
   console.log('  - axe-core not installed or injection failed (npm i -D axe-core); skipping')
 }
 
-console.log(`\\nresults: ${passed} passed, ${failed} failed`)
+console.log(`\nresults: ${passed} passed, ${failed} failed`)
 ws.close()
 process.exit(failed ? 1 : 0)

@@ -113,10 +113,13 @@ test('[9] manual rest slider/input allow restDuration 0', () => {
   assert.match(tfrm, /v-model="addForm\.resetTime" :min="0" :max="30" size="small"/, 'input-number min=0')
 })
 
-test('[10] saveAdd rejects a today record ending in the future (invalidStartTime toast)', () => {
+test('[10] saveAdd rejects a record ending in the future (invalidStartTime toast)', () => {
   const save = tfrm.match(/const end = f\.startTs \+ f\.focusTime \* 60000[\s\S]*?this\.addSaving = true/)
   assert.ok(save, 'future guard sits before the persist block')
-  assert.match(save[0], /sameDay && end > now/)
+  // [contract update — w56 F1] the guard is UNCONDITIONAL now: the old `sameDay && end > now`
+  // gate only blocked "today reaching into the future", so a start on ANY future day slipped
+  // straight through and inflated the stats. end > Date.now() rejects regardless of start day.
+  assert.match(save[0], /end > Date\.now\(\)/)
   assert.match(save[0], /invalidStartTime/)
 })
 

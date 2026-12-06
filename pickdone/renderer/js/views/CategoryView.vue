@@ -1,6 +1,16 @@
 <template>
 
   <div class="page category-page" :key="catId">
+    <!-- [unify-2026-12-05] standard page header: the list identity the sidebar shows (color dot +
+         name), same .title grammar as TodoBoxView/CompletedView -->
+    <div class="page__header">
+      <div class="title">
+        <div class="title__prepend">
+          <span class="sn-dot" :class="{ none: !cat }" :style="{ borderColor: cat && cat.categoryColor, background: cat && cat.categoryColor }"></span>
+          <div class="title__text">{{ cat ? cat.categoryName : $t('statsG.SideNav.uncategorized') }}</div>
+        </div>
+      </div>
+    </div>
     <div class="page__main page__main--flow-top">
       <empty-state v-if="!groups.length"><template #text>{{ $t('statsI.CategoryView.empty') }}</template></empty-state>
       <div v-else class="todo-list-item-group-list">
@@ -40,17 +50,32 @@ export default {
     }
   },
   computed: {
-    catId () { return Number(this.$route.params.id) || 0 },
+    // `Number(x) || 0` collapsed NaN to 0, making the isNaN guard in inCat dead: a garbage
+    // id like /category/abc silently rendered the uncategorized list. Keep NaN as NaN so the
+    // guard is live (non-numeric ids take the uncategorized/no-category branch).
+    catId () {
+      const n = Number(this.$route.params.id)
+      return Number.isNaN(n) ? NaN : n
+    },
+    // [unify-2026-12-05] header identity: the live category (null for id -1 / soft-deleted /
+    // unknown ids -> the header falls back to the uncategorized label, same split as inCat)
+    cat () { return this.$store.getters['category/byId'](this.catId) },
     settings () { return this.$store.state.settings },
     todayTs () { return this.$store.state.todo.todayTimestamp },
     inCat () {
       const id = this.catId
       if (id === -1 || isNaN(this.catId)) {
         // No category list: categoryId is 0 or does not belong to any existing category
-        const known = new Set(this.$store.state.category.list.map(c => c.categoryId))
-        return this.$store.state.todo.todoList.filter(t => !t.categoryId || !known.has(t.categoryId))
+        // [w36 F1] live rows only (t.delete = recycle bin) — same live caliber as todoComputeViews
+        // [w49 F1] the `known` set used to include tombstone ids (setListFromDb intentionally keeps
+        // them), while getters['category/byId'] answers null for soft-deleted categories (= the
+        // uncategorized fallback): those tasks rendered with the uncategorized color yet never
+        // entered THIS page. Only live rows count as "known".
+        const known = new Set(this.$store.state.category.list.filter(c => !c.delete).map(c => c.categoryId))
+        return this.$store.state.todo.todoList.filter(t => !t.delete && (!t.categoryId || !known.has(t.categoryId)))
       }
-      return this.$store.state.todo.todoList.filter(t => t.categoryId === id)
+      // [w36 F1] live rows only (t.delete = recycle bin) — same live caliber as todoComputeViews
+      return this.$store.state.todo.todoList.filter(t => !t.delete && t.categoryId === id)
     },
     groups () {
       // Wave-5 dedup: the 7-bucket expiry grouping was verbatim-identical with ProjectView's
@@ -96,7 +121,9 @@ export default {
           this.$message.info(this.$t('statsE.CategoryView.nothingToReschedule'))
         }
       } catch (e) {
-        this.$message.error(this.$t('statsE.CategoryView.rescheduleFailed') + ': ' + (e && e.message ? e.message : e))
+        // [UX-audit row 11] short human text only; the raw exception goes to the console
+        console.error('[CategoryView] rescheduleExpired failed:', e)
+        this.$message.error(this.$t('statsE.CategoryView.rescheduleFailed'))
       }
     }
   },

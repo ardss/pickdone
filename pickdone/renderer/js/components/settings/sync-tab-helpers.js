@@ -40,6 +40,15 @@ function feedIcon (kind) {
 function parseConnectAddress (input) {
   const s = String(input || '').trim()
   if (!s) return null
+  // W66 F2: bracketed IPv6 with port ("[::1]:58471") used to fall through the generic host:port
+  // match untouched and was dialed verbatim as a hostname → ENOTFOUND '[::1]:58471'. Strip the
+  // brackets first: host = inside the brackets, port = the captured digits.
+  const b = s.match(/^\[(.+)\]:(\d{1,5})$/)
+  if (b) {
+    const port = Number(b[2])
+    if (port >= 1 && port <= 65535) return { host: b[1], port }
+    return null
+  }
   const m = s.match(/^([^:]+):(\d{1,5})$/)
   if (m) {
     const port = Number(m[2])
@@ -134,8 +143,75 @@ function peerStatusInfo (peer, now = null) {
   }
   return { dot: peerDotClass(peer, nowMs), labelKey: null, retryInSec }
 }
+function buildIncomingPairState (evt, nowMs = Date.now()) {
+  const expiresAt = (evt.at || nowMs) + 60 * 1000
+  const leftSec = Math.max(0, Math.floor((expiresAt - nowMs) / 1000))
+  return {
+    deviceName: evt.deviceName || '',
+    deviceId: evt.deviceId || '',
+    host: evt.host || '',
+    expiresAt,
+    leftSec
+  }
+}
+
+function handlePairDialogKeydown (e, root, onEscape) {
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    e.stopPropagation()
+    onEscape()
+    return
+  }
+  if (e.key !== 'Tab' || !root || !root.querySelectorAll) return
+  const focusables = [...root.querySelectorAll('button, [href], input, select, [tabindex]')].filter(el => !el.disabled)
+  if (!focusables.length) { e.preventDefault(); return }
+  const first = focusables[0]
+  const last = focusables[focusables.length - 1]
+  const active = document.activeElement
+  if (!root.contains(active)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); return }
+  if (e.shiftKey && active === first) { e.preventDefault(); last.focus() }
+  else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus() }
+}
+
+function mapSyncFeedEvent (evt, t) {
+  const who = evt.deviceName || evt.deviceId || ''
+  if (evt.type === 'peer-unpaired') {
+    return { entry: { at: Date.now(), kind: 'pair', peer: who, detail: t('sync.peerUnpairedNotice') } }
+  }
+  if (evt.type === 'snapshot-sync') {
+    const detail = `${evt.direction || ''} ${evt.rows != null ? t('sync.snapshotRows', { n: evt.rows }) : ''}`.trim()
+    return { entry: { at: Date.now(), kind: 'snapshot', peer: evt.peer || '', detail } }
+  }
+  if (evt.type === 'server-error') {
+    const detail = evt.detail || evt.code || ''
+    return {
+      entry: { at: Date.now(), kind: 'error', peer: '', detail: `${t('sync.serverErrorNotice')} ${detail}`.trim() },
+      toast: { level: 'error', text: t('sync.serverErrorNotice') }
+    }
+  }
+  if (evt.type === 'peer-online') {
+    return { entry: { at: Date.now(), kind: 'pair', peer: who, detail: t('sync.peerOnlineNotice', { name: who }) } }
+  }
+  if (evt.type === 'peer-offline') {
+    return { entry: { at: Date.now(), kind: 'pair', peer: who, detail: t('sync.peerOfflineNotice', { name: who }) } }
+  }
+  if (evt.type === 'flush-quarantined') {
+    const n = evt.count || (Array.isArray(evt.ops) ? evt.ops.length : 0)
+    const msg = t('sync.flushQuarantined', { n })
+    return { entry: { at: Date.now(), kind: 'error', peer: '', detail: msg }, toast: { level: 'warning', text: msg } }
+  }
+  if (evt.type === 'sync-conflict') {
+    const name = evt.name || evt.entity || ''
+    return { entry: { at: Date.now(), kind: 'error', peer: '', detail: t('sync.conflictFeedEntry', { name }) } }
+  }
+  return null
+}
+
 // [component-fixes] pure-end
 export {
+  buildIncomingPairState,
+  handlePairDialogKeydown,
+  mapSyncFeedEvent,
   peerStatusInfo,
   peerDotClass,
   peerPendingKind,

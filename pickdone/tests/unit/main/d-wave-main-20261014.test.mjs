@@ -44,8 +44,11 @@ test('d-wave 1: failed catch-up fire keeps the rebuild retriable; success fires 
   const fired = []
   const metas = []
   const past = Date.now() - 2000
+  // W89 F3 seam update: a stored watermark of '0' is now (correctly) treated as first-run —
+  // reloadAll validates the value like parseFiredEntries (non-finite or <=0 → firstRun, no
+  // catch-up), so this D22 retry test seeds a REAL positive watermark older than the reminder.
   const db = {
-    getMeta: (k) => (k === 'reminderLastSeenAt' ? '0' : null),
+    getMeta: (k) => (k === 'reminderLastSeenAt' ? String(past - 1000) : null),
     setMeta: (pair) => { metas.push(pair) },
     queryTodos: () => [{ taskId: 'r1', taskContent: 't', taskDescribe: 'd', reminderTime: past, reminderOffsets: [], reminderExtra: [] }]
   }

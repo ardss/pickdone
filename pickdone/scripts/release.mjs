@@ -86,7 +86,10 @@ say('[Unreleased] 非空,待归版')
     fs.writeFileSync(pLock, JSON.stringify(lock, null, 2) + '\n')
     say(`package-lock.json version -> ${version}`)
   }
-  const today = sh(['node', '-p', 'new Date().toISOString().slice(0,10)'])
+  // W72 F3: toISOString() is UTC — a release cut between 16:00Z and 24:00Z stamped the
+  // CHANGELOG header with the previous day vs the pinned UTC+8 release contract (release.yml
+  // pins TZ Etc/GMT-8 deliberately). Compute the date in Asia/Shanghai local time instead.
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' })
   const promote = (text) => {
     // Rename [Unreleased] -> [X.Y.Z] and re-seed an empty [Unreleased] above it (keep-a-changelog
     // convention): without the seed the next release dies on "缺 [Unreleased] 段" or, worse, new

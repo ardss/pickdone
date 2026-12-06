@@ -107,9 +107,14 @@ test('S4 red->green: todo sameLineage delete-wins (silent destruction today) rec
 })
 
 test('S4 red->green: setting delete-wins over a live local value records delete-dominates', () => {
-  db.call('settingsRowPutMany', [{ key: 'sk1', value: JSON.stringify('local-value'), updatedAt: NOW }])
+  // W83 F3 (2026-11-25): under the settings W37 monotonic-stamp guard the fixed-epoch NOW seed
+  // no longer lands verbatim (it would land at the guard ≈now and the NOW+300 tombstone would
+  // lose LWW). Keep the intent — a live local row beaten by a NEWER remote delete — with
+  // skew-clamp-legal stamps around the test's own clock: live row at t0+1000, delete at t0+3000.
+  const t0 = Date.now()
+  db.call('settingsRowPutMany', [{ key: 'sk1', value: JSON.stringify('local-value'), updatedAt: t0 + 1000 }])
   const s = stateFor()
-  assert.equal(syncApply.applyRowSafe(s, { entity: 'setting', id: 'sk1', deleted: true, deletedAt: NOW + 300, updatedAt: NOW + 300 }), true)
+  assert.equal(syncApply.applyRowSafe(s, { entity: 'setting', id: 'sk1', deleted: true, deletedAt: t0 + 3000, updatedAt: t0 + 3000 }), true)
   const rec = readAdjudication('setting', 'sk1')
   assert.ok(rec, 'setting delete-vs-edit is no longer silent')
   assert.equal(rec.direction, 'delete-dominates')

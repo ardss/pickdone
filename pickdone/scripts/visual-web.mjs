@@ -23,6 +23,27 @@ const PORT = (process.argv.find(a => /^--port=\d+$/.test(a)) || '--port=5175').s
 const THRESHOLD = Number(process.env.VISUAL_THRESHOLD || 0.004)
 const DIR = path.join(ROOT, 'tests', '.artifacts', 'visual-web')
 fs.mkdirSync(DIR, { recursive: true })
+// W79-F3 orphan-profile sweep: profile dirs are keyed by pid and only their own pid is cleaned
+// on exit, so a crashed run orphaned its profile forever (tests/.artifacts/visual-web grew to
+// 5.8GB of browser-profile-* husks). Sweep at the creator: on every startup, force-remove
+// browser-profile-* dirs whose mtime is older than 24h, before creating this run's own profile.
+const PROFILE_STALE_MS = 24 * 60 * 60 * 1000
+try {
+  let swept = 0
+  for (const name of fs.readdirSync(DIR)) {
+    if (!/^browser-profile-/.test(name)) continue
+    const p = path.join(DIR, name)
+    try {
+      if (Date.now() - fs.statSync(p).mtimeMs > PROFILE_STALE_MS) {
+        fs.rmSync(p, { recursive: true, force: true })
+        swept++
+      }
+    } catch { /* a live sibling run's profile may be locked — leave it */ }
+  }
+  if (swept) console.log(`[visual-web] swept ${swept} stale browser-profile-* dir(s) (>24h mtime)`)
+} catch (e) {
+  console.warn('[visual-web] stale profile sweep failed (continuing): ' + e.message)
+}
 const BASE = 'http://127.0.0.1:' + PORT
 const SESSION = 'vweb'
 // 专用浏览器 profile(每次 run 开跑前清空重建):--session 只隔离会话不隔离 profile,

@@ -17,10 +17,14 @@
  *     (win-bind/index.js) inside the will-quit flush chain. */
 'use strict'
 const { spawn } = require('child_process')
-const { buildPsCommand } = require('./adapter-ps')
+const crypto = require('crypto')
+const fs = require('fs')
+const os = require('os')
+const path = require('path')
+const { buildPsCommand, buildPsScript } = require('./adapter-ps')
 const { normProcName } = require('./pure/match')
 
-const PROBE_OPS = ['ping', 'probe', 'enum', 'activate']
+const PROBE_OPS = ['ping', 'probe', 'enum', 'activate', 'page', 'selecttab']
 
 function createWinAdapter (deps = {}) {
   const spawnFn = deps.spawn || spawn
@@ -30,6 +34,12 @@ function createWinAdapter (deps = {}) {
   // queries afterwards are milliseconds. Injectable for tests.
   const bootTimeoutMs = Number.isFinite(deps.bootTimeoutMs) ? deps.bootTimeoutMs : Math.max(timeoutMs, 15000)
   const maxRespawn = Number.isFinite(deps.maxRespawn) ? deps.maxRespawn : 3
+  // Where the probe script is written for -File; fsMod/offsets are the test seams.
+  const fsMod = deps.fsMod || fs
+  const scriptDir = deps.scriptDir === undefined ? os.tmpdir() : deps.scriptDir
+  // Page queries wait for the browser to turn its accessibility tree on (Chrome: ~5s on the
+  // first read of a window); the script side keeps retrying for 6s, so the JS timer sits above it.
+  const pageTimeoutMs = Number.isFinite(deps.pageTimeoutMs) ? deps.pageTimeoutMs : Math.max(timeoutMs, 9000)
   const log = deps.log || console
 
   let child = null
@@ -131,8 +141,25 @@ function createWinAdapter (deps = {}) {
     child.stdin.write(line)
   }
 
+  /** The probe script as a file: <temp>/pickdone-win-bind-<content hash>.ps1. Named after what it
+   *  holds, so a second app instance (another userData, same script) reuses it and a changed
+   *  script gets its own file instead of being written under a running process. */
+  function scriptFile () {
+    const script = buildPsScript()
+    const dir = scriptDir
+    if (!dir) return null
+    const file = path.join(dir, 'pickdone-win-bind-' + crypto.createHash('sha1').update(script).digest('hex').slice(0, 16) + '.ps1')
+    try { if (fsMod.readFileSync(file, 'utf8') === script) return file } catch { /* not there yet */ }
+    const tmp = file + '.' + process.pid + '.tmp'
+    fsMod.writeFileSync(tmp, script, 'utf8')
+    fsMod.renameSync(tmp, file)
+    return file
+  }
+
   function startChild () {
-    const { cmd, args } = buildPsCommand(powershellPath)
+    let scriptPath = null
+    try { scriptPath = scriptFile() } catch (err) { log.warn('[win-bind] could not write the probe script file, falling back to the command line:', err && err.message) }
+    const { cmd, args } = buildPsCommand(powershellPath, scriptPath)
     const c = spawnFn(cmd, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
     child = c
     wire(c)
@@ -199,6 +226,24 @@ function createWinAdapter (deps = {}) {
         foregroundNow: !!res.foregroundNow,
         flashed: !!res.flashed
       }
+    },
+    /** What a browser window shows: { urlText, tabs:[{ name, selected }] }. urlText is the
+     *  address bar as displayed (Chromium drops "https://"); '' when the window is not a browser
+     *  or its tree never came up. Only the browser chrome is read, never the page content. */
+    async readPage (hwnd) {
+      await ensureReady()
+      const res = await request('page', { hwnd: Number(hwnd) || 0 }, pageTimeoutMs)
+      const tabs = Array.isArray(res && res.tabs) ? res.tabs : []
+      return {
+        urlText: String(res && res.urlText != null ? res.urlText : ''),
+        tabs: tabs.map(t => ({ name: String(t && t.name != null ? t.name : ''), selected: !!(t && t.selected) }))
+      }
+    },
+    /** Select the tab at `index` (by `name` when the strip has moved); false when there is no such tab. */
+    async selectTab (hwnd, index, name) {
+      await ensureReady()
+      const res = await request('selecttab', { hwnd: Number(hwnd) || 0, index: Number(index) || 0, name: String(name == null ? '' : name) }, pageTimeoutMs)
+      return !!(res && Number.isFinite(res.index))
     },
     dispose () {
       disposed = true

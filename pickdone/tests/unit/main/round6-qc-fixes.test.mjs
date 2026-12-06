@@ -17,11 +17,14 @@ import fs from 'node:fs'
 const require_ = createRequire(import.meta.url)
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 
-test('r6-1: list unknown first token throws USAGE even when --all/--view present', () => {
+test('r6-1: list unknown first token throws USAGE even when --all/--view/--on present', () => {
   const src = require_('fs').readFileSync(path.join(root, 'cli/pickdone.js'), 'utf8')
-  // The guard must key off the token's validity, not off the resolved range (which --all/--view null out)
+  // The guard must key off the token's validity, not off the resolved range (which --all/--view null out).
+  // W92-F3: the --on escape hatch was removed — a typo token with --on is still a typo, so the
+  // guard fires on first && !validRange unconditionally (behavior pinned in
+  // tests/unit/cli/list-unknown-token-with-on-throws.test.mjs).
   assert.match(src, /const validRange = \[/)
-  assert.match(src, /if \(first && !validRange && !hasOn\) throw new lib\.CliError\(`unknown range/)
+  assert.match(src, /if \(first && !validRange\) throw new lib\.CliError\(`unknown range/)
   // Old inverted guard must be gone
   assert.doesNotMatch(src, /!range && !opts\.all && !opts\.on\) throw/)
 })

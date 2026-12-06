@@ -1,63 +1,120 @@
 <template>
-  <!-- win-bind badge (T8): shown only when this task has a bound window.
-       Chip language follows td-proj/td-tag in the meta strip; the ✕ rides the
-       unified .close-x system (base.css) — no hand-made glyph. -->
-  <span v-if="ref" class="td-winbind">
+  <!-- Workspace chip (win-bind): shown when the task has at least one bound window or page.
+       Main part = open the whole workspace (every entry, one after another); the caret opens
+       the list of entries (open one, remove one). Chip language follows td-proj/td-tag in the
+       meta strip; the ✕ rides the unified .close-x system (base.css) — no hand-made glyph. -->
+  <span v-if="entries.length" class="td-winbind" :class="{ 'is-busy': activating }">
     <button type="button" class="td-winbind__main"
             :title="tip" :aria-label="tip"
-            @click.stop="activate">
-      <app-icon name="float" :size="12"></app-icon><span class="td-winbind__name">{{ ref.processName }}</span>
+            @click.stop="activate()">
+      <app-icon name="float" :size="12"></app-icon><span class="td-winbind__name">{{ chipLabel }}</span>
     </button>
-    <button type="button" class="close-x close-x--sm td-winbind__x"
-            :title="$t('statsJ.winbind.unbindTip')" :aria-label="$t('statsJ.winbind.unbindTip')"
-            @click.stop="unbind"></button>
+    <el-popover placement="bottom-start" :width="300" trigger="click"
+                popper-class="td-winbind__pop" :show-after="0">
+      <template #reference>
+        <button type="button" class="td-winbind__caret"
+                :title="$t('statsJ.winbind.listTip')" :aria-label="$t('statsJ.winbind.listTip')"
+                @click.stop>▾</button>
+      </template>
+      <div class="td-winbind__list" role="list">
+        <div v-for="en in entries" :key="en.id" class="td-winbind__row" role="listitem">
+          <app-icon :name="en.ref.url ? 'globe' : 'float'" :size="13" class="td-winbind__row-ico"></app-icon>
+          <button type="button" class="td-winbind__row-main" :title="rowTip(en)" @click.stop="activate(en.id)">
+            <span class="td-winbind__row-name">{{ rowName(en) }}</span>
+            <span class="td-winbind__row-sub">{{ rowSub(en) }}</span>
+          </button>
+          <button type="button" class="close-x close-x--sm td-winbind__row-x"
+                  :title="$t('statsJ.winbind.unbindOneTip')" :aria-label="$t('statsJ.winbind.unbindOneTip')"
+                  @click.stop="unbind(en.id)"></button>
+        </div>
+        <div class="td-winbind__hint">{{ $t('statsJ.winbind.addHint') }}</div>
+      </div>
+    </el-popover>
   </span>
 </template>
 
 <script lang="ts">
 /**
- * WinBindBadge — per-row window-binding chip (win-bind T8).
- * Visible ⟺ the task has a binding in the winbind store. Click = one-click
- * window wake-up (winbind/activate); ✕ = unbind (winbind/unbind). All failure
- * copy/toasts are owned by the store actions — the badge stays presentational.
+ * WinBindBadge — per-row workspace chip (win-bind renderer side).
+ * Visible ⟺ the task has at least one bound entry in the winbind store. Main part click =
+ * open the whole workspace; caret = the entry list (open one / remove one). All failure
+ * copy/toasts are owned by the store actions — the chip stays presentational.
  */
+
+/** A page entry reads as what the user typed to get there: no scheme, no trailing slash. */
+function pageLabel (url) {
+  return String(url || '').replace(/^https?:\/\//i, '').replace(/\/$/, '')
+}
+
 export default {
   name: 'WinBindBadge',
   props: {
     taskId: { type: String, required: true }
   },
   computed: {
-    // Defensive read: older stub stores in unit tests may lack the winbind module entirely
-    ref (): any {
+    // Defensive read: older stub stores in unit tests may lack the winbind module
+    entries (): Array<any> {
       const wb = this.$store.state.winbind
-      return (wb && wb.bindings && wb.bindings[this.taskId]) || null
+      const own = wb && wb.bindings && wb.bindings[this.taskId]
+      return Array.isArray(own) ? own : []
     },
     activating (): boolean {
       const wb = this.$store.state.winbind
       return !!(wb && wb.activating === this.taskId)
     },
+    chipLabel (): string {
+      if (this.entries.length === 1) {
+        const ref = this.entries[0].ref || {}
+        return ref.url ? pageLabel(ref.url) : (ref.processName || '')
+      }
+      return this.entries.length ? this.$t('statsJ.winbind.chipMany', { n: this.entries.length }) : ''
+    },
     tip (): string {
-      return this.$t('statsJ.winbind.badgeTip', { name: this.ref.processName || '' })
+      return this.$t('statsJ.winbind.badgeTip', { n: this.entries.length })
     }
   },
   methods: {
-    activate () { this.$store.dispatch('winbind/activate', this.taskId) },
-    unbind () { this.$store.dispatch('winbind/unbind', this.taskId) }
+    /** List row: a page reads as its address without the scheme, an app window as its title. */
+    rowName (en) {
+      const ref = en.ref || {}
+      return ref.url ? pageLabel(ref.url) : (ref.title || ref.processName || '')
+    },
+    /** Second line: what holds it — the browser / the app. */
+    rowSub (en) {
+      const ref = en.ref || {}
+      return ref.url ? (ref.tabTitle ? ref.tabTitle + ' · ' + ref.processName : ref.processName) : ref.processName
+    },
+    rowTip (en) {
+      const ref = en.ref || {}
+      return this.$t('statsJ.winbind.openOneTip', { name: ref.url || ref.title || ref.processName || '' })
+    },
+    activate (entryId?: string) { this.$store.dispatch('winbind/activate', { taskId: this.taskId, entryId }) },
+    unbind (entryId: string) { this.$store.dispatch('winbind/unbind', { taskId: this.taskId, entryId }) }
   }
 }
 </script>
 <style>
-/* win-bind badge: follows the td-proj chip language (gray pill, brand hover);
-   the ✕ stays a bare close-x--sm inline so it never inflates row height */
+/* workspace chip: follows the td-proj chip language (gray pill, brand hover) */
 .td-winbind { display: inline-flex; align-items: center; gap: 1px; vertical-align: middle; }
-.td-winbind__main {
-  display: inline-flex; align-items: center; gap: 4px; max-width: 140px;
-  border: 0; border-radius: var(--radius-sm); padding: 1px 6px;
+.td-winbind__main, .td-winbind__caret {
+  display: inline-flex; align-items: center; border: 0; border-radius: var(--radius-sm);
   font-size: var(--fs-xs); color: var(--text-2); background: var(--gray-bg); cursor: pointer;
   transition: background-color var(--dur-fast), color var(--dur-fast);
 }
-.td-winbind__main:hover { color: var(--text-1); background: var(--brand-light); }
+.td-winbind__main { gap: 4px; max-width: 180px; padding: 1px 6px; }
+.td-winbind__caret { padding: 1px 5px 1px 3px; font-size: 10px; line-height: 1; }
+.td-winbind__main:hover, .td-winbind__caret:hover { color: var(--text-1); background: var(--brand-light); }
 .td-winbind__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.td-winbind__x { opacity: 0; transition: opacity var(--dur-fast); }
-.td-winbind:hover .td-winbind__x, .td-winbind__x:focus-visible { opacity: 1; }
+.td-winbind.is-busy .td-winbind__main { opacity: .6; cursor: progress; }
+/* entry list */
+.td-winbind__list { display: flex; flex-direction: column; gap: 2px; }
+.td-winbind__row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: var(--radius-sm); }
+.td-winbind__row:hover { background: var(--gray-bg); }
+.td-winbind__row-ico { flex-shrink: 0; color: var(--text-3); }
+.td-winbind__row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; color: var(--text-1); }
+.td-winbind__row-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm, 13px); }
+.td-winbind__row-sub { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--text-3); }
+.td-winbind__row-x { opacity: 0; transition: opacity var(--dur-fast); flex-shrink: 0; }
+.td-winbind__row:hover .td-winbind__row-x, .td-winbind__row-x:focus-visible { opacity: 1; }
+.td-winbind__hint { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); font-size: var(--fs-xs); color: var(--text-3); }
 </style>

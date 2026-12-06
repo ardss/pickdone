@@ -5,11 +5,9 @@
  *  decode results are cached per key, zero wait on switching/start-stop. Custom audio uses 'local:<key>' (the local:// protocol supports Range). */
 import { noiseUrl } from './mediaRegistry.js'
 
-// U-20 (2026-09-20): LRU-capped — custom audio ('local:<key>') used to grow this Map unboundedly
-// (each decoded buffer is tens of seconds of PCM ≈ several MB), so a user cycling through many custom
-// sounds could climb to hundreds of MB resident. Cap = 12 entries (presets ≤ that count anyway);
-// the Map's insertion order IS the recency order (a cache hit re-inserts the key at the tail).
-const MAX_DECODED = 12
+// Keep at most 4 decoded PCM buffers resident (~30-80 MB ceiling instead of 100-400 MB);
+// LRU insertion order evicts older tracks automatically when switching presets/custom files.
+const MAX_DECODED = 4
 const decoded = new Map() // key → AudioBuffer (after seamless processing)
 let current = null // { key, src, gain }
 let ctx = null
@@ -97,15 +95,17 @@ export async function startNoise (key, volume = .55) {
 }
 
 export function stopNoise () {
+  // [W54 F1] an in-flight startNoise parked in getBuffer's await must be invalidated too: without
+  // bumping the token, decode finishing after this stop passed both staleness guards and played
+  // audio for an already-aborted focus.
+  startToken++
   if (current) { try { current.src.stop() } catch (e) { /* */ } current = null }
 }
-
-export function setNoiseVolume (v) { if (current) current.gain.gain.value = clamp01(v) }
 
 /** Drop the cached decode for a key (undefined/null = all keys): the user replaced a custom white-noise file,
  *  and the permanent decoded cache would keep playing the old audio until restart. Passing the key that is
  *  currently playing also stops it so the next startNoise re-decodes. */
-export function invalidateNoise (key) {
+function invalidateNoise (key) {
   if (key == null) {
     decoded.clear()
     if (current) stopNoise()
@@ -116,7 +116,7 @@ export function invalidateNoise (key) {
 }
 
 // Default export = for main.js's `import noisePlayer from ...` usage (with only named exports, that import blows up the whole chain into a white screen under browser ESM)
-export default { startNoise, stopNoise, setNoiseVolume, invalidate: invalidateNoise, listenStopNoiseEvent }
+export default { startNoise, stopNoise, invalidate: invalidateNoise, listenStopNoiseEvent }
 
 /** U-17 (2026-09-20): wire the TomatoAbandonModal's 'tomato-stop-noise' custom event to the player
  *  (the modal's dispatch used to be dead code — nothing listened). Extracted here so the wiring is

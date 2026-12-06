@@ -49,13 +49,13 @@ test('P0-1 (amended round-2 P1): hostScore rejects link-local; 192.168.111.* no 
   assert.equal(hostScore('fe80::1234%12'), 1, 'scoped link-local scores lowest-dialable')
   const s = hostScore('192.168.111.10')
   assert.ok(s === 1 || s === 4, '192.168.111.x allowed: ' + s)
-  assert.ok(hostScore('192.168.31.22') >= 0)
+  assert.ok(hostScore('192.168.100.22') >= 0)
   assert.ok(hostScore('10.0.0.5') >= 0)
 })
 
 test('P0-1 (amended round-2 P1): pickAdvertisedAddress never returns an undialable address', () => {
   const junk = ['fe80::1', '169.254.5.5']
-  const cands = [...junk, '192.168.111.10', '192.168.31.22', 'fd00::5']
+  const cands = [...junk, '192.168.111.10', '192.168.100.22', 'fd00::5']
   const out = pickAdvertisedAddress(cands, 'mdns-host')
   assert.equal(junk.includes(out), false, 'picked ' + out)
   // winner is whichever candidate scores highest on THIS machine (topological, not hardcoded)
@@ -140,10 +140,10 @@ test('P0-1: paired-peer table persists across a restart (settings_rows round-tri
     } },
   }
   boot.setState(state)
-  boot.persistPairedPeer({ deviceId: 'dev-9', name: 'Desk', host: '::ffff:192.168.31.22', port: 58471 })
+  boot.persistPairedPeer({ deviceId: 'dev-9', name: 'Desk', host: '::ffff:192.168.100.22', port: 58471 })
   // simulate restart: fresh read from the persisted row
   const loaded = boot.loadPairedPeers()
-  assert.equal(loaded['dev-9'].host, '192.168.31.22', 'IPv4-mapped IPv6 normalized')
+  assert.equal(loaded['dev-9'].host, '192.168.100.22', 'IPv4-mapped IPv6 normalized')
   assert.equal(loaded['dev-9'].port, 58471)
   boot.removePairedPeer('dev-9')
   assert.ok(!boot.loadPairedPeers()['dev-9'])

@@ -85,7 +85,7 @@
             <label><el-switch :model-value="form.statutoryWorkdays" @change="v=>patch({statutoryWorkdays:v})"/></label> {{ $t('statsD.RepeatModal.workdaysOnly') }}<span class="hint-q" role="img" :title="$t('statsD.RepeatModal.workdayHint')" :aria-label="$t('statsD.RepeatModal.workdayHint')">?</span>
           </div>
 
-          <div class="rm-preview">{{ $t('statsD.RepeatModal.previewPrefix') }}<b>{{previewCount}}</b>{{ $t('statsD.RepeatModal.previewSuffix') }}</div>
+          <div class="rm-preview">{{ $t('statsD.RepeatModal.previewPrefix') }}<b>{{previewCount}}</b></div>
           </template>
           <div v-else class="rm-base">{{ $t('statsD.RepeatModal.noBase') }}</div>
         </div>
@@ -107,6 +107,7 @@
 /** Recurring task settings modal -- generates a batch of pre-expanded groups (rule fields aligned with repeatSettingsV2) */
 import { expandRepeatDates } from '../utils/repeat.js'
 import {dayjs, FMT } from '../utils/core.js'
+import { dayStart, dayShift } from '../utils/todayBounds.js'
 import dialogA11y from '../utils/dialogA11y.js'
 import { commit as commitCommand } from "../utils/commandBus.js"
 
@@ -193,7 +194,15 @@ export default {
         }
       } catch { /* unreadable rule: keep the default-seeded form */ }
     },
-    patch (p) { Object.assign(this.form, p) },
+    // W74-F1: entering the 'year' branch force-resets repeatInterval to 1. The interval row is
+    // hidden for yearly rules (template v-if), but the repeat engine still multiplies it
+    // (repeat-core ~y + yi*interval), so a stale interval left over from a previous day/week/month
+    // selection silently turned a yearly rule into every-N-years. The row stays hidden — yearly
+    // rules are single-year-step by UI contract; the reset just keeps the stored value honest.
+    patch (p) {
+      if (p && p.repeatType === 'year') this.form.repeatInterval = 1
+      Object.assign(this.form, p)
+    },
     async generate () {
       if (!this.templateTodo) return
       // [A3 fix] a task with no date can never anchor a series: the old path persisted the rule,
@@ -233,7 +242,18 @@ export default {
         // edit panel's repeat row on the very task the rule was created from still reads
         // "设置重复" with no 规则/删除 entry point, and toggleComplete's auto-renew never fires
         // for the anchor day.
-        await this.$store.dispatch('todo/updateTodoFields', { taskId: tpl.taskId, patch: { repeatId } })
+        // [W52 F1] the anchor pre-write is NOT instance generation: a throw here used to fall
+        // into the outer catch, which reported a FABRICATED instance count ("0 made / N all
+        // failed") although zero instances were attempted. Guard it locally: report the pre-
+        // write failure honestly and stop before the loop.
+        try {
+          await this.$store.dispatch('todo/updateTodoFields', { taskId: tpl.taskId, patch: { repeatId } })
+        } catch (e) {
+          console.error('[repeat] anchor pre-write failed:', e)
+          this.$store.commit('ui/askRepeatEdit', null)
+          try { this.$message.error(this.$t('statsD.RepeatModal.ruleSaveFailed') + this.$t('statsH.main.actionFailedMsg')) } catch (err) { /* toast is best-effort */ }
+          return // finally resets generating
+        }
         // Authority = meta (same source as CLI; the 5175 shim implements meta too); the historical LS fallback was removed (2026-09-03 redundancy cleanup)
         // D6-F7: a failed rule save no longer fires its own toast mid-flow — it is folded into the
         // single summary toast below (with the renewal-disabled consequence spelled out)
@@ -256,6 +276,22 @@ export default {
             const t = dayjs(tpl.reminderTime)
             remind = d.hour(t.hour()).minute(t.minute()).second(0).valueOf()
           }
+          // W74-F1 (mirror of shared/repeat-core.mjs renewalCarryFields D20-DOMB3 / P2 2026-10-15):
+          // deadlineTs and reminderExtra are ABSOLUTE timestamps anchored to the instance's day.
+          // The old verbatim carry left every generated instance born overdue (deadline stuck on
+          // the template's day) with past-dated extras forcing scheduler needsCatchUp full
+          // reloads. Re-anchor each by the pure day diff between the generated day and the
+          // template day — the same dayDiff semantics renewalCarryFields applies on renewal.
+          // [W86 F1] the carry steps by CALENDAR days (dayShift, the sanctioned sibling-day
+          // primitive), not by raw ms day-diff: across a DST transition two local midnights are
+          // 23h/25h apart, so the ms delta drifted every carried deadline/extra ±1h off the
+          // instance's day. dayjs's day-unit diff is calendar-based; dayShift preserves the
+          // carried wall-clock time on the new day.
+          const carryDayDiff = Math.round((dayStart(+d) - dayStart(tpl.todoTime)) / 86400000)
+          const carryDeadlineTs = (tpl.deadlineTs > 0) ? dayShift(tpl.deadlineTs, carryDayDiff) : 0
+          const carryExtra = (Array.isArray(tpl.reminderExtra) ? tpl.reminderExtra : [])
+            .filter(v => Number.isFinite(v) && v > 0)
+            .map(v => dayShift(v, carryDayDiff))
           try {
             await this.$store.dispatch('todo/addTodo', {
               categoryId: tpl.categoryId,
@@ -268,10 +304,10 @@ export default {
               // D18-DOM2 (B6 convergence via shared/repeat-core.mjs renewalCarryFields — see its doc):
               // quadrant/extra attrs now carry into generated instances (attachments already did)
               priority: tpl.priority || 0,
-              deadlineTs: tpl.deadlineTs || 0,
+              deadlineTs: carryDeadlineTs,
               important: tpl.important || 0,
               urgent: tpl.urgent || 0,
-              todoReminderExtra: Array.isArray(tpl.reminderExtra) ? tpl.reminderExtra : [],
+              todoReminderExtra: carryExtra,
               repeatId,
               // Generated instances always start unchecked, matching the store's ensureNextRepeatInstance semantics
               todoSublist: (function(){ try { const list = JSON.parse(tpl.subtasks || 'null'); return Array.isArray(list) ? list.map(x => ({ ...x, checked: false })) : list } catch (e) { return null } })(),

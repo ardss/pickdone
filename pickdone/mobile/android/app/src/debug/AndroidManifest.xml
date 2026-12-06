@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-  <!-- Debug emulator only; release manifest keeps platform cleartext denial. -->
-  <application android:networkSecurityConfig="@xml/pd20_debug_network_security" />
+  <!-- Debug inherits @xml/network_security_config from main manifest (private-LAN policy enforced in native-transport.js). -->
 </manifest>

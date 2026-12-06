@@ -53,12 +53,19 @@ function freshShortcuts () {
 
 const CONF = { toggleMainWindow: 'ctrl+shift+t' } // taken at first attempt → 3 backoff retries arm
 
+/** The isolation gate reads TODO_DB_DIR OR TODO_USER_DATA_DIR (src/main/user-dir.js hasIsolationEnv).
+ *  An isolated instance never registers, so a value inherited from the runner's environment
+ *  (CI's ubuntu job) made both scenarios below pass the gate with zero attempts. Clear BOTH
+ *  for the scenario and put them back afterwards. */
+function withoutIsolationEnv (fn) {
+  const saved = {}
+  for (const k of ['TODO_DB_DIR', 'TODO_USER_DATA_DIR']) { saved[k] = process.env[k]; delete process.env[k] }
+  try { return fn() } finally { for (const k of Object.keys(saved)) if (saved[k] !== undefined) process.env[k] = saved[k] }
+}
+
 test('C8: pending retry timers are disarmed by unregisterAll (no post-shutdown hotkey re-registration)', () => {
   const { api, registrations, timers, fireDue } = freshShortcuts()
-  // Test-isolated instances (TODO_USER_DATA_DIR) never register — clear it for this scenario.
-  const saved = process.env.TODO_USER_DATA_DIR
-  delete process.env.TODO_USER_DATA_DIR
-  try {
+  withoutIsolationEnv(() => {
     assert.equal(api.applyShortcuts(CONF), undefined)
     assert.equal(registrations.length, 1, 'first attempt registered (and failed)')
     assert.equal(timers.size, 3, '3s/12s/30s backoff retry timers armed')
@@ -66,21 +73,15 @@ test('C8: pending retry timers are disarmed by unregisterAll (no post-shutdown h
     assert.equal(timers.size, 0, 'red before the fix: retry timers survived unregisterAll')
     fireDue()
     assert.equal(registrations.length, 0, 'no retry re-registered a hotkey after unregisterAll')
-  } finally {
-    if (saved !== undefined) process.env.TODO_USER_DATA_DIR = saved
-  }
+  })
 })
 
 test('C8: without unregisterAll the retries still fire (behavior preserved on the live path)', () => {
   const { api, registrations, timers, fireDue } = freshShortcuts()
-  const saved = process.env.TODO_USER_DATA_DIR
-  delete process.env.TODO_USER_DATA_DIR
-  try {
+  withoutIsolationEnv(() => {
     api.applyShortcuts(CONF)
     fireDue()
     assert.ok(registrations.length > 1, 'retry attempts still happen when NOT unregistered')
     assert.equal(timers.size > 0 || registrations.length >= 4, true, 'backoff pipeline intact')
-  } finally {
-    if (saved !== undefined) process.env.TODO_USER_DATA_DIR = saved
-  }
+  })
 })

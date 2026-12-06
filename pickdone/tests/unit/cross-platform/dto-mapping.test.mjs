@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   taskToDto, taskFromDto, categoryToDto, categoryFromDto,
   episodeToDto, episodeFromDto, sourceRefToDto, sourceRefFromDto,
-  sourceLinkToDto, sourceLinkFromDto, DTO_VERSION
+  sourceLinkToDto, sourceLinkFromDto, habitToDto, habitFromDto, DTO_VERSION
 } from '../../../shared/cross-platform/dto.mjs'
 
 test('task row maps to DTO with contract aliases (id->taskId, content->title)', () => {
@@ -134,4 +134,39 @@ test('episode DTO carries actor provenance (actorType/role) and round-trips it',
   assert.equal(back.role, 'agent')
   const legacy = episodeToDto({ id: 'e-h', taskId: 't-h', startedAt: 1, endedAt: 2, note: '', deleted: 0, deletedAt: 0, updatedAt: 3 })
   assert.equal(Object.hasOwn(legacy, 'actorType'), false, 'human episodes carry no fabricated actor key')
+})
+
+test('habit DTO round-trips records, stamps, frequency, tombstones, and unknown fields', () => {
+  const row = {
+    id: 'h-10',
+    name: 'Drink water',
+    color: '#0f9d8f',
+    createdAt: 1000,
+    frequency: { type: 'weekdays', weekdays: [0, 2, 4] },
+    records: { '2026-12-04': true },
+    recordsAt: { '2026-12-04': 2000 },
+    uncheckedAt: { '2026-12-03': 1500 },
+    deleted: 0,
+    deletedAt: 0,
+    updatedAt: 2000
+  }
+  const dto = habitToDto(row)
+  assert.equal(dto.id, 'h-10')
+  assert.equal(dto.name, 'Drink water')
+  assert.deepEqual(dto.records, { '2026-12-04': true })
+  assert.deepEqual(dto.recordsAt, { '2026-12-04': 2000 })
+  assert.deepEqual(dto.uncheckedAt, { '2026-12-03': 1500 })
+  assert.equal(dto.dtoVersion, DTO_VERSION)
+  const back = habitFromDto({ ...dto, customExt: 'keep' })
+  assert.equal(back.id, 'h-10')
+  assert.equal(back.customExt, 'keep')
+  assert.deepEqual(back.frequency, { type: 'weekdays', weekdays: [0, 2, 4] })
+  // Corrupt/missing records normalized to empty objects
+  const defaulted = habitFromDto({ id: 'h-11', name: 'Minimal', records: null })
+  assert.deepEqual(defaulted.records, {})
+  assert.deepEqual(defaulted.recordsAt, {})
+  assert.deepEqual(defaulted.uncheckedAt, {})
+  assert.deepEqual([defaulted.deleted, defaulted.deletedAt, defaulted.updatedAt], [0, 0, 0])
+  assert.throws(() => habitFromDto({ name: 'no id' }), /id required/)
+  assert.throws(() => habitToDto({ name: 'no id' }), /id required/)
 })

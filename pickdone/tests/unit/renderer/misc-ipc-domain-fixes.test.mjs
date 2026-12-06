@@ -1,6 +1,6 @@
 /**
- * maint/deep-r2 — renderer-misc-and-ipc-errors domain batch (main.js/tomato/DepView/core.js +
- * db-sync-ops + cli/lib-tomato.cjs). One test per finding, all red on the pre-fix code:
+ * maint/deep-r2 — renderer-misc-and-ipc-errors domain batch (cli/lib-tomato.cjs +
+ * store/tomato.js + DepView.vue). One test per finding, all red on the pre-fix code:
  *   T1  cli/lib-tomato.cjs: the App's EXPIRED receipt ({status:'expired'}, written for a stale
  *       command) used to satisfy waitForTomatoAck and the CLI printed "✓ focus started" for a
  *       command the App never executed — faking success, the exact contract violation the

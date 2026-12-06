@@ -71,20 +71,24 @@ test('f5 ProjectDocs: stale load response from a previous project is discarded (
 })
 
 test('f5 ProjectDocs: persist refuses to write docs under another project key (ownership re-check)', async () => {
-  const persistSrc = extractMethod('persist', 'window, keyOf, keyOverride')
+  const persistSrc = extractMethod('persist', 'window, keyOf, keyOverride, commit')
   const writes = []
-  const fakeWindow = { todoAPI: { dbCall (kind, kv) { writes.push(kv); return Promise.resolve() } } }
+  // W78-F2: persist now rides the command bus (commit('meta','put',...)) like the
+  // categoryProjectMeta.js family — the fake commit records (entity, verb, payload) pairs.
+  const fakeCommit = (entity, verb, payload) => { writes.push([entity, verb, payload]); return Promise.resolve() }
+  const fakeWindow = {}
   const persist = persistSrc
   // docs belong to project 1 (as tracked by _docsCatId) but the component has already
   // switched to project 2, so keyOf(this.catId) points at 2 (debounce leaked across a switch)
   const ctx = makeCtx()
   ctx._docsCatId = 1
   ctx.catId = 2
-  await persist.call(ctx, fakeWindow, keyOf)
+  await persist.call(ctx, fakeWindow, keyOf, undefined, fakeCommit)
   assert.equal(writes.length, 0, 'cross-project write must be dropped')
   // matching ownership still writes
   ctx._docsCatId = 2
-  await persist.call(ctx, fakeWindow, keyOf)
+  await persist.call(ctx, fakeWindow, keyOf, undefined, fakeCommit)
   assert.equal(writes.length, 1)
-  assert.equal(writes[0][0], 'projectDocs:2')
+  assert.deepEqual(writes[0].slice(0, 2), ['meta', 'put'], 'autosave must ride the meta put command')
+  assert.equal(writes[0][2][0], 'projectDocs:2')
 })

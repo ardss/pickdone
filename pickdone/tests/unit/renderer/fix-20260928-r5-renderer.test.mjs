@@ -95,11 +95,13 @@ test('r5[2]: remainingSecOfState delegates to remainSecOf — rest fallback is 5
   assert.doesNotMatch(src, /remainingSec \(s\)/, 'the unused `tomato/remainingSec` getter is removed')
 })
 
-test('r5[3]: TodayXView consumes remainingSecOfState; grep-equivalence guard — no .vue hand-writes the formula', () => {
-  const view = read('renderer/js/views/TodayXView.vue')
+// 2026-12-06: the Today (Lab) view was retired; the consumer pin moved to TomatoPanel.vue,
+// the remaining in-app .vue consumer of remainingSecOfState (the repo-wide grep guard stays).
+test('r5[3]: TomatoPanel consumes remainingSecOfState; grep-equivalence guard — no .vue hand-writes the formula', () => {
+  const view = read('renderer/js/components/TomatoPanel.vue')
   assert.ok(view.includes("from '../store/tomato.js'") && view.includes('remainingSecOfState'),
-    'TodayXView imports the single source')
-  assert.ok(!view.includes('tomatoTime * 60'), 'TodayXView no longer hand-writes the countdown')
+    'TomatoPanel imports the single source')
+  assert.ok(!/\btomatoTime\s*\*\s*60\b(?!0)/.test(view), 'TomatoPanel no longer hand-writes the countdown')
   // Mechanical guard over ALL renderer .vue files: the only surviving `tomatoTime * 60`-style
   // inline countdowns must be none (store keeps *60000 ms conversions — different unit, exempt).
   const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e =>
@@ -114,7 +116,7 @@ test('r5[3]: TodayXView consumes remainingSecOfState; grep-equivalence guard —
 })
 
 test('r5[4]: the four syncEvent types each have a renderer branch, i18n keys, and stay inside the emit-side Types doc', () => {
-  const tab = read('renderer/js/components/settings/SettingsSyncTab.vue')
+  const tab = read('renderer/js/components/settings/SettingsSyncTab.vue') + '\n' + read('renderer/js/components/settings/sync-tab-helpers.js')
   for (const t of ['peer-unauthorized', 'peer-unpaired', 'snapshot-sync', 'server-error']) {
     assert.ok(tab.includes(`evt.type === '${t}'`), `${t} has a SettingsSyncTab branch`)
   }
@@ -125,11 +127,11 @@ test('r5[4]: the four syncEvent types each have a renderer branch, i18n keys, an
     }
   }
   // Set-equivalence gate (r3/r4 style): every syncEvent type the renderer consumes via
-  // `evt.type === '...'` (SettingsSyncTab + main.js) must be listed in the emit-side Types doc.
+  // `evt.type === '...'` (SettingsSyncTab + helpers + main.js) must be listed in the emit-side Types doc.
   const boot = read('src/main/lan-sync-bootstrap.js')
   const typesDoc = boot.slice(boot.indexOf('Types:'), boot.indexOf('function emitSyncEvent'))
   const consumed = new Set()
-  for (const f of ['renderer/js/components/settings/SettingsSyncTab.vue', 'renderer/js/main.js']) {
+  for (const f of ['renderer/js/components/settings/SettingsSyncTab.vue', 'renderer/js/components/settings/sync-tab-helpers.js', 'renderer/js/main.js']) {
     for (const m of read(f).matchAll(/evt\.type === '([a-z-]+)'/g)) consumed.add(m[1])
   }
   assert.ok(consumed.size >= 12, 'sanity: we actually collected the consumer set (got ' + consumed.size + ')')

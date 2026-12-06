@@ -9,7 +9,7 @@ async function files(dir) {
   return nested.flat()
 }
 const paths = (await files(root)).filter(path => !path.endsWith('sw.js'))
-  .map(path => '/' + relative(root, path).replaceAll('\\', '/'))
+  .map(path => './' + relative(root, path).replaceAll('\\', '/'))
 const version = 'pickdone-web-' + process.env.npm_package_version + '-' + Date.now()
 const source = `const CACHE = ${JSON.stringify(version)};
 const FILES = ${JSON.stringify(paths)};
@@ -20,7 +20,7 @@ self.addEventListener('fetch', event => {
   event.respondWith(fetch(event.request).then(response => {
     if (response.ok) { const copy = response.clone(); caches.open(CACHE).then(cache => cache.put(event.request, copy)); }
     return response;
-  }).catch(async () => (await caches.match(event.request)) || (event.request.mode === 'navigate' ? caches.match('/index.html') : Response.error())));
+  }).catch(async () => (await caches.match(event.request)) || (event.request.mode === 'navigate' ? caches.match('./index.html') : Response.error())));
 });
 `
 await writeFile(new URL('../dist/sw.js', import.meta.url), source)

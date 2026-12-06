@@ -52,6 +52,7 @@ Module._load = function (request, parent, isMain) {
 process.on('exit', () => { Module._load = origLoad })
 
 fs.cpSync(path.join(ROOT, 'src', 'main'), path.join(TMP, 'src', 'main'), { recursive: true })
+fs.cpSync(path.join(ROOT, 'shared'), path.join(TMP, 'shared'), { recursive: true }) // W75-F2: src/main modules now require shared cores (fix-util localDayKey) — the temp tree must carry shared too
 const backupHandlers = require(path.join(TMP, 'src', 'main', 'handlers', 'backup.js'))
 const backupDirs = require(path.join(TMP, 'src', 'main', 'backup-dirs.js'))
 const defaultRoot = backupDirs.defaultBackupRoot()

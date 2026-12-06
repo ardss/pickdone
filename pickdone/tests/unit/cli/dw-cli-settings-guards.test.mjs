@@ -40,7 +40,9 @@ test('P3-5 gate: every DEFAULT_SETTINGS syncable key is manifest-exposed with th
     'shortcutKeySettings',   // complex object (config.json-backed, shared/shortcut-defaults.mjs)
     'repeatDefaultSettings', // complex object (repeat-modal defaults, managed by the App's repeat UI)
     'onboardingToursSeen',   // complex object (onboarding tour completion state, App-managed)
-    'workEpisode',           // complex object {enabled} (pd20 P0-2 EditPanel work section, EditPanel-managed)
+    // pd20 graduation (2026-12-03): workEpisode LEFT this set — collapsed from the {enabled}
+    // object to a plain boolean, manifest boolean family (own settings switch, CLI-settable;
+    // promoted to default-ON 2026-12-04).
     '_lsAt',                 // internal LS write stamp
     'tomatoTimeDefault', 'restTimeDefault' // legacy dead keys, migrated away on load
   ])

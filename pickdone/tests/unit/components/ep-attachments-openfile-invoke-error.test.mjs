@@ -83,9 +83,9 @@ test('openFileUrl keeps the missing-file warning toast for structured {missing:t
   const toasts = []
   globalThis.window = globalThis.window || {}
   globalThis.window.todoAPI = { openFile: () => Promise.resolve({ missing: true, name: 'a.txt' }) }
-  globalThis.window.ElementPlus = { ElMessage: opts => toasts.push(opts) }
   const before = calls.length
-  comp.methods.openFileUrl.call({ $t: k => k }, { url: 'local://gone' })
+  // W78-F2: toasts ride the $message wrapper (installToastBelowChrome), not raw ElMessage.
+  comp.methods.openFileUrl.call({ $t: k => k, $message: opts => toasts.push(opts) }, { url: 'local://gone' })
   await new Promise(r => setTimeout(r, 50))
   assert.equal(toasts.length, 1, 'missing-file toast preserved')
   assert.equal(toasts[0].type, 'warning')

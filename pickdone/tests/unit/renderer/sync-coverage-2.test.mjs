@@ -310,7 +310,7 @@ test('Y8: EditPanel re-runs repeatGroupInfo when the panel row changes inbound',
 /* ---------------- Y9: conflict backup UI ---------------- */
 
 test('Y9: SettingsSyncTab consumes exactly the contract ops and hides when absent', () => {
-  const src = read('renderer/js/components/settings/SettingsSyncTab.vue')
+  const src = read('renderer/js/components/settings/SettingsSyncTab.vue') + '\n' + read('renderer/js/components/settings/SyncAdvancedDrawer.vue')
   assert.ok(src.includes("dbCallLoose('syncConflictBackupsList')"), 'list op')
   assert.ok(src.includes("dbCallLoose('syncConflictBackupRestore', { key: b.key })"), 'restore op with the {key} payload object (U6)')
   assert.ok(src.includes('conflictBackups = null'), 'ops absent -> section hidden')

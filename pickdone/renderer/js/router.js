@@ -5,7 +5,6 @@ const VueRouter = window.VueRouter
 import AppLayout from './layout.vue'
 import AppShell from './app-root.vue'
 import TodayView from './views/TodayView.vue'
-import TodayXView from './views/TodayXView.vue'
 import TodoBoxView from './views/TodoBoxView.vue'
 import CalendarView from './views/CalendarView.vue'
 import SearchView from './views/SearchView.vue'
@@ -43,7 +42,6 @@ const router = VueRouter.createRouter({
           redirect: '/todo-list/today',
           children: [
             { path: 'today', name: 'todo-list-today', component: TodayView },
-            { path: 'today-x', name: 'todo-list-today-x', component: TodayXView },
             { path: 'todo-box', name: 'todo-list-todo-box', component: TodoBoxView },
             { path: 'statistics', name: 'todo-list-statistics', component: StatisticsView },
             { path: 'search', name: 'todo-list-search', component: SearchView },

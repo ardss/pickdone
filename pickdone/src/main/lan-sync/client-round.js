@@ -115,9 +115,12 @@ function createClientRound(ctx) {
       errorBy.set(peer.deviceId, `${peer.deviceId}: ${detail}`)
       pushRecent({ at: Date.now(), kind: 'error', peer: peer.deviceId, detail: { error: detail } })
       refreshOnline(peer.deviceId)
-      if (streak <= DIAL_FAILURE_BUDGET) em.emit('round-error', { peer: peer.deviceId, error: new Error(detail) })
-      scheduleRetry(peer.deviceId)
+      // W43 F2: ONE merged emission per tick — when the address was re-fixed the recovered
+      // marker rides the same round-error payload instead of a second same-tick broadcast
+      // (the old pair fired failure + recoveredAddress for the single invalid dial).
       if (refixed) em.emit('round-error', { peer: peer.deviceId, error: new Error(detail), recoveredAddress: true })
+      else if (streak <= DIAL_FAILURE_BUDGET) em.emit('round-error', { peer: peer.deviceId, error: new Error(detail) })
+      scheduleRetry(peer.deviceId)
       return Promise.resolve(false)
     }
     // Wave-B P2-4: terminal oversized-segment state — dialing again is futile until the peer's
@@ -155,12 +158,37 @@ function createClientRound(ctx) {
       let flushFailedAck = false
       // Attachment FILE puller (post-ack): sendVia needs the RAW SOCKET (socket._lanSend lives on em._socket, not the EventEmitter — wiring `client` here poisoned every round, 2026-09-19 drill).
       // onArrived (P1-8): host callback per file landed on disk -> 'attachments-arrived' syncEvent so open views refresh live.
-      const att = createAttachmentPuller({ send: (m) => sendVia(client._socket, m), session: attSession, peerId: peer.deviceId, round: attRound, getKeys: typeof opts.getMissingAttachmentKeys === 'function' ? opts.getMissingAttachmentKeys : null, deps: opts.attachmentPullerDeps, onArrived: typeof opts.onAttachmentArrived === 'function' ? opts.onAttachmentArrived : null })
+      const att = createAttachmentPuller({ send: (m) => sendVia(client._socket, m), session: attSession, peerId: peer.deviceId, round: attRound, getKeys: typeof opts.getMissingAttachmentKeys === 'function' ? opts.getMissingAttachmentKeys : null, deps: opts.attachmentPullerDeps, onArrived: typeof opts.onAttachmentArrived === 'function' ? opts.onAttachmentArrived : null, onCapped: (info) => {
+        // W66-F1 (P3): a capped att-end (peer rate cap or a no-serveAttachments node) used to
+        // finish the round as a silent "success". Surface it on the recent ring + a structured
+        // event so the Device Center feed shows why files are not arriving. NOT a failed-set
+        // entry — it is a capability/rate gap, not data loss (ids stay retryable).
+        try {
+          const reason = (info && info.reason) || 'capped'
+          pushRecent({ at: Date.now(), kind: 'error', peer: peer.deviceId, detail: { error: `attachment pull capped by peer (${reason})` } })
+          em.emit('attachments-capped', { peer: peer.deviceId, reason })
+        } catch { /* surface is best-effort */ }
+      } })
       const chunkBuf = new Map() // snapshot-chunk index -> rows (assembled at snapshot-end, fallback mode)
       const chunkRowCounts = new Map() // streaming mode: index -> applied row count (rows are NEVER buffered)
       const streamingSnapshot = typeof ingestSnapshotChunk === 'function'
       let chunkTotal = 0 // chunk count as advertised by the chunk messages
       let chunkCount = 0 // chunks actually received (bounded: MAX_SNAPSHOT_CHUNKS caps the transfer)
+      // W44 F3-2: shared terminal for receiver-LOCAL peer-fault snapshot failures (chunk
+      // overrun W43 F2, invalid/shrinking chunk ordinal W44). Accounted EXACTLY like a
+      // peer-served snapshot-error: budget increments, cooldown resets, the trigger re-arms —
+      // a bare throw into finish()'s generic path would skip all of it (see W43 F2).
+      const snapshotPeerFatal = (reason) => {
+        awaitingSnapshot = false
+        chunkBuf.clear()
+        chunkRowCounts.clear()
+        snapshotErrorCooldown.delete(peer.deviceId)
+        snapshotFatalCount.set(peer.deviceId, (snapshotFatalCount.get(peer.deviceId) || 0) + 1)
+        clientSnapshotBusy.delete(peer.deviceId)
+        pushRecent({ at: Date.now(), kind: 'error', peer: peer.deviceId, detail: { error: `snapshot-error: ${reason}` } })
+        em.emit('snapshot-error', { peer: peer.deviceId, reason })
+        throw new Error(`snapshot-error from peer: ${reason}`)
+      }
       // Round deadline: PROGRESS-based, not fixed (2026-09-18). A silent peer still fails at
       // ROUND_DEADLINE_MS (120s); every data-carrying message re-arms the timer at
       // ROUND_PROGRESS_MS, so a slow-but-moving first-sync snapshot is never killed mid-flight.
@@ -409,6 +437,26 @@ function createClientRound(ctx) {
       // MID-snapshot failed early before). Post-finish closes are no-ops: snapshot transfers
       // legitimately end via snapshot-end -> finish(null) BEFORE the peer's FIN arrives.
       client.on('close', () => { if (!settled) finish(new Error('connection closed before the round completed')) })
+      // D22 (P2 2026-10-02): honor send()'s boolean report — the client-side twin of the
+      // D19 server-side dead-peer abort (server-role.js emit()). The return used to be
+      // discarded, so a dead socket silently dropped every push frame while the round
+      // still "ran" until the 120s deadline. IMPORTANT distinction the server twin does not
+      // need: transport.send() also returns false on ORDINARY kernel-buffer backpressure
+      // (socket.write() reports false once the highWaterMark is exceeded, but the frame IS
+      // queued and TCP will deliver it). Only a genuinely DEAD socket (destroyed /
+      // non-writable at the moment of the report) aborts the round; backpressure on a live
+      // socket keeps the push loop going — aborting on it broke the >32MB backlog push
+      // (segments-chunk.test.mjs regression).
+      // W37 (2026-11-06): hoisted from the 'ready' handler so the 'message' handler's
+      // final-chunk ack uses the SAME contract (the bare client.send there discarded the
+      // boolean — a dead peer silently lost the ack and the sender kept its watermark).
+      const sendOrAbort = (msg, what) => {
+        if (client.send(msg) !== false) return true
+        const sock = client._socket
+        if (sock && !sock.destroyed && sock.writable) return true // backpressure: frame queued
+        finish(new Error(what + ' send failed: peer socket dead'))
+        return false
+      }
       client.on('ready', () => {
         try {
           // push only what this peer has not confirmed yet (per-peer watermark; 0 = first contact).
@@ -428,13 +476,6 @@ function createClientRound(ctx) {
           // non-writable at the moment of the report) aborts the round; backpressure on a live
           // socket keeps the push loop going — aborting on it broke the >32MB backlog push
           // (segments-chunk.test.mjs regression).
-          const sendOrAbort = (msg, what) => {
-            if (client.send(msg) !== false) return true
-            const sock = client._socket
-            if (sock && !sock.destroyed && sock.writable) return true // backpressure: frame queued
-            finish(new Error(what + ' send failed: peer socket dead'))
-            return false
-          }
           for (const chunk of packSegmentChunks(mine)) {
             if (!sendOrAbort({ type: 'segments-chunk', segments: chunk.segments, final: chunk.final, pushId }, 'segments-chunk')) return
           }
@@ -523,19 +564,42 @@ function createClientRound(ctx) {
               // final-chunk ack (server-role.js:92 parity) — mid-loop capping lost to later
               // segments re-raising pullAckSeq.
               if (roundFlushFailedFrom != null && pullAckSeq >= roundFlushFailedFrom) pullAckSeq = Math.max(0, roundFlushFailedFrom - 1)
-              client.send({ type: 'ack', applied: msg.segments.length, rejected: 0, ...(pullAckSeq > 0 ? { appliedToSeq: pullAckSeq } : {}) })
+              // W37 (2026-11-06): the final-chunk ack was a bare client.send — the D22 boolean
+              // contract was skipped, so a dead peer silently dropped the ack and the sender
+              // never advanced its push watermark. Same abort rule as the push loop above.
+              if (!sendOrAbort({ type: 'ack', applied: msg.segments.length, rejected: 0, ...(pullAckSeq > 0 ? { appliedToSeq: pullAckSeq } : {}) }, 'final-chunk-ack')) return
               pullAckSeq = 0 // acked through here; a fresh push on this connection re-accumulates
               roundFlushFailedFrom = null
             }
           } else if (msg.type === 'snapshot-chunk' && Array.isArray(msg.rows)) {
             if (!awaitingSnapshot) throw new Error('unsolicited snapshot-chunk')
-            chunkTotal = Number(msg.totalChunks) || chunkTotal
-            const idx = Number(msg.index) || 0
+            // W44 F3-2 (P3, D22 att-chunk hardening parity): index/totalChunks used to be
+            // coerced with `Number(x) || fallback` — ANY junk (fractional, negative,
+            // garbage-string) folded to a number anyway, silently corrupting the assembly map
+            // and surfacing only as a downstream tiling/hash mismatch. Fail closed instead:
+            // reject non-integer/negative ordinals and a totalChunks that SHRINKS mid-transfer
+            // (att-transfer.js D22 wording), through the peer-fatal snapshot-error accounting.
+            const idx = Number(msg.index)
+            const newTotal = Number(msg.totalChunks)
+            const badOrdinal = !Number.isInteger(idx) || idx < 0
+            const badTotal = Number.isInteger(newTotal) && newTotal > 0 && chunkTotal > 0 && newTotal < chunkTotal
+            if (badOrdinal || badTotal) snapshotPeerFatal(`invalid snapshot-chunk ordinal (index=${msg.index}, totalChunks=${msg.totalChunks})`)
+            if (Number.isInteger(newTotal) && newTotal > 0) chunkTotal = newTotal
             // Unbounded-transfer guard (round-3 review): a peer (or an attacker holding the
             // pairing secret) must not stream snapshot chunks forever — past the ceiling the
             // round fails and the trigger re-arms through the normal snapshot-error budget.
             chunkCount += 1
-            if (chunkCount > maxSnapshotChunks) throw new Error(`snapshot too large: more than ${maxSnapshotChunks} chunks`)
+            if (chunkCount > maxSnapshotChunks) {
+              // W43 F2: a receiver-LOCAL overrun used to bare-throw into finish()'s GENERIC
+              // error path — snapshotFatalCount never moved, evaluateSnapshotTrigger's budget
+              // gate never armed, and a peer whose maxSnapshotChunks is lower than ours was
+              // re-requested (and the oversized snapshot re-received and re-dropped) EVERY
+              // round forever. Account it EXACTLY like a peer-served snapshot-error (the
+              // branch below): budget increments, cooldown resets, the trigger is re-armed by
+              // the trigger evaluation, and once SNAPSHOT_FATAL_BUDGET is spent the budget
+              // gate stops the futile re-request loop for the session.
+              snapshotPeerFatal(`snapshot too large: more than ${maxSnapshotChunks} chunks`)
+            }
             if (streamingSnapshot) {
               // Streaming receiver (2026-09-18): apply + flush THIS chunk immediately through the
               // caller's ingestSnapshotChunk — the full snapshot never materializes in memory.

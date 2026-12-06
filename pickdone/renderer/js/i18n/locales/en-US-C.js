@@ -1,17 +1,17 @@
 // i18n shard (Batch C): zh source chunk - do not edit values here for EN; see i18n/README.md
 export default {
-  "statsC.Completed.recomplete": "Mark done again",
+  "statsC.Completed.recomplete": "Mark incomplete",
   "statsC.TodoBox.undoDelete": "Undo delete",
   statsC: {
     RecycleBin: {
       title: 'Recycle Bin',
       clear: 'Clear',
       count: '{n} items',
-      empty: 'No events',
+      empty: 'No tasks',
       noDate: 'No date',
       overdue: 'Overdue ',
       restoredToToday: 'Restored "{name}" and scheduled to today',
-      restoreFailedMsg: 'Restore failed: ',
+      restoreFailedMsg: 'Restore failed. Please retry.',
       restored: 'Restored "{name}"',
       restoredToDate: 'Restored "{name}" to the selected date',
       markedComplete: 'Marked as complete',
@@ -29,18 +29,18 @@ export default {
       clearFinalConfirm: 'Final confirmation: permanently delete {n} items? This cannot be undone',
       ariaMarkComplete: 'Mark as complete',
       clickEdit: 'Click to edit',
-      btnRestoreDate: 'Restore to original date',
+      btnRestoreDate: 'Move to original date',
       btnRestoreToday: 'Move to today',
       btnPickDate: 'Pick a date',
       btnPurge: 'Delete forever'
     },
     Completed: {
       title: 'Completed',
-      tip1: 'Shows events completed in the last 30 days; only the latest 300 are listed here.',
-      tip2: 'You can go to Today, the schedule overview, or search to find more historical events.',
+      tip1: 'Shows the last 30 days only',
+      tip2: 'Use search to find earlier records',
       expandAll: 'Expand all',
       collapseAll: 'Collapse all',
-      empty: 'No events',
+      empty: 'No tasks',
       initFailed: 'Failed to load data',
       retryInit: 'Retry loading',
       ariaGroup: 'Expand or collapse group {name}',
@@ -53,14 +53,14 @@ export default {
       expUndoTitle: 'Overdue uncompleted ({n})',
       upcomingTitle: 'Upcoming',
       noDateTitle: 'No date',
-      rescheduled: 'Overdue uncompleted events have been rescheduled to today',
+      rescheduled: 'Overdue uncompleted tasks have been rescheduled to today',
       rescheduleFailed: 'Reschedule failed',
       nothingToReschedule: 'Nothing to reschedule',
-      empty: 'No events'
+      empty: 'No tasks'
     },
     TagAll: {
       title: 'All Tags',
-      emptyHint: 'Write #tag in a task and it will show up here automatically'
+      emptyHint: 'Type #tag in a task to create one'
     },
     Search: {
       searchPlaceholder: 'Search',
@@ -77,15 +77,15 @@ export default {
       undone: 'Incomplete',
       resetFilter: 'Reset filters',
       resultCount: '{n} items',
-      notFound: '{q} - no matching events',
+      notFound: 'No tasks found for "{q}"',
       undatedHidden: '{n} undated tasks hidden by the date filter',
       clearDateRange: 'Clear date range',
-      empty: ' No events ',
+      empty: 'No tasks',
       clearAndRescan: 'Clear filters and search again'
     },
     TodoBox: {
       title: 'To-do Box',
-      tip: 'Put events whose date is not set here for now. You can reschedule them at any time, or move them into a category list.',
+      tip: 'Tasks without a date wait here — schedule them anytime',
       sortByCreate: 'By created date',
       sortByDue: 'By due date',
       sortByDifficulty: 'By workload',
@@ -94,7 +94,7 @@ export default {
       allCats: 'All categories',
       batchExit: 'Exit batch',
       batchManage: 'Batch manage',
-      empty: 'No events',
+      empty: 'No tasks',
       initFailed: 'Failed to load data',
       retryInit: 'Retry loading',
       emptyCreate: 'Create a task',
@@ -114,9 +114,9 @@ export default {
       ctxRecycle: 'Move to recycle bin',
       msgToday: 'Scheduled {n} tasks to today',
       msgMoveCat: 'Moved {n} tasks to "{name}"',
-      confirmDelete: 'Delete the selected {n} tasks to the recycle bin?',
+      confirmDelete: 'Move the selected {n} tasks to the recycle bin?',
       confirmTitle: 'Notice',
-      msgDeleted: 'Deleted {n} tasks',
+      msgDeleted: 'Moved {n} tasks to the recycle bin',
       msgPartialFail: '{n} tasks failed to move'
     }
   }

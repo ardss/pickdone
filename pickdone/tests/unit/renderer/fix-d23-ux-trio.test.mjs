@@ -33,7 +33,7 @@ test('#6 RecycleBinView restore has a per-row re-entrancy guard', () => {
   const src = read('renderer/js/views/RecycleBinView.vue')
   const i = src.indexOf('async restore (t, patchToToday) {')
   assert.ok(i > -1)
-  const body = src.slice(i, i + 2400)
+  const body = src.slice(i, i + 2800) // W94: the today-anchor lines + the parallel lane's key-text comments pushed the finally past the old 2400 window — the guard contract itself is unchanged
   assert.match(body, /_restoringId === t\.taskId/, 're-entry for the same row is skipped')
   assert.match(body, /this\._restoringId = t\.taskId/, 'the busy marker is set before the dispatch')
   assert.match(body, /finally \{ this\._restoringId = null \}/,
@@ -45,6 +45,8 @@ test('#7 DayDeck overdue items are draggable', () => {
   const i = src.indexOf('pd-day-deck__list--overdue')
   assert.ok(i > -1, 'the overdue list exists')
   const li = src.slice(i, src.indexOf('</ul>', i))
-  assert.match(li, /draggable="true"[^>]*@dragstart="onDragStart\(t, \$event\)"/,
-    'the overdue <li> carries draggable="true" alongside its dragstart (parity with the normal list)')
+  // later hardening refined the literal draggable="true" into the bound :draggable="!t.complete"
+  // (a completed overdue row is not draggable); the drag affordance + handler are unchanged.
+  assert.match(li, /:draggable="!t\.complete"[^>]*@dragstart="onDragStart\(t, \$event\)"/,
+    'the overdue <li> is draggable while incomplete, wired to the shared dragstart (parity with the normal list)')
 })

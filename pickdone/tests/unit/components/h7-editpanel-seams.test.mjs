@@ -16,6 +16,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const read = p => readFileSync(path.join(ROOT, p), 'utf8')
 
 const PARENT = read('renderer/js/components/EditPanel.vue')
+// [re-anchor] the panel shell helpers were extracted (structure-size ratchet)
+const HYDRATE = read('renderer/js/components/editpanel/hydrate.js')
+const PANEL_SETUP = read('renderer/js/components/editpanel/panelSetup.js')
 const REMINDERS = read('renderer/js/components/edit-panel/EpReminders.vue')
 const SUBTASKS = read('renderer/js/components/edit-panel/EpSubtasks.vue')
 const DEPS = read('renderer/js/components/edit-panel/EpDependencies.vue')
@@ -44,9 +47,11 @@ test('h7: EpReminders watches task.taskId to trigger the reset (panel stays open
 
 test('h7: EditPanel hydrate() replaces the task object (so the child watcher fires on switch)', () => {
   // 2026-10-02: hydrate snapshots from the LIVE store row when it exists (deep-water J2 fix),
-  // so the whole-object assignment now goes through the `snap` local — same contract: `this.e`
-  // is replaced wholesale, never mutated in place.
-  assert.match(PARENT, /this\.e = snap/)
+  // so the whole-object assignment now goes through the shaped snapshot — same contract: `this.e`
+  // is replaced wholesale, never mutated in place. [re-anchor] snapshot shaping moved to
+  // editpanel/hydrate.js; the parent assigns the returned `shaped.snap`.
+  assert.match(PARENT, /this\.e = shaped\.snap/)
+  assert.match(HYDRATE, /return \{ snap, keySeq \}/)
 })
 
 /* ---------------- 2. [P2] undo must not cross tasks ---------------- */
@@ -88,9 +93,13 @@ test('h7: EpSubtasks rows key off the stable _key (pure, no index fallback [W26]
 })
 
 test('h7: EditPanel mints _key on hydrate and addSub; serializes subtasks with _key stripped', () => {
-  assert.match(PARENT, /for \(const sub of this\.subList\) \{ if \(sub && sub\._key == null\) sub\._key = \+\+this\._subKeySeq \}/)
+  // [re-anchor] hydrate-time minting moved to editpanel/hydrate.js (buildPanelSnapshot loops
+  // the passed subList and returns the advanced keySeq; the parent stores it back).
+  assert.match(HYDRATE, /for \(const sub of subList\) \{ if \(sub && sub\._key == null\) sub\._key = \+\+keySeq \}/)
+  assert.match(PARENT, /this\._subKeySeq = shaped\.keySeq/)
   assert.match(PARENT, /this\.subList\.push\(\{ text, checked: false, _key: \+\+this\._subKeySeq \}\)/)
   // _key is render-only: it must never leak into the persisted subtasks JSON
+  // (regex window widened: the drain patch now wraps the value in a `subtasks: { ... }` group)
   assert.match(PARENT, /subtasks: JSON\.stringify\(this\.subList\.map\(\(\{ _key, \.\.\.rest \}\) => rest\)\)/)
 })
 
@@ -119,11 +128,14 @@ test('h7: deps popover is a group; rows no longer masquerade as listbox options'
 /* ---------------- 7. [P2] EditPanel Esc priority: inner popovers -> preview -> panel ---------------- */
 
 test('h7: Esc closes the inner popovers first, then the image preview, then the panel', () => {
-  const handler = PARENT.slice(PARENT.indexOf("this._onKeydown = (e) =>"), PARENT.indexOf("window.addEventListener('keydown', this._onKeydown)"))
-  const idxCat = handler.indexOf('this.catOpen = false')
-  const idxRemind = handler.indexOf('remindOpen = false')
-  const idxDep = handler.indexOf('depOpen = false')
-  const idxPreview = handler.indexOf('this.previewImg = null')
+  // [re-anchor] the Esc routing moved verbatim to editpanel/panelSetup.js (escKeydownGuard);
+  // the parent mounts it. Same ordering contract.
+  const start = PANEL_SETUP.indexOf('export function escKeydownGuard')
+  const handler = PANEL_SETUP.slice(start)
+  const idxCat = handler.indexOf('ctx.catOpen = false')
+  const idxRemind = handler.indexOf('rem.remindOpen = false')
+  const idxDep = handler.indexOf('dep.depOpen = false')
+  const idxPreview = handler.indexOf('ctx.previewImg = null')
   // D6-F1: panel close now routes through closeEditCleanup (empty inline-created task cleanup)
   const idxPanel = handler.indexOf("dispatch('ui/closeEditCleanup')")
   for (const [name, idx] of [['catOpen', idxCat], ['remindOpen', idxRemind], ['depOpen', idxDep]]) {
@@ -132,6 +144,7 @@ test('h7: Esc closes the inner popovers first, then the image preview, then the 
   }
   assert.ok(idxCat < idxRemind && idxRemind < idxDep, 'inner popovers checked before the preview')
   assert.ok(idxPreview >= 0 && idxPreview < idxPanel, 'preview closes before the panel')
+  assert.match(PARENT, /this\._onKeydown = panelSetup\.escKeydownGuard\(this\)/)
 })
 
 test('h7: EditPanel holds refs for the reminder/dependency children (Esc + future ref control)', () => {

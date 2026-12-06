@@ -1,5 +1,5 @@
 /**
- * S2 slice — buildHandoff pure function (renderer/js/utils/handoff.js).
+ * S2 slice — buildHandoff pure function (shared/handoff.mjs; moved from renderer/js/utils/handoff.js).
  * Pure read-side assembly: episodes + sources + task authority data -> { text, json }.
  * Zero dependencies, no DB writes, no IPC. Ordering: episodes sorted by startedAt asc.
  * Empty episodes must yield a 'no episodes' placeholder text, never throw.

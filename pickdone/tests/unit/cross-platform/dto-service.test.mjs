@@ -5,7 +5,7 @@ import { taskFromDto } from '../../../shared/cross-platform/dto.mjs'
 
 /** Minimal in-memory repo shaped exactly like the db abstraction door (entity, op, row). */
 function memRepo (seed = {}) {
-  const tables = { todos: new Map(), categories: new Map(), work_episodes: new Map(), source_refs: new Map(), task_source_links: new Map(), ...seed }
+  const tables = { todos: new Map(), categories: new Map(), work_episodes: new Map(), source_refs: new Map(), task_source_links: new Map(), habits: new Map(), ...seed }
   return {
     tables,
     get (entity, id) { return tables[entity].get(String(id)) || null },
@@ -14,7 +14,7 @@ function memRepo (seed = {}) {
 }
 
 test('entity allowlist is exactly the authoritative desktop tables (no second model)', () => {
-  assert.deepEqual([...ENTITIES].sort(), ['categories', 'source_refs', 'task_source_links', 'todos', 'work_episodes'])
+  assert.deepEqual([...ENTITIES].sort(), ['categories', 'habits', 'source_refs', 'task_source_links', 'todos', 'work_episodes'])
 })
 
 test('apply a task DTO row end-to-end: DTO in, canonical row persisted', () => {
@@ -104,4 +104,120 @@ test('project (category) rows apply through the same single door', () => {
   const r = applyInboundRow(repo, 'categories', { id: 7, name: 'Work', deleted: 0, deletedAt: 0, updatedAt: 9 })
   assert.equal(r.verdict, VERDICTS.APPLIED)
   assert.equal(repo.get('categories', 7).name, 'Work')
+})
+
+test('habits: concurrent check-ins union-merge across devices even when inbound updatedAt is older', () => {
+  const repo = memRepo()
+  repo.put('habits', {
+    id: 'h-1',
+    name: 'Morning Run',
+    records: { '2026-12-03': true },
+    recordsAt: { '2026-12-03': 5000 },
+    uncheckedAt: {},
+    deleted: 0,
+    deletedAt: 0,
+    updatedAt: 5000
+  })
+  // Peer has older updatedAt (4000) and a different day check-in (2026-12-04) plus older name
+  const r1 = applyInboundRow(repo, 'habits', {
+    id: 'h-1',
+    name: 'Old Name',
+    records: { '2026-12-04': true },
+    recordsAt: { '2026-12-04': 4000 },
+    uncheckedAt: {},
+    deleted: 0,
+    deletedAt: 0,
+    updatedAt: 4000
+  })
+  assert.equal(r1.verdict, VERDICTS.APPLIED)
+  const stored = repo.get('habits', 'h-1')
+  assert.equal(stored.name, 'Morning Run', 'newer local config wins')
+  assert.deepEqual(stored.records, { '2026-12-03': true, '2026-12-04': true }, 'both check-ins preserved')
+
+  // Exact replay with older stamp now has no new check-in facts -> stale_skip
+  const r2 = applyInboundRow(repo, 'habits', {
+    id: 'h-1',
+    name: 'Old Name',
+    records: { '2026-12-04': true },
+    recordsAt: { '2026-12-04': 4000 },
+    uncheckedAt: {},
+    deleted: 0,
+    deletedAt: 0,
+    updatedAt: 4000
+  })
+  assert.equal(r2.verdict, VERDICTS.STALE_SKIP)
+})
+
+test('habits: uncheck tombstone suppresses older check-in, newer re-check revives it, delete surfaces conflict', () => {
+  const repo = memRepo()
+  repo.put('habits', {
+    id: 'h-2',
+    name: 'Read',
+    records: { '2026-12-04': true },
+    recordsAt: { '2026-12-04': 3000 },
+    uncheckedAt: {},
+    deleted: 0,
+    deletedAt: 0,
+    updatedAt: 3000
+  })
+  // Newer un-check on peer removes 2026-12-04
+  const uncheck = applyInboundRow(repo, 'habits', {
+    id: 'h-2',
+    name: 'Read',
+    records: {},
+    recordsAt: { '2026-12-04': 3000 },
+    uncheckedAt: { '2026-12-04': 4000 },
+    deleted: 0,
+    deletedAt: 0,
+    updatedAt: 4000
+  })
+  assert.equal(uncheck.verdict, VERDICTS.APPLIED)
+  assert.equal(repo.get('habits', 'h-2').records['2026-12-04'], undefined)
+  // Idempotent replay
+  assert.equal(applyInboundRow(repo, 'habits', {
+    id: 'h-2',
+    name: 'Read',
+    records: {},
+    recordsAt: { '2026-12-04': 3000 },
+    uncheckedAt: { '2026-12-04': 4000 },
+    deleted: 0,
+    deletedAt: 0,
+    updatedAt: 4000
+  }).verdict, VERDICTS.IDEMPOTENT_SKIP)
+  // Newer re-check revives it
+  const recheck = applyInboundRow(repo, 'habits', {
+    id: 'h-2',
+    name: 'Read',
+    records: { '2026-12-04': true },
+    recordsAt: { '2026-12-04': 5000 },
+    uncheckedAt: {},
+    deleted: 0,
+    deletedAt: 0,
+    updatedAt: 5000
+  })
+  assert.equal(recheck.verdict, VERDICTS.APPLIED)
+  assert.equal(repo.get('habits', 'h-2').records['2026-12-04'], true)
+  // Newer delete tombstone surfaces conflict
+  const del = applyInboundRow(repo, 'habits', {
+    id: 'h-2',
+    deleted: 1,
+    deletedAt: 6000,
+    updatedAt: 6000
+  })
+  assert.equal(del.verdict, VERDICTS.CONFLICT_TOMBSTONE_WINS)
+  assert.equal(del.conflict.entity, 'habits')
+  assert.equal(repo.get('habits', 'h-2').deleted, 1)
+})
+
+test('toggleHabitCheckIn returns plain data even when handed a reactive (Proxy) row', async () => {
+  const { toggleHabitCheckIn } = await import('../../../shared/habits/records-merge.mjs')
+  // Vue's `reactive()` returns an ES Proxy; a template passes that row straight to the handler and
+  // IndexedDB refuses to store it ("could not be cloned") — found live on the mobile web build.
+  const raw = { id: 'h1', name: 'Read', frequency: { type: 'daily' }, records: {}, recordsAt: {}, uncheckedAt: {}, updatedAt: 5 }
+  const proxy = new Proxy(raw, { get: (t, k) => (typeof t[k] === 'object' && t[k] !== null ? new Proxy(t[k], {}) : t[k]) })
+  const out = toggleHabitCheckIn(proxy, '2026-12-04', 1000)
+  assert.equal(out.records['2026-12-04'], true)
+  assert.equal(out.updatedAt, 1000)
+  assert.doesNotThrow(() => structuredClone(out), 'result must be cloneable (no Proxy left inside)')
+  assert.equal(out.frequency.type, 'daily')
 })

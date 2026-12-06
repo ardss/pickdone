@@ -68,12 +68,14 @@ test('fix1 focusedElapsedSec: valid startedAt yields the focused-seconds string 
 test('fix1 TomatoFloatPage.displayClock: uses the ticked this.now field, not a nonexistent one', async () => {
   const shared = await import('../../../renderer/js/utils/tomatoShared.js')
   const { roleButtonActivate } = await import('../../../renderer/js/utils/roleButtonKey.js')
+  const { tomatoFloatComputed } = await import('../../../renderer/js/views/tomatoFloatComputed.js') // computeds extracted (size ratchet)
   const Comp = loadSFC('renderer/js/views/TomatoFloatPage.vue', {
     formatMMSS: shared.formatMMSS,
     focusedElapsedSec: shared.focusedElapsedSec,
     NOISES: [],
     remainSecOfAnnounce: () => 0,
-    roleButtonActivate // d23 a11y sweep: the SFC now references this from its injected imports
+    roleButtonActivate, // d23 a11y sweep: the SFC now references this from its injected imports
+    tomatoFloatComputed
   })
   const now = Date.now()
   const displayClock = Comp.computed.displayClock.call({
@@ -89,7 +91,7 @@ test('fix1 TomatoFloatPage.displayClock: uses the ticked this.now field, not a n
 })
 
 test('fix1 static anchors: data() declares `now`, the refresh loop ticks it', () => {
-  const src = read('renderer/js/views/TomatoFloatPage.vue')
+  const src = read('renderer/js/views/TomatoFloatPage.vue') + read('renderer/js/views/tomatoFloatComputed.js') // computeds extracted (size ratchet)
   assert.match(src, /now: Date\.now\(\)/, 'data() must declare now (the old code read an undefined field)')
   assert.match(src, /refresh \(\) \{\s*\n\s*this\.now = Date\.now\(\)/, 'the 500ms refresh loop must tick now')
   assert.match(src, /focusedElapsedSec\(this\.st\.startedAt, this\.now\)/)

@@ -42,6 +42,14 @@ contextBridge.exposeInMainWorld('todoAPI', {
   openLogsDir: () => invoke('log:open-dir'),
   setAppLocale: locale => invoke('set-app-locale', locale),
 
+  // ---- AI integration (Settings -> AI; main window only) ----
+  aiGetStatus: () => invoke('ai:get-status'),
+  aiSetWritePolicy: allow => invoke('ai:set-write-policy', allow === true),
+  aiSkillInstall: targets => invoke('ai:skill-install', targets),
+  aiSkillUninstall: targets => invoke('ai:skill-uninstall', targets),
+  aiMcpConfig: (client, allowWrites) => invoke('ai:mcp-config', client, allowWrites === true),
+  aiAuditLog: opts => invoke('ai:audit-log', opts || {}),
+
   // ---- Settings / config ----
   getSettings: () => invoke('get-settings'),
   updateSettings: patch => invoke('notify-settings-updated', patch),
@@ -108,14 +116,19 @@ contextBridge.exposeInMainWorld('todoAPI', {
   // ref must be the identify result verbatim (main re-verifies hwnd+pid against a fresh
   // snapshot before persisting — forged/closed windows come back STALE_REF).
   winBindBind: (taskId, ref) => invoke('win-bind:bind', taskId, ref),
-  // ActivationResult: { ok:true } | { ok:false, reason, flashed?, candidates? } — flashed=true
-  // means main degraded to a taskbar flash; candidates only on AMBIGUOUS.
-  winBindActivate: taskId => invoke('win-bind:activate', taskId),
-  // idempotent: a missing taskId resolves { ok:true, removed:false }, never rejects.
-  winBindUnbind: taskId => invoke('win-bind:unbind', taskId),
+  // ActivationResult: one entry (entryId given) → { ok:true, via } | { ok:false, reason, flashed?,
+  // candidates? }; the whole workspace (no entryId) → { ok, entries, failed, results:[{ id, ok,
+  // reason, via }] }. flashed=true means main degraded to a taskbar flash; candidates only on
+  // AMBIGUOUS. via: HWND_FASTPATH|PID|PID_TITLE|PROCESS_UNIQUE|PROCESS_TITLE|PAGE_SHOWING|
+  // TAB_SELECTED|URL_OPENED — a page entry either puts its tab in front or opens the URL again.
+  winBindActivate: (taskId, entryId) => invoke('win-bind:activate', taskId, entryId),
+  // one entry (entryId given) or the task's whole workspace; idempotent: a missing taskId
+  // resolves { ok:true, removed:false }, never rejects.
+  winBindUnbind: (taskId, entryId) => invoke('win-bind:unbind', taskId, entryId),
   // hydration pull; the renderer filters orphan bindings by its known taskIds.
   winBindList: () => invoke('win-bind:list'),
-  // Multi-window badge sync: main broadcasts { reason:'bind'|'unbind', taskId } to all windows.
+  // Multi-window badge sync: main broadcasts { reason:'bind'|'update'|'unbind', taskId, entryId? }
+  // to all windows ('update' = a browser page URL was read after the entry was written).
   onWinBindChanged: fn => {
     const h = (_e, p) => fn(p)
     ipcRenderer.on('win-bind-changed', h)
@@ -168,6 +181,8 @@ contextBridge.exposeInMainWorld('todoAPI', {
   // TQ-3 (2026-10-03): main-process compare-and-set phase claims (cross-window completion dedupe).
   tomatoClaimPhase: phase => invoke('tomato-claim-phase', phase),
   tomatoReleasePhase: (phase, token) => invoke('tomato-release-phase', { phase, token }),
+  // W52 F2b: success path permanently marks the phase done (no 30s-lease re-claim window).
+  tomatoMarkPhaseDone: phase => invoke('tomato-mark-phase-done', phase),
   onTomatoTaskbarCmd: fn => {
     const h = (_e, p) => fn(p)
     ipcRenderer.on('tomato-taskbar-cmd', h)
@@ -288,9 +303,35 @@ contextBridge.exposeInMainWorld('todoAPI', {
 // responses are sanitized (no pairing secrets, no tokens, no user rows).
 contextBridge.exposeInMainWorld('crossPlatformAPI', {
   status: () => invoke('crossplatform:status'),
-  setEnabled: enabled => invoke('crossplatform:set-enabled', { enabled }),
+  setEnabled: (enabled, opts) => invoke('crossplatform:set-enabled', { enabled: !!enabled, ...(opts && typeof opts.lan === 'boolean' ? { lan: opts.lan } : {}) }),
   setLan: enabled => invoke('crossplatform:set-lan', { enabled }),
-  issuePairing: (deviceId, scope) => invoke('crossplatform:pair-issue', { deviceId, scope }),
+  issuePairing: (label, scope) => invoke('crossplatform:pair-issue', { label, scope }),
+  setScope: (deviceId, scope) => invoke('crossplatform:set-scope', { deviceId, scope }),
+  setLabel: (deviceId, label) => invoke('crossplatform:set-label', { deviceId, label }),
   revoke: deviceId => invoke('crossplatform:revoke', { deviceId }),
   port: () => invoke('crossplatform:port')
+})
+
+// ---- One-click extension connect (2026-12-04, loopback handshake) ----
+// Settings-surface only, main-window-gated like crossplatform:* (channels live in
+// src/main/handlers/extension-connect.js). Responses carry NO secrets: connect returns the
+// nonce-gated loopback /connect URL for the default browser; status reports the door's
+// enabled flag + endpoint and the last handshake timestamp — never the access key.
+contextBridge.exposeInMainWorld('extensionConnectAPI', {
+  connect: () => invoke('extensionConnect:connect'),
+  status: () => invoke('extensionConnect:status')
+})
+
+// ---- Self-hosted relay sync (Sync v2, 2026-12-03) ----
+// Settings-surface only, main-window-gated like crossplatform:* (channels live in
+// src/main/sync/relay-ipc.js); responses are sanitized — status reports has* booleans,
+// never the secrets themselves. configure({endpoint, account, token}) persists config
+// (token encrypted at rest via the OS keyring when available); setEnabled(true) turns the
+// transport on LIVE from the saved config — no restart needed.
+contextBridge.exposeInMainWorld('syncRelayAPI', {
+  status: () => invoke('syncRelay:status'),
+  configure: payload => invoke('syncRelay:configure', payload),
+  setEnabled: enabled => invoke('syncRelay:set-enabled', { enabled: !!enabled }),
+  syncNow: () => invoke('syncRelay:sync-now'),
+  forget: () => invoke('syncRelay:forget')
 })

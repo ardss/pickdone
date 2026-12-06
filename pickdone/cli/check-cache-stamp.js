@@ -53,9 +53,71 @@ if (stagedDirty.length) {
     console.error('✗ 缓存戳纪律:assets/css 或 assets/vendor-lib 有已暂存改动但 renderer/index.html 未同步 bump(本笔提交不含 ?v= 戳)——改直引资源必须同笔提交 ?v= 戳:\n  ' + stagedDirty.join('\n  '))
     process.exit(1)
   }
+  // W82-F4 (2026-11-25): html staged alone was NEVER sufficient — the exemption must prove the
+  // staged index.html actually CHANGES the ?v= stamps versus HEAD (an html edit that only touches
+  // prose/comments still ships unchanged stamps = the exact 2026-09-05 incident). Compare the
+  // ?v= parameter sets of the index blob (:0:) against the HEAD blob; identical sets = red.
+  // (The post-hoc mtime fallback below can never catch this: same-commit timestamps compare
+  // equal, so `>` is always false there.)
+  const readBlob = spec => { try { return git(['show', spec]) } catch { return null } }
+  // `:0:` / `HEAD:` blob specs are REPO-ROOT-relative, while every pathspec above is cwd-relative
+  // (the gate may run from pickdone/ inside a larger worktree root). Resolve the cwd prefix once.
+  const rootPrefix = git(['rev-parse', '--show-prefix'])
+  const blobPath = `${rootPrefix}renderer/index.html`
+  const idxHtml = readBlob(`:0:${blobPath}`)
+  const headHtml = readBlob(`HEAD:${blobPath}`)
+  // W84 F4(2026-11-25): HEAD blob 存在而 index blob(:0:)读不出 = 瞬时 git 错误,不是"新文件
+  // 首次上戳"(那是 HEAD 也读不出)。旧 fail-open 在这里静默放行 staged 豁免,bump 证明丢失——
+  // 与 css-freeze/file-size 家族对齐改为 fail-closed:读不出=红,宁误报不放行。
+  if (idxHtml === null && headHtml !== null) {
+    console.error('✗ 缓存戳纪律:无法读取已暂存的 renderer/index.html blob(:0:),bump 证明不可得——按 fail-closed 判红(git 瞬时错误请重试;若确为首次上戳请连同资源重新暂存后重跑):\n  ' + stagedDirty.join('\n  '))
+    process.exit(1)
+  }
+  if (idxHtml !== null && headHtml !== null) {
+    // W85 F4(2026-11-26): 集合级比对有旁路——6 枚戳共享同一 ?v= 值时,把 stampsOf 输出当作
+    // 一个字符串,只要【任意一枚】戳变了整串就不同 → 改 base.css 却只 bump 别的资产即放行
+    // (事后 mtime 层同笔提交恒 false,双拦皆空)。改行级关联:按 stagedDirty 里【具体资产
+    // 路径】逐条抽取 index.html 对应行的 ?v= 与 HEAD 比对——被改资产自己的戳没动才是真违规。
+    const stampFor = (html, asset) => {
+      const esc = asset.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const m = html.match(new RegExp(`["'\\s=]${esc}\\?v=([^"'\\s&>]+)`))
+      return m ? m[1] : null
+    }
+    const unbumped = stagedDirty.filter(f => {
+      const idxV = stampFor(idxHtml, f)
+      const headV = stampFor(headHtml, f)
+      // 两态皆无 ?v=(豁免清单里的无戳资产):行级无从证明 bump,留 mtime 层既有判定
+      if (idxV === null && headV === null) return false
+      // 戳被删除(idx 无 head 有)= 失效手段被移走,与"没 bump"同一事故形态
+      if (idxV === null) return true
+      return idxV === headV
+    })
+    if (unbumped.length) {
+      console.error('✗ 缓存戳纪律:assets/css 或 assets/vendor-lib 有已暂存改动,但 renderer/index.html 中【这些资产自己那一行】的 ?v= 戳相对 HEAD 未变(bump 缺失,发版后已装用户拿旧缓存;改 A 资产只 bump B 资产的戳不算)——请在本笔提交中真实更新对应行的 ?v= 戳:\n  ' + unbumped.join('\n  '))
+      process.exit(1)
+    }
+  }
+  // index.html newly added (no HEAD blob): a first stamp introduction IS a bump by
+  // definition — fall through to the rest of the gate. (The index-blob-unreadable-with-
+  // HEAD-present case above is fail-closed red, NOT this exemption.)
 }
 
-const tsOf = (spec) => Number(git(['log', '-1', '--format=%ct', '--', spec])) || 0
+// W62 F3 port (from archive/w76 fc685755): per-file `git log -1 --format=%ct -- <file>` spawns
+// (one per tracked asset, ~20 process launches on every commit) are merged into a SINGLE
+// `git log --format=%ct --name-only` walk over the watched dirs + index.html. Each file's
+// last-commit timestamp is its FIRST occurrence in the newest-to-oldest log; verdict and
+// output semantics are unchanged (measured upstream: 1931ms → 113ms for the whole stage).
+const logRaw = git(['log', '--format=%ct', '--name-only', '--', ...WATCHED, 'renderer/index.html'])
+const lastCommitTs = new Map()
+{
+  let curTs = null
+  for (const line of logRaw.split('\n')) {
+    if (/^\d+$/.test(line)) { curTs = Number(line); continue }
+    const f = line.trim()
+    if (f && curTs !== null && !lastCommitTs.has(f)) lastCommitTs.set(f, curTs)
+  }
+}
+const tsOf = (spec) => lastCommitTs.get(spec) || 0
 // (gitOk probe moved to the top — w26: it used to run after the first git calls, too late.)
 const htmlTs = tsOf('renderer/index.html')
 const assetFiles = git(['ls-files', ...WATCHED]).split('\n').filter(f => ASSET_EXT.test(f))

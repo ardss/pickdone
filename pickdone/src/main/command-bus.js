@@ -124,23 +124,47 @@ function createBus (dbCall, manifestMod = manifest) {
       if (patch.deletedAt != null && Number(patch.deletedAt) > limit) pc.deletedAt = Date.now()
       if (Object.keys(pc).length) clamped.patch = Object.assign({}, patch, pc)
     }
-    if (Object.keys(clamped).length) return Object.assign({}, p, clamped)
+    // W52 F2b: the clamp used to early-return here — a row with MIXED stamps (future deletedAt
+    // clamped, but a poisoned non-numeric age like 'abc') then kept 'abc' verbatim and it read
+    // epoch-oldest forever in LWW. The clamp result now feeds INTO the normalization branch
+    // below (clamp + numeric normalization + stamp minting all apply to one merged row).
+    const stampNum = v => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
+    const p2 = Object.keys(clamped).length ? Object.assign({}, p, clamped) : p
+    const patch2 = p2.patch && typeof p2.patch === 'object' && !Array.isArray(p2.patch) ? p2.patch : null
     // D26 (2026-10-08): judge a present stamp NUMERICALLY (same pattern as sync-apply.js
     // stampNum — non-numeric is 0). A poisoned non-numeric stamp ('abc') used to fall through
     // the preserveStamp early-return untouched and then read epoch-oldest forever in
     // compareRecency; preserveStamp now shields only a genuinely numeric age.
-    const stampNum = v => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
-    const hasTop = p[f] != null
-    const hasPatch = !!(patch && patch[f] != null)
-    if ((hasTop && stampNum(p[f]) > 0) || (hasPatch && stampNum(patch[f]) > 0)) return p
+    const hasTop = p2[f] != null
+    const hasPatch = !!(patch2 && patch2[f] != null)
+    // W55 F2: the mixed-stamp short-circuit used to release the row when EITHER layer was a
+    // positive integer — `{updatedAt: <valid>, patch:{updatedAt:'abc'}}` sailed through with
+    // the patch layer's poison verbatim (it reads epoch-oldest forever in the LWW compare),
+    // contradicting W52 F2b's own "stamp BOTH layers" contract. Both present layers must now
+    // be numerically positive to short-circuit; a non-positive layer falls through to the
+    // per-layer normalize/mint below.
+    if ((hasTop || hasPatch) &&
+        (!hasTop || stampNum(p2[f]) > 0) && (!hasPatch || stampNum(patch2[f]) > 0)) return p2
     if (opts.preserveStamp) {
-      if (!hasTop && !hasPatch) return p // nothing to preserve — never MINT under preserveStamp
+      if (!hasTop && !hasPatch) return p2 // nothing to preserve — never MINT under preserveStamp
+      // W55 F2: per-layer normalize — a genuinely numeric (positive) age stays shielded
+      // verbatim (D26), only a still-non-positive layer is normalized to 0.
       const normalized = {}
-      if (hasTop) normalized[f] = 0
-      if (hasPatch) normalized.patch = Object.assign({}, patch, { [f]: 0 })
-      return Object.assign({}, p, normalized)
+      if (hasTop && !(stampNum(p2[f]) > 0)) normalized[f] = 0
+      if (hasPatch && !(stampNum(patch2[f]) > 0)) normalized.patch = Object.assign({}, patch2, { [f]: 0 })
+      if (!Object.keys(normalized).length) return p2 // both layers already valid — verbatim
+      return Object.assign({}, p2, normalized)
     }
-    return Object.assign({}, p, { [f]: Date.now() })
+    // W52 F2b (refined W55 F2): mint the missing/poisoned age at BOTH levels the LWW
+    // comparison reads — but per LAYER: a layer that already carries a genuine positive age
+    // keeps it verbatim (re-stamping it with Date.now() would rewrite the peer's LWW age),
+    // while each still-non-positive layer (either level) gets its own fresh stamp.
+    const mint = {}
+    if (!hasTop || stampNum(p2[f]) <= 0) mint[f] = Date.now()
+    if (patch2 && (!hasPatch || stampNum(patch2[f]) <= 0)) {
+      mint.patch = Object.assign({}, patch2, { [f]: Date.now() })
+    }
+    return Object.assign({}, p2, mint)
   }
 
   /** Machine-local key classification for the row (meta/settings local-key filter). */

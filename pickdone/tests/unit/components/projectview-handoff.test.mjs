@@ -34,8 +34,8 @@ test('ProjectView mounts the handoff section as a same-source component inside t
   assert.match(viewSrc, /components: \{[^}]*ProjectHandoff[^}]*\}/, 'component registered')
   // inside the overview proj-body branch, before the todo groups (not a new page/route)
   const overview = viewSrc.indexOf('v-else class="proj-body"')
-  const mount = viewSrc.indexOf('<project-handoff v-if="settings.developerMode === true && (settings.workEpisode || {}).enabled" :cat-id="projectId"/>')
-  assert.ok(mount > overview, 'section mounts in the overview body only with explicit preview')
+  const mount = viewSrc.indexOf('<project-handoff v-if="settings.workEpisode === true" :cat-id="projectId"/>')
+  assert.ok(mount > overview, 'section mounts in the overview body (workEpisode switch alone since the pd20 promotion)')
   assert.ok(!/ProjectHandoff/.test(viewSrc.match(/<template>[\s\S]*?<\/template>/)[0].split('proj-tabs')[0]), 'not hoisted above the tabs (overview-tab-only surface)')
 })
 
@@ -48,6 +48,8 @@ test('ProjectHandoff reads only the read-only op; failure degrades to the empty 
 })
 
 test('filter defaults ON and lives in the component (renderer-side, never in the op)', () => {
+  assert.match(compSrc, /open: false/, 'handoff panel defaults collapsed')
+  assert.match(compSrc, /<div v-if="totalEpisodes > 0" class="proj-ho">/, 'empty project handoff hides cleanly without pushing tasks down')
   assert.match(compSrc, /episodesOnly: true/, "'tasks with episodes only' default on")
   assert.match(compSrc, /this\.episodesOnly \? this\.tasks\.filter\(r => r\.episodeCount > 0\) : this\.tasks/, 'filter applies to the fetched rows')
 })

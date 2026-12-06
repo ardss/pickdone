@@ -49,7 +49,12 @@ test('w5 SnManageCategoriesModal: owns the mgrDrag* sort state machine verbatim'
   }
   assert.ok(!/dragMgrStart/.test(sideNav), 'mgr drag handlers must not remain in the parent')
   assert.match(catModal, /emits: \['close'\]/)
-  assert.match(catModal, /\$store\.commit\('category\/reorder', ids\)/, 'drag sort still commits category/reorder')
+  // [contract update] drag sort now goes through reorderWithRollback (W57 F1): awaited persist
+  // dispatch category/reorderCategories + in-memory rollback commit on failure, instead of the
+  // old fire-and-forget category/reorder commit.
+  assert.match(catModal, /reorderWithRollback\(this, ids/, 'drag sort routes through the rollback-safe reorder')
+  assert.match(read('renderer/js/components/side-nav/sideNavHandlers.js'), /dispatch\('category\/reorderCategories', ids\)/, 'reorder persists via reorderCategories')
+  assert.match(read('renderer/js/components/side-nav/sideNavHandlers.js'), /commit\('category\/reorder', prevIds\)/, 'rollback restores the previous order in memory')
 })
 
 test('w5 SnManageCategoriesModal: delete delegates to the shared undoable categoryDelete (D6)', () => {

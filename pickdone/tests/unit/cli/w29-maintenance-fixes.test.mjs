@@ -24,6 +24,7 @@ import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 
 const require_ = createRequire(import.meta.url)
 const CLI = path.join(import.meta.dirname, '../../../cli')
@@ -37,7 +38,7 @@ const GIT_SAFE_ENV = (() => {
 })()
 
 function mkFixture (tag) {
-  const root = fs.mkdtempSync(path.join(ROOT, '.tmp-w29-' + tag + '-'))
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pickdone-tests', 'w29-' + tag + '-'))
   madeDirs.push(root)
   return root
 }

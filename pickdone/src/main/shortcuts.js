@@ -1,6 +1,10 @@
 /** Global + in-window shortcuts — moved from index.js with dependency injection */
 const { globalShortcut, ipcMain } = require('electron')
 const { makeSenderIsMain } = require('./handlers/shared')
+// W73-F2 #3: the isolation gate now uses the canonical check (TODO_DB_DIR OR TODO_USER_DATA_DIR) —
+// the old TODO_USER_DATA_DIR-only test let TODO_DB_DIR-only harnesses register REAL system-wide
+// hotkeys and steal them from the user's running instance. user-dir.js is plain-node safe.
+const { hasIsolationEnv } = require('./user-dir')
 
 /** P2 2026-09-19: normalize keyboard-event key names to the Accelerator vocabulary the saved
  *  config uses. The old `key === 'delete' ? 'delete' : key` ternary was a dead no-op that lost the
@@ -44,10 +48,22 @@ function hasModifier (accel) {
 // the in-app match.
 const MOD_ORDER = { ctrl: 0, alt: 1, altgr: 2, shift: 3, meta: 4 }
 const MOD_SYNONYMS = { control: 'ctrl', option: 'alt', cmd: 'meta', command: 'meta', super: 'meta', hyper: 'meta' }
+// W86-F3 (P3): control+alt IS AltGr (Windows delivers AltGr as control+alt; before-input-event
+// can never emit a distinct 'altgr'). Collapse the ctrl+alt pair into the altgr token on BOTH
+// sides: the saved accelerator 'ctrl+alt+x' and the keystroke built as 'altgr+x' canonicalize
+// identically, and saved 'altgr+x' entries finally match real AltGr keystrokes.
+function collapseAltGr (mods) {
+  const out = mods.filter(m => m !== 'ctrl' && m !== 'alt')
+  if (mods.includes('ctrl') && mods.includes('alt')) out.push('altgr')
+  else { if (mods.includes('ctrl')) out.push('ctrl'); if (mods.includes('alt')) out.push('alt') }
+  return out
+}
 function canonCombo (accel) {
   const parts = String(accel || '').toLowerCase().split('+').map(p => MOD_SYNONYMS[p.trim()] || p.trim())
-  const mods = parts.filter(p => MOD_ORDER[p] !== undefined).sort((a, b) => MOD_ORDER[a] - MOD_ORDER[b])
-  const keys = parts.filter(p => MOD_ORDER[p] === undefined)
+  const mods = collapseAltGr(parts.filter(p => MOD_ORDER[p] !== undefined && p !== 'altgr')).sort((a, b) => MOD_ORDER[a] - MOD_ORDER[b])
+  // an explicit altgr token (with or without ctrl/alt alongside) canonicalizes to altgr alone
+  if (parts.includes('altgr')) { if (!mods.includes('altgr')) mods.push('altgr') }
+  const keys = parts.filter(p => MOD_ORDER[p] === undefined && p !== 'altgr')
   return [...mods, ...keys].join('+')
 }
 
@@ -80,7 +96,7 @@ function createShortcuts ({ getMainWindow, showMainOrLock, quickAdd, i18n, log }
     for (const keyLabel of pendingConflictNotices.splice(0)) sendConflictNotice(win, keyLabel)
   }
   function registerGlobal (accel, onFire, keyLabel) {
-    if (process.env.TODO_USER_DATA_DIR) return true
+    if (hasIsolationEnv()) return true
     const attempt = () => {
       try { return globalShortcut.register(accel, onFire) } catch { return false }
     }
@@ -250,8 +266,11 @@ function createShortcuts ({ getMainWindow, showMainOrLock, quickAdd, i18n, log }
       // vocabulary and ignore keyups/char.
       if ((input.type !== 'keyDown' && input.type !== 'rawKeyDown') || !w || w.isDestroyed()) return
       const parts = []
-      if (input.control) parts.push('ctrl')
-      if (input.alt) parts.push('alt')
+      // W86-F3: control+alt IS AltGr (Windows delivers AltGr as control+alt) — emit the altgr
+      // token so saved 'altgr+x' entries match real AltGr keystrokes; canonCombo collapses the
+      // saved 'ctrl+alt+x' spelling to the same canonical form.
+      if (input.control && input.alt) parts.push('altgr')
+      else { if (input.control) parts.push('ctrl'); if (input.alt) parts.push('alt') }
       if (input.shift) parts.push('shift')
       // D14 C11: the meta/cmd (Win/Cmd) modifier was dropped from the builder, so a saved
       // cmd+… combo could never match a real keystroke.

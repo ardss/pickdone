@@ -67,7 +67,7 @@ test('D18: exhaustion throws the DISTINCT transient-coded error (recovery stays 
 
 test('D18: db.js init routes its key read through the retry helper (source anchor)', () => {
   const src = fs.readFileSync(new URL('../../../src/main/db.js', import.meta.url), 'utf8')
-  assert.ok(src.includes("require('./db-key-read').readDbKeyWithRetry(keyFile)"),
+  assert.ok(src.includes("require('./db/key-read').readDbKeyWithRetry(keyFile)"),
     'db.js must read db.key through the bounded-backoff helper')
   const idx = fs.readFileSync(new URL('../../../src/main/index.js', import.meta.url), 'utf8')
   assert.ok(idx.includes('DB_KEY_TRANSIENT_UNREADABLE'), 'index.js must classify the coded transient error')

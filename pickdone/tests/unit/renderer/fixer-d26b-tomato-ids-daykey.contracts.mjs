@@ -30,11 +30,15 @@ test('[F2] taskMenu backfill tomatoId mixes the FULL taskId (CLI parity, no last
 })
 
 test('[F3] DayRail saveEntry derives dateKey from endTime', () => {
-  const src = read('renderer/js/components/DayRail.vue')
+  const src = read('renderer/js/components/DayRail.vue') + read('renderer/js/components/day-rail/entryCard.js') // saveEntry extracted (size ratchet)
   const saveEntry = src.match(/saveEntry \(\) \{[\s\S]*?\n {4}\},/)
   assert.ok(saveEntry, 'saveEntry block found')
-  assert.match(saveEntry[0], /dateKey: dayjs\(endTs\)\.format\(FMT\.date\)/,
+  // W58-F1 shape: dayKey is derived from endTs once, then threads through the overlap guard
+  // and buildCreatedRecord (entryCard.js) — same endTime caliber as the DB layer.
+  assert.match(saveEntry[0], /const dayKey = dayjs\(endTs\)\.format\(FMT\.date\)/,
     'dateKey derives from endTime like the DB layer (tomatoAppendMany/tomatoUpdateById)')
-  assert.ok(!saveEntry[0].includes('dateKey: dayjs(startTs).format(FMT.date)'),
+  assert.match(saveEntry[0], /buildCreatedRecord\(d, startTs, endTs, dayKey\)/,
+    'the endTime-derived dayKey reaches the created record (not a startTs re-derivation)')
+  assert.ok(!saveEntry[0].includes('dayjs(startTs).format(FMT.date)'),
     'red before the fix: a 23:50+25min card landed on a different day in memory vs DB')
 })

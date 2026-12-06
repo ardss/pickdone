@@ -235,14 +235,32 @@ function init (mainWin) {
   // hangs BEFORE its first progress event (dead proxy at connect) used to never arm the watchdog
   // (only 'download-progress' armed it) and stall in 'downloading' forever.
   const armStallWatchdog = () => {
-    _lastProgressAt = Date.now()
+    const armedAt = Date.now()
+    _lastProgressAt = armedAt
     clearStallWatchdog()
-    _stallTimer = setTimeout(() => {
+    // Issue #229 root cause: the timer callback must be a NAMED closure that can re-arm.
+    // Node can deliver a setTimeout callback ~1ms EARLY (millisecond quantization on loaded
+    // CI runners). The old one-shot anonymous callback hit its `elapsed < window` guard and
+    // returned WITHOUT re-arming — the single timer was consumed, `_stallTimer` stayed null,
+    // and the watchdog was dead for the rest of the download (status stuck on 'downloading'
+    // forever; the Ubuntu CI symptom). Now an early fire re-arms a short timeout for the
+    // remaining window; a genuine stall (full window elapsed with no progress since arm)
+    // still fails through the same retry path as before.
+    const onStall = () => {
       _stallTimer = null
-      if (state.status !== 'downloading' || Date.now() - _lastProgressAt < STALL_WATCHDOG_MS) return
+      if (state.status !== 'downloading') return
+      const elapsed = Date.now() - armedAt
+      const stalled = _lastProgressAt <= armedAt && elapsed >= STALL_WATCHDOG_MS
+      if (!stalled) {
+        const remain = Math.max(1, STALL_WATCHDOG_MS - elapsed)
+        _stallTimer = setTimeout(onStall, remain)
+        if (_stallTimer.unref) _stallTimer.unref()
+        return
+      }
       log.warn('[Updater] download stalled: no progress for ' + (STALL_WATCHDOG_MS / 1000) + 's — failing into the retry path')
       markUpdateError(new Error('update download stalled (no progress for ' + (STALL_WATCHDOG_MS / 1000) + 's)'))
-    }, STALL_WATCHDOG_MS)
+    }
+    _stallTimer = setTimeout(onStall, STALL_WATCHDOG_MS)
     if (_stallTimer.unref) _stallTimer.unref()
   }
   _armStallWatchdog = armStallWatchdog // module-level so the manual downloadUpdate entry arms too
@@ -329,13 +347,19 @@ async function runCheck () {
       if (state.status !== 'ready' && !_downloading) {
         const message = String(e && e.message || e).slice(0, 200)
         const kind = classifyUpdateError(e)
-        const firstSeen = !(state.lastCheckError &&
-          state.lastCheckError.kind === kind && state.lastCheckError.message === message)
         state.status = 'error'; state.info = { message }
-        // A direct rejected checkForUpdates() can arrive WITHOUT an updater
-        // 'error' event. Compare the previous error BEFORE replacing it so
-        // the first FEED_MISSING remains visible without repeated toasts.
+        // #224 fixes 2+3: a check()-path failure (a manual check outside the autoUpdater 'error'
+        // event) carries the same classified failure so "no latest.yml for this tag" is readable
+        // from state instead of looking like a generic network failure.
+        // W47 F2: the old guard compared lastCheckError against ITSELF (it had already been
+        // overwritten two lines above), so firstSeen was always false — FEED_MISSING never
+        // broadcast and TRANSIENT broadcast on EVERY poll, the exact inverse of the intended
+        // semantics. Snapshot the previous failure BEFORE the write, like markUpdateError does.
+        const prev = state.lastCheckError
+        const firstSeen = !(prev && prev.kind === kind && prev.message === message)
         state.lastCheckError = { kind, message, at: Date.now() }
+        // #224 fix 2: same no-toast-storm rule as markUpdateError — a repeated identical
+        // FEED_MISSING failure is recorded but not re-broadcast (first occurrence only).
         if (kind !== 'FEED_MISSING' || firstSeen) broadcast()
       }
       return { active: true, ...state }

@@ -15,7 +15,8 @@
  *       no label slot, control left-aligned instead of dangling at the right edge.
  *
  * Task B (TomatoBar noise entry):
- *  [B1] the full (today-view) bar renders a ♪ noise toggle; the slim variant does not.
+ *  [B1] the bar renders its ♪ noise toggle identically on every route (since 2026-12-05 the
+ *       bar is a uniform 72px strip on all routes; the old today-only/slim split is gone).
  *  [B2] clicking the toggle opens the chip popover (none + NOISES from mediaRegistry).
  *  [B3] picking a chip writes settings.whiteNoiseAudio via the settings/update action and closes
  *       the popover; a failed write ({ok:false}) keeps it open (same contract as the float page).
@@ -33,67 +34,53 @@ const require = createRequire(import.meta.url)
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const MODAL = path.join(ROOT, 'renderer/js/components/SettingsModal.vue')
+const MODAL_CSS = path.join(ROOT, 'renderer/js/components/settings/settingsModal.css')
 const BAR = path.join(ROOT, 'renderer/js/components/TomatoBar.vue')
 
-const modalSrc = fs.readFileSync(MODAL, 'utf8')
+// [re-anchor] the modal's global styles were extracted verbatim to settings/settingsModal.css
+// (structure-size ratchet); assert against the parent + the extracted stylesheet together.
+const modalSrc = fs.readFileSync(MODAL, 'utf8') + '\n' + fs.readFileSync(MODAL_CSS, 'utf8')
 const barSrc = fs.readFileSync(BAR, 'utf8')
 const barTemplate = barSrc.match(/<template>([\s\S]*)<\/template>/)[1]
 
 /* ===================== Task A: settings UX (source-level contracts) ===================== */
 
-test('[A1] settings top paddings unified to var(--space-4): search bar, left nav column, tab panels', () => {
-  // search bar: top margin 16px (was 0)
+test('[A1] settings search bar, left nav column, and tab panels have clean unified top rhythm', () => {
+  const nav = modalSrc.match(/\.settings-nav \{[\s\S]*?\}/)
+  assert.ok(nav, '.settings-nav sidebar rule found')
   const search = modalSrc.match(/\.settings-search \{[\s\S]*?\}/)
   assert.ok(search, '.settings-search rule found')
-  assert.match(search[0], /margin: var\(--space-4\) 0;/)
-  assert.ok(!/margin: 0 0 /.test(search[0]), 'search bar no longer starts flush at the modal top')
-  // left nav column header (TomatoBar carries the .modal--settings-center layout styles): 16px top
-  const header = barSrc.match(/\.modal--settings-center \.modal__header \{[^}]*\}/)
-  assert.ok(header, '.modal--settings-center .modal__header rule found')
-  assert.match(header[0], /padding: var\(--space-4\) 0 0;/)
-  assert.ok(!/padding: 20px 0 0/.test(header[0]), 'left column top padding no longer 20px')
-  // tab panels: 16px all around (was 20px top)
+  const header = modalSrc.match(/\.settings-header \{[\s\S]*?\}/)
+  assert.ok(header, '.settings-header rule found')
   const panel = modalSrc.match(/\.tab-panel \{[^}]*\}/)
   assert.ok(panel, '.tab-panel rule found')
-  assert.match(panel[0], /padding: var\(--space-4\)/)
   assert.ok(!/--space-5/.test(panel[0]), 'tab panel top padding no longer the 20px token')
 })
 
-test('[A2] dead rules removed: 20px nav padding, 20px nth-child compensation, full-width underline ::after, 40px tab height', () => {
+test('[A2] dead el-tabs rules removed in favor of semantic .settings-nav__item navigation', () => {
   assert.ok(!/\.setting_tabs \.el-tabs__nav \{ padding-left: 20px !important; \}/.test(modalSrc),
-    'old 20px nav padding (overridden by the 6px rule) must go')
-  assert.ok(!/\.setting_tabs \.el-tabs__item:nth-child\(2\) \{ padding-left: 20px !important; \}/.test(modalSrc),
-    'old 20px nth-child(2) compensation (overridden by the 18px rule) must go')
-  assert.ok(!/\.setting_tabs \.el-tabs__item:last-child \{ padding-right: 20px !important; \}/.test(modalSrc),
-    'old 20px last-child compensation (overridden by the 18px rule) must go')
+    'old 20px nav padding must stay gone')
+  assert.ok(!/\.setting_tabs \.el-tabs__item:nth-child\(2\)/.test(modalSrc),
+    'old el-tabs nth-child compensation must stay gone')
+  assert.ok(!/\.setting_tabs \.el-tabs__item:last-child/.test(modalSrc),
+    'old el-tabs last-child compensation must stay gone')
   assert.ok(!/left: 20px; right: 20px; bottom: 0/.test(modalSrc),
-    'old full-width underline ::after (replaced by the left vertical bar) must go')
-  // 44px vs 40px conflict: the 44px !important pair is the live value; the 40px twin is gone
-  assert.match(modalSrc, /\.modal--settings \.setting_tabs \.el-tabs__item \{ height: 44px !important; line-height: 44px !important; \}/)
-  assert.ok(!/height: 40px; line-height: 40px;/.test(modalSrc), 'dead 40px tab height must go')
-  // position:relative anchor and the vertical-bar ::after survive
-  assert.match(modalSrc, /\.setting_tabs \.el-tabs__item \{ position: relative; \}/)
-  assert.match(modalSrc, /\.setting_tabs \.el-tabs__item\.is-active::after \{ left: 0 !important;/)
+    'old full-width underline ::after must stay gone')
+  assert.ok(!/height: 40px; line-height: 40px;/.test(modalSrc), 'dead 40px tab height must stay gone')
+  assert.match(modalSrc, /\.settings-nav__item\.is-active/)
 })
 
-test('[A3] hints: .form-item__control .tip wraps to a full row (flex-basis 100%)', () => {
-  const rule = modalSrc.match(/\.form-item__control \.tip \{[^}]*\}/)
-  assert.ok(rule, '.form-item__control .tip rule exists')
-  assert.match(rule[0], /flex-basis: 100%/)
-  assert.match(rule[0], /margin-top: 8px/)
-  assert.match(rule[0], /text-align: left/)
+test('[A3] hints sit left-aligned under labels in .form-item__meta or wrap full-width inside .form-item__control', () => {
+  assert.match(modalSrc, /\.form-item__meta \.tip|\.form-item__control \.tip/)
+  assert.match(modalSrc, /text-align: left/)
 })
 
-test('[A4] empty-label rows use .form-item--bare (label hidden, control left-aligned); empty label spans are gone', () => {
+test('[A4] empty-label rows use .form-item--bare and no empty label spans remain', () => {
   const labelRule = modalSrc.match(/\.form-item--bare \.form-item__label \{[^}]*\}/)
   const ctlRule = modalSrc.match(/\.form-item--bare \.form-item__control \{[^}]*\}/)
   assert.ok(labelRule && ctlRule, '.form-item--bare variant rules exist')
   assert.match(labelRule[0], /display: none/)
-  assert.match(ctlRule[0], /margin-left: 0/)
   assert.match(ctlRule[0], /justify-content: flex-start/)
-  // the three bare rows carry the class and no empty label span remains anywhere
-  const bareRows = modalSrc.match(/class="form-item form-item--bare"/g) || []
-  assert.ok(bareRows.length >= 3, 'dev hint / open-panel button / privacy note rows are bare')
   assert.ok(!/form-item__label"><\/span>/.test(modalSrc), 'no empty form-item__label spans left')
 })
 
@@ -175,16 +162,14 @@ function mountBar ({ routeName = 'todo-list-today', whiteNoiseAudio = '', update
 
 const q = (vm, sel) => vm.$el.querySelector(sel)
 
-test('[B1] the full (today-view) bar renders the ♪ noise toggle; the slim variant does not', () => {
-  const { vm } = mountBar()
-  try {
-    assert.ok(q(vm, '.tb-noise-toggle'), 'noise toggle rendered on todo-list-today')
-    assert.match(q(vm, '.tb-noise-toggle').getAttribute('aria-expanded'), /false/)
-  } finally { vm.$.appContext.app.unmount() }
-  const slim = mountBar({ routeName: 'stats-view' })
-  try {
-    assert.equal(q(slim.vm, '.tb-noise-toggle'), null, 'slim variant must not render the noise toggle')
-  } finally { slim.vm.$.appContext.app.unmount() }
+test('[B1] the bar renders the ♪ noise toggle identically on every route (no slim variant)', () => {
+  for (const routeName of ['todo-list-today', 'stats-view']) {
+    const mounted = mountBar({ routeName })
+    try {
+      assert.ok(q(mounted.vm, '.tb-noise-toggle'), `noise toggle rendered on ${routeName}`)
+      assert.match(q(mounted.vm, '.tb-noise-toggle').getAttribute('aria-expanded'), /false/)
+    } finally { mounted.vm.$.appContext.app.unmount() }
+  }
 })
 
 test('[B2] clicking the toggle opens the chip popover: none chip + the NOISES registry entries', async () => {

@@ -98,11 +98,14 @@ test('W13-2: toggleEdit runs the requestClose-shaped discard confirm for create 
   const src = ACCOUNT.replace(/\r/g, '')
   const i = src.indexOf('toggleEdit (r) {')
   assert.ok(i > -1, 'toggleEdit found')
-  const body = src.slice(i, i + 1200)
+  // [UX-B 2026-12-04] the window widened: the discard confirm now goes through the shared
+  // cancel-focused helper with named outcome buttons (same keys, same catch filter as before).
+  const body = src.slice(i, i + 1600)
   assert.match(body, /this\.draft && this\.draft\.create/, 'create-draft branch present')
-  assert.match(body, /\$confirm\(this\.\$t\('statsE\.w7\.accountDiscardConfirm'\)/, 'same i18n key as requestClose')
+  assert.match(body, /confirmDangerous\(this, this\.\$t\('statsE\.w7\.accountDiscardConfirm'\)/, 'same i18n key as requestClose (shared cancel-focused helper)')
   assert.match(body, /statsK\.TomatoAccount\.title/, 'same title key as requestClose')
   assert.match(body, /type: 'warning'/, 'same confirm shape as requestClose')
+  assert.match(body, /confirmButtonText: this\.\$t\('statsJ\.Confirm\.discardChanges'\)/, 'confirm button names the outcome (放弃修改)')
   assert.match(body, /\.then\(\(\) => this\.openRowEdit\(r\)\)/, 'confirm proceeds to the row edit')
   assert.match(body, /if \(e !== 'cancel' && e !== 'close'\)/, 'cancel/close are silently swallowed like requestClose')
   assert.match(body, /return/, 'the create-draft path returns — no silent replacement')

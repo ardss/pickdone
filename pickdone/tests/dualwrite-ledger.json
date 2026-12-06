@@ -3,9 +3,9 @@
   "authority": "local-only",
   "note": "DayRail折叠态UI偏好,无跨端同步义务"
  },
- "renderer/js/components/FeedbackModal.vue::feedbackPending": {
+ "renderer/js/components/FeedbackModal.vue::feedbackDraft": {
   "authority": "local-only",
-  "note": "反馈弹窗待提交标记,单机运行时状态"
+  "note": "反馈草稿(文本/附件勾选),单机运行时状态,关弹窗即弃"
  },
  "renderer/js/components/Onboarding.vue::onboardingDone": {
   "authority": "sqlite",
@@ -14,6 +14,10 @@
  "renderer/js/components/SettingsModal.vue::settingsTab": {
   "authority": "local-only",
   "note": "设置页签记忆,单机UI偏好"
+ },
+ "renderer/js/components/settings/SyncAdvancedDrawer.vue::syncAdvancedOpen": {
+  "authority": "local-only",
+  "note": "连接页「高级与诊断」各折叠区展开态,单机UI偏好,无跨端同步义务"
  },
  "renderer/js/components/SideNav.vue::sidebarCollapsed": {
   "authority": "local-only",
@@ -71,15 +75,15 @@
   "authority": "sqlite",
   "note": "设置;权威=config.json(IPC get-settings),LS为缓存+2s去抖镜像(settings.js:146),冲突时config反向覆盖"
  },
- "renderer/js/store/todo.js::recycleLastPurgeAt": {
+ "renderer/js/store/helpers/todoPurge.js::recycleLastPurgeAt": {
   "authority": "local-only",
   "note": "回收站过期清理当日标记(防重复执行)"
  },
- "renderer/js/store/tomato.js::tomatoLastPhaseDone": {
+ "renderer/js/store/tomato/phase-bridge.js::tomatoLastPhaseDone": {
   "authority": "local-only",
   "note": "相位完成防重放令牌(跨窗口tick协调),单会话生命周期"
  },
- "renderer/js/store/tomato.js::tomatoDeviceSalt": {
+ "renderer/js/store/helpers/tomatoPendingQueue.js::tomatoDeviceSalt": {
   "authority": "local-only",
   "note": "Device-stable random salt mixed into freshly minted tomato ids (D22 P2 same-ms cross-device collision fix); never synced, idempotent per device, regenerated only if the user clears LS"
  },

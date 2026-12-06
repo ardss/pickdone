@@ -63,15 +63,10 @@ test('A1 taskMenu right-click move: patch carries the translated reminderTime (a
   assert.deepEqual(patch.reminderExtra, [newDay + (at('2026-09-10', 9) - oldDay)])
 })
 
-test('A1 TodoItem.moveDay path: static anchor — moveDay builds its patch via crossDayMovePatch + matching revert', () => {
-  const src = read('renderer/js/components/TodoItem.vue')
-  const m = src.match(/moveDay \(offset\) \{[\s\S]*?\n {4}\},/)
-  assert.ok(m, 'moveDay method found')
-  const body = m[0]
-  assert.match(body, /crossDayMovePatch\(cur, target, startOf\)/, 'moveDay uses the shared patch builder')
-  assert.match(body, /crossDayRevertPatch\(cur, patch\)/, 'revert restores exactly what the patch touched')
-  assert.doesNotMatch(body, /patch: \{ todoTime: target/, 'hand-written { todoTime: target } patch is gone')
-})
+// [W95] the TodoItem.moveDay static-anchor test was removed: moveDay was a dead duplicate of
+// taskMenu's postpone (zero production callers) and has been deleted; the single production
+// day-move path (taskMenu, plus the drag path) is pinned below and behavior-tested in
+// taskmenu-postpone-day-move.test.mjs.
 
 test('A1 taskMenu move path: static anchor — no hand-written todoTime-only patch remains', () => {
   const src = read('renderer/js/utils/taskMenu.js')
@@ -92,7 +87,8 @@ test('A2 ui store: showFilterModal state exists and toggleFilterModal flips it (
 })
 
 test('A2 EditPanel global Esc guard honors showFilterModal; FilterView no longer keeps local visibility', () => {
-  const ep = read('renderer/js/components/EditPanel.vue')
+  // structure-size ratchet: the Esc guard body moved to editpanel/panelSetup.js escKeydownGuard
+  const ep = read('renderer/js/components/EditPanel.vue') + read('renderer/js/components/editpanel/panelSetup.js')
   assert.match(ep, /ui\.showFilterModal/, 'showFilterModal joined the Esc whitelist')
   const fv = read('renderer/js/views/FilterView.vue')
   assert.match(fv, /showFilterModal \(\) \{ return this\.\$store\.state\.ui\.showFilterModal \}/, 'FilterView reads the store')
@@ -126,18 +122,18 @@ test('A2 review-fix: FilterView resets showFilterModal on unmount (no store-flag
 /* ================= A6: removeTag undo rebuilds from the current title ================= */
 
 test('A6 review-fix: the "re-added during toast" guard recognizes the real #tag token form', () => {
-  const src = read('renderer/js/components/EditPanel.vue')
-  // extract BOTH regex string literals from removeTag so the scenario runs the shipped patterns;
-  // literals carry source-level escapes (\\s) — decode them to their JS string values first
+  const src = read('renderer/js/components/edit-panel/tags.js') // structure-size ratchet: removeTag body moved here
   const decode = lit => JSON.parse('"' + lit + '"')
-  const tokenLit = src.match(/const tokenRe = new RegExp\('([^']*)' \+ esc \+ '\(([^']*)\)'\)/)
+  const tailLit = src.match(/const TOKEN_TAIL = '([^']*)'/)
+  assert.ok(tailLit, 'shipped TOKEN_TAIL lookahead found')
+  const tokenLit = src.match(/const tokenRe = new RegExp\('([^']*)' \+ esc \+ TOKEN_TAIL\)/)
   assert.ok(tokenLit, 'tokenRe construction found')
-  const guardLit = src.match(/if \(new RegExp\('\(\^\|\\\\s\)#' \+ esc \+ '\(([^']*)\)'\)\.test\(cur\)\) return/)
-  assert.ok(guardLit, 'guard requires the # prefix: (^|\\s)#name')
+  const guardAnchor = 'new RegExp(\'(^|\\\\s)#\' + esc + TOKEN_TAIL).test(cur)'
+  assert.ok(src.includes(guardAnchor), 'guard requires the # prefix: (^|\\s)#name')
   const esc = 'java'
-  const tokenRe = new RegExp(decode(tokenLit[1]) + esc + '(' + decode(tokenLit[2]) + ')')
-  const guard = new RegExp('(^|\\s)#' + esc + '(' + decode(guardLit[1]) + ')')
-  // the reviewer scenario: remove → re-add during the toast → undo must be a no-op
+  const tail = decode(tailLit[1])
+  const tokenRe = new RegExp(decode(tokenLit[1]) + esc + '(' + tail + ')')
+  const guard = new RegExp('(^|\\s)#' + esc + '(' + tail + ')')
   let title = 'buy milk #java'
   title = title.replace(tokenRe, '')
   assert.equal(title, 'buy milk', 'remove works')
@@ -151,17 +147,26 @@ test('A6 review-fix: the "re-added during toast" guard recognizes the real #tag 
 test('A4 deleteWithUndo: rejected dispatch → error toast (moveFailToast style) and false, not silence', async () => {
   const { deleteWithUndo } = await import('../../../renderer/js/utils/confirm.js')
   const msgs = []
+  const logged = []
   const vm = { $message: { success () {}, error: m => msgs.push(['error', m]) } }
   const store = {
     state: { todo: { recycleList: [] } },
     commit () {},
     dispatch: () => Promise.reject(new Error('db write failed'))
   }
-  const r = await deleteWithUndo(vm, store, { taskId: 't1', taskContent: 'x' })
+  // [UX-E 2026-12-04] the raw cause moved to console.error; the toast keeps the short prefix only
+  const realError = console.error
+  console.error = (...a) => logged.push(a)
+  let r
+  try {
+    r = await deleteWithUndo(vm, store, { taskId: 't1', taskContent: 'x' })
+  } finally {
+    console.error = realError
+  }
   assert.equal(r, false)
   assert.equal(msgs.length, 1, 'the user sees the failure (the old bare catch swallowed it)')
-  // tt() resolves the real locale text in node too (flat-table fallback) — match the appended cause
-  assert.match(String(msgs[0][1]), /db write failed/)
+  assert.ok(!String(msgs[0][1]).includes('db write failed'), 'the raw exception text must not reach the toast')
+  assert.ok(logged.some(a => a.some(x => x instanceof Error && x.message === 'db write failed')), 'the original error is logged instead')
 })
 
 /* ================= A7/C7: renderer-side upload size pre-check (no arrayBuffer, no IPC) ================= */

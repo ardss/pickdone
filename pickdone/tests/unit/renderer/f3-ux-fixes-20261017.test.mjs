@@ -151,14 +151,11 @@ test('F3-7: TaskAccountModal record-row abbreviation uses FMT.cnDate for the cur
   assert.doesNotMatch(f[0], /d\.format\('MM-DD'\)/)
 })
 
-/* F3-8: dateFmtHint examples agree across shards */
-test('F3-8: dateFmtHint shows the same example day-count in zh and en shards', () => {
-  const zh = ZH_B.match(/dateFmtHint: '([^']*)'/)
-  const en = EN_B.match(/"dateFmtHint": "([^"]*)"/)
-  assert.ok(zh && en, 'both dateFmtHint entries present')
-  const days = s => [...s.matchAll(/\+(\d+)d/g)].map(m => m[1]).sort()
-  assert.deepEqual(days(zh[1]), days(en[1]), 'example day counts must match: ' + zh[1] + ' vs ' + en[1])
-  assert.deepEqual(days(zh[1]), ['7'], 'unified on +7d')
+/* F3-8: dateFmtHint retired — the deadline prompt carries one example line (deadlinePrompt);
+ * the second format hint key was removed in the UX copy audit. */
+test('F3-8: dateFmtHint is gone from both shards (prompt shows a single format line)', () => {
+  assert.doesNotMatch(ZH_B, /dateFmtHint/)
+  assert.doesNotMatch(EN_B, /dateFmtHint/)
 })
 
 /* F3-9: RepeatModal label column adapts */

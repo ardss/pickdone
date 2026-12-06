@@ -23,11 +23,14 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const SYNC_TAB = 'renderer/js/components/settings/SettingsSyncTab.vue'
-// 2026-10-10: the pure block moved verbatim to its own module (size ratchet) — markers intact
+// 2026-10-10: the pure block moved verbatim to its own module (size ratchet) — markers intact.
+// 2026-12-04: the LAN pairing flows (connectPeer among them) moved to their own mixin module
+// (same size ratchet) — the wiring assertions below read both files together.
 const SYNC_TAB_PURE = 'renderer/js/components/settings/sync-tab-helpers.js'
+const SYNC_TAB_LAN_PAIR = 'renderer/js/components/settings/syncLanPairMethods.js'
 const SETTINGS_MODAL = 'renderer/js/components/SettingsModal.vue'
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')
-const syncSrc = read(SYNC_TAB)
+const syncSrc = read(SYNC_TAB) + '\n' + read(SYNC_TAB_LAN_PAIR)
 const pureSrc = read(SYNC_TAB_PURE)
 
 function pureFns (names) {

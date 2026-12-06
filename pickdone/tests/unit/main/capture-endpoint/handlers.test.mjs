@@ -120,7 +120,12 @@ test('invalid payloads are rejected with no bus write at all', () => {
     { content: 'x'.repeat(5001) }, // oversized content
     { content: 'ok', dedupeFingerprint: 'bad fp with spaces and 中文' }, // fp charset
     { content: 'ok', sourceUrl: 'javascript:alert(1)' }, // non-http scheme
-    { content: 'ok', sourceTitle: 't'.repeat(501) } // oversized title
+    { content: 'ok', sourceTitle: 't'.repeat(501) }, // oversized title
+    { content: 'ok', dueDay: '2026-02-31' }, // impossible calendar date
+    { content: 'ok', dueDay: '12/04/2026' }, // bad date format
+    { content: 'ok', estimateMinutes: 0 }, // non-positive minutes
+    { content: 'ok', estimateMinutes: 1441 }, // exceeds 24h cap
+    { content: 'ok', estimateMinutes: 12.5 } // non-integer minutes
   ]
   for (const payload of bad) {
     const h = makeHarness()
@@ -129,6 +134,28 @@ test('invalid payloads are rejected with no bus write at all', () => {
     assert.equal(r.status, 400)
     assert.equal(h.ops.length, 0, 'no db write for the rejected payload')
   }
+})
+
+test('scheduled payload: dueDay sets dayStart/todoTime and estimateMinutes writes tomatoEstimateState', () => {
+  const h = makeHarness()
+  const r = ingestCapture({
+    bus: h.bus,
+    getMeta: h.getMeta,
+    payload: {
+      content: 'Watch deep-dive talk',
+      dedupeFingerprint: 'fp-sched-1',
+      sourceUrl: 'https://www.bilibili.com/video/BV1xx411c7mD',
+      dueDay: '2026-12-04',
+      estimateMinutes: 45
+    }
+  })
+  assert.equal(r.status, 201)
+  const expectedStart = new Date(2026, 11, 4, 0, 0, 0, 0).getTime()
+  const t = h.ops.find(([op]) => op === 'upsert')[1]
+  assert.equal(t.dayStart, expectedStart)
+  assert.equal(t.todoTime, expectedStart)
+  assert.equal(h.meta.get('tomatoEstimateState:' + r.taskId), '2', '45 min -> 2 pomodoro units')
+  assert.ok(Number(h.meta.get('tomatoEstimateStateAt')) > 0, 'estimate timestamp stamped')
 })
 
 test('payload without a fingerprint still creates task + SourceRef + link (no dedupe pair)', () => {

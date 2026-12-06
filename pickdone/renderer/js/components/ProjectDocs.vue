@@ -88,6 +88,13 @@ export default {
       } catch (e) { if (token === this.loadToken) this.docs = [] }
     },
     persist (keyOverride) {
+      // W55-F1: a timer-driven persist left saveTimer set, so a later flushPending (project
+      // switch / unmount) saw a "pending" save that no longer existed and re-persisted the
+      // stale _pendingKey — the ownership guard rejected the write and flipped a spurious
+      // saveFailed ("action failed" footer on a fully saved document). Clearing the timer at
+      // persist entry makes the pending state truthful for both entry paths (timer/flush).
+      clearTimeout(this.saveTimer)
+      this.saveTimer = 0
       const key = keyOverride || keyOf(this.catId)
       // 归属再校验:key 指向的项目与当前 docs 的归属项目不一致(防抖跨越了项目切换)时放弃本次写,防止 A 项目文档写进 B 项目 meta
       // D14-C4: the abandonment is no longer SILENT — the dropped write flips the honest
@@ -100,9 +107,12 @@ export default {
         // then stamped savedAt unconditionally — the UI showed "Saved HH:mm" while the docs never
         // landed. savedAt is stamped only in .then; a rejection flips to an honest failed state
         // (inline notice; the next queueSave retries, mirroring the await-before-toast doctrine).
-        // persist keeps the legacy dbCall shape: unit pins inject a fake window here, and the
-        // gate's ratchet tolerates this pre-existing site; new writes (undo restore) go through commit().
-        this._saving = (window.todoAPI.dbCall('setMeta', [key, JSON.stringify(this.docs)]) || Promise.resolve())
+        // Live autosave rides the same command-bus door as the categoryProjectMeta.js family
+        // (backup/clear/restore all commit('meta','put',...)), so bus stamping and the mirror
+        // pipeline see live edits too — the raw dbCall('setMeta') site bypassed them. The
+        // commit facade falls back to legacyDbCall internally, so the bridge-less degraded-host
+        // behavior is preserved; `|| Promise.resolve()` keeps the null-bridge tolerance.
+        this._saving = (commit('meta', 'put', [key, JSON.stringify(this.docs)]) || Promise.resolve())
           .then(() => { this.saveFailed = false; this.savedAt = Date.now() })
           .catch(() => { this.saveFailed = true })
       } catch (e) { this.saveFailed = true /* 无桥环境仅内存 */ }
@@ -136,7 +146,20 @@ export default {
         // into the ORIGINAL project's meta list regardless of what the view currently shows:
         // re-read that project's docs array, splice the doc back at its old position, write it
         // back directly (NOT via persist(), which is bound to the now-current project).
+        // [W79-F5] the project itself can be DELETED inside the same 5s window: re-check the
+        // category still exists in the category store before any put, otherwise the undo would
+        // resurrect a doc under the deleted project's orphaned meta key. Gone = skip with the
+        // same best-effort silence as a failed restore (the doc stays deleted).
+        const catExists = () => {
+          if (typeof catId === 'string' && catId.startsWith('prj_')) {
+            const byId = this.$store && this.$store.getters && this.$store.getters['projectV2/byId']
+            return typeof byId === 'function' ? !!byId(catId) : false
+          }
+          return !!(((this.$store && this.$store.state.category && this.$store.state.category.list) || []))
+            .some(c => c && String(c.categoryId) === String(catId) && !c.delete)
+        }
         if (this.catId !== catId || this._docsCatId !== catId) {
+          if (!catExists()) return
           try {
             const raw = await window.todoAPI.dbCall('getMeta', keyOf(catId))
             const arr = JSON.parse(raw || '[]')
@@ -147,6 +170,7 @@ export default {
           } catch (e) { /* best-effort restore; the doc stays deleted as before */ }
           return
         }
+        if (!catExists()) return
         this.docs.splice(Math.min(idx, this.docs.length), 0, doc)
         this.activeId = doc.id
         this.persist()

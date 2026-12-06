@@ -45,7 +45,9 @@ function getProjectIds () {
 
 function getProjects () {
   const ids = getProjectIds()
-  return open().call('getAllCategories').filter(c => ids.includes(String(c.categoryId))).map(projectStatus)
+  // Absorbed from the archive tip's uncommitted work: a category row with an empty/whitespace
+  // name is junk (cleanup-empty territory) and must not surface as a project card.
+  return open().call('getAllCategories').filter(c => ids.includes(String(c.categoryId)) && typeof c.categoryName === 'string' && c.categoryName.trim()).map(projectStatus)
 }
 
 /** Set/unset as project (category name or id), with audit trail */
@@ -93,6 +95,10 @@ function msMint (existing) {
   const taken = new Set((Array.isArray(existing) ? existing : []).map(m => m && m.id))
   let id = 'ms_' + Date.now() + Math.random().toString(36).slice(2, 10)
   for (let i = 0; taken.has(id) && i < 16; i++) id = 'ms_' + Date.now() + Math.random().toString(36).slice(2, 12)
+  // W83 F2 (mirrors src/main/db/plans.js W40-F2 fail-closed): the loop used to exhaust silently
+  // and still return the TAKEN id — the second milestone collapsed onto the first row and
+  // `list.find(m => m.id === added.id)` echoed the WRONG entry. Fail loud instead.
+  if (taken.has(id)) throw new CliError('cannot mint a unique milestone id after 16 attempts (persistent id collision) — retry the command', 'MS_ID_COLLISION')
   return id
 }
 
@@ -213,6 +219,10 @@ function removeMilestone (categoryInput, index) {
   const categoryId = resolveMilestoneScope(categoryInput)
   const { raw, list } = msParseRaw(categoryId)
   const milestones = msNormalize(list)
+  // W95 (maintenance wave): parseInt('2.9')===2 used to slip past the range check and delete
+  // the WRONG milestone with a success message. Strict integer guard (same /^\d+$/ convention
+  // as lib-focus.cjs) — fractional/garbage input is a USAGE error, never a silent floor.
+  if (!/^\d+$/.test(String(index).trim())) throw new CliError(`milestone index must be a positive integer (1-based); got ${JSON.stringify(String(index))}`, 'USAGE')
   const i = parseInt(index, 10) - 1
   if (!(i >= 0 && i < milestones.length)) throw new CliError(`milestone index out of range: ${index} (${milestones.length} total; use milestone list)`, 'MS_NOT_FOUND')
   const [removed] = milestones.splice(i, 1)
@@ -228,6 +238,9 @@ function linkMilestone (categoryInput, index, taskInput, link = true) {
   const categoryId = resolveMilestoneScope(categoryInput)
   const { raw, list } = msParseRaw(categoryId)
   const milestones = msNormalize(list)
+  // W95 (maintenance wave): same strict integer guard as removeMilestone — parseInt('2.9')===2
+  // used to link the task to the WRONG milestone with a success message.
+  if (!/^\d+$/.test(String(index).trim())) throw new CliError(`milestone index must be a positive integer (1-based); got ${JSON.stringify(String(index))}`, 'USAGE')
   const i = parseInt(index, 10) - 1
   if (!(i >= 0 && i < milestones.length)) throw new CliError(`milestone index out of range: ${index} (${milestones.length} total)`, 'MS_NOT_FOUND')
   const t = resolveTask(taskInput, liveTasks())
@@ -312,6 +325,7 @@ function setProjectStatus (input, status) {
     // key builders re-exported: lib.js deleteCategory still scrubs/backups these meta keys (U-4 parity)
     PROJECT_IDS_KEY, projectFlagKey, projectStatusKey, MS_KEY,
     getMilestones, parseMilestoneDate, addMilestone, removeMilestone, linkMilestone, msProgress, resolveMilestoneScope, milestoneTasks,
+    msMint, // exported for the collision fail-closed regression test only
     setProjectDeadline, getProjectDeadline,
     PROJECT_STATUS_VALUES, explicitStatus, setProjectStatus,
   }

@@ -33,7 +33,7 @@ const require = createRequire(import.meta.url)
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\r/g, '')
-const EDITPANEL_SRC = read('renderer/js/components/EditPanel.vue')
+const EDITPANEL_SRC = read('renderer/js/components/EditPanel.vue') + read('renderer/js/components/editpanel/binRestore.js') // structure-size ratchet: restoreFromBin body moved to binRestore.js
 const DAYDECK_SRC = read('renderer/js/components/DayDeck.vue')
 const TOMATO_SRC = read('renderer/js/views/TomatoFloatPage.vue')
 const SEARCH_SFC = path.join(ROOT, 'renderer/js/views/SearchView.vue')
@@ -86,14 +86,14 @@ const tick = (ms = 20) => new Promise(r => setTimeout(r, ms))
 /* ---------- [F1 P2] restoreFromBin failure re-flags the consumed dirty keys ---------- */
 
 test('[F1] restoreFromBin catch: the takeDirty-consumed dirty marks are re-flagged (markDirty subtasks/imgs/files)', () => {
-  const m = EDITPANEL_SRC.match(/async restoreFromBin \(\) \{[\s\S]*?\n {4}\},/)
+  const m = EDITPANEL_SRC.match(/export async function restoreFromBin \(ctx\) \{[\s\S]*?\n}/)
   assert.ok(m, 'restoreFromBin block found')
   const body = m[0]
   assert.ok(/takeDirty\(\['subtasks', 'imgs', 'files'\]\)/.test(body), 'the takeDirty call is still there (precondition)')
   const catchIdx = body.indexOf('} catch (e) {')
   assert.ok(catchIdx > -1, 'a catch branch exists')
   const catchBody = body.slice(catchIdx)
-  assert.ok(/for \(const k of \['subtasks', 'imgs', 'files'\]\) this\.markDirty\(k\)/.test(catchBody),
+  assert.ok(/for \(const k of \['subtasks', 'imgs', 'files'\]\) (?:this|ctx)\.markDirty\(k\)/.test(catchBody),
     'the catch must markDirty all three consumed keys back before returning — otherwise a failed restore strands the edits forever')
   assert.ok(/return/.test(catchBody), 'the failure path still returns (no false-success toast)')
 })

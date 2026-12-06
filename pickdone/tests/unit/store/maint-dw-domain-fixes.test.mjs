@@ -223,10 +223,9 @@ test('[8] ui exposes openFeedback (showFeedbackModal was permanently unreachable
   assert.equal(state.showFeedbackModal, false)
 })
 
-test('[8b] FeedbackModal stages at most PENDING_CAP entries (oldest dropped + warned, D14-A1)', () => {
+test('[8b] FeedbackModal keeps a local draft (text survives a failed open; superseded the dead staging queue)', () => {
   const src = read('renderer/js/components/FeedbackModal.vue')
-  assert.ok(/const PENDING_CAP = \d+/.test(src), 'the staging cap is declared')
-  assert.ok(/while \(arr\.length > PENDING_CAP\) \{ arr\.shift\(\); dropped\+\+ \}/.test(src),
-    'overflow drops the OLDEST entry, never the new feedback')
-  assert.match(src, /pendingDropped/, 'the overwrite is warned to the user, not silent (D14-A1)')
+  assert.match(src, /saveDraft \(\)/, 'a draft saver exists (watchers persist type/desc/contact)')
+  assert.match(src, /clearDraft \(\)/, 'the draft is cleared only after the issue page actually opened')
+  assert.ok(!src.includes('feedbackPending'), 'the never-consumed local staging queue stays gone')
 })

@@ -55,9 +55,15 @@ test('EditPanel: tag row delegated to <ep-tags>; input buffer + IME guard moved 
 
 test('EditPanel: title rewrite (addTag/removeTag) stays in the host with the persistence pipeline', () => {
   assert.match(parent, /addTag \(name\) \{/)
-  assert.match(parent, /base \+ ' #' \+ name/, 'append semantics unchanged')
+  // [re-anchor] the pure #tag token helpers moved to edit-panel/tags.js (structure-size ratchet):
+  // the parent routes fieldPatch through titleWithTag/removeTagWithUndo, which keep the exact
+  // append/undo semantics (single space separation, offset-preserving restore).
+  const tagHelpers = read('renderer/js/components/edit-panel/tags.js')
+  assert.match(parent, /fieldPatch\('title', titleWithTag\(this\.e\.title, name\)\)/, 'addTag routes through the shared helper')
+  assert.match(tagHelpers, /base \+ ' #' \+ name/, 'append semantics unchanged')
   assert.match(parent, /removeTag \(name\) \{/)
-  assert.match(parent, /removeWithUndo/, 'undoable removal unchanged')
+  assert.match(parent, /removeTagWithUndo\(this, name\)/, 'undoable removal unchanged')
+  assert.match(tagHelpers, /removeWithUndo\(ctx,/, 'offset-preserving undo body lives in the shared helper')
   assert.match(tags, /\$emit\('add', name\)/)
   assert.match(tags, /\$emit\('remove', t\)/)
   assert.ok(!tags.includes('fieldPatch') && !tags.includes('queueSave'), 'child never persists directly')

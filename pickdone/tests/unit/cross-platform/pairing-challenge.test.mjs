@@ -63,21 +63,28 @@ test('a different device probing a challenge burns it (BAD_CODE, no token)', () 
 test('wrong codes are throttled: MAX_ATTEMPTS bad tries burn the challenge', () => {
   const { svc } = serviceWithClock()
   const { challengeId, code } = svc.issue('mob-5')
-  for (let i = 0; i < MAX_ATTEMPTS; i++) {
+  for (let i = 0; i < MAX_ATTEMPTS - 1; i++) {
     const r = svc.consume({ challengeId, code: '000000', deviceId: 'mob-5' })
     assert.equal(r.code, PAIRING_ERRORS.BAD_CODE)
   }
+  // the MAX_ATTEMPTS-th bad attempt burns immediately and reports THROTTLED
+  const hit = svc.consume({ challengeId, code: '000000', deviceId: 'mob-5' })
+  assert.equal(hit.ok, false)
+  assert.equal(hit.code, PAIRING_ERRORS.THROTTLED)
   // even the CORRECT code no longer works after the burn
   const last = svc.consume({ challengeId, code, deviceId: 'mob-5' })
   assert.equal(last.ok, false)
   assert.equal(last.code, PAIRING_ERRORS.THROTTLED)
 })
 
-test('issued code verifies against the desktop derivation scheme (one scheme, no drift)', () => {
+test('issued code verifies against the desktop derivation scheme with per-challenge salt (one-time code)', () => {
   const { svc } = serviceWithClock()
   const secret = 'feedface'.repeat(8)
   const { challengeId, code } = svc.issue('mob-6', { pairingSecret: secret })
-  assert.equal(code, derivePairingCode(secret, 'mob-6'))
+  assert.equal(code, derivePairingCode(secret, `mob-6:${challengeId}`))
+  // two challenges for the same device must not derive from an unsalted static input
+  const second = svc.issue('mob-6', { pairingSecret: secret })
+  assert.notEqual(second.challengeId, challengeId)
   assert.equal(svc.consume({ challengeId, code, deviceId: 'mob-6' }).ok, true)
 })
 

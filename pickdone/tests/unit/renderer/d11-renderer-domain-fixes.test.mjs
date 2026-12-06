@@ -18,6 +18,7 @@
  * Run: node --test tests/unit/renderer/d11-renderer-domain-fixes.test.mjs
  */
 import '../../setup.mjs'
+import { escKeydownGuard } from '../../../renderer/js/components/editpanel/panelSetup.js' // structure-size ratchet: Esc guard moved
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -134,12 +135,8 @@ test('confirm.js isRepeatTask: legacy \'null\' sentinel is NOT a repeat (shared 
 
 /* ---------- editpanel-esc-ignores-context-menu ---------- */
 function loadEditPanelKeydown () {
-  const src = read('renderer/js/components/EditPanel.vue')
-  const a = src.indexOf('this._onKeydown = (e) => {')
-  const b = src.indexOf("window.addEventListener('keydown'", a)
-  assert.ok(a >= 0 && b > a, 'EditPanel._onKeydown present in mounted()')
-  const chunk = src.slice(a, b).trim().replace(/,\s*$/, '').replaceAll('this.', 'ctx.')
-  return new Function('ctx', chunk + '; return ctx._onKeydown')
+  // structure-size ratchet: the Esc guard moved to editpanel/panelSetup.js escKeydownGuard
+  return escKeydownGuard
 }
 
 test('EditPanel Esc: an open task context menu owns the Esc — sidebar stays open', () => {
@@ -215,32 +212,35 @@ test('deleteWithUndo undo path routes through todo/restoreFromRecycle (chips sna
 })
 
 /* ---------- projectdocs-false-saved-stamp ---------- */
-function loadProjectDocsPersist () {
+function loadProjectDocsPersist (commitImpl) {
   const src = read('renderer/js/components/ProjectDocs.vue')
   const a = src.indexOf('persist (keyOverride) {')
   // method block ends at the next method definition
   const b = src.indexOf('queueSave () {', a)
   assert.ok(a >= 0 && b > a, 'ProjectDocs.persist present')
   const chunk = src.slice(a, b).trim().replace(/,\s*$/,'')
-  return new Function('keyOf', `const methods = { ${chunk} }; return methods.persist`)(catId => 'projectDocs:' + catId)
+  // W78-F2: persist now references the module-scope commit facade — inject it as a
+  // closure stand-in (same shape the f5-projectdocs-race anchor uses).
+  return new Function('keyOf', 'commit', `const methods = { ${chunk} }; return methods.persist`)(catId => 'projectDocs:' + catId, commitImpl)
 }
 
 test('ProjectDocs persist: savedAt stamped only after a SUCCESSFUL setMeta; failure flips the honest state', async () => {
-  const persist = loadProjectDocsPersist()
+  // W78-F2: persist rides the command bus via commit('meta','put',...) — the loader
+  // injects a commit closure stand-in instead of stubbing window.todoAPI.dbCall.
   let rejectNext = false
   const calls = []
-  globalThis.window.todoAPI = {
-    dbCall (op, params) {
-      calls.push([op, params])
-      return rejectNext ? Promise.reject(new Error('ipc down')) : Promise.resolve(true)
-    }
+  const fakeCommit = (entity, verb, payload) => {
+    calls.push([entity, verb, payload])
+    return rejectNext ? Promise.reject(new Error('ipc down')) : Promise.resolve(true)
   }
+  const persist = loadProjectDocsPersist(fakeCommit)
   const comp = { catId: 7, _docsCatId: 7, docs: [{ id: 'd1' }], savedAt: 0, saveFailed: false, _saving: null }
   // success path still stamps
   persist.call(comp)
   await comp._saving
   assert.equal(comp.saveFailed, false)
   assert.ok(comp.savedAt > 0, 'success stamps savedAt')
+  assert.deepEqual(calls[0], ['meta', 'put', ['projectDocs:7', JSON.stringify([{ id: 'd1' }])]], 'bus op/args')
   // failure: no NEW stamp flip, honest failed state (pre-fix: .catch(()=>{}) then unconditional stamp)
   const before = comp.savedAt
   rejectNext = true
@@ -323,28 +323,33 @@ test('SnManageCategoriesModal: drag handle is focusable + Alt+Arrow keyboard reo
   assert.match(src, /class="cat-mgr-drag"[^>]*tabindex="0"/, 'handle is keyboard-focusable')
   assert.match(src, /@keydown\.up\.prevent="e => \{ if \(e\.altKey\) mgrMove\(c, -1\) \}"/)
   assert.match(src, /@keydown\.down\.prevent="e => \{ if \(e\.altKey\) mgrMove\(c, 1\) \}"/)
-  assert.match(src, /mgrMove \(c, dir\) \{[\s\S]*?category\/reorder/, 'keyboard path commits the same store mutation as drag')
+  // [W57 F1] mgrMove goes through the shared awaited reorder+rollback helper instead of a
+  // bare commit: reorderWithRollback dispatches category/reorderCategories and rolls the
+  // in-memory order back (category/reorder) when the persist resolves false.
+  assert.match(src, /mgrMove \(c, dir\) \{[\s\S]*?reorderWithRollback\(this, ids/, 'keyboard path uses the shared awaited reorder helper (W57 F1)')
 
-  // Behavior: mgrMove reorders both ways and no-ops at the boundaries
+  // Behavior: mgrMove reorders both ways and no-ops at the boundaries. The harness injects a
+  // reorderWithRollback double (the SFC resolves it as a module import at runtime).
   const a = src.indexOf('mgrMove (c, dir) {')
   const b = src.indexOf('dragMgrOver (c, e) {', a)
   const chunk = src.slice(a, b).trim().replace(/,\s*$/, '')
-  const mgrMove = new Function(`const o = { ${chunk} }; return o.mgrMove`)()
-  const commits = []
+  const dispatches = []
+  const mgrMove = new Function('reorderWithRollback', `const o = { ${chunk} }; return o.mgrMove`)(
+    (vm, ids) => { dispatches.push(ids); vm.categories = ids.map(id => ({ categoryId: id })) }
+  )
   const comp = {
-    categories: [{ categoryId: 1 }, { categoryId: 2 }, { categoryId: 3 }],
-    $store: { commit (m, ids) { commits.push([m, ids]); comp.categories = ids.map(id => ({ categoryId: id })) } }
+    categories: [{ categoryId: 1 }, { categoryId: 2 }, { categoryId: 3 }]
   }
   mgrMove.call(comp, { categoryId: 3 }, -1)
-  assert.deepEqual(commits[0], ['category/reorder', [1, 3, 2]], 'Alt+Up moves the last row up')
+  assert.deepEqual(dispatches[0], [1, 3, 2], 'Alt+Up moves the last row up')
   mgrMove.call(comp, { categoryId: 1 }, 1)
-  assert.deepEqual(commits[1], ['category/reorder', [3, 1, 2]], 'Alt+Down moves the first row down')
+  assert.deepEqual(dispatches[1], [3, 1, 2], 'Alt+Down moves the first row down')
   // boundary moves on a FRESH 3-row order: first row up / last row down are no-ops
   comp.categories = [{ categoryId: 1 }, { categoryId: 2 }, { categoryId: 3 }]
-  const before = commits.length
+  const before = dispatches.length
   mgrMove.call(comp, { categoryId: 1 }, -1) // already first
   mgrMove.call(comp, { categoryId: 3 }, 1) // already last
-  assert.equal(commits.length, before, 'boundary moves are no-ops')
+  assert.equal(dispatches.length, before, 'boundary moves are no-ops')
 })
 
 /* ---------- finding 1: restoreSnapshot LWW re-stamp ---------- */

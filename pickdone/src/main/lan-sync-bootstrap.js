@@ -54,7 +54,6 @@ const CURSOR_META_KEY = 'sync.pushCursor' // persisted in meta (not settings_row
 // overshot the cursor and skipped the sender's fresh rows. v2 starts empty once: the worst case of dropping a watermark is a re-push of already-applied rows, which is idempotent (§4.1).
 const K_PEER_WATERMARKS = 'sync.peerWatermarks.v2' // {deviceId: highestSeqThatPeerAcked} — per-peer push progress (survives restarts)
 const K_SECURITY_LOG = 'sync.securityLog' // last 20 security-ring entries (pair-throttled / auth-rejected), JSON — survives restarts
-const SECURITY_PERSIST_MIN_MS = 1000 // write-throttle: at most one security-log write per second
 const BLOB_SETTINGS_KEY = 'db.settingsState' // P1-2a: the renderer settings blob the applied rows are folded back into
 const START_DELAY_MS = 2000
 const ROUND_INTERVAL_MS = 5 * 60 * 1000
@@ -66,6 +65,12 @@ const PAIRING_CODE_TTL_MS = 10 * 60 * 1000
 let state = null // { db, getWindowSenders, node, engine, timers, pendingWrites }
 
 /* ---------- settings_rows helpers (deleted rows treated as absent) ---------- */
+// W62 F2 evaluation note: this read was considered for a settingsRowGet point-query narrowing,
+// but every test double for this module (tests/unit/lan-sync/*, d16) implements ONLY the
+// settingsRowsAll channel — switching the read channel would churn a dozen foreign test
+// doubles for a low-frequency read (identity/pairing, not per-tick). Left on rowsAll per the
+// "foreign territory, minimal touch" rule; the settingsRowGet op exists in db.js/db-sync-schema
+// for future consumers.
 function settingGet (key) {
   const row = state.db.call('settingsRowsAll', {}).find(r => r.key === key && !r.deleted)
   return row ? row.value : null
@@ -82,7 +87,7 @@ function ensureIdentity () {
   }
   // Provenance stamp (protocol v3): from here on, local todo writes are authored. The db side
   // loads the persisted identity at init too — this covers first-boot creation.
-  try { require('./db-rows').setSyncAuthor(deviceId) } catch { /* stamping is best-effort */ }
+  try { require('./db/rows').setSyncAuthor(deviceId) } catch { /* stamping is best-effort */ }
   let deviceName = settingGet(K_DEVICE_NAME)
   if (!deviceName || typeof deviceName !== 'string' || !deviceName.trim()) {
     // 2026-10-10 (CTO sweep B#7): NOT os.hostname() — the name is advertised pre-auth via mDNS/UDP to the whole LAN; an opaque PickDone-<id4> leaks nothing and users rename it in Device Center anyway.
@@ -96,7 +101,7 @@ function ensureIdentity () {
 /* The apply/hydration/flush pipeline lives in ./sync-apply.js (line ratchet, round-3 review);
  * the delegates below bind the bootstrap's module-level `state` singleton to it. */
 const syncApply = require('./sync-apply')
-const { SYNC_OPLOG_KEEP, oplogKeepLimit } = require('./db-oplog') // D3 2026-09-24: oplog page size derives from the ring retention (was bare 10000s)
+const { SYNC_OPLOG_KEEP, oplogKeepLimit } = require('./db/oplog') // D3 2026-09-24: oplog page size derives from the ring retention (was bare 10000s)
 const createHydrationCache = () => syncApply.createHydrationCache(state)
 const localUserId = () => syncApply.localUserId(state)
 const applyRowSafe = row => syncApply.applyRowSafe(state, row)
@@ -112,7 +117,7 @@ const readMaxOplogSeq = () => syncApply.readMaxOplogSeq(state)
 // Egress/ingress surface extracted to ./lan-sync-egress.js (structure-size ratchet). The
 // factory closes over THIS module's state singleton via getState (state is assigned in
 // initLanSync, after this require line runs — the accessor defers to call time).
-const { createLocalStoreAdapter, withPeerDeviceId, ingestSnapshotAssembled, ingestSnapshotChunked, buildSegmentsWrapped } = require('./lan-sync-egress').createEgressSurface({
+const { createLocalStoreAdapter, withPeerDeviceId, ingestSnapshotAssembled, ingestSnapshotChunked, buildSegmentsWrapped } = require('./sync/egress').createEgressSurface({
   getState: () => state, log, emitSyncEvent, syncApply, busWrite, flushPendingWrites, finalizeIngest,
   oplogKeepLimit, SYNC_OPLOG_KEEP, CURSOR_META_KEY, SYNC_SCHEMA_VERSION
 })
@@ -141,36 +146,11 @@ function loadPeerWatermarks () { return watermarkStore.load().map }
 function persistPeerWatermarks () { return watermarkStore.persist(state && state.peerWatermarks) }
 
 /* ---------- security ring persistence (survives restarts; recent ring stays ephemeral) ---------- */
-// S6 (2026-10-03): the security ring is the second member of the settings-backed whole-store
-// class — the same read-throw/abort-write contract that D15 C1 gave sync.peers and S3 gave the
-// watermark store: a failed read latches degraded and BOTH writers (the throttled tick and the
-// stopSync flush) then skip, so a corrupt read can never shrink/erase the durable 20-entry ring.
-const securitySettingStore = createJsonSettingStore({ settingGet, settingPut, log, key: K_SECURITY_LOG, name: 'security log', defaultValue: '[]', validate: v => Array.isArray(v) })
-function loadSecurityLog () {
-  try {
-    const v = securitySettingStore.load()
-    return Array.isArray(v) ? v.slice(-20) : []
-  } catch (e) {
-    log.warn('[LanSync] security log seeded empty — persistence stays degraded until a successful read:', e.message)
-    return []
-  }
-}
-let securityPersistTimer = null
-function scheduleSecurityPersist () {
-  // Write-throttled to <=1 write/sec: an attacker spraying pair-requests must not turn the
-  // settings table into a write amplifier.
-  if (securityPersistTimer) return
-  securityPersistTimer = setTimeout(() => {
-    securityPersistTimer = null
-    try {
-      if (!state.node) return
-      // S6: abort the whole-array write while degraded — never derive a write from a failed read.
-      if (!securitySettingStore.canPersist()) return
-      settingPut(K_SECURITY_LOG, JSON.stringify(state.node.getStatus().security.slice(-20)))
-    } catch (e) { log.warn('[LanSync] security log persist failed:', e.message) }
-  }, SECURITY_PERSIST_MIN_MS)
-  securityPersistTimer.unref?.()
-}
+// Extracted to lan-sync/security-log.js (size ratchet) — same injected-deps factory shape as
+// paired-peers.js; getState keeps the swappable module-level `state` (__test.setState) working.
+const { loadSecurityLog, scheduleSecurityPersist, flushOnStop: flushSecurityLogOnStop } = require('./lan-sync/security-log')({
+  createJsonSettingStore, settingGet, settingPut, log, key: K_SECURITY_LOG, getState: () => state,
+})
 
 /* Change-triggered sync: local writes kick a debounced immediate round instead of waiting up
  * ROUND_INTERVAL_MS for the next periodic one. Floor-guarded so bulk imports fire one round,
@@ -433,13 +413,8 @@ async function restartSync ({ preserveEnabled = true } = {}) {
 async function stopSync () {
   // W30 (P3 2026-11-01): throttled security-persist moved above the node early-return — the old
   // `if (!state.node) return` skipped the flush AND the timer clear (lost ring writes on quit).
-  // A node-less stop just drains the timer; the guarded flush still needs a live node.
-  try {
-    if (securityPersistTimer) { clearTimeout(securityPersistTimer); securityPersistTimer = null }
-    const n = state.node
-    // Round-1 P0 guard getStatus (stale/mocked ref threw and masked the flush); S6: degraded aborts.
-    if (n && typeof n.getStatus === 'function' && securitySettingStore.canPersist()) settingPut(K_SECURITY_LOG, JSON.stringify(n.getStatus().security.slice(-20)))
-  } catch (e) { log.warn('[LanSync] security log flush on stop failed:', e.message) }
+  // Lives in lan-sync/security-log.js (size ratchet); node-less stop just drains the timer.
+  flushSecurityLogOnStop()
   const node = state.node
   if (!node) return
   for (const t of state.timers) { clearTimeout(t); clearInterval(t) }
@@ -684,7 +659,7 @@ const { K_PEER_ALIAS_PREFIX, peerAliasOf, missingAttachmentKeys } = require('./l
  * (__test.setState) applicable through the closures. */
 const pairOps = require('./lan-sync/pair-ops')({
   getState: () => state, settingGet, settingPut, busWrite, getSettingsPayload, ensureIdentity,
-  stopSync, startSync, runRound, persistPeerWatermarks, persistPairedPeer, removePairedPeer,
+  stopSync, startSync, runRound, persistPeerWatermarks, persistPairedPeer, removePairedPeer, loadPairedPeers,
   restartSync, // S5: one fail-closed restart path for every pairing/rename/unpair restart site
   manualPeers, loadPeerWatermarks, notifyRenderers, emitSyncEvent,
   K_PAIRING_SECRET, K_DEVICE_NAME, K_MANUAL_PEERS, K_PEER_WATERMARKS, K_ENABLED,
@@ -762,9 +737,9 @@ function initLanSync ({ db, getWindowSenders, resyncExternalWatch } = {}) {
 
 module.exports = { initLanSync, stopSyncForQuit, kickSyncRound, shipQuitRound, invalidateSyncWatermarks, emitOplogAppendFailure,
   // D19-DOM1: production surface for the startup Meta GC's tomatoRunAnnounce family rule
-  // (index.js reads the paired-device set + our own identity). Same functions as the __test
-  // entries below — single source.
-  loadPairedPeers, ensureIdentity }
+  // (index.js reads the paired-device set + our own identity). Same functions as the __test entries below — single source.
+  // W36 F2: restartSync (the ONE fail-closed stop->start restart) is also a production surface now — system.js data:relocate failure paths re-arm LAN sync with it; was __test-only.
+  loadPairedPeers, ensureIdentity, restartSync }
 
 // Test-only hooks: applyRowInner/flushPendingWrites operate on the module-level `state` singleton;
 // unit tests swap in a mock state via __test.setState. Production paths never touch __test.

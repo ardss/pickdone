@@ -14,7 +14,7 @@ description: Use when the user or an agent needs to read, create, edit, complete
 找不到安装目录时先跑形态 2 不可用的话，让用户在 App 设置里确认安装路径；`doctor` 自检：数据目录定位/驱动/读写就绪一目了然。
 数据在固定约定位置（Windows `%APPDATA%\pickdone`），无需知道应用安装在哪里。
 若 App 正在运行，CLI 写入会自动同步到 UI（约 2 秒内），无需重启。
-`skill install` 可把本 SKILL.md 安装/更新到本机 skill 目录（`~/.zcode/skills/pickdone/`、`~/.claude/skills/pickdone/` 与 `~/.cursor/skills/pickdone/`），App 升级后重跑一次即可同步最新约定。
+`skill status` 可检测本机已安装/可接入的 AI 平台；`skill install [--targets claude,codex,cursor,opencode,zcode,agents]` 可按需安装/更新本 SKILL.md 到对应目录（`~/.claude/skills/pickdone/`、`~/.codex/skills/pickdone/`、`~/.cursor/skills/pickdone/`、`~/.config/opencode/skills/pickdone/`、`~/.zcode/skills/pickdone/` 与跨平台标准 `~/.agents/skills/pickdone/`）；`skill uninstall [--targets ...]` 可按需移除。用户也可以直接在桌面 App 的 **设置 → AI 与 CLI** 中一键开关授权与管理各平台 Skill。
 
 ## 核心约定
 
@@ -26,7 +26,7 @@ description: Use when the user or an agent needs to read, create, edit, complete
 - **`add` 不带 `--date` = 待办箱（无日期任务），不进今日清单**——这是最常见的误用（CLI 输出会就地提示）。
   想让任务出现在今日页/浮窗选择列表，必须 `add ... --date today`；事后补排期用 `edit <taskId> --date today`。
 - `list` 默认只列**今日**。待办箱（无日期）任务要用 `list --no-date`，全量用 `list --all`；`overview` 一屏看四格计数。
-- `list`/`search` 默认最多返回 200 条（`--limit` 可调，上限 500），先缩小范围再查询。
+- `list`/`search` 默认最多返回 200 条（`--limit` 可调，上限 5000），先缩小范围再查询。
 - 完成父任务默认连带勾选全部子任务（对齐 UI 的 isCompleteWithSubtasks 设置，CLI 侧默认开、`--no-sub-cascade` 关闭）。
 - 完成重复组（repeatId）内最晚一条实例时，按 meta `repeatRule:<rid>` 规则自动续期生成下一实例（对齐 UI 语义）；JSON 响应带 `renewed` 字段指向新实例。
 - **每次 CLI 写操作自动落审计流水**（数据目录 `cli-audit.jsonl`，超 5MB 轮转）：`{time, action, argv, targets, changes[{before, after 语义快照}]}`。`purge` 清空前逐条留痕。`log` 命令可查询——向用户汇报"AI 改了什么"时引用它，不要凭记忆。
@@ -169,5 +169,38 @@ import <file.csv> [--format auto|ticktick|dida365|todoist] [--dry-run] [--catego
 - 数据层复用 Electron 主进程的 `src/main/db.js`（同一 SQLite：`%APPDATA%/pickdone/todos.db`，WAL 模式支持双进程并发；DB 加密，密钥 `db.key` 同目录，CLI 经 lib 自动解密）。
 - 写语义对齐渲染端 store：新增 `status:'add'`、修改 `status:'update'`、删除 `status:'delete'`；`completedAt` 仅在完成/撤销时写。
 - 运行中 App 通过 db 文件 mtime 监听（`src/main/index.js` watchDbForExternalWrites）感知 CLI 写入并自动刷新。
-- `TODO_DB_DIR` 环境变量把 CLI 指向隔离数据目录；**对 AI/脚本而言它是写命令的必要前置**（无隔离 env 时写命令被拒，见上文门禁说明）。确需写真实库：显式 `--yes-i-know`。
+- `TODO_DB_DIR` 环境变量把 CLI 指向隔离数据目录；默认写保护开启（只读），避免外部脚本误写。用户可在 App 的 **设置 → AI 与 CLI** 中打开「允许 AI 写入本地数据库」（写入 `config.json` 的 `aiAllowWrite: true`），或在单条命令显式传 `--yes-i-know` 授权。测试/CI 设 `TODO_STRICT_ISOLATION=1` 仍强制隔离。
 - 对标来源与设计取舍见 `analysis/AI管理接口-CLI对标与设计.md`。
+
+## MCP Server（Claude / Codex / Cursor / OpenCode / ZCode 一键接入）
+
+除 CLI 外，仓库自带零第三方依赖的 MCP Server（`cli/mcp-server.mjs`，JSON-RPC 2.0 over stdio，
+遵循 MCP 规范的 initialize / tools/list / tools/call 握手）。数据访问完全复用 CLI 的 lib.js
+（同一 SQLite 单一真源），默认**只读**；写工具需要 `--allow-writes`（或 `MCP_ALLOW_WRITES=1`），
+并配合用户在 **设置 → AI 与 CLI** 开启写授权（或为隔离测试配置 `TODO_DB_DIR`）。
+
+暴露 11 个工具（完整覆盖 计划 → 专注 → 补录 → 复盘 → 审计 闭环）：
+| 工具 | 读/写 | 用途 |
+| :-- | :-- | :-- |
+| `pickdone_overview` | 读 | 今日/逾期/待办箱/未来7天/回收站总览 |
+| `pickdone_list_tasks` | 读 | 列任务（range/quad/noDate/keyword/limit） |
+| `pickdone_search_tasks` | 读 | 关键词搜索 |
+| `pickdone_add_task` | 写 | 建任务（无 date 落待办箱） |
+| `pickdone_complete_task` | 写 | 完成任务（重复组自动续期） |
+| `pickdone_update_task` | 写 | 改标题/描述/日期/分类/优先级 |
+| `pickdone_plan_task` | 写 | 在今日/指定日 24h 时间轴上安排计划块（HH:mm） |
+| `pickdone_tomato_backfill` | 写 | 补录一段番茄专注记录（关联任务或自由专注） |
+| `pickdone_tomato_list` | 读 | 查询番茄专注记录列表 |
+| `pickdone_weekly_review_context` | 读 | 周复盘上下文包（7天统计+概览+ready池） |
+| `pickdone_audit_log` | 读 | 查询外部 CLI/MCP 写入的审计流水 |
+
+用内置命令可直接生成对应客户端配置（也可在 App **设置 → AI 与 CLI** 一键复制）：
+```bash
+node <repo>/pickdone/cli/pickdone.js mcp config --client claude
+node <repo>/pickdone/cli/pickdone.js mcp config --client codex
+node <repo>/pickdone/cli/pickdone.js mcp config --client cursor
+node <repo>/pickdone/cli/pickdone.js mcp config --client opencode
+node <repo>/pickdone/cli/pickdone.js mcp config --client zcode
+```
+
+也可以用 CLI 子命令启动（等价）：`node <repo>/pickdone/cli/pickdone.js mcp [--allow-writes]`。

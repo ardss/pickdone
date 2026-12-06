@@ -25,7 +25,7 @@ export default {
       titleMin: '最小化',
       titleClose: '关闭小窗',
       titleReset: '放弃并复位',
-      titleMenu: '选择今日任务开始专注',
+      titleMenu: '选择今日待办开始专注',
       phaseReady: '待开始',
       phaseFocus: '专注中',
       phaseRest: '休息中'

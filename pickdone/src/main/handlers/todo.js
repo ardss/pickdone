@@ -6,7 +6,7 @@ const path = require('path')
 const tomatoFloat = require('../tomato-float')
 const scheduler = require('../scheduler')
 const appAudit = require('../audit')
-const { makeAssertMainWindow, purgeAttachmentFiles, filterSharedAttachmentFiles, classifyCommitKey, makeSyncKick } = require('./shared')
+const { makeAssertMainWindow, purgeAttachmentFiles, filterSharedAttachmentFiles, commitKeysOf, makeSyncKick } = require('./shared')
 const { evalFloatLedger } = require('../float-ledger')
 const { collectOwnedAttachmentFiles } = require('../attachment-ownership')
 const bus = require('../command-bus')
@@ -47,8 +47,13 @@ module.exports = function todoHandlers (ctx) {
     // ternary misclassified row-list payloads (setting.putMany: payload[0] is a row OBJECT, taken
     // wholesale as "the key" → never local) and saw undefined for bare string payloads
     // (meta.delete 'k') → machine-local writes kicked pointless sync rounds.
-    const key = classifyCommitKey(payload)
-    if (key != null && typeof row.localKeys === 'function' && row.localKeys(key)) return
+    // W71 F2 (P3): row-list payloads used to be classified by payload[0].key ONLY — a MIXED
+    // batch (some machine-local keys, some global) whose first element happened to be local
+    // skipped the sync kick entirely while its global elements still needed to reach peers.
+    // Classify per element instead: skip the kick only when EVERY element's key passes
+    // row.localKeys (any global key in the batch must kick).
+    const keys = commitKeysOf(payload)
+    if (keys.length && typeof row.localKeys === 'function' && keys.every(k => row.localKeys(k))) return
     kickSync.kick(op)
   })
   bus.onCommit('undo-barrier', () => { try { const rw = resyncDbWatch(); if (rw) rw() } catch { /* best-effort */ } })
@@ -202,8 +207,13 @@ module.exports = function todoHandlers (ctx) {
           // its references (excluded below), but a copy-pasted / repeat-template-shared key must
           // survive if ANY other row (live or tombstone) still points at it. Fail-open on the db
           // scan = old unconditional unlink, same tradeoff as delete-file.
+          // W62 F2 (2026-11-17): the guard scan is narrowed to rowsWithLocalAttachmentRefs — only
+          // rows whose image/files columns contain a local:// key can contribute references to
+          // filterSharedAttachmentFiles (its keyOfUrl returns null for anything else), so skipping
+          // the non-attachment rows is outcome-equivalent for the guard without materializing the
+          // whole todos table for a single-row delete.
           let allRows = null
-          try { allRows = dbm.call('getAll', { deleted: null }) || [] } catch { allRows = null }
+          try { allRows = dbm.call('rowsWithLocalAttachmentRefs') || [] } catch { allRows = null }
           hardDeleteFiles = filterSharedAttachmentFiles(hardDeleteFiles, { rows: allRows, excludeIds: hardDeleteId != null ? [hardDeleteId] : [] })
           const dir = attachDir()
           for (const f of hardDeleteFiles) {
@@ -211,6 +221,37 @@ module.exports = function todoHandlers (ctx) {
           }
           try { require('../attachments').pruneMissingAliases() } catch { /* alias prune is best-effort */ }
         }
+      }
+      // W52 F2a: batch twin of the hardDelete sweep above. The renderer's recycle-bin BATCH purge
+      // goes commands:commit -> todo.hardDeleteMany (store/todo.js), which used to land straight in
+      // db-bulk-ops with NO attachment cascade — the files of every purged row were orphaned on disk
+      // forever and the alias table never pruned. Same collect -> shared-ref-guard -> unlink sweep,
+      // same files-BEFORE-the-commit order (see the Lifecycle comment above), per-id collect with a
+      // warn-only failure so one unreadable id cannot block the whole batch.
+      if (op === 'hardDeleteMany' && params != null) {
+        try {
+          const batchIds = (Array.isArray(params) ? params : [params]).map(String)
+          const collected = []
+          for (const id of batchIds) {
+            try { collected.push(...collectOwnedAttachmentFiles(attachDir, id)) } catch (err) { log.warn('[IPC] hardDeleteMany attachment collect failed for', id, '(files may be orphaned):', err) }
+          }
+          if (collected.length) {
+            let allRows = null
+            // W95 FC (W62-F2 parity): the batch guard scan is narrowed to rowsWithLocalAttachmentRefs —
+            // only rows whose image/file columns contain a local:// key can contribute references to
+            // filterSharedAttachmentFiles (its keyOfUrl returns null for anything else), so skipping
+            // the non-attachment rows is outcome-equivalent for the guard without materializing the
+            // whole todos table for a batch purge. (db:purge-recycle-bin keeps its full read — its
+            // row set is load-bearing for id derivation, not just the guard.)
+            try { allRows = dbm.call('rowsWithLocalAttachmentRefs') || [] } catch { allRows = null }
+            const doomed = filterSharedAttachmentFiles(collected, { rows: allRows, excludeIds: batchIds })
+            const dir = attachDir()
+            for (const f of doomed) {
+              try { fs.unlinkSync(path.join(dir, f)) } catch (err) { if ((err && err.code) !== 'ENOENT') log.warn('[IPC] hardDeleteMany attachment file removal failed (pre-commit):', f, err) }
+            }
+            try { require('../attachments').pruneMissingAliases() } catch { /* alias prune is best-effort */ }
+          }
+        } catch (err) { log.warn('[IPC] hardDeleteMany attachment sweep failed (files may be orphaned):', err) }
       }
       // Phase-1 command bus: every manifest write op goes through bus.commitOp (validation +
       // updatedAt stamping + post-commit fanout). Reads and not-yet-manifested ops keep the
@@ -345,7 +386,12 @@ module.exports = function todoHandlers (ctx) {
         try {
           results.push(execDbCall(e, rows[i].op, (cmd || {}).payload, safeOpts))
         } catch (err) {
-          return { results, failedIndex: i, error: String((err && err.message) || err) }
+          // W71 F2 (P3): the coded error class used to be flattened into the message string —
+          // the renderer could not distinguish a USAGE rejection from a transient BUSY/locked
+          // failure and retried permanent rejections. Carry the code alongside, symmetric with
+          // the coded TOO_LARGE throw above (which reaches the renderer as err.code on the
+          // invoke rejection).
+          return { results, failedIndex: i, error: String((err && err.message) || err), errorCode: (err && err.code) || null }
         }
       }
       return { results, failedIndex: -1, error: null }
@@ -371,9 +417,18 @@ module.exports = function todoHandlers (ctx) {
       // for its own failure surface (main = IPC with a renderer missing-file guard; CLI = bus commit);
       // re-derive BOTH failure models before changing either side.
       // D6 P1 (2026-09-21): a collect failure aborts the purge BEFORE any deletion (see below).
+      // W62 F2 (2026-11-17): the ids collection (queryTodos{deleted:1}) and the W30 guard snapshot
+      // (getAll{deleted:null}) read the same todos table twice; ONE getAll read now derives both —
+      // recycle-bin ids are the rows with `delete` truthy (rowToTodo's !!r.deleted, the same
+      // predicate queryTodos' WHERE deleted = 1 applies), and the full row list rides along for
+      // purgeAttachmentFiles' shared-reference guard. Same id set (order is irrelevant: ids feed
+      // ownership Set-lookup filters and the post-commit diff, both order-insensitive), same
+      // guard input, one scan instead of two. A read failure still aborts before any deletion.
       let ids
+      let purgeRows = null
       try {
-        ids = dbm.call('queryTodos', { deleted: 1 }).map(t => t.taskId)
+        purgeRows = dbm.call('getAll', { deleted: null }) || []
+        ids = purgeRows.filter(t => t && t.delete).map(t => t.taskId)
       } catch (err) {
         log.warn('[Purge] 回收站行收集失败，purge 已中止（未删行未删文件）:', err)
         throw new Error('purge aborted: failed to collect recycle-bin rows, no rows or files were deleted: ' + String((err && err.message) || err))
@@ -382,8 +437,6 @@ module.exports = function todoHandlers (ctx) {
       // W30 (P2): rows snapshot rides along so purgeAttachmentFiles' shared-reference guard can
       // keep a file whose local:// key a SURVIVING row (live or tombstone not in this purge,
       // e.g. a copy-pasted entry on a live task) still references.
-      let purgeRows = null
-      try { purgeRows = dbm.call('getAll', { deleted: null }) || [] } catch { purgeRows = null }
       purgeAttachmentFiles(attachDir, ids, { rows: purgeRows })
       // Phase-2: the purge commits go through the command bus (todo.purgeBin manifest row) —
       // the 'ls-mirror' hook fires the sync kick, 'undo-barrier' re-baselines the external-write
@@ -406,6 +459,12 @@ module.exports = function todoHandlers (ctx) {
       // committed — a transient scheduler error must not reject the invoke and make the renderer
       // believe the purge failed.
       try { scheduler.reloadAll(dbApi()) } catch (err) { log.warn('[Purge] reloadAll failed (purge already committed):', err) }
+      // W71 F2 (P1, same root fix as the P2-2 caliber at execDbCall): reloadAll itself writes
+      // reminderLastSeenAt (a meta write that touches the -wal) AFTER the bus's 'undo-barrier'
+      // re-baseline above, so the external-write watcher misclassified the purge's OWN scheduler
+      // write as another external CLI write → spurious full reload + renderer undo-stack wipe +
+      // a pointless sync kick. Re-baseline again AFTER reloadAll completes (idempotent, cheap).
+      try { const rw = resyncDbWatch(); if (rw) rw() } catch { /* best-effort */ }
       broadcastTodosChanged('purgeRecycleBin', e.sender)
       return r
     },
@@ -433,6 +492,9 @@ module.exports = function todoHandlers (ctx) {
       // M-4: same sync kick parity as purge-recycle-bin (GAP-B pattern, via the 'ls-mirror' hook).
       // M2 P2 (2026-10-09): same landed-write guard as purge-recycle-bin above.
       try { scheduler.reloadAll(dbApi()) } catch (err) { log.warn('[Purge] reloadAll failed (purge already committed):', err) }
+      // W71 F2 (P1): trailing watch re-baseline after reloadAll, same as purge-recycle-bin above
+      // (the scheduler's reminderLastSeenAt meta write must not surface as an external CLI write).
+      try { const rw = resyncDbWatch(); if (rw) rw() } catch { /* best-effort */ }
       broadcastTodosChanged('purgeSeedTodos', e.sender)
       return r
     }

@@ -12,7 +12,16 @@
       <button class="depv-chip" @click="tidyUp" :title="$t('statsA.DepView.tidyHint')">
         <app-icon name="locate" :size="12"/>{{ $t('statsA.DepView.tidy') }}
       </button>
-      <span class="depv-hint">{{ $t('statsA.DepView.dragHint') }}</span>
+      <div class="depv-help-wrap" v-click-outside="() => helpOpen = false" @keydown.esc="helpOpen = false">
+        <button type="button" class="depv-chip depv-help-btn"
+                :aria-expanded="helpOpen ? 'true' : 'false'"
+                :aria-label="$t('statsA.DepView.helpLabel')"
+                :title="$t('statsA.DepView.helpLabel')"
+                @click="helpOpen = !helpOpen">?</button>
+        <div v-if="helpOpen" class="depv-help-pop" role="tooltip">
+          {{ $t('statsA.DepView.dragHint') }}
+        </div>
+      </div>
     </div>
     <!-- Connect mode status line: keyboard-only dependency wiring (2026-09-12).
          Always keyed to the mode so screen readers announce it via role="status"; hidden entirely
@@ -25,7 +34,7 @@
       <span class="depv-chip-dot" :style="{background: projectInfo.color}"></span>
       <span class="depv-proj__name">{{ projectInfo.name }}</span>
       <span class="depv-proj__ms" :class="'depv-proj__ms--' + projectInfo.msState" v-if="projectInfo.msTitle">
-        M{{ projectInfo.msIndex + 1 }} · {{ projectInfo.msTitle }} · {{ projectInfo.msDateLabel }}
+        {{ projectInfo.msTitle }} · {{ projectInfo.msDateLabel }}
       </span>
       <span class="depv-proj__noms" v-else-if="msError">{{ $t('statsB.DepView.msError') }}
         <a role="button" tabindex="0" @click="loadMs" @keydown.enter.prevent="loadMs">{{ $t('statsB.DepView.msRetry') }}</a></span>
@@ -120,9 +129,8 @@
     </div>
   </div>
 </template>
-
 <script lang="ts">
-/** 依赖层级视图(实验性,developerMode 门控;今日页第四视图)
+/** Dependency hierarchy view (fourth today view; rides the showDepsModule switch alone since the pd20 promotion — no developerMode requirement).
  *  列 = 依赖深度(拓扑分层):第 1 列无前置,第 n 列依赖前面某列;前置永远在左,连线恒向右。
  *  卡片状态:完成=划线置灰 / 可立即做=绿左缘 / 被阻塞=琥珀左缘+"等谁"chips。
  *  交互:单击开编辑、右键任务菜单、勾选完成(解锁联动)、拖 A 到 B 上 = A 成为 B 的前置(成环拒绝)。
@@ -130,27 +138,37 @@
  *  FS 语义与 store/todo.js 的 isTaskReady 同源;parsePredecessors 单源在 utils/core.js。 */
 import { dayjs, FMT, parsePredecessors } from '../utils/core.js'
 import { toggleTomatoAttach } from '../utils/taskRow.js'
+import { setDraggingTask } from '../utils/dragTask.js'
 import { toggleCompleteWithUndo } from '../utils/completeAction.js'
-import { deleteWithUndo, moveWithUndo } from '../utils/confirm.js'
+import { deleteWithUndo, moveWithUndo, isRepeatTask } from '../utils/confirm.js'
 import { taskContextMenu } from '../utils/taskMenu.js'
 import { loadMilestones } from '../utils/milestones.js'
 import { commit as commitCommand } from "../utils/commandBus.js"
 import { roleButtonActivate, roleCheckboxActivate } from '../utils/roleButtonKey.js' // [D18-DOM3] Space+Enter activation
+import { buildDepthBuckets, barycenterOrder, placeLanes, buildWirePaths } from './dep-view/layout.js'
+import { missingDeps, missingCount, createsCycle, projectHeaderInfo } from './dep-view/deps.js' // structure-size ratchet: pure dependency-edge helpers // structure-size ratchet: pure layout core
 
 export default {
   name: 'DepView',
   props: {
-    /** 项目页内嵌时固定项目(隐藏项目切换 chips);今日页独立使用时留空 */
-    fixedProjectId: { type: [Number, String], default: null }
+    /** Fixed project when embedded inside ProjectView (hides project switcher chips). */
+    fixedProjectId: { type: [Number, String], default: null },
+    /** Active project filter forwarded from TodayView (null = show all tasks). */
+    projectFilter: { type: [Number, String], default: null }
   },
   data () {
-    return { projectId: this.fixedProjectId != null ? this.fixedProjectId : null, wires: [], trackW: 0, trackH: 0, dragTid: '', dropTid: '', msList: [], msLoaded: true,
+    return { projectId: this.fixedProjectId != null ? this.fixedProjectId : (this.projectFilter != null ? this.projectFilter : null), helpOpen: false, wires: [], trackW: 0, trackH: 0, dragTid: '', dropTid: '', msList: [], msLoaded: true,
       posMap: {}, movingTid: '', dropSide: '', msError: false,
       connectSrc: '', connectTargetIdx: 0 }
   },
   computed: {
     projects () { return this.$store.getters['projectV2/all'].map(p => ({ categoryId: p.projectId, categoryName: p.name, categoryColor: p.color || 'var(--brand)' })) },
     wireColor () {
+      // W66 F2: getComputedStyle is a one-shot DOM read with no reactivity — a theme switch left
+      // the wires/marker on the previous brand color. Touch the reactive colorMode setting so the
+      // computed re-evaluates on theme change; the CSS-variable read stays as the value source
+      // (it resolves --brand for whichever theme is applied at evaluation time).
+      void (this.$store && this.$store.state.settings && this.$store.state.settings.colorMode)
       const s = getComputedStyle(document.documentElement).getPropertyValue('--brand')
       return (s || '#0f9d8f').trim() || '#0f9d8f'
     },
@@ -163,61 +181,33 @@ export default {
       }
       return list.filter(t => t.categoryId === this.projectId)
     },
-    /** Topological depth determines automatic card layout. */
+    /** Topological depth determines automatic card layout. Bucketing core: dep-view/layout.js */
     depthSeq () {
       const list = this.inScope
       const byId = {}
       for (let i = 0; i < list.length; i++) byId[list[i].taskId] = list[i]
-      const memo = {}
-      const visiting = {}
-      const depthOf = (t) => {
-        if (memo[t.taskId] != null) return memo[t.taskId]
-        if (visiting[t.taskId]) return 0 // cycle: rejected at store write; here just avoid infinite loop
-        visiting[t.taskId] = true
-        const preds = parsePredecessors(t.predecessors).filter(pid => byId[pid])
-        let l = 0
-        for (let k = 0; k < preds.length; k++) l = Math.max(l, depthOf(byId[preds[k]]) + 1)
-        visiting[t.taskId] = false
-        memo[t.taskId] = l
-        return l
-      }
-      const buckets = []
-      for (let j = 0; j < list.length; j++) {
-        const t = list[j]
-        const l = depthOf(t)
-        ;(buckets[l] = buckets[l] || []).push(t)
-      }
-
+      const buckets = buildDepthBuckets(list, t => parsePredecessors(t.predecessors).filter(pid => byId[pid]))
       const rank = (t) => (t.complete ? 2 : (this.missingOf(t).length ? 1 : 0))
       return buckets.map(b => b.sort((a, c) =>
         rank(a) - rank(c) || (a.dayStart || 0) - (c.dayStart || 0) || (a.createTime || 0) - (c.createTime || 0)))
     },
-    /** 项目头聚合:里程碑/截止/进度一次算好给模板 */
+    /** 项目头聚合:里程碑/截止/进度一次算好给模板(shaping in dep-view/deps.js, structure-size ratchet) */
     projectInfo () {
       if (this.projectId == null) return null
-      const cat = this.projects.find(p => p.categoryId === this.projectId)
-      const meta = (this.$store.getters['category/projectMeta'] || {})[this.projectId] || {}
-      const list = this.inScope
-      const done = list.filter(t => t.complete).length
-      const total = list.length
-      const today0 = this.$store.state.todo.todayTimestamp || +dayjs().startOf('day') // [w27] reactive (store todayTimestamp, 60s flip) — a bare dayjs() had no dep and froze overdue/today past midnight
-      const future = this.msList.filter(m => m.date >= today0)
-      const next = future[0] || null
-      const idx = next ? this.msList.indexOf(next) : this.msList.length - 1
-      const dl = meta.deadline || 0
-      return {
-        name: cat ? cat.categoryName : '',
-        color: cat ? cat.categoryColor : 'var(--brand)',
-        msTitle: next ? next.title : '',
-        msIndex: Math.max(0, idx),
-        msState: next ? (next.date === today0 ? 'today' : 'future') : 'none',
-        msDateLabel: next ? dayjs(next.date).format(FMT.cnDate) : '',
-        deadline: dl,
-        dlLabel: dl ? dayjs(dl).format(FMT.cnDate) : '',
-        dlOver: !!dl && dl < today0,
-        pct: total ? Math.round(done / total * 100) : 0,
-        progressLabel: this.$t('statsA.DepView.progress', { done, total })
-      }
+      const byId = this.$store && this.$store.getters && this.$store.getters['projectV2/byId']
+      const v2 = typeof byId === 'function' ? byId(this.projectId) : null
+      const legacyId = v2 && v2.legacyCategoryId != null ? v2.legacyCategoryId : this.projectId
+      const legacyMeta = (this.$store.getters['category/projectMeta'] || {})[legacyId] || {}
+      const meta = (v2 && v2.deadline) ? { ...legacyMeta, deadline: v2.deadline } : legacyMeta
+      return projectHeaderInfo({
+        cat: this.projects.find(p => p.categoryId === this.projectId),
+        meta,
+        list: this.inScope,
+        msList: this.msList,
+        // [w27] reactive (store todayTimestamp, 60s flip) — a bare dayjs() had no dep and froze overdue/today past midnight
+        today0: this.$store.state.todo.todayTimestamp || +dayjs().startOf('day'),
+        t: (k, p) => this.$t(k, p)
+      })
     },
     /** Connect mode: candidate target cards (every in-scope card except the source) */
     connectTargets () {
@@ -226,7 +216,10 @@ export default {
     },
     /** Currently highlighted target card id (wraps around; '' when not in connect mode) */
     connectTargetId () {
-      const tg = this.connectTargets()
+      // W66 F2: connectTargets is a computed property, not a method — calling it as a function
+      // threw TypeError the moment connect mode started (connectTargetId sits in the template's
+      // class binding, so entering connect mode crashed the render).
+      const tg = this.connectTargets
       if (!tg.length) return ''
       const i = ((this.connectTargetIdx % tg.length) + tg.length) % tg.length
       return tg[i].taskId
@@ -237,6 +230,11 @@ export default {
     }
   },
   watch: {
+    projectFilter (v) {
+      if (this.fixedProjectId != null) return
+      const next = v || null
+      if (next !== this.projectId) this.projectId = next
+    },
     projectId () {
       // Cancel active wiring when the project scope changes.
       this.cancelConnect()
@@ -250,8 +248,7 @@ export default {
     }
   },
     mounted () {
-      // 有项目时默认聚焦第一个项目(按项目看整体链路是本视图的主用法);固定项目(项目页内嵌)时不覆盖
-      if (this.fixedProjectId == null && this.projectId == null && this.projects.length) this.projectId = this.projects[0].categoryId
+      // Respect passed project filter or default to All (null) — never hijack to projects[0].
       this.loadMs()
       this.loadPos()
       this.$nextTick(this.drawWires)
@@ -326,6 +323,10 @@ export default {
     },
     loadPos () {
       this.posMap = {}
+      // [W57 F1] no-bridge guard (same `window.todoAPI &&` convention as the component's other
+      // IO): a bridgeless host used to TypeError here on mounted. Without a bridge the posMap
+      // just stays empty (flushPos already carries the legacyDbCall fallback for saves).
+      if (!window.todoAPI || !window.todoAPI.dbCall) return
       // Sequence token: on rapid project switches, a stale response must not overwrite the newer posMap
       const seq = this._posSeq = (this._posSeq || 0) + 1
       window.todoAPI.dbCall('getMeta', this.posKey()).then(raw => {
@@ -345,86 +346,22 @@ export default {
       commitCommand("meta", "put", [this.posKey(), JSON.stringify(this.posMap)])
         .catch(e => { console.error('[depview] posMap persist failed:', e); this.warnOncePosFailure('save', e && e.message) })
     },
-    /** Auto-layout (user feedback 2026-09-07: the naive depth-grid looked messy):
-     *  1) lane = topological depth; 2) order inside each lane by barycenter of already-placed
-     *  neighbours (two passes, left→right then right→left) so wires cross as little as possible;
-     *  3) y stacks by the card's REAL measured height + gap; 4) each lane is vertically centered
-     *  against the tallest lane, keeping predecessors roughly level with their dependents. */
+    /** Auto-layout: barycenter ordering + lane placement core in dep-view/layout.js; this method
+     *  only wires component state (depthSeq/inScope/parsePredecessors) and DOM-measured heights. */
     computeAutoLayout () {
       const lanes = this.depthSeq
       const byLane = {}
       lanes.forEach((lane, li) => lane.forEach(t => { byLane[t.taskId] = li }))
-      const order = lanes.map(lane => lane.map(t => t.taskId))
+      const order0 = lanes.map(lane => lane.map(t => t.taskId))
       const predsOf = {}
       const list = this.inScope
       for (let i = 0; i < list.length; i++) predsOf[list[i].taskId] = parsePredecessors(list[i].predecessors).filter(id => byLane[id] != null)
-      const succsOf = {}
-      for (const id0 in predsOf) {
-        if (!succsOf[id0]) succsOf[id0] = []
-        for (let p0 = 0; p0 < predsOf[id0].length; p0++) {
-          const up = predsOf[id0][p0]
-          if (!succsOf[up]) succsOf[up] = []
-          succsOf[up].push(id0)
-        }
-      }
-      // 重心排序两轮:前向按前置的平均行位升序,后向按依赖的平均行位降序
-      // (后向必须用后继,否则会把前向排好的顺序整个翻回去)
-      for (let pass = 0; pass < 2; pass++) {
-        const seq = pass === 0 ? order : order.slice().reverse()
-        for (let s = 0; s < seq.length; s++) {
-          const laneArr = seq[s]
-          if (!laneArr || !laneArr.length) continue
-          const li = order.indexOf(laneArr) // backward pass walks a reversed copy; write back via real index
-          if (li < 0) continue
-          const nbsOf = pass === 0 ? predsOf : succsOf
-          const avgOf = function (id) {
-            const nbs = nbsOf[id] || []
-            const ys = []
-            for (let k = 0; k < nbs.length; k++) {
-              const at = order[byLane[nbs[k]]].indexOf(nbs[k])
-              if (at >= 0) ys.push(at)
-            }
-            return ys.length ? ys.reduce(function (a, b) { return a + b }, 0) / ys.length : null
-          }
-          // 无已布邻居的卡保持原相对顺序(稳定),不掺进数值比较;两轮都按平均行位升序
-          order[li] = laneArr
-            .map(function (id, idx) { return { id, idx, avg: avgOf(id) } })
-            .sort(function (a, b) {
-              if (a.avg == null && b.avg == null) return a.idx - b.idx
-              if (a.avg == null) return 1
-              if (b.avg == null) return -1
-              return a.avg - b.avg
-            })
-            .map(function (x) { return x.id })
-        }
-      }
+      const order = barycenterOrder(order0, predsOf)
       // 实测卡高(拿不到就回退 84)
       const heights = {}
       const cards = this.$refs.track ? this.$refs.track.querySelectorAll('.depv-task') : []
       for (let c = 0; c < cards.length; c++) heights[cards[c].getAttribute('data-tid')] = cards[c].getBoundingClientRect().height
-      const CARD_W = 236, GAP_X = 24, GAP_Y = 20, TOP = 20, LEFT = 24
-      const map = {}
-      const laneHeight = []
-      for (let li2 = 0; li2 < order.length; li2++) {
-        let y = TOP
-        for (let j = 0; j < order[li2].length; j++) {
-          const h = heights[order[li2][j]] || 84
-          map[order[li2][j]] = { x: LEFT + li2 * (CARD_W + GAP_X), y: Math.round(y), h }
-          y += h + GAP_Y
-        }
-        laneHeight[li2] = y - TOP - GAP_Y
-      }
-      const maxLane = Math.max.apply(null, laneHeight.concat([0]))
-      // 各层垂直居中:前置与依赖大致等高,连线更短更平
-      for (let li3 = 0; li3 < order.length; li3++) {
-        const offset = Math.round((maxLane - laneHeight[li3]) / 2)
-        if (offset > 0) for (let j2 = 0; j2 < order[li3].length; j2++) {
-          const id2 = order[li3][j2]
-          map[id2].y += offset
-        }
-      }
-      for (const k2 in map) delete map[k2].h
-      return map
+      return placeLanes(order, heights)
     },
     ensurePositions () {
       const layout = this.computeAutoLayout()
@@ -499,7 +436,7 @@ export default {
       this.connectTargetIdx = 0
     },
     moveConnectTarget (delta) {
-      const n = this.connectTargets().length
+      const n = this.connectTargets.length // W66 F2: computed, not a method (see connectTargetId)
       if (!n) return
       this.connectTargetIdx = ((this.connectTargetIdx + delta) % n + n) % n
     },
@@ -545,14 +482,21 @@ export default {
       if (p) this.$store.commit('ui/openEdit', p)
     },
     loadMs () {
+      const seq = this._msSeq = (this._msSeq || 0) + 1
       this.msList = []
       this.msError = false
       // 加载中与空态区分:避免异步里程碑未返回时闪"未设里程碑"假态
       this.msLoaded = this.projectId == null
       if (this.projectId == null) return
-      const metaProject = this.$store.getters['projectV2/byId'](this.projectId)
-      const pid = (metaProject && metaProject.legacyCategoryId) || this.projectId
-            loadMilestones(pid).then(ms => { if (this.projectId === pid) { this.msList = ms || []; this.msLoaded = true } }).catch(() => { if (this.projectId === pid) { this.msLoaded = true; this.msError = true } })
+      const reqProjectId = this.projectId
+      const byId = this.$store && this.$store.getters && this.$store.getters['projectV2/byId']
+      const metaProject = typeof byId === 'function' ? byId(reqProjectId) : null
+      const pid = (metaProject && metaProject.legacyCategoryId) || reqProjectId
+      loadMilestones(pid).then(ms => {
+        if (seq === this._msSeq && this.projectId === reqProjectId) { this.msList = ms || []; this.msLoaded = true }
+      }).catch(() => {
+        if (seq === this._msSeq && this.projectId === reqProjectId) { this.msLoaded = true; this.msError = true }
+      })
     },
     /** 阻塞/ready 判定的任务表:必须用全量未删任务(含 scope 外/跨项目前置),
      *  否则前置在别的项目时 byId 查不到,依赖卡会被误判为 ready */
@@ -562,20 +506,8 @@ export default {
       for (let i = 0; i < list.length; i++) byId[list[i].taskId] = list[i]
       return byId
     },
-    missingOf (t) {
-      const byId = this.allLiveById()
-      return parsePredecessors(t.predecessors)
-        .map(function (id) { return { id, p: byId[id] } })
-        .filter(function (x) { return x.p && !x.p.complete })
-        .slice(0, 3)
-        .map(function (x) { return { id: x.id, name: x.p.taskContent || x.id } })
-    },
-
-    missingTotalOf (t) {
-      const byId = this.allLiveById()
-      return parsePredecessors(t.predecessors)
-        .filter(function (id) { const p = byId[id]; return p && !p.complete }).length
-    },
+    missingOf (t) { return missingDeps(t, this.allLiveById()) }, // dep-view/deps.js (structure-size ratchet)
+    missingTotalOf (t) { return missingCount(t, this.allLiveById()) },
     /* [D18-DOM3] ARIA checkbox pattern: Space joins Enter on the complete toggle (stopped so the
        card's own activation doesn't double-fire) */
     onCompleteKey (t, e) {
@@ -595,7 +527,8 @@ export default {
     // repeatId deletes: route through the globally-mounted RepeatDeleteModal (TodoItem scope contract)
     quickDelete (t) {
       const todo = this.rawOf(t)
-      if (todo && todo.repeatId) { this.$store.commit('ui/askRepeatDelete', todo.taskId); return }
+      // W83-F1: legacy 'null' sentinel is not a repeat — plain tasks go to plain delete
+      if (isRepeatTask(todo)) { this.$store.commit('ui/askRepeatDelete', todo.taskId); return }
       deleteWithUndo(this, this.$store, todo)
     },
     toggleTomato (t) { toggleTomatoAttach(this.$store, t) },
@@ -610,8 +543,9 @@ export default {
       this.dragTid = t.taskId
       try { e.dataTransfer.setData('text/plain', t.taskId) } catch (err) { /* IE 形态忽略 */ }
       e.dataTransfer.effectAllowed = 'link'
+      setDraggingTask(t.taskId) // lets drop targets preview the drop (time rail), same as TodoItem
     },
-    onDragEnd () { this.dragTid = ''; this.dropTid = ''; this.dropSide = '' },
+    onDragEnd () { this.dragTid = ''; this.dropTid = ''; this.dropSide = ''; setDraggingTask('') },
     onDragOver (t, e) {
       if (!this.dragTid || this.dragTid === t.taskId) return
       this.dropTid = t.taskId
@@ -638,22 +572,10 @@ export default {
       if (!target || !prereqTask) return
       const cur = parsePredecessors(target.predecessors)
       if (cur.indexOf(prereqId) >= 0) return
-      // 成环检测:prereq 的前置链里若已(直接或间接)依赖 target,再加边就闭环
-      // [A14 fix] traverse the FULL live list (allLiveById), not inScope: a cross-project
-      // predecessor chain bypassed the byId lookups, silently skipping a real cycle
-      const byId = this.allLiveById()
-      const seen = {}
-      const stack = [prereqId]
-      while (stack.length) {
-        const id = stack.pop()
-        if (id === target.taskId) {
-          this.$message.error(this.$t('statsA.DepView.cycleErr', { b: target.taskContent || '' }))
-          return
-        }
-        if (seen[id]) continue
-        seen[id] = true
-        const p = byId[id]
-        if (p) parsePredecessors(p.predecessors).forEach(x => stack.push(x))
+      // 成环检测:prereq 的前置链里若已(直接或间接)依赖 target,再加边就闭环(全量表遍历,dep-view/deps.js)
+      if (createsCycle(target, prereqId, this.allLiveById())) {
+        this.$message.error(this.$t('statsA.DepView.cycleErr', { b: target.taskContent || '' }))
+        return
       }
       const prevDeps = cur.slice()
       moveWithUndo(this, {
@@ -685,113 +607,20 @@ export default {
       }
       this.trackW = Math.round(maxX)
       this.trackH = Math.round(maxY)
-      const wires = []
+      // Path geometry: dep-view/layout.js buildWirePaths (structure-size ratchet)
       const cards = track.querySelectorAll('.depv-task')
       const pos = {}
       for (let i = 0; i < cards.length; i++) {
         const r = cards[i].getBoundingClientRect()
         pos[cards[i].getAttribute('data-tid')] = r
       }
-      const byId = {}
-      const list = this.inScope
-      for (let k = 0; k < list.length; k++) byId[list[k].taskId] = list[k]
-      for (let j = 0; j < cards.length; j++) {
-        const el = cards[j]
-        const tid = el.getAttribute('data-tid')
-        const t = byId[tid]
-        if (!t) continue
-        const preds = parsePredecessors(t.predecessors)
-        const to = pos[tid]
-        if (!to) continue
-        for (let m = 0; m < preds.length; m++) {
-          const pid = preds[m]
-          const from = pos[pid]
-          if (!from) continue
-          const x1 = from.right - wrect.left
-          const y1 = from.top - wrect.top + from.height / 2
-          const x2 = to.left - wrect.left
-          const y2 = to.top - wrect.top + to.height / 2
-          const dx = Math.max(24, Math.abs(x2 - x1) / 2)
-          wires.push({ d: 'M' + x1 + ',' + y1 + ' C' + (x1 + dx) + ',' + y1 + ' ' + (x2 - dx) + ',' + y2 + ' ' + x2 + ',' + y2 })
-        }
-      }
-      this.wires = wires
+      this.wires = buildWirePaths(pos, wrect, this.inScope, parsePredecessors)
     }
   }
 }
 </script>
 
 <style>
-/* 依赖层级(实验性):列 = 依赖深度,横向滚动;卡片两行(标题+等谁);连线层绝对覆盖 */
-.depv-wrap { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; position: relative; }
-.depv-topbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.depv-filter { display: flex; gap: 8px; flex-wrap: wrap; }
-.depv-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px;
-  border: 1px solid var(--line-2, #e3e6ea); background: transparent; color: var(--text-2, #555); cursor: pointer; font-size: 12px; }
-.depv-chip.on { border-color: var(--brand); color: var(--brand); background: var(--brand-light, rgba(15, 157, 143, .08)); }
-.depv-chip-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
-.depv-hint { font-size: 11px; color: var(--text-3, #999); margin-left: auto; }
-
-.depv-proj { display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  padding: 8px 12px; border: 1px solid var(--line, #e6e8eb); border-radius: 10px; background: var(--panel, #fff); }
-.depv-proj__name { font-weight: 600; font-size: 13px; color: var(--text-1, #222); }
-.depv-proj__ms { font-size: 12px; padding: 2px 10px; border-radius: 999px; background: var(--brand-light, rgba(15, 157, 143, .08)); color: var(--brand); }
-.depv-proj__ms--today { background: var(--warn-light, rgba(217, 147, 47, .12)); color: var(--warn, #d9932f); }
-.depv-proj__noms { font-size: 12px; color: var(--text-3, #999); }
-.depv-proj__dl { font-size: 12px; color: var(--text-2, #555); }
-.depv-proj__dl--over { color: var(--danger, #c25649); }
-.depv-proj__bar { flex: 1; min-width: 80px; max-width: 180px; height: 5px; border-radius: 999px; background: var(--gray-bg, #eee); overflow: hidden; }
-.depv-proj__bar i { display: block; height: 100%; background: var(--brand); border-radius: 999px; transition: width .3s; }
-.depv-proj__pct { font-size: 11px; color: var(--text-3, #999); flex-shrink: 0; }
-
-.depv-cols { flex: 1; min-height: 0; overflow: auto; border-radius: 10px; border: 1px solid var(--line, #e6e8eb);
-  background: var(--panel, #fff); }
-/* 自由画布:点阵底纹给"这是可摆放的画布"的心智;卡片绝对定位,x/y 持久化在 meta */
-.depv-track { position: relative;
-  background-image: radial-gradient(var(--line, #e6e8eb) 1px, transparent 1px);
-  background-size: 24px 24px; background-position: 12px 12px; }
-.depv-task { position: absolute; width: 236px; border: 1px solid var(--line, #e6e8eb); border-radius: 8px; padding: 6px 8px 6px 6px; cursor: pointer; background: var(--panel, #fff); z-index: 2; }
-.depv-task:hover { border-color: var(--brand); box-shadow: 0 2px 8px rgba(0, 0, 0, .08); }
-.depv-task__grip { position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; padding: 0; border: 0; background: none; color: var(--text-3, #999); cursor: grab; opacity: 0; transition: opacity .15s; }
-.depv-task:hover .depv-task__grip, .depv-task--moving .depv-task__grip { opacity: 1; }
-/* [F4] keyboard parity: reveal the grip when focus is anywhere inside the card — same contract as base.css .td-item:focus-within */
-.depv-task:focus-within .depv-task__grip { opacity: 1; }
-.depv-task__grip:hover { color: var(--brand); }
-.depv-task--moving { cursor: grabbing; box-shadow: 0 8px 20px rgba(0, 0, 0, .22);
-  border-color: var(--brand); z-index: 10; }
-.depv-task--ready { border-left: 3px solid var(--brand, var(--brand, #0f9d8f)); }
-.depv-task--blocked { border-left: 3px solid var(--warn, #d9932f); }
-.depv-task--done { opacity: .62; }
-/* 拖拽选中态:拖起的卡=品牌青描边+浅底+浮起阴影+微放大(明显选中感,不只是半透明);
-   落点指示(用户定稿 2026-09-06):只亮目标卡的左缘或右缘——落在左半=拖的卡是前置(A 指向 B),
-   落在右半=目标卡是前置(B 指向 A),方向一目了然;边缘 3px 品牌条+半侧浅底渐变 */
-.depv-task--dragging { opacity: .6; border-color: var(--brand); background: var(--brand-light, rgba(15, 157, 143, .1));
-  box-shadow: 0 6px 16px rgba(0, 0, 0, .28); transform: scale(1.015); }
-.depv-task--drop-left, .depv-task--drop-right { border-color: var(--brand); }
-.depv-task--drop-left { box-shadow: inset 3px 0 0 var(--brand, var(--brand, #0f9d8f));
-  background: linear-gradient(90deg, var(--brand-light, rgba(15, 157, 143, .12)) 0%, rgba(15, 157, 143, 0) 45%); }
-.depv-task--drop-right { box-shadow: inset -3px 0 0 var(--brand, var(--brand, #0f9d8f));
-  background: linear-gradient(270deg, var(--brand-light, rgba(15, 157, 143, .12)) 0%, rgba(15, 157, 143, 0) 45%); }
-.depv-task__main { display: flex; align-items: center; gap: 8px; }
-.depv-task__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-1, #222); }
-.depv-task__text--done { text-decoration: line-through; color: var(--text-3, #999); }
-.depv-task__wait { display: flex; align-items: center; gap: 6px; margin-top: 6px; padding-left: 22px; flex-wrap: wrap; }
-.depv-task__wait-label { font-size: 11px; color: var(--warn, #d9932f); flex-shrink: 0; }
-.depv-miss { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--warn-light, rgba(217, 147, 47, .12));
-  color: var(--warn, #d9932f); cursor: pointer; }
-.depv-miss:hover { text-decoration: underline; }
-/* D14-A5: +N truncation chip (no click, title explains) */
-.depv-miss--more { cursor: default; }
-.depv-miss--more:hover { text-decoration: none; }
-.depv-task__due { flex-shrink: 0; font-size: 11px; color: var(--text-3, #999); }
-.depv-empty { padding: 18px 10px; text-align: center; font-size: 12px; color: var(--text-3, #999); }
-/* [A10 fix] wires sit BELOW cards now (cards carry z-index:2; was wires z-index:5 over card content) */
-.depv-wires { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 1; }
-/* Connect mode (keyboard wiring): additive styles only - normal rendering untouched */
-.depv-connect { padding: 4px 12px; border-radius: 8px; border: 1px solid var(--brand);
-  background: var(--brand-light, rgba(15, 157, 143, .08)); color: var(--brand); font-size: 12px; }
-.depv-task--connect-src { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand);
-  background: var(--brand-light, rgba(15, 157, 143, .1)); z-index: 6; }
-.depv-task--connect-target { outline: 2px dashed var(--brand); outline-offset: 2px; }
+/* Global (unscoped) styles extracted verbatim to dep-view/depView.css (structure-size ratchet) */
+@import "./dep-view/depView.css";
 </style>

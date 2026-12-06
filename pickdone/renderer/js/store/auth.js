@@ -328,7 +328,11 @@ export default {
         }
         // U-18: one batch read of the delta keys instead of an O(N) sequential getMeta loop
         // (getMetaManyWithFallback keeps the per-key loop when the batch op is absent)
-        const deltaVals = await getMetaManyWithFallback(keys)
+        let deltaVals = await getMetaManyWithFallback(keys)
+        // keys whose null state was confirmed TERMINAL this init (aged through their own
+        // null-grace window — a real deletion, not a U2 retry-next-init). Declared outside the
+        // null-grace block so the subtotal prune loop below can consult it.
+        const confirmedGone = new Set()
         // leak-gamification-index-dead-peers: the shared index only ever gains entries, so keys
         // whose meta row is gone (lost write, compaction race, retired device) are re-read on
         // every init forever. Track the first null read per key; after a 30d grace window (which
@@ -339,6 +343,7 @@ export default {
           const seen = readJson(localStorage.getItem(INDEX_NULL_SEEN_LS), {})
           const nextSeen = {}
           const alive = []
+          const aliveVals = [] // W48 F1: kept positionally aligned with `alive` — the fold loop below reads deltaVals by the NEW index after pruning
           let seenChanged = false
           let pruned = false
           for (let ki = 0; ki < keys.length; ki++) {
@@ -346,17 +351,20 @@ export default {
             if (readJson(deltaVals[ki], null)) {
               if (seen[k]) seenChanged = true
               alive.push(k) // readable: never pruned, drop any stale tracking entry
+              aliveVals.push(deltaVals[ki])
               continue
             }
             const first = Number(seen[k]) || 0
-            if (!first) { nextSeen[k] = nowMs; seenChanged = true; alive.push(k); continue }
-            if ((nowMs - first) < INDEX_NULL_GRACE_MS) { nextSeen[k] = first; alive.push(k); continue }
+            if (!first) { nextSeen[k] = nowMs; seenChanged = true; alive.push(k); aliveVals.push(deltaVals[ki]); continue }
+            if ((nowMs - first) < INDEX_NULL_GRACE_MS) { nextSeen[k] = first; alive.push(k); aliveVals.push(deltaVals[ki]); continue }
             seenChanged = true
             pruned = true // dead entry: dropped from the index and the tracking map
+            confirmedGone.add(k)
           }
           if (seenChanged) { try { localStorage.setItem(INDEX_NULL_SEEN_LS, JSON.stringify(nextSeen)) } catch (e) { /* empty */ } }
           if (pruned) {
             keys = alive
+            deltaVals = aliveVals // W48 F1: prune deltaVals WITH the keys, or a dead key before a live one shifts every later delta a slot left and the live increment is silently skipped
             db('setMeta', [INDEX_KEY, JSON.stringify(alive)])
           }
         }
@@ -425,11 +433,18 @@ export default {
             absorbed + newly + contribS, absorbedT + newlyT + contribT)
           // leak-gamification-folded-ls-never-pruned: the individual guards of covered keys are
           // now absorbed into this subtotal guard's cumulative total — prune them so FOLDED_LS
-          // does not grow forever. ONLY when the key's meta row is confirmed gone this init: a
-          // live meta (lost owner-side delete) must keep its guard, otherwise the ordinary-delta
-          // path could refold it on a later init (double count).
+          // does not grow forever. ONLY when the key's meta row is confirmed terminal (aged
+          // through its own null-grace window this init): a key whose null read is merely a U2
+          // retry-next-init (INDEX_NULL_GRACE_MS keeps it in the shared index) must KEEP its
+          // guard, otherwise the ordinary-delta path (`if (f) continue` above) would refold the
+          // row once it becomes readable again — a double count. Confirmed-deletion pruning
+          // behavior is preserved.
           for (const ck of [...prevCovered, ...newlyCounted]) {
-            if (!entries[ck] && folded[ck]) delete folded[ck]
+            // Terminal in exactly two shapes: the shared index aged the key out this init
+            // (confirmedGone), or the key is not in the shared index AT ALL (owner compaction
+            // removed it — its absence is a deletion, never a U2 null-read). A key still in the
+            // index with a null read keeps its guard (retry next init).
+            if (!entries[ck] && folded[ck] && (confirmedGone.has(ck) || !keys.includes(ck))) delete folded[ck]
           }
         }
         // U9b: compact own old deltas into the per-device subtotal for peers (their values are

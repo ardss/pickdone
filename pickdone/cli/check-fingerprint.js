@@ -45,7 +45,11 @@ const RULES = [
   // 非引号/斜杠前缀形态整条逃逸（例示一律用占位符禁写真盘符——边界门禁）；
   // \b 在任意非 word 字符（( [ { : , = 空白…）后均成立，且在标识符中间（如 driveX:）不成立，
   // 一类覆盖替代前缀枚举。尾部不再要求闭合引号：行尾裸写形态（盘符:/tmp）也纳入。
-  [/\b[A-Za-z]:[\\/]{1,2}(?:tmp|temp|Users)\b[\\/]?[^"'`\s]*/i, '本机绝对路径'],
+  // W85 F4 (2026-11-26)：旧规则只认 tmp|temp|Users 三段——本仓真实路径形态（盘符 +
+  // "Project" 一级真实项目目录段）0 命中，规则对本机形同虚设。改为泛化盘符后一级真实目录段
+  // 并配占位白名单：tmp/temp/Users 等文档例示段与 `X:/...` 省略号形态（notify-sound.js 的
+  // 例示文案）放行，其余真实目录段（Project、Active-Projects 等）一律纳入扫描。
+  [/\b[A-Za-z]:[\\/]{1,2}(?!(?:tmp|temp|users|placeholder|path|dir|example|sample|foo|bar|test|windows|data|backups)(?:[\\/"'`\s]|$)|\.\.(?:\.|[\\/"'`\s]|$))[^"'`\s\\/]+(?:[\\/][^"'`\s\\/]*)?/i, '本机绝对路径'],
 ]
 
 const hits = []
@@ -56,7 +60,15 @@ function scanFile (p) {
   // merely contained those strings (e.g. check-fingerprint-notes.js, SOURCES.md.bak) —
   // a whole fingerprint blind spot with the gate staying green.
   if (f === 'check-fingerprint.js' || f === 'SOURCES.md') return
-  const text = fs.readFileSync(p, 'utf8')
+  // W96 F3 TOCTOU: walk produced the path, but the bare readFileSync crashed the whole gate
+  // with a raw ENOENT when the file vanished between walk and read (parallel-lane deletes).
+  // Tolerant-read pattern (same family as the W21/W28 walker fixes): skip the vanished file
+  // with a note instead of crashing the gate on it.
+  let text
+  try { text = fs.readFileSync(p, 'utf8') } catch (e) {
+    if (e && e.code === 'ENOENT') { console.error(`[指纹扫描] 文件在读入前消失，跳过: ${p}`); return }
+    throw e
+  }
   for (const [re, label] of RULES) {
     const m = text.match(re)
     if (m) hits.push({ file: path.relative(ROOT, p), label, snippet: text.slice(Math.max(0, m.index - 30), m.index + 50).replace(/\n/g, ' ') })

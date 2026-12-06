@@ -24,6 +24,7 @@ export function scrubMilestoneBlob (raw, purgedIds) {
   if (!Array.isArray(list)) return null
   let changed = false
   for (const m of list) {
+    if (!m || typeof m !== 'object') continue
     if (Array.isArray(m.taskIds) && m.taskIds.some(id => purgedIds.has(id))) {
       m.taskIds = m.taskIds.filter(id => !purgedIds.has(id))
       changed = true

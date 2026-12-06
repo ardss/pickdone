@@ -93,10 +93,10 @@ test('self-dial: a manual peer pointing at our own server is rejected as self-co
 })
 
 test('self-dial: addPeer refuses a peer whose host is one of our own non-loopback addresses', async () => {
-  const a = makeNode('device-a', { ownHosts: ['192.168.31.31', '192.168.31.232'] })
+  const a = makeNode('device-a', { ownHosts: ['192.168.100.31', '192.168.100.232'] })
   try {
     await start(a)
-    const stored = a.addPeer({ deviceId: 'manual-own-ip', host: '192.168.31.31', port: 58471 })
+    const stored = a.addPeer({ deviceId: 'manual-own-ip', host: '192.168.100.31', port: 58471 })
     assert.equal(stored, undefined, 'a peer entry pointing at our own address must be refused')
     assert.ok(!a.getStatus().peers.some((p) => p.deviceId === 'manual-own-ip'), 'own-address peer must not enter the peer table')
   } finally {

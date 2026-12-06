@@ -70,16 +70,24 @@ test('i18n: graduated label + tip exist in both locales (no experimental wording
     'the graduated row must no longer advertise itself as experimental')
 })
 
-test('work-handoff preview stays wired but is hidden until explicit developer opt-in', () => {
+test('work-handoff stays wired and rides workEpisode alone (pd20 promotion 2026-12-04)', async () => {
   const ep = read('renderer/js/components/EditPanel.vue')
-  assert.match(ep, /<ep-work\b[^>]*v-if="\$store\.state\.settings\.developerMode === true && \(\$store\.state\.settings\.workEpisode \|\| \{\}\)\.enabled"/,
-    'the task-level work-history entry requires both developer mode and explicit opt-in')
+  // pd20 promotion (2026-12-04): the gate reads `workEpisode === true` alone — no developerMode
+  // requirement anymore (same graduation shape as showProjectsModule).
+  assert.match(ep, /<ep-work\b[^>]*v-if="\$store\.state\.settings\.workEpisode === true"/,
+    'the task-level work-history entry rides the workEpisode switch alone')
+  assert.ok(!ep.includes('developerMode === true && $store.state.settings.workEpisode'),
+    'no developerMode residue on the work-episode gate')
   const project = read('renderer/js/views/ProjectView.vue')
-  assert.ok(project.includes('<project-handoff v-if="settings.developerMode === true && (settings.workEpisode || {}).enabled"'),
-    'project-level work handoff should not leak into daily users without explicit preview mode')
+  assert.ok(project.includes('<project-handoff v-if="settings.workEpisode === true"'),
+    'project-level work handoff rides the workEpisode switch alone')
   const schema = read('renderer/js/store/settings-schema.js')
-  assert.ok(schema.includes('workEpisode: { enabled: false }'),
-    'work episodes must be default-off pending user UX acceptance')
+  assert.ok(schema.includes('workEpisode: true'),
+    'work episodes default ON after the promotion')
+  // An explicit opt-out survives the load() merge, exactly like showProjectsModule above.
+  const { DEFAULT_SETTINGS } = await import('../../../renderer/js/store/settings-schema.js')
+  const merged = { ...DEFAULT_SETTINGS, workEpisode: false }
+  assert.equal(merged.workEpisode, false, 'an explicit stored false must never be overridden')
 })
 
 test('project empty states stay honest (no fabricated records)', () => {

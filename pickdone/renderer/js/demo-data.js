@@ -6,9 +6,9 @@
  *       overdue incomplete/30-day completed history/todo box/recycle bin/30 days of tomato focus records (incl. give-ups)/habit check-in history.
  */
 import { FMT } from './renderer/js/utils/core.js'
+import { dayShift } from './renderer/js/utils/todayBounds.js'
 import { commit as commitCommand } from "./utils/commandBus.js"
 
-const DAY = 86400000
 const REG_KEY = 'demoSeedV3'
 const TOMATO_FLAG = 'demoTomatoSeededV4'
 
@@ -52,7 +52,8 @@ export async function seed () {
   for (const c of cats) await commitCommand("category", "put", c)
 
   const today = store.state.todo.todayTimestamp || +window.dayjs().startOf('day')
-  const at = (dayOffset, h = 0, m = 0) => today + dayOffset * DAY + h * 3600000 + m * 60000
+  // W90 F1: step sibling days via dayShift (todayBounds) — the raw 86400000 multiplier skipped on DST/calendar-day boundaries
+  const at = (dayOffset, h = 0, m = 0) => dayShift(today, dayOffset) + h * 3600000 + m * 60000
 
   const add = async (content, opt = {}) => {
     const t = await store.dispatch('todo/addTodo', {

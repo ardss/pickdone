@@ -12,126 +12,23 @@ import { commit as commitCommand } from "../utils/commandBus.js"
 import { clampNumericSettings } from './settings.js'
 // Durability queues (ledger + snow) live in helpers/tomatoPendingQueue.js (structure-size
 // ratchet split; behavior-preserving: hydrate still runs at module load via the import).
-import { ledgerWrite, snowWrite, hydratePendingQueues } from './helpers/tomatoPendingQueue.js'
+import { ledgerWrite, snowWrite, hydratePendingQueues, rollbackLedgerAppend, mintTomatoId } from './helpers/tomatoPendingQueue.js'
+import { announceCrossDevice, reportRunningTransition } from './helpers/tomatoAnnounceShared.js'
+// [W48 F1] mint moved to helpers/tomatoPendingQueue.js (size ratchet) — re-exported for the d22 regression pin
+export { mintTomatoId } from './helpers/tomatoPendingQueue.js'
 hydratePendingQueues()
 
-/** Running-tomato cross-device announce (feature: live remote focus chip). Fire-and-forget;
- * announce failures never break the focus flow (peers' staleness TTL self-heals). */
-function announceCrossDevice (ctx, status) {
-  try { if (ctx && ctx.dispatch) ctx.dispatch('tomatoAnnounce/announceLocal', { status }) } catch (e) { /* announce is optional */ }
-}
-
-/** [maint-0924 A9] in-app aria-live announce for phase flips. $announce lives on the Vue app
- *  (main.js globalProperty) and is unreachable from a store module, so mirror its DOM fallback
- *  directly (layout.vue's .sr-only[aria-live=polite] region). Fire-and-forget, never throws. */
-function announceUi (key, params) {
-  try {
-    const m = tt(key, params)
-    const el = document.querySelector('.sr-only[aria-live], [aria-live]')
-    if (!el) return
-    el.textContent = ''
-    requestAnimationFrame(() => { el.textContent = m })
-  } catch (e) { /* announce is optional */ }
-}
-
-/** TQ-1 (2026-10-03): report an FSM transition to the main process's durable running-session row
- *  ('tomatoRunningSession' meta row via the 'tomato-running-session' channel). This is the
- *  renderer half of the durable-ownership contract: the tray-text lease is display-only, so the
- *  ONLY running-session signal main has is what this writes. Called on every phase boundary from
- *  BOTH windows (main + float) — a float-originated focus must write the row too. Fire-and-forget:
- *  an unreported transition degrades to the previous world (lease-only), never breaks the phase. */
-function reportRunningTransition (transition, s) {
-  try {
-    if (!window.todoAPI || !window.todoAPI.tomatoRunningSession) return
-    window.todoAPI.tomatoRunningSession({
-      transition,
-      status: s.status,
-      startedAt: s.startedAt || 0,
-      attachTaskId: (s.attachTodo && s.attachTodo.taskId != null) ? s.attachTodo.taskId : null,
-      tomatoTime: s.tomatoTime,
-      restTime: s.restTime
-    })
-  } catch (e) { /* the durable row is main-owned; a missed report must not break the phase */ }
-}
+/** Cross-window / main-process bridge plumbing consolidated on the W48 F1 helper split:
+ *  announce/report live in helpers/tomatoAnnounceShared.js, mint in tomatoPendingQueue.js, and
+ *  tomato/phase-bridge.js keeps only announceUi (i18n-resolving) + the phase claim/release CAS.
+ *  Public import surface (components + tests) stays `store/tomato.js`. */
+import { announceUi, claimPhase, releasePhaseClaim } from './tomato/phase-bridge.js'
 
 const LS_KEY = 'tomatoState'
 /** Persistence blob format version: incremented on future incompatible field semantics; readers tolerate old unstamped data as v1 */
 const SCHEMA_V = 1
 /** Cross-window sync ping key: value is an incrementing write sequence number; receivers use it to skip no-change full re-reads/comparisons */
 const PING_KEY = 'tomatoSyncPing'
-
-/** Idempotency token slot for completion transitions: only one set of side effects (notification/audio/snow gain) per entry into a running state; concurrent main+float windows count once */
-const CLAIM_KEY = 'tomatoLastPhaseDone'
-const SALT_KEY = 'tomatoDeviceSalt'
-
-/** Cross-window phase claiming: for the same startedAt, only the first writer produces side effects (notification/audio/accounting).
- *  P2 root fix (was a 1.5s time window): the claim is a state slot — the exact phase string is written into the
- *  shared LS key and any later claimer of the SAME phase loses, regardless of elapsed time. The old
- *  `Date.now() - ts < 1500` window let a background-throttled window's late tick (>1.5s) re-claim the same
- *  completed phase → double snow gain + double notification. startedAt = Date.now() never repeats, so a
- *  permanent per-phase mark can never block a legitimate new phase.
- *  TQ-3 (2026-10-03) root fix: the claim now lives in the SINGLE-WRITER main process
- *  ('tomato-claim-phase' IPC, src/main/phase-claims.js). The shared-LS check-then-set was
- *  non-atomic across the main+float windows and carried an OWNERLESS claim value, so two windows
- *  could both win a phase and a contender's release-on-failure path could delete the owner's live
- *  claim. The main-process CAS returns an owner token; release only deletes on a token match.
- *  A localStorage fallback (same single-window semantics as before) survives only where no
- *  main-process bridge exists (browser hosts / plain-node tests) — never in the desktop app. */
-/* [D22 P2] Device-stable salt for freshly minted tomato ids. The minted id used to be
- * 'tmt_<kind>_' + startedAt alone: two devices starting a free focus in the same millisecond
- * produced the SAME id and main's ON CONFLICT fully overwrote the earlier row (no LWW, even a
- * tombstone resurrection). The salt is generated once per device and persisted in localStorage,
- * so ids stay format-safe ('<prefix><startedAt>_<salt>' — same underscore-separated suffix shape
- * as the taskMenu 'tmt_m_...' ids) and are stable across restarts for dedupe. Salted ids are
- * gated behind the real Electron bridge (window.todoAPI.updateSettings — every preload surface
- * has it, ad-hoc store-test stubs do not): plain-node test hosts keep the legacy unsalted format,
- * so existing exact-id assertions remain meaningful. No memoization: mints are
- * rare (one per focus) and reading LS fresh keeps the value honest if the salt is ever rotated. */
-function deviceSalt () {
-  try {
-    if (typeof window === 'undefined' || !window.todoAPI || !window.todoAPI.updateSettings) return ''
-    let s = localStorage.getItem(SALT_KEY)
-    if (!s) {
-      s = Math.random().toString(36).slice(2, 8)
-      localStorage.setItem(SALT_KEY, s)
-    }
-    return s
-  } catch (e) { return '' }
-}
-export function mintTomatoId (prefix, startedAt) {
-  const salt = deviceSalt()
-  return prefix + startedAt + (salt ? '_' + salt : '')
-}
-
-async function claimPhase (status, startedAt) {
-  const phase = status + ':' + (startedAt || 0)
-  try {
-    if (window.todoAPI && window.todoAPI.tomatoClaimPhase) {
-      // The bridge is ipcRenderer.invoke — ASYNC. Reading its return synchronously saw a Promise
-      // (always truthy, `.won` undefined) and lost every claim, so completeFocus/finishRest/giveUp
-      // aborted at the claim gate forever (2026-10-04 ui-smoke catch). Await the CAS result.
-      const res = await window.todoAPI.tomatoClaimPhase(phase)
-      return (res && res.won) ? { phase, token: res.token } : null
-    }
-  } catch (e) { /* bridge failure falls through to the LS fallback; losing the claim is the safe side */ }
-  try {
-    if (localStorage.getItem(CLAIM_KEY) === phase) return null
-    localStorage.setItem(CLAIM_KEY, phase)
-  } catch (e) { /* empty */ }
-  return { phase, token: null }
-}
-/** Owner-checked release: with a token (main-process claim) only the owner can delete; with the
- *  LS fallback the value-equality check keeps the old single-window semantics. */
-function releasePhaseClaim (claim) {
-  if (!claim) return
-  if (claim.token != null) {
-    try {
-      if (window.todoAPI && window.todoAPI.tomatoReleasePhase) window.todoAPI.tomatoReleasePhase(claim.phase, claim.token)
-    } catch (e) { /* dying bridge — an orphaned claim only blocks a phase identity that never repeats */ }
-    return
-  }
-  try { if (localStorage.getItem(CLAIM_KEY) === claim.phase) localStorage.removeItem(CLAIM_KEY) } catch (e) { /* empty */ }
-}
 
 /** Pure resolver (unit-tested): is the attached task still live at accounting time? The attach happens at
  *  focus start, but the task can be soft-deleted / purged before the focus ends (CLI delete, another window,
@@ -141,9 +38,11 @@ function releasePhaseClaim (claim) {
  *  removing any dependency on the main process's bumpSnow return value. */
 import {
   todayCountPatch, recountToday, resolveFocusedTask, focusStartedAtOf,
+  pauseFocusPatch, resumeFocusPatch, newPingToken, resolvePendingRestRow, normalizeLoadedTomatoState
 } from './tomato-pure.js'
 export {
   todayCountPatch, recountToday, resolveFocusedTask, focusStartedAtOf, remainingSecOfState,
+  pauseFocusPatch, resumeFocusPatch
 } from './tomato-pure.js'
 
 
@@ -154,10 +53,8 @@ export {
  *  crash and replays like any bump) with a NEGATIVE delta and its OWN dedupKey ('undo:' + the
  *  phase identity) so it can never be deduped against the original credit. Zero/negative-minute
  *  records, non-focus ids and unlinked records are skipped (nothing was ever credited).
- *  MAIN-PROCESS PARITY NOTE (coordination point): db.js bumpSnow currently clamps minutes with
- *  Math.max(0, ...) — for this rollback to actually subtract, the clamp must accept negative
- *  compensations (e.g. dedupKey.startsWith('undo:')); until then the compensation no-ops server
- *  side (ok:true, minutes:0) and the entry retires — no data corruption, just no un-credit. */
+ *  MAIN-PROCESS PARITY: db/bump-snow.cjs accepts a NEGATIVE delta only for keys prefixed 'undo:'
+ *  (clamped to [-FOCUS_MAX, 0], and the row is floored at 0); every other key stays positive-only. */
 function rollbackFocusSnow (rec) {
   const startedAt = focusStartedAtOf(rec && rec.tomatoId)
   const minutes = Math.round(Number(rec && rec.focusDuration) || 0)
@@ -194,7 +91,7 @@ const DEF = {
   // (notify-sound.js never consulted them); they only kept dead bytes flowing through every
   // persist/sync round. loadState() strips their residue out of old blobs.
   whiteNoiseAudio: '',
-  remainSec: 1500, startedAt: 0, _pendingRestRowId: null, // [w24 P2] rides the LS blob (see completeFocus/resolvePendingRestRow)
+  remainSec: 1500, startedAt: 0, paused: false, pausedRemainSec: 0, _pendingRestRowId: null, // [w24 P2] rides the LS blob (see completeFocus/resolvePendingRestRow)
   // Wall-clock stamp of the last STATUS transition (patch sets it when status changes). Cross-window
   // sync compares these so a throttled peer's stale blob can never resurrect a phase the local
   // window already transitioned past (2026-09-27: float-window stale write rolled the main window's
@@ -208,45 +105,13 @@ function loadState (voidExpired = true) {
     const v = JSON.parse(localStorage.getItem(LS_KEY))
     if (v && typeof v === 'object') {
       const merged = Object.assign({}, DEF, v)
-      // F2-P3 (2026-10-18): the LS blob bypasses patch()'s clampNumericSettings — a hand-edited or
-      // legacy blob carrying tomatoTime: 9999 loaded straight into the RUNNING countdown and was
-      // re-persisted on the next write. Same clamp caliber as settings.js F-C3 (the shared
-      // SETTINGS_MANIFEST ranges, already imported here), applied at load so every reader agrees.
       clampNumericSettings(merged)
-      // 版本守卫真正接线(此前只写不读=仪式代码):未来版本 blob 拒载回退默认,防降级读取错语义
-      if ((merged.schemaV || 1) > SCHEMA_V) return Object.assign({}, DEF)
-      const statusMap = { focusing: 'startTomatoTime', resting: 'startRestTime', paused: 'default' }
-      if (statusMap[merged.status]) merged.status = statusMap[merged.status]
-      // Day rollover reset: startedAt older than 24h or an inactive period → back to default
-      if (merged.startedAt && Date.now() - merged.startedAt > 24 * 3600000) {
-        merged.status = 'default'; merged.startedAt = 0
-      }
-      // Only at process startup: an expired in-progress phase is voided outright (no retroactive tomato), preventing "focused last night, free tomato this morning".
-      // Cross-window sync (voidExpired=false) must not void — otherwise it would race ahead of the shared tick and silently zero out a focus that should be recorded
-      if (voidExpired) {
-        if (merged.status === 'startTomatoTime' && Date.now() - merged.startedAt >= merged.tomatoTime * 60000) {
-          merged.status = 'default'; merged.startedAt = 0
-        }
-        if (merged.status === 'startRestTime' && Date.now() - merged.startedAt >= merged.restTime * 60000) {
-          merged.status = 'default'; merged.startedAt = 0
-        }
-      }
-      if (merged.status !== 'startTomatoTime' && merged.status !== 'startRestTime') {
-        merged.status = 'default'; merged.startedAt = 0
-      }
-      // Today's tomato count resets across days (window.dayjs is globally available in the renderer)
-      // [d21-A17] the reset is STARTUP-only: gate it on the same voidExpired condition the phase
-      // voiding above uses. The cross-window re-read (voidExpired=false) must not zero the count
-      // just because the blob was written yesterday — the owning window rolls the count itself.
-      const today = window.dayjs().format(FMT.date)
-      if (voidExpired && merged._countDate !== today) { merged.todayTomatoCount = 0; merged._countDate = today }
-      // 账本已迁行表:blob 里的历史记录字段直接忽略(内存副本由 recordsLoad 从 DB 装载)
-      if (Array.isArray(merged.tomatoRecordList)) merged.tomatoRecordList = []
-      delete merged.unSyncTomatoRecordList
-      // D15-B11: dead preference keys (zero consumers) are stripped from old blobs instead of
-      // lingering forever via the Object.assign merge — same residue-sweep contract as above.
-      delete merged.enableBeep; delete merged.preTomatoTimes; delete merged.preRestTimes
-      return merged
+      const normalized = normalizeLoadedTomatoState(merged, {
+        voidExpired,
+        schemaV: SCHEMA_V,
+        today: window.dayjs().format(FMT.date)
+      })
+      return normalized || Object.assign({}, DEF)
     }
   } catch (e) { /* empty */ }
   return Object.assign({}, DEF)
@@ -254,33 +119,16 @@ function loadState (voidExpired = true) {
 
 /** Cross-window sync token: each persist generates a unique ping value; the receiver records the "applied" token and skips the full re-read when it matches. */
 let lastAppliedPing = null
-function newPingToken (seq) {
-  return Date.now().toString(36) + ':' + (seq || 0) + ':' + Math.random().toString(36).slice(2, 8)
-}
 
-/** TQ-6 (2026-10-03): the transient LS blob is a LOUD-degradation surface, not a fail-silent one.
- *  persistState runs on every mutation, so a quota failure must not throw into unrelated UI —
- *  but the old safeSet call returned a boolean NOBODY consumed, so an unhealthy mirror was
- *  invisible. The degraded flag latches for the process lifetime: one look, one surface. */
+/** TQ-6: transient LS mirror degraded flag (latched on quota failure). */
 let _mirrorDegraded = false
 export function tomatoMirrorDegraded () { return _mirrorDegraded }
 
-// F2-P3 (2026-10-18): completeFocus books the row with the PLANNED rest (restDuration = s.restTime
-// — the rest hasn't happened yet at booking time). finishRest / a rest-phase giveUp settle the row
-// to the MEASURED duration afterwards, same caliber as giveUp's measured-focus bookkeeping. This
-// window-local pointer finds the just-booked row cheaply; the fallback scan covers the
-// cross-window case (focus completed in window A, rest finished in window B).
+// F2-P3: settles booked focus row's restDuration to measured minutes when rest ends/aborts.
 let _lastBookedFocus = null // { tomatoId }
-function resolvePendingRestRow (s, restStartedAt) {
-  const list = s.tomatoRecordList || []
-  // [w24 P2] id first: blob-carried _pendingRestRowId (a PEER may settle; _lastBookedFocus dies with its window); ±2000ms scan stays as the old-blob fallback
-  const pendingId = (s._pendingRestRowId || (_lastBookedFocus && _lastBookedFocus.tomatoId)) || null
-  const byId = pendingId && list.find(r => r && r.tomatoId === pendingId)
-  if (byId && byId.succeed) return byId
-  return list.find(r => r && r.succeed && typeof r.endTime === 'number' && Math.abs(r.endTime - restStartedAt) <= 2000) || null // endTime ≈ restStartedAt (±2s): completeFocus flips to rest right after booking
-}
 function settleRestDuration (commit, s, restStartedAt) {
-  const rec = resolvePendingRestRow(s, restStartedAt)
+  const pendingId = (s._pendingRestRowId || (_lastBookedFocus && _lastBookedFocus.tomatoId)) || null
+  const rec = resolvePendingRestRow(s.tomatoRecordList, pendingId, restStartedAt)
   if (!rec) return
   // Sub-minute rest books 0 (no phantom rest minute) — mirrors giveUp's sub-minute focus caliber.
   const measured = Math.round((Date.now() - restStartedAt) / 60000)
@@ -383,9 +231,9 @@ export default {
           console.warn('[tomato] updateRecord: invalid endTime ignored (field skipped, rest applied) tomatoId=' + tomatoId + ' endTime=' + String(patch.endTime))
         }
       }
-      // clamp 1..FOCUS_MAX_MINUTES = the DB-layer single source (db.js _recToRow via shared/limits.mjs):
-      // a UI-side cap above it would show values the DB silently drops on next reload (memory says 720, ledger says 600)
-      if (patch.focusDuration != null) rec.focusDuration = Math.max(1, Math.min(FOCUS_MAX_MINUTES, Math.round(patch.focusDuration)))
+      // clamp 0..FOCUS_MAX_MINUTES = the DB-layer single source (db.js _recToRow via shared/limits.mjs).
+      // [W84-F1 P2] floor 0, not 1: giveUp deliberately records 0-minute abandons; Math.max(1,…) inflated them.
+      if (patch.focusDuration != null) rec.focusDuration = Math.max(0, Math.min(FOCUS_MAX_MINUTES, Math.round(patch.focusDuration)))
       // H1 (2026-09-16): rest cap unified to REST_MAX_MINUTES (shared/limits.mjs), same source as
       // the DB layer's clamp (_recToRow restDuration). The old inline 120 silently truncated a
       // 300-minute rest on any entry-card patch — memory said 120, ledger said 600, reload diverged.
@@ -426,6 +274,17 @@ export default {
       ledgerWrite('tomatoAppendMany', r)
       persistState(s)
     },
+    /** W48 F1: in-memory rollback of a half-failed booking (no ledger op — the append never
+     *  landed; ledgerWrite's own queue entry is removed by rollbackLedgerAppend). Same
+     *  recountToday shape as removeRecord, but without the tomatoRemoveByIds ledger write. */
+    rollbackRecord (s, tomatoId) {
+      if (!tomatoId) return
+      s.tomatoRecordList = (s.tomatoRecordList || []).filter(r => !r || r.tomatoId !== tomatoId)
+      const todayKey = dayjs().format(FMT.date)
+      s.todayTomatoCount = recountToday(s.tomatoRecordList, todayKey)
+      s._countDate = todayKey
+      persistState(s)
+    },
     /** 账本从行表整载(启动/收到广播时);DB 是唯一源,直接替换内存副本 */
     recordsReplace (s, list) {
       if (Array.isArray(list)) {
@@ -460,7 +319,7 @@ export default {
         // transitioned past (throttled float writing mid-focus state after the main window flipped).
         // Applying it would roll the phase back; and with the phase claim already recorded, every
         // retry tick would no-op — a permanent wedge. Preferences still sync; the phase stays local.
-        const PHASE_KEYS = ['status', 'startedAt', 'remainSec', 'phaseTs']
+        const PHASE_KEYS = ['status', 'startedAt', 'remainSec', 'paused', 'pausedRemainSec', 'phaseTs', '_plannedFocusMin', '_plannedRestMin', '_pendingRestRowId']
         const prefs = Object.fromEntries(Object.entries(withoutLocal(fresh)).filter(([k]) => !PHASE_KEYS.includes(k)))
         Object.assign(s, prefs)
       } else {
@@ -528,23 +387,22 @@ export default {
       if (s.todayTomatoCount && s._countDate !== todayKey) {
         commit('patch', { todayTomatoCount: 0, _countDate: todayKey })
       }
+      if (s.paused) return
       const remain = remainSecOf(s.status, s.startedAt, s.tomatoTime, s.restTime, Date.now())
       if (remain === null || remain > 0) return
       if (s.status === 'startTomatoTime') dispatch('completeFocus')
       else dispatch('finishRest')
     },
+    pauseFocus ({ state, commit }) { const p = pauseFocusPatch(state); if (p) commit('patch', p) },
+    resumeFocus ({ state, commit }) { const p = resumeFocusPatch(state); if (p) commit('patch', p) },
     startFocus ({ state, commit }) {
       if (state.status !== 'default') return // triggering during focus/rest = illegal transition, prevents silently zeroing already-focused time
-      // W22 P2: 本窗副本陈旧防改 (mirror giveUp's shared-LS re-read, tomato.js giveUp 先 loadState(false)
-      // 再决定的形态): 本窗为 default 而共享 LS 已有他窗进行中的相位 (storage 事件未达/浮窗显示滞后 ≤1 拍)
-      // 时,旧写法直接整包 patch 覆盖 startedAt,静默清零他窗正在进行的番茄且零记录。重读共享瞬态,
-      // 发现进行中相位则放弃本窗启动 (他窗的 tick 会完成它),可重试 —— 用户稍后再点即可。
       const fresh = loadState(false)
       if (fresh.startedAt && (fresh.status === 'startTomatoTime' || fresh.status === 'startRestTime')) {
         console.info('[tomato] startFocus aborted: the shared mirror already shows a running phase in another window (startedAt ' + fresh.startedAt + ')')
         return
       }
-      commit('patch', { status: 'startTomatoTime', startedAt: Date.now(), remainSec: state.tomatoTime * 60 })
+      commit('patch', { status: 'startTomatoTime', startedAt: Date.now(), paused: false, pausedRemainSec: 0, remainSec: state.tomatoTime * 60, _plannedFocusMin: state.tomatoTime })
       reportRunningTransition('start', state) // TQ-1: durable row (main + float windows both report)
       announceCrossDevice(this, 'running')
     },
@@ -562,6 +420,12 @@ export default {
           return
         }
       }
+      // W77-F1 fix5 (LOW): nothing was running here AND the shared mirror showed no running phase —
+      // giveUp on an idle/default window used to fall through to the bottom line and still emit
+      // reportRunningTransition('clear') + announceCrossDevice('idle') for a phase this window never
+      // saw running, clearing a durable running-session row / peer chip it does not own. Idle means
+      // nothing to give up: return without any write or announce.
+      if (s.status === 'default') return
       const running = s.status === 'startTomatoTime' && s.startedAt
       // Cross-window claim: when the user clicks "give up" at the exact expiry moment while the shared tick is completing, only the side that claimed first records (prevents succeed+abandon double records for the same focus)
       const claim = running && record
@@ -576,10 +440,26 @@ export default {
       }
       const releaseClaim = () => releasePhaseClaim(claim)
       if (s.status === 'startRestTime' && s.startedAt) {
+        // W77-F1 fix1 (MEDIUM): the rest abandon path used to settle unclaimed — the claim below was
+        // `{}` unconditionally on this branch (only finishRest claimed 'startRestTime'), so a float
+        // tick's finishRest and this giveUp could both settle the same row (double-settle) and both
+        // transition over a rest the other side already cancelled, last-writer-wins on restDuration.
+        // Claim the rest phase first (same CAS as finishRest); on claim loss another window already
+        // finished/cancelled the rest — follow the shared state exactly like the focus branch above.
+        const restClaim = await claimPhase('startRestTime', s.startedAt)
+        if (!restClaim) {
+          const fresh = loadState(false)
+          commit('patch', { status: fresh.status, startedAt: fresh.startedAt, remainSec: fresh.remainSec })
+          return
+        }
         // F2-P3: abandoning the rest settles the just-booked row's restDuration to the MEASURED
         // value (completeFocus booked the planned restTime; same caliber as the measured-focus
         // bookkeeping below), then the flow falls through to the normal default/idle write.
-        settleRestDuration(commit, s, s.startedAt)
+        // Release-on-failure parity with finishRest: a settle throw must not leak the claim, or
+        // the phase wedges with no retry possible.
+        try {
+          settleRestDuration(commit, s, s.startedAt)
+        } catch (e) { releasePhaseClaim(restClaim); throw e }
       }
       if (running && record) {
         // Measured duration, not the current setting (unified with completeFocus): a mid-focus
@@ -594,24 +474,45 @@ export default {
         // a phantom focus minute"), so the row still lands with its abandonReason audit trail; choosing
         // 0 over filtering succeed===false in the stats keeps the ledger row and the day totals
         // consistent (row-sum == stats-sum for every date).
-        const rawMin = Math.round((Date.now() - s.startedAt) / 60000)
+        // When paused, elapsed focus time is (plannedSec - pausedRemainSec), NOT wall-clock (Date.now() - startedAt),
+        // so pausing for hours before abandoning does not record phantom focused minutes.
+        const plannedSec = (Number(s._plannedFocusMin) > 0 ? Number(s._plannedFocusMin) : (s.tomatoTime || 25)) * 60
+        const elapsedMs = s.paused && Number.isFinite(Number(s.pausedRemainSec))
+          ? Math.max(0, plannedSec - Math.max(0, Number(s.pausedRemainSec))) * 1000
+          : Math.max(0, Date.now() - s.startedAt)
+        const rawMin = Math.round(elapsedMs / 60000)
         const focusedMin = Math.min(FOCUS_MAX_MINUTES, Math.max(0, rawMin))
         const focused = resolveFocusedTask(s.attachTodo, focusTodoPool(this))
         // G1 (2026-10-09 P2): booking is fallible (ledgerWrite mirror throws on quota) — without release-on-failure the leaked claim's 30s lease let completeFocus record the ABANDON as a full succeed. Owner-checked release; the error propagates loud.
+        const abandonId = mintTomatoId('tmt_a_', s.startedAt)
         try {
           commit('addRecord', {
           // Deterministic id: cross-window dedupe as a backstop so the same give-up records only once
           // Accounting basis = endTime (unified with completeFocus/stats/rail)
           // [D22 P2] device salt mixed in — same-ms cross-device starts no longer collide
-          tomatoId: mintTomatoId('tmt_a_', s.startedAt), endTime: Date.now(), dateKey: dayjs(Date.now()).format(FMT.date),
+          tomatoId: abandonId, endTime: Date.now(), dateKey: dayjs(Date.now()).format(FMT.date),
           focus: focused ? focused.taskContent : '', focusTaskId: focused ? focused.taskId : null,
           focusDuration: focusedMin, rest: s.restTime, restDuration: 0, succeed: false, status: 'local',
           abandonReason: (reason || '').trim()
         })
-        } catch (e) { releaseClaim(); console.error('[tomato] giveUp booking failed after claiming; claim released:', e); throw e }
+        } catch (e) {
+          // W48 F1: half-failed booking — addRecord already pushed the row into memory + the
+          // replay queue, and the phase was still 'startTomatoTime', so the next tick's
+          // completeFocus booked a SECOND (succeed, tmt_f_) row for the same focus (double-counted
+          // stats). Roll back the in-memory record and the pending-queue entry by tomatoId,
+          // write the default phase back, THEN release the claim: a re-complete now has nothing
+          // to double against and no phase to re-complete.
+          commit('rollbackRecord', abandonId)
+          rollbackLedgerAppend(abandonId)
+          releaseClaim()
+          commit('patch', { status: 'default', startedAt: 0, remainSec: s.tomatoTime * 60 })
+          reportRunningTransition('clear', s)
+          console.error('[tomato] giveUp booking failed after claiming; abandon record rolled back, claim released, phase reset:', e)
+          throw e
+        }
         dispatch('todo/writeCriticalBackup', null, { root: true })
       }
-      commit('patch', { status: 'default', startedAt: 0, remainSec: s.tomatoTime * 60 })
+      commit('patch', { status: 'default', startedAt: 0, paused: false, pausedRemainSec: 0, remainSec: s.tomatoTime * 60 })
       reportRunningTransition('clear', s) // TQ-1: the phase was explicitly given up — release the durable row
       announceCrossDevice(this, 'idle')
     },
@@ -697,7 +598,7 @@ export default {
         dispatch('todo/writeCriticalBackup', null, { root: true })
         try { new Audio(confirmUrl(rootState.settings.completeSound)).play().catch(() => {}) } catch (e) { /* empty */ }
         if (s.enableNotification !== false) { try { window.todoAPI.notification({ title: tt('statsA.core.tomatoDoneTitle'), body: tt('statsA.core.tomatoDoneBody', { n: focusMin }) }) } catch (e) { /* locked screen rejects the channel — fire-and-forget */ } }
-        commit('patch', { status: 'startRestTime', startedAt: Date.now(), remainSec: s.restTime * 60, _countDate: dayjs().format(FMT.date), _pendingRestRowId: focusTomatoId })
+        commit('patch', { status: 'startRestTime', startedAt: Date.now(), paused: false, pausedRemainSec: 0, remainSec: s.restTime * 60, _countDate: dayjs().format(FMT.date), _pendingRestRowId: focusTomatoId, _plannedRestMin: s.restTime })
         // TQ-1: the focus phase completed; the durable row now tracks the rest phase (also a
         // running phase for the quit confirm; rest itself is never a ledger asset).
         reportRunningTransition('start', s)
@@ -732,17 +633,17 @@ export default {
         return
       }
       if (state.enableNotification !== false) { try { window.todoAPI.notification({ title: tt('statsA.core.restOverTitle'), body: tt('statsA.core.restOverBody') }) } catch (e) { /* locked screen rejects the channel — fire-and-forget */ } }
-      commit('patch', { status: 'default', startedAt: 0, remainSec: state.tomatoTime * 60 })
+      commit('patch', { status: 'default', startedAt: 0, paused: false, pausedRemainSec: 0, remainSec: state.tomatoTime * 60 })
       reportRunningTransition('clear', state) // TQ-1: rest finished — release the durable row
       // [maint-0924 A9] phase flip feedback: rest over, back to ready
       announceUi('statsH.tomato.restOverAnnounce')
     },
-    attach ({ commit, state }, taskId) {
-      const t = taskId ? this.state.todo.todoList.find(x => x.taskId === taskId) : null
+    async attach ({ commit, state }, taskId) {
+      let t = taskId ? this.state.todo.todoList.find(x => x.taskId === taskId) : null
+      try { if (!t && taskId && window.todoAPI && typeof window.todoAPI.dbCall === 'function') { const row = await window.todoAPI.dbCall('getById', taskId); if (row && row.taskId != null && !row.delete) t = row } } catch (e) { console.warn('[tomato] attach getById fallback failed:', e) } // [W91 F1 / TL-5 mirror] one durable-store getById on memory miss (stale aux list / recycle row / peer debounce); delete-flagged rows stay unattached
       commit('patch', { attachTodo: t ? { taskId: t.taskId, taskContent: t.taskContent } : null })
       // Attach change during a running focus: re-announce so peers' chips show the new link
       announceCrossDevice(this, state.status === 'startTomatoTime' ? 'running' : 'idle')
     }
-
   }
 }

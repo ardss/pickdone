@@ -149,6 +149,12 @@ test('finding 17: the dedup twin is the newest file of the SAME tag prefix', () 
 
 // ---------- hotkey pending-notice queue ----------
 test('hotkey: final conflict failure with no main window queues the notice; the next renderer load delivers it', () => {
+  // The isolation gate (TODO_DB_DIR OR TODO_USER_DATA_DIR) makes an isolated instance register
+  // nothing — an inherited value from the runner's environment left this scenario with no
+  // conflict at all. Run it with both cleared; put them back afterwards.
+  const savedEnv = {}
+  for (const k of ['TODO_DB_DIR', 'TODO_USER_DATA_DIR']) { savedEnv[k] = process.env[k]; delete process.env[k] }
+  try {
   const resolved = require_.resolve(path.resolve('src/main/shortcuts.js'))
   delete require_.cache[resolved]
   const timerFns = []
@@ -190,6 +196,9 @@ test('hotkey: final conflict failure with no main window queues the notice; the 
   assert.ok(sent2.some(([ch]) => ch === 'shortcut-conflict'), 'the queued notice is delivered to the first live renderer')
   loadHook()
   assert.equal(sent2.filter(([ch]) => ch === 'shortcut-conflict').length, 1, 'the queue drains exactly once')
+  } finally {
+    for (const k of Object.keys(savedEnv)) if (savedEnv[k] !== undefined) process.env[k] = savedEnv[k]
+  }
 })
 
 // ---------- 12-windows: openExternalSafely ----------

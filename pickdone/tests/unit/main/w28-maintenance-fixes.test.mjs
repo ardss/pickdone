@@ -108,25 +108,26 @@ test('w28[2]: nextSort treats an all-zero sort list as non-empty (bottom-append 
 })
 
 /* ================= 3. statsByDay completion-day keys use the SQL's +8 convention ================= */
+/* W35 (2026-11-04) SUPERSEDED: the +8-pinned key window WAS the w28 fix for the SQL-vs-JS split,
+ * but it left TWO day calibers inside statsByDay — planned buckets machine-local, completion
+ * pinned +8 — so on non-+8 machines completions in the local 0am window were mis-dayed. The W35
+ * fix unifies: the completion query binds the SAME fLo..tHi millisecond bounds as the planned
+ * window and buckets days in JS with the same machine-local dayjs startOf('day'). This pin is
+ * updated to the unified caliber (TZ-independent — the old +13 sanity assert also could not run
+ * on hosts that ignore the TZ env). See tests/unit/main/w35-f2-oplog-adjudicate-stats.test.mjs. */
 
 const statsOps = require_('../../../src/main/db-stats-ops.js')
 
-test('w28[3]: completion-day BETWEEN keys follow the +8 convention, not machine-local (+13 machine)', () => {
-  // sanity: the test process really is on UTC+13, ahead of the app's fixed +8
-  assert.equal(-new Date().getTimezoneOffset(), 780, 'TZ=Etc/GMT-13 must be honored for the split to be observable')
+test('w28[3] (W35 unified): the completion query binds the SAME bounds as the planned window', () => {
   const captured = []
   const fakeDb = {
     prepare: () => ({ all: (...binds) => { captured.push(binds); return [] } })
   }
   statsOps.statsByDay(fakeDb, { from: 20261101, to: 20261101 })
-  // First captured statement = the scheduledDay window (ms, timezone-free); second = the
-  // completion-day key window. On a UTC+13 machine: local midnight of Nov 1 renders as
-  // Oct 31 19:00 in +8, and end of the local day (Nov 1 23:59:59.999+13) renders as
-  // Nov 1 18:59 in +8 — so the +8 key window is [20261031, 20261101].
   assert.equal(captured.length, 2, 'both statements ran')
-  const keyBinds = captured[1]
-  assert.deepEqual(keyBinds, [20261031, 20261101],
-    'red before the fix: machine-local keys [20261101, 20261101] dropped the +8-Oct-31 tail of the queried local day')
+  const plannedBinds = captured[0] // [fLo, tHi, fLo, tHi] ms window
+  assert.deepEqual(captured[1], [plannedBinds[0], plannedBinds[1]],
+    'W35: completion-day bucketing is sourced from the same _dayBounds window as planned (was: +8-rendered YYYYMMDD keys)')
 })
 
 /* ================= 4. bumpSnow pruning COUNT: ordered bounds, same rows, no full scan ================= */

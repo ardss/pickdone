@@ -14,15 +14,18 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const src = fs.readFileSync(path.join(ROOT, 'renderer/js/views/FilterView.vue'), 'utf8')
 
 // Extract the actual comparator lambda from the source so the test exercises the shipped code,
-// not a re-typed copy. The lambda sits on its own line and ends with `))` (the outer paren
-// closes the .sort( call).
-const line = src.split('\n').find(l => l.includes('.sort((a, b) =>'))
-assert.ok(line, 'list() comparator found in FilterView.vue')
-const expr = line.slice(line.indexOf('=>') + 2).trim().replace(/\)$/, '')
-const cmp = new Function('a', 'b', 'return ' + expr)
+// not a re-typed copy. W80-F2 made the comparator a multi-line block lambda with a numOr
+// normalizer; extract the whole `=> { ... })` body and compile it.
+const start = src.indexOf('.sort((a, b) => {')
+assert.ok(start > -1, 'list() comparator found in FilterView.vue')
+const end = src.indexOf('})', start)
+assert.ok(end > start, 'comparator block closed')
+const body = src.slice(src.indexOf('=>', start) + 2, end + 1)
+const cmp = new Function('a', 'b', body)
 
 test('comparator carries the createTime ASC tiebreaker (sortMode.js custom caliber)', () => {
-  assert.match(src, /\(a\.createTime \|\| 0\) - \(b\.createTime \|\| 0\)/, 'tiebreaker present')
+  assert.match(src, /numOr\(a\.createTime, 0\) - numOr\(b\.createTime, 0\)/, 'tiebreaker present')
+  assert.match(src, /numOr\(b\.taskSort, -Infinity\)/, 'missing taskSort sorts bottom (sortMode parity)')
   // ties on taskSort break by createTime ascending
   const a = { taskSort: 0, createTime: 100 }
   const b = { taskSort: 0, createTime: 50 }

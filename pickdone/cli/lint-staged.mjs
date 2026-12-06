@@ -30,7 +30,11 @@ const staged = execFileSync('git', [
   '-c', 'core.quotePath=false',
   'diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z'
 ], { cwd: root, env: gitEnv() }).toString('utf8').split('\0').filter(Boolean)
-const LINT_SCOPE = /^(?:renderer\/js|cli|src|tests|shared|scripts|server|browser-dev)\//
+// W83 F4 (2026-11-25): `test/` added — tests/run-all.mjs already pulls the flat sibling dir
+// pickdone/test/ into the unit pool (SIBLING_DIR), but the staged lint scope never covered it,
+// so 13 spec files under test/ were permanently invisible to pre-commit ESLint. check-all.js
+// keeps its own eslint argument list (see NOTE above) — out of this lane's territory.
+const LINT_SCOPE = /^(?:renderer\/js|cli|src|tests|test|shared|scripts|server|browser-dev)\//
 const selected = staged
   .filter(name => name.startsWith('pickdone/'))
   .map(name => name.slice('pickdone/'.length))
@@ -43,7 +47,8 @@ if (selected.length === 0) {
   // none of it — historically this path exited 0 green for the gate's whole life
   // (same shape as the check-file-size --staged zero-file no-op). Refuse loudly.
   const inScopeUnselected = staged.filter(name =>
-    /^(?:pickdone\/)?(?:renderer\/js|cli|src|tests|shared|scripts|server|browser-dev)\//.test(name) &&
+    // tripwire scope mirrors LINT_SCOPE exactly (keep the two alternations in sync)
+    /^(?:pickdone\/)?(?:renderer\/js|cli|src|tests|test|shared|scripts|server|browser-dev)\//.test(name) &&
     /\.(?:js|cjs|mjs|vue)$/.test(name))
   if (inScopeUnselected.length > 0) {
     console.error(`✗ [pre-commit] ESLint breaker: ${inScopeUnselected.length} staged in-scope source file(s) exist but 0 survived prefix/scope normalization (path normalization failure) — refusing fake green`)
@@ -72,14 +77,41 @@ if (selected.length === 0) {
   // cache keys stable; the dir is cleared BEFORE the run so a crashed previous run cannot
   // feed stale blobs (concurrent pre-commit runs are accepted-serial: git's index.lock
   // already serializes hooks).
-  const tmpDir = join(root, '.tmp-staged-lint')
+  // W81 F2 (2026-11-24): the mirror dir moved back INSIDE the tree (pickdone/.tmp-staged-lint,
+  // gitignored via the `.tmp-*` patterns in the root and pickdone .gitignore) from os.tmpdir().
+  // Reason: the project uses a flat .eslintrc.cjs with `root: true` — eslintrc-mode config
+  // resolution walks UP from the linted FILE's directory, and a %TEMP% ancestor chain never
+  // reaches the project's config, so mirrored blobs (git add -p partial staging) were linted
+  // with a different rule set than their real in-tree twins (fake reds / fake greens). An
+  // in-tree mirror restores the real ancestor chain (pickdone/.eslintrc.cjs is found exactly
+  // as for the original path); W27's directory-level mirror logic and W28's fixed-name cache
+  // key are both preserved. The dir is removed after the run, so the tree stays clean.
+  // Anchor: the package dir holding .eslintrc.cjs. In real pre-commit usage root IS pickdone/;
+  // under the GATE_ROOT fixture convention root is the repo TOP (staged paths carry the
+  // pickdone/ prefix), so the anchor is re-derived there — otherwise the mirror would sit
+  // above the package and the ancestor chain would miss the fixture's config again.
+  // Config copy: eslintrc overrides' `files` patterns (tests/**/*.mjs, cli/**, src/main/** …)
+  // match the path RELATIVE TO THE CONFIG's directory, and the mirrored shape
+  // `.tmp-staged-lint/tests/...` starts with the mirror-dir segment — without a config copy at
+  // the mirror root the node-env overrides would never re-match (fake red on every mirrored
+  // tests/cli/main blob). Copying the project's .eslintrc.cjs to the mirror root restores the
+  // exact relative shape; plugin/parser resolution still walks up into the project's
+  // node_modules because the mirror lives INSIDE the tree.
+  const anchor = fs.existsSync(join(root, 'pickdone', '.eslintrc.cjs')) ? join(root, 'pickdone') : root
+  const tmpDir = join(anchor, '.tmp-staged-lint')
   try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch { /* first run */ }
   let tmpMade = false
+  const ensureMirrorRoot = () => {
+    if (tmpMade) return
+    fs.mkdirSync(tmpDir, { recursive: true })
+    try { fs.copyFileSync(join(anchor, '.eslintrc.cjs'), join(tmpDir, '.eslintrc.cjs')) } catch { /* no config file: resolution falls through as before */ }
+    tmpMade = true
+  }
   const lintTargets = selected.map((name, i) => {
     const rel = 'pickdone/' + name
     const probe = spawnSync('git', ['diff', '--quiet', '--', ':/' + rel], { cwd: root, env: gitEnv() })
     if (!probe.error && probe.status === 0) return join(root, ...name.split('/'))
-    if (!tmpMade) { fs.mkdirSync(tmpDir, { recursive: true }); tmpMade = true }
+    ensureMirrorRoot()
     const blob = execFileSync('git', ['-c', 'core.quotePath=false', 'show', ':0:' + rel], { cwd: root, maxBuffer: 64 * 1024 * 1024, env: gitEnv() })
     // W27 fix (2026-11-01): mirror the file's ORIGINAL relative directory under tmpDir instead
     // of flattening to `i-<basename>` at the root. Flat paths broke two things:
@@ -95,7 +127,12 @@ if (selected.length === 0) {
   })
   const cli = join(root, 'node_modules/eslint/bin/eslint.js')
   try {
-    const result = spawnSync(process.execPath, [cli, ...lintTargets, '--quiet', '--cache'], {
+    // --no-ignore is REQUIRED with the in-tree mirror: ESLint's default ignore set skips
+    // dot-prefixed directories, and the mirror dir (.tmp-staged-lint) is dot-prefixed —
+    // without it every mirrored blob is silently "File ignored by default" (a fake green).
+    // Safe: only explicit target file paths are passed (worktree originals or extracted
+    // blobs), never directory walks, so node_modules etc. are never swept in.
+    const result = spawnSync(process.execPath, [cli, ...lintTargets, '--quiet', '--cache', '--no-ignore'], {
       cwd: root, stdio: 'inherit', shell: false
     })
     if (result.error) throw result.error

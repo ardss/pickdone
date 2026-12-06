@@ -31,13 +31,42 @@ exports.purgeFiltersForCategoryVictims = (db, victims, deletedAt, write) => {
   const doomed = list.filter(f => f && f.conds && dead.has(String(f.conds.catId)))
   if (!doomed.length) return 0
   const w = write || ((op, p) => db.call(op, p))
-  const bakKey = deletedAt
-    ? 'catFiltersBak.' + deletedAt + '.' + victims[0]
-    : 'catFiltersBak.' + victims[0] // legacy unstamped shape: age unknowable, GC keeps it (same rule as renderer backupDoomedFilters)
-  w('setMeta', [bakKey, JSON.stringify(doomed.map(f => ({ id: f.id, name: f.name, conds: f.conds, sort: f.sort })))])
+  // W36 (P3): a deletedAt=0 tombstone used to fall to the legacy unstamped `catFiltersBak.<id>`
+  // key, whose age the startup GC can never decide — the row leaked forever (handlers/shared.js
+  // computeMetaGc keeps unstamped keys unless the victim id is live again). Stamp 0-stamp
+  // tombstones with the current time so the key lands in the GC-bounded stamped family like
+  // every other backup. Known trade-off (documented, not silently accepted): the renderer's
+  // restoreFiltersBackup re-derives the key from the tombstone's deletedAt, so restoring THIS
+  // sync-path backup for an unstamped tombstone would need the stamped key that recover cannot
+  // re-derive — the renderer twin (renderer/js/store/category.js, out of this wave's territory)
+  // still writes the legacy shape for its own 0-stamp deletes, so renderer-local recovery is
+  // unaffected. Unbounded GC-proof growth is the worse failure; renderer file is the follow-up.
+  const bakStamp = Number(deletedAt) > 0 ? Number(deletedAt) : Date.now()
+  // W37 (2026-11-06): the backup used to be ONE key named after victims[0] holding the union of
+  // all victims' filters — a 1:N structural mismatch. The renderer's restoreFiltersBackup
+  // (renderer/js/store/category.js) addresses `catFiltersBak.<deletedAt>.<victimId>` per recovered
+  // victim, so only the first victim's restore ever found data (and it restored the OTHER victims'
+  // filters too). Write one stamped key per victim holding ONLY that victim's filters — the same
+  // per-victim split the renderer's backupDoomedFilters performs; handlers/shared.js computeMetaGc
+  // already parses the stamped `<ts>.<victimId>` key family, so the GC needs no change.
+  for (const v of victims) {
+    const mine = doomed.filter(f => f && f.conds && String(f.conds.catId) === String(v))
+    if (!mine.length) continue
+    w('setMeta', ['catFiltersBak.' + bakStamp + '.' + v, JSON.stringify(mine.map(f => ({ id: f.id, name: f.name, conds: f.conds, sort: f.sort })))])
+  }
   let removed = 0
+  // W39 F2 (P3, R7 P1-2 family): the cascade used to tombstone the doomed filters WITHOUT the
+  // victim's deletedAt — filterDelete fell back to Date.now(), re-stamping the deletion with
+  // local wall-clock (forged delete-ordering vs the peer's true tombstone: the local re-stamp
+  // read newest and won LWW on the origin, echoing back an amplified delete). Pass the victim's
+  // tombstone stamps through, the same shape planRemoveIds/tomatoRemoveByIds adopt for their
+  // sync-path cascades. An unstamped (deletedAt<=0) victim keeps the legacy now() fallback —
+  // filterDelete's local-clock floor semantics are unchanged for that case.
+  const cascadeStamp = Number(deletedAt) > 0
+    ? { deletedAt: Number(deletedAt), updatedAt: Number(deletedAt) }
+    : {}
   for (const f of doomed) {
-    try { w('filterDelete', [f.id]); removed++ } catch { /* skip and keep cascading (CLI twin semantics) */ }
+    try { w('filterDelete', [f.id, cascadeStamp]); removed++ } catch { /* skip and keep cascading (CLI twin semantics) */ }
   }
   return removed
 }
@@ -109,7 +138,13 @@ exports.upsertCategory = (db, c) => {
   }
   if (cur) {
     const eq = (a, b) => (a == null ? null : a) === (b == null ? null : b)
-    const same = ['id', 'userId', 'name', 'color', 'createdAt', 'sort', 'isFolder', 'parentId', 'deleted', 'deletedAt']
+    // W51 F2 (P5): userId is EXCLUDED from the identical-upsert compare. The DO UPDATE leg
+    // deliberately never writes userId (row ownership is immutable, see the SQL comment
+    // below), so including it here meant a peer echo carrying ITS OWN account id was judged
+    // "different" forever, rewritten with a fresh now-stamp each round — a bidirectional
+    // phantom delta that never converged. Parity with sync-apply-content rowContentDiffers
+    // (userId in its SKIP set) and merge.mjs contentFingerprint.
+    const same = ['id', 'name', 'color', 'createdAt', 'sort', 'isFolder', 'parentId', 'deleted', 'deletedAt']
       .every(k => eq(row[k], cur[k])) &&
       // updatedAt only counts as a diff when the caller explicitly supplied one (otherwise it is
       // just our own now-stamp and would make every no-op upsert look like a change)
@@ -125,4 +160,7 @@ exports.upsertCategory = (db, c) => {
   return true
 }
 
-exports.getAllCategories = db => db.prepare('SELECT * FROM categories WHERE deleted = 0 ORDER BY sort').all().map(rowToCategory)
+// W63-F2: `ORDER BY sort, id` (was bare `ORDER BY sort`) — equal-sort categories previously had
+// no deterministic secondary key, so their relative order varied across devices/engines; id now
+// tie-breaks, matching the filters query (db-filter-ops.js filterList).
+exports.getAllCategories = db => db.prepare('SELECT * FROM categories WHERE deleted = 0 ORDER BY sort, id').all().map(rowToCategory)

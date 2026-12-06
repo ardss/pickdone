@@ -18,6 +18,8 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 export const SCOPE_READ = 'READ'
 export const SCOPE_WRITE = 'WRITE'
 export const DEFAULT_TOKEN_TTL_MS = 15 * 60 * 1000
+export const TRUSTED_TOKEN_TTL_MS = 24 * 60 * 60 * 1000
+export const REFRESH_GRACE_MS = 30 * 24 * 60 * 60 * 1000
 
 export const TOKEN_ERRORS = {
   MISSING: 'token_missing',
@@ -100,6 +102,38 @@ export function verifyToken (secret, token, { requiredScope = null, now = Date.n
     if (!isValidScope(requiredScope)) return { ok: false, code: TOKEN_ERRORS.BAD_SCOPE }
     if (requiredScope === SCOPE_WRITE && payload.scope !== SCOPE_WRITE) {
       return { ok: false, code: TOKEN_ERRORS.BAD_SCOPE }
+    }
+  }
+  return { ok: true, payload }
+}
+
+/**
+ * Verify a bearer token for silent session refresh by an already-paired, unrevoked device.
+ * Signature, payload shape, and device/jti revocations are STILL enforced fail-closed;
+ * expiry is allowed within `maxGraceMs` (default 30 days) so mobile/web clients do not
+ * drop pairing every 15 minutes while still blocking revoked devices immediately.
+ */
+export function verifyTokenForRefresh (secret, token, { maxGraceMs = REFRESH_GRACE_MS, now = Date.now(), revocations = null } = {}) {
+  if (!token) return { ok: false, code: TOKEN_ERRORS.MISSING }
+  const parts = String(token).split('.')
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return { ok: false, code: TOKEN_ERRORS.MALFORMED }
+  const [body, mac] = parts
+  const expected = sign(secret, body)
+  if (!safeEqual(mac, expected)) return { ok: false, code: TOKEN_ERRORS.BAD_SIGNATURE }
+  let payload
+  try {
+    payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'))
+  } catch {
+    return { ok: false, code: TOKEN_ERRORS.MALFORMED }
+  }
+  if (!payload || typeof payload !== 'object' || !payload.deviceId || !payload.jti ||
+      !isValidScope(payload.scope) || typeof payload.exp !== 'number' || typeof payload.iat !== 'number') {
+    return { ok: false, code: TOKEN_ERRORS.BAD_PAYLOAD }
+  }
+  if (now - payload.exp > maxGraceMs) return { ok: false, code: TOKEN_ERRORS.EXPIRED }
+  if (revocations) {
+    if (revocations.has(`jti:${payload.jti}`) || revocations.has(`device:${payload.deviceId}`)) {
+      return { ok: false, code: TOKEN_ERRORS.REVOKED }
     }
   }
   return { ok: true, payload }

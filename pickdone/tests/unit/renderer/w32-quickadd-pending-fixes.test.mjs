@@ -248,8 +248,12 @@ test('[F2] page: persistDraft writes and restoreDraft restores the quickAddPendi
   qa._pendingLines = [{ content: 'q1' }, { content: 'q2' }]
   qa.text = 'draft-x'
   page.persistDraft()
-  assert.equal(globalThis.window.localStorage.getItem('quickAddPending'), JSON.stringify([{ content: 'q1' }, { content: 'q2' }]),
-    'the pending queue is persisted alongside the draft')
+  // [W76 F2] the payload grew to { lines, seeded }: the queue-head mirror text rides along so a
+  // restored queue cannot resurrect the seeded mirror as a USER draft (the legacy bare array
+  // payload lost that flag). A legacy bare array still restores as lines-only.
+  assert.equal(globalThis.window.localStorage.getItem('quickAddPending'),
+    JSON.stringify({ lines: [{ content: 'q1' }, { content: 'q2' }], seeded: null }),
+    'the pending queue is persisted alongside the draft ({ lines, seeded } payload)')
   // simulate a fresh window: empty queue, then restore
   qa._pendingLines = null
   qa.text = ''

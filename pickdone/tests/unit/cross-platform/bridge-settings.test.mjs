@@ -231,7 +231,7 @@ test('IPC: aux window is forbidden on every channel; main window can enable/pair
     assert.match(threw.message, /forbidden: main window only/, `${ch} rejected for the wrong reason: ${threw.message}`)
   }
   const allChannels = Object.entries(handlers)
-  assert.equal(allChannels.length, 6, 'all six crossplatform:* channels are covered')
+  assert.equal(allChannels.length, 8, 'all eight crossplatform:* channels are covered')
   for (const [ch, fn] of allChannels) await rejectAux(ch, fn, { enabled: true })
   // no-event and sender-less events also fail closed
   for (const [ch, fn] of allChannels) {

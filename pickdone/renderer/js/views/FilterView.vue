@@ -56,6 +56,8 @@ import { today0 } from '../utils/todayBounds.js'
 import { isoWeekEnd } from '../utils/weekGrid.js'
 import { matchesViewConds } from '../../../shared/filter-core.mjs' // D4 2026-09-24: saved-view matcher single source with db.js / cli applyViewConds
 import { toggleCompleteWithUndo } from '../utils/completeAction.js'
+import { showUndoToast } from '../utils/undoToast.js' // [UX-B 2026-12-04] filter delete = undoable tier (5s undo toast, no confirm)
+import { undoLink } from '../utils/confirm.js' // [W50 F1] shared undo-link contract
 import { getEstimate, estimateTier } from '../utils/tomatoEstimate.js'
 import FilterModal from '../components/FilterModal.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -84,8 +86,10 @@ export default {
         parts.push(cat ? cat.categoryName : this.$t('statsJ.FilterView.uncategorized'))
       }
       // U-12: render the priority chip via the prio* label keys (priority 3 used to show as a bare "3")
+      // [W38-F1] priority 0 ("none") used to render as a bare "0" — map it to the existing
+      // prioNone key (the same one FilterModal's dropdown uses), falling back to the raw value.
       if (c.priority != null && c.priority !== -1) {
-        const lbl = ['', this.$t('statsJ.TodoItem.prioLow'), this.$t('statsJ.TodoItem.prioMedium'), this.$t('statsJ.TodoItem.prioHigh')][c.priority]
+        const lbl = [this.$t('statsJ.FilterView.prioNone'), this.$t('statsJ.TodoItem.prioLow'), this.$t('statsJ.TodoItem.prioMedium'), this.$t('statsJ.TodoItem.prioHigh')][c.priority]
         parts.push(this.$t('statsJ.FilterView.prio') + (lbl || c.priority))
       }
       if (c.dateMode && c.dateMode !== 'all') parts.push(this.$t('statsJ.FilterView.dm_' + c.dateMode))
@@ -109,7 +113,13 @@ export default {
         // F2-P3: createTime ASC tiebreaker per sortMode.js's custom spec — import-path ties
         // (sort=0) used to fall back to Array.sort's unstable input order and diverged from the Today page.
         // B8 (2026-09-24): display order is taskSort DESCENDING (sortMode.js custom mode) — the old ascending readout put pinned tasks at the bottom
-        .sort((a, b) => ((b.taskSort || 0) - (a.taskSort || 0)) || ((a.createTime || 0) - (b.createTime || 0)))
+        // W80-F2 P2: taskSort fallback aligned with sortMode.js's custom-mode numOr(-Infinity) —
+        // `(b.taskSort || 0)` sorted rows without a manual order to the MIDDLE (and conflated a
+        // legit 0 with missing); the spec puts missing taskSort at the BOTTOM in descending order.
+        .sort((a, b) => {
+          const numOr = (v, fb) => (typeof v === 'number' && Number.isFinite(v)) ? v : fb
+          return (numOr(b.taskSort, -Infinity) - numOr(a.taskSort, -Infinity)) || (numOr(a.createTime, 0) - numOr(b.createTime, 0))
+        })
     },
     selectedId () { return this.$store.state.ui.rightSidebarTodoEdit.taskId }
   },
@@ -148,19 +158,41 @@ export default {
       return (c && c.categoryColor) || DEFAULT_CAT_COLOR
     },
     async delFilter () {
-      // The list may refresh while the confirm dialog is awaited and this.filter loses its reference — fetch once at click time and once at confirm time
-      const clicked = this.filter
-      if (!clicked) return
-      try { await this.$confirm(this.$t('statsJ.FilterView.delConfirm', { n: clicked.name }), this.$t('statsJ.FilterView.delTitle'), { type: 'warning' }) } catch { return }
       const f = this.filter
       if (!f) return
+      // [UX-B 2026-12-04] filter delete joins the UNDOABLE tier (decision 1a — same as
+      // tag/category deletes): NO confirm dialog any more, the 5-second undo toast is the
+      // safety net (the delete only affects the saved view; tasks are untouched).
+      // Snapshot BEFORE the remove: rows are live store objects, so the undo must re-put a
+      // value copy. Restore goes through the existing filters/save action (put, idempotent by
+      // id — the same restore channel categoryDelete.js uses for its purged saved filters),
+      // so no store changes were needed.
+      const snap = { ...f, conds: { ...(f.conds || {}) } }
       // P2 fix (2026-09-25): a failed delete used to bubble as an unhandled rejection and the view
       // navigated away anyway (the filter silently survived). Surface the error and stay put.
+      // [UX-E 2026-12-04] prefix-only toast; the raw error goes to the console.
       try {
         await this.$store.dispatch('filters/remove', f.id)
       } catch (e) {
-        this.$message.error(this.$t('statsJ.FilterView.delFilter') + ': ' + (e && e.message ? e.message : e))
+        console.error('[filter-view] filter delete failed:', e)
+        this.$message.error(this.$t('statsH.main.actionFailedMsg'))
         return
+      }
+      // Same 5s undo-toast contract as removeTag (SnManageTagsModal) / deleteCategoryWithUndo:
+      // shared undoLink (keyboard-reachable), toast-closing on a successful restore.
+      const h = window.Vue && window.Vue.h
+      if (h && window.Vue) {
+        const msg = showUndoToast(this.$message.bind(this), [
+          this.$t('statsJ.FilterView.deleted', { n: f.name }) + '　',
+          undoLink(h, this.$t('statsA.core.undo'), () => {
+            this.$store.dispatch('filters/save', snap).then(() => {
+              try { msg.close() } catch { /* toast already gone */ }
+            }).catch((e2) => {
+              console.error('[filter-view] filter undo failed:', e2)
+              this.$message.error(this.$t('statsH.main.actionFailedMsg'))
+            })
+          })
+        ])
       }
       this.$router.replace({ name: 'todo-list-today' })
     },

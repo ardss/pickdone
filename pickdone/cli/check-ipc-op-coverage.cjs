@@ -18,7 +18,11 @@ const root = path.join(__dirname, '..')
 const OP_ID = '([A-Za-z_][A-Za-z0-9_]*)'
 const PATTERNS = {
   whitelist: new RegExp(`'${OP_ID}'`, 'g'),
-  call: new RegExp(`(?:dbCall(?:\\?\\.)?|ledgerWrite)\\(\\s*'${OP_ID}'`, 'g'),
+  // W83 F4 (2026-11-25): the op slot accepted single-quoted literals only — `dbCall("getAll")`
+  // escaped the scan entirely. Zero occurrences today, but a whitelist narrowing would then
+  // silently drop such an op (the exact filterList/bumpSnow incident shape this gate exists to
+  // prevent). Widen the op slot to any of ' " `.
+  call: new RegExp(`(?:dbCall(?:\\?\\.)?|ledgerWrite)\\(\\s*['"\`]${OP_ID}['"\`]`, 'g'),
   opLiteral: new RegExp(`\\{\\s*op:\\s*'${OP_ID}'`, 'g')
 }
 

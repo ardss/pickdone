@@ -24,7 +24,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')
 
 test('[Sync-14] restoreStampRow maps live rows fresh and tombstones to the dbRecovery shape', () => {
-  const src = read('renderer/js/components/settings/SettingsDataTab.vue')
+  // restoreStampRow moved to settingsDataRestore.js (2026-12-04 size split of the data tab)
+  const src = read('renderer/js/components/settings/settingsDataRestore.js')
   const i = src.indexOf('function restoreStampRow')
   assert.ok(i > -1, 'restoreStampRow exists')
   const body = src.slice(i, i + 900)
@@ -60,8 +61,12 @@ test('[B5 parity] applyEvtPurgeDump demotes dangling repeatIds on restored live 
     'the rule meta is looked up per distinct repeatId')
   assert.match(body, /repeatId: null/,
     'rows with an absent rule meta are demoted to non-repeating (no fabricated rule)')
-  assert.match(body, /failed\.push\('repeatIdDemoted x' \+ dangling\.size\)/,
-    'the demotion count is folded into the restore report')
+  // W55-F1 superseded the original "fold the demotion count into `failed`" shape: counting a
+  // BY-DESIGN demotion into `failed` made every dump with a dangling repeatId toast a red
+  // "partial failure". The count now goes to a neutral warn channel, and `failed` stays
+  // reserved for real restore errors (same contract pinned in d22-evt-restore).
+  assert.match(body, /dangling\.size\) console\.warn\('\[settings\] evtRows: demoted ' \+ dangling\.size \+ ' dangling repeatId\(s\) to manual \(by design\)'\)/,
+    'the demotion count is reported on the neutral warn channel (W55-F1), not counted as a failure')
 })
 
 test('[estimate cache] applyEvtPurgeDump invalidates the memoized estimate cache on restore', () => {

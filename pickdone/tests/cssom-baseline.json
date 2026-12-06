@@ -5,5 +5,6 @@
   "theme-dark.css": 147,
   "index-built.css": 1604,
   "[inject:today-v1-style]": 76,
-  "[inject:task-account-style]": 31
+  "[inject:task-account-style]": 31,
+  "[inject:test-env-badge-style]": 0
 }

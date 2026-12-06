@@ -81,13 +81,15 @@ test('EditPanel: disk deletion defers to the undo-toast dismiss hook and re-chec
   // 2026-09-25 P1 fix: the fixed 5.5s setTimeout raced the hover-paused undo toast (hover past
   // 5.5s + 撤销 revived the list entry with the file already gone). Deletion now rides the
   // toast's onDismiss (fires after the toast actually closes on any path) behind an undone flag.
-  const src = read('renderer/js/components/EditPanel.vue')
+  // [re-anchor] removeFile moved verbatim to edit-panel/attachments.js (removeFileWithUndo,
+  // structure-size ratchet); the parent keeps the one-line delegation.
+  const src = read('renderer/js/components/edit-panel/attachments.js')
   // 5500 now appears ONLY in the no-toast fallback branch (toast unavailable -> old semantics);
   // the primary path defers to onDismiss with no parallel timer.
   // Review-hardening (round 2): indexOf ORDER assertions instead of slice+includes/regex —
   // robust against comment rewording and whitespace changes, still pins the exact mechanism.
-  const rmStart = src.indexOf('removeFile (arrName, idx)')
-  const fallbackIdx = src.indexOf('if (!removeWithUndo(this,')
+  const rmStart = src.indexOf('removeFileWithUndo (ctx, arrName, idx)')
+  const fallbackIdx = src.indexOf('if (!removeWithUndo(ctx,')
   const fallbackTimerIdx = src.indexOf('setTimeout(deleteFromDisk, 5500)')
   assert.ok(rmStart > -1, 'removeFile method present')
   assert.ok(fallbackIdx > rmStart, 'fallback branch sits inside removeFile, after the primary removeWithUndo call')
@@ -97,13 +99,14 @@ test('EditPanel: disk deletion defers to the undo-toast dismiss hook and re-chec
   const guardIdx = src.indexOf('attachmentUrlPresent(row, item.url)')
   const deleteIdx = src.indexOf('deleteFile(item.url)')
   assert.ok(guardIdx > 0 && deleteIdx > guardIdx, 'deleteFile only runs after the store-row url guard')
-  const block = src.slice(src.indexOf('removeFile (arrName, idx)'), src.indexOf('delTask ()'))
+  const block = src.slice(rmStart)
   assert.match(block, /undone = true/, 'undo marks the deletion as undone')
   assert.match(block, /onDismiss: deleteFromDisk/, 'disk deletion rides the toast dismiss hook')
   // review-fix (2026-09-25): removeWithUndo now reports whether the toast was shown; the
   // early-return path (no $message/Vue) falls back to the old fixed-delay deletion instead of
   // leaking the disk file forever (onDismiss would never fire there).
   // (fallback ordering asserted above via indexOf — no text-order-fragile regex here)
+  assert.match(read('renderer/js/components/EditPanel.vue'), /attachments\.removeFileWithUndo\(this, arrName, idx\)/, 'the parent delegates to the shared module')
 })
 
 /* ---------------- EditPanel: pomodoro estimate stepper labels ---------------- */
@@ -127,7 +130,13 @@ test('EditPanel: subtask ↑/↓ buttons stay reachable (opacity, not display:no
 
 test('EditPanel: subtask text click toggles the subtask (cursor:pointer now honest)', () => {
   const src = read('renderer/js/components/edit-panel/EpSubtasks.vue')
-  assert.match(src, /class="ep-sub-text"[^>]*@click="toggleSub\(s\)"/)
+  // [re-anchor] the click is now deferred ~250ms through onTextClick (w56 F1 click-vs-dblclick
+  // separation) and routes into the same toggleSub(s); cursor:pointer stays honest.
+  assert.match(src, /class="ep-sub-text"[^>]*@click="onTextClick\(s\)"/)
+  const bodyMatch = src.match(/onTextClick \(s\) \{[\s\S]*?\n {4}\},/)
+  assert.ok(bodyMatch, 'onTextClick method body drifted in EpSubtasks.vue')
+  const body = bodyMatch[0]
+  assert.match(body, /this\.toggleSub\(s\)/)
 })
 
 test('EditPanel: dependency candidate truncation is announced', () => {
@@ -136,7 +145,7 @@ test('EditPanel: dependency candidate truncation is announced', () => {
   assert.match(src, /depTotal \(\)/, 'depTotal computed present')
 })
 
-/* ---------------- SearchView / TodoItem / DayDateStrip / QuickAdd / TodayXView ---------------- */
+/* ---------------- SearchView / TodoItem / DayDateStrip / QuickAdd ---------------- */
 
 test('SearchView: clear button handles Enter AND Space (shared roleButtonActivate)', () => {
   const src = read('renderer/js/views/SearchView.vue')
@@ -161,12 +170,7 @@ test('QuickAdd: hidden calendar picker input is removed from the Tab chain on mo
   assert.match(src, /setAttribute\('tabindex', '-1'\)/)
 })
 
-test('TodayXView: collapsed drawer is visibility:hidden (content out of Tab chain)', () => {
-  const src = read('renderer/js/views/TodayXView.vue')
-  assert.match(src, /\.tx-drawer\{[^}]*visibility:hidden/)
-  assert.match(src, /\.tx-drawer\.open\{[^}]*visibility:visible/)
-})
-
+// 2026-12-06: the Today (Lab) view was retired; the TodayXView drawer a11y test was removed with it.
 test('TodoBoxView: dropdown triggers are focusable, advertise listbox state, and open via Enter/Space', () => {
   const src = read('renderer/js/views/TodoBoxView.vue')
   const triggers = src.match(/dropdown-select__label" role="button" tabindex="0" aria-haspopup="listbox"/g) || []
@@ -224,7 +228,9 @@ test('MatrixGrid: drag-over highlight moved to the quadrant root', () => {
 
 test('DayRail: removePlan goes through the 5s undo toast contract', () => {
   const src = read('renderer/js/components/DayRail.vue')
-  assert.match(src, /import \{ removeWithUndo \} from '\.\.\/utils\/confirm\.js'/)
+  // [UX-B 2026-12-04] confirmDangerous joined the import for the cancel-focused entry-card
+  // delete confirm; removeWithUndo stays the chip-removal exit.
+  assert.match(src, /import \{ removeWithUndo, confirmDangerous \} from '\.\.\/utils\/confirm\.js'/)
   const fn = src.slice(src.indexOf('removePlan (p)'), src.indexOf('planDone (p)'))
   assert.match(fn, /removeWithUndo\(this/)
   assert.match(fn, /dayPlans\.addChips\(/, 'undo re-adds the plan chip')
@@ -232,7 +238,10 @@ test('DayRail: removePlan goes through the 5s undo toast contract', () => {
 })
 
 test('DayRail: deleted-task plan chips show a localized fallback, not the raw taskId', () => {
-  const src = read('renderer/js/components/DayRail.vue')
-  assert.match(src, /t \? t\.taskContent : this\.\$t\('statsG\.DayRail\.planDeleted'\)/)
-  assert.ok(!/name: t \? t\.taskContent : taskId/.test(src))
+  // [re-anchor] plan-chip shaping moved to day-rail/plans.js; the translator is injected as `t`
+  // (stats pure-module pattern) instead of `this.$t` at the component layer.
+  const src = read('renderer/js/components/day-rail/plans.js')
+  assert.match(src, /task \? task\.taskContent : t\('statsG\.DayRail\.planDeleted'\)/)
+  const rail = read('renderer/js/components/DayRail.vue')
+  assert.ok(!/name: t \? t\.taskContent : taskId/.test(rail))
 })

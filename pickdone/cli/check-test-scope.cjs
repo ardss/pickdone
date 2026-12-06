@@ -89,6 +89,52 @@ const SURFACE_MAP = [
 // Changes that cannot affect code behavior. Only these may produce the "skip" verdict.
 const DOCS_ONLY = /(^|\/)(docs\/.*|[^/]*\.md|[^/]*\.png|[^/]*\.jpe?g|[^/]*\.gif|[^/]*\.svg|\.gitignore|\.editorconfig|LICENSE.*)$/i
 
+/* ---- wave-named NEW test files (anti-pattern 2, lane1 M2) --------------------------------
+ * 600+ tests are named after work-order waves (w29-*, d17-*, round6-*, batch-*, fix-*,
+ * maint-*, qc-*, and the later vocabulary f5-*, pd20-*, dw2-*, j-audit-*, qa-*). The name
+ * encodes WHEN the assertion was written, not WHAT it pins, so the suite tree rots into an
+ * unfindable timeline. NEW (git status A) test files matching the wave shape are BLOCKED
+ * outright: assertions belong in the domain test file they exercise
+ * (tests/unit/<domain>/<subject>.test.mjs); static architecture contracts belong in
+ * .contracts.mjs scanned by check-source-contracts.cjs. Modified/renamed EXISTING wave files
+ * are not touched by this rule (deleting/merging them is Lane 5's job, not this gate's).
+ * Pure + exported so tests/unit/gates pins the behavior without a git fixture. */
+
+// W79-F3: the tree grew a second wave vocabulary the original alternation missed (f5-/f6-,
+// pd20-, dw2-, j-audit-*, qa-*). Extend rather than rewrite; the gate still only blocks
+// NEWLY ADDED (git --diff-filter=A + status 'A') files, so existing wave-named files are
+// never retroactively flagged.
+const WAVE_TEST_NAME_RE = /^(w\d+|d\d+|round\d+|batch|fix|maint|qc|f\d+|pd\d+|dw\d+|j|qa)[-_]/i
+
+const IS_TEST_FILE = /(?:^|\/)(?:tests|test)\/|\.test\.(?:mjs|js|cjs)$/i
+
+/** Pure: given [status, repoRootRelativePath] pairs from `git diff --cached --name-status`,
+ *  return the ADDED ('A') test files whose basename matches the wave-name shape. */
+function waveNameViolations (entries = []) {
+  const out = []
+  for (const entry of entries) {
+    if (!entry) continue
+    const [status, file] = Array.isArray(entry) ? entry : String(entry).split('\t', 2)
+    if (status !== 'A' || !file) continue
+    const f = file.split(path.sep).join('/').replace(/^pickdone\//, '')
+    const base = f.split('/').pop()
+    if (IS_TEST_FILE.test(f) && WAVE_TEST_NAME_RE.test(base)) out.push(f)
+  }
+  return out
+}
+
+/** Git-backed wrapper: the staged ADDED set from `git diff --cached --name-status`. */
+function stagedWaveViolations () {
+  try {
+    const out = execFileSync('git', ['-c', 'core.quotePath=false', 'diff', '--cached', '--name-status', '--diff-filter=A'], {
+      cwd: ROOT, encoding: 'utf8', env: gitEnv(),
+    })
+    return waveNameViolations(out.split(/\r?\n/).filter(Boolean))
+  } catch {
+    return [] // git unavailable → nothing to enforce here (scoping already fails wide elsewhere)
+  }
+}
+
 // Git is the ONLY staged-file source for in-process imports (W16-SCOPE-ARGV-P1).
 function stagedFilesFromGit () {
   try {
@@ -104,6 +150,67 @@ function stagedFilesFromGit () {
   } catch {
     return null // git unavailable → caller treats as "cannot scope"
   }
+}
+
+// W93 F4: push-time scoping source. At pre-push the index is clean — `git diff --cached`
+// is EMPTY, so scopeFor([]) failed wide to 'full' and the tier-2 unit stage either ran the
+// whole pool or (with --max-files) DEFERRED everything: zero tests ran on every clean
+// push. The pushed commit range (oldrev..newrev, from the hook's stdin refs) is the real
+// unit of risk at push time. Returns null when git cannot resolve the range — the caller
+// fails wide exactly as before.
+function rangeFiles (range) {
+  // Light validation only: execFileSync takes array args (no shell), so the risk is just a
+  // nonsense token — require one printable, whitespace-free range/ref expression.
+  if (!range || !/^[\x21-\x7e]+$/.test(String(range))) return null
+  try {
+    const out = execFileSync('git', ['-c', 'core.quotePath=false', 'diff', '--name-only', '--diff-filter=ACMR', String(range)], {
+      cwd: ROOT, encoding: 'utf8', env: gitEnv(),
+    })
+    return out.split(/\r?\n/).filter(Boolean).map(f => f.split(path.sep).join('/'))
+  } catch {
+    return null
+  }
+}
+
+// W94 F4: the ADDED-only view of the pushed range. rangeFiles() is ACMR (the scoping source
+// needs modified/renamed files), but the wave-name hard block must only judge GENUINELY NEW
+// files — the documented contract (see the WAVE block above) is that modified/renamed
+// EXISTING wave-named test files are never flagged. The old range path handed every range
+// file to waveNameViolations labeled 'A', so pushing a commit that merely EDITED a legacy
+// wave-named test was over-blocked at push time. Same git shape as rangeFiles, but with
+// --diff-filter=A, and fed to waveNameViolations as raw `status\tpath` lines so the SAME
+// pure status filter (status === 'A') that guards the staged path guards this one too.
+function rangeAddedNameStatus (range) {
+  if (!range || !/^[\x21-\x7e]+$/.test(String(range))) return null
+  try {
+    const out = execFileSync('git', ['-c', 'core.quotePath=false', 'diff', '--name-status', '--diff-filter=A', String(range)], {
+      cwd: ROOT, encoding: 'utf8', env: gitEnv(),
+    })
+    return out.split(/\r?\n/).filter(Boolean)
+  } catch {
+    return null
+  }
+}
+
+// W93 F4: the wave-name hard block also rides the pushed range at push time — the staged
+// check (`git diff --cached`) is blind there (empty index), so a NEW wave-named test file
+// could reach the remote unchallenged through the tier-2 gate. W94 F4: sources the ADDED
+// set only (--diff-filter=A via rangeAddedNameStatus); modified/renamed existing wave
+// files ride through untouched, matching the staged-path contract.
+function rangeWaveViolations (range) {
+  const entries = rangeAddedNameStatus(range)
+  if (!entries) return []
+  return waveNameViolations(entries)
+}
+
+// W94 F4: whether the caller may forward the commit-stage pool budget (--max-files) to
+// run-all. The budget only protects genuinely SCOPED runs; on a 'full' verdict (unmapped
+// surface / unreadable change set) the run IS the whole core tier, and a forwarded budget
+// turns it into DEFERRED-exit-0 — a green gate with zero tests run. Pure + exported so the
+// budget contract is pinnable without spawning the tier.
+function forwardsCommitBudget ({ maxFiles, withCoverage, verdict }) {
+  if (!maxFiles || withCoverage) return false
+  return verdict === 'scoped'
 }
 
 // CLI-only: the require.main path may accept explicit staged names from ITS OWN argv.
@@ -252,10 +359,20 @@ function scopeFor (files = stagedFiles()) {
 }
 
 if (require.main === module) {
+  // W93 F4: --range=<oldrev>..<newrev> scopes from the PUSHED commit range (pre-push hook
+  // stdin refs) instead of the staged set — the index is empty at push time.
+  const rangeArg = (process.argv.find(a => a.startsWith('--range=')) || '').slice('--range='.length) || null
+  // Hard block first (lane1 M2): newly ADDED wave-named test files are refused outright.
+  const violations = rangeArg ? rangeWaveViolations(rangeArg) : stagedWaveViolations()
+  if (violations.length) {
+    console.error('✗ 测试命名门禁:以下 NEWLY ADDED 测试文件命中工单波次命名(w\\d+|d\\d+|round\\d+|batch|fix|maint|qc|f\\d+|pd\\d+|dw\\d+|j|qa + -/_)，拒绝入库:\n  ' + violations.join('\n  '))
+    console.error('  修复:断言写入被测领域的既有测试文件(tests/unit/<domain>/<subject>.test.mjs);静态架构契约写入 .contracts.mjs 交由 check-source-contracts.cjs 扫描。')
+    process.exit(1)
+  }
   const cliFiles = stagedFilesFromArgv(process.argv.slice(2))
-  const result = scopeFor(cliFiles.length ? cliFiles : stagedFilesFromGit())
+  const result = scopeFor(cliFiles.length ? cliFiles : (rangeArg ? rangeFiles(rangeArg) : stagedFilesFromGit()))
   console.log(JSON.stringify(result))
   process.exit(0)
 }
 
-module.exports = { scopeFor, stagedFiles, stagedFilesFromGit, stagedFilesFromArgv, SURFACE_MAP, DOCS_ONLY, versionOnlyChange }
+module.exports = { scopeFor, stagedFiles, stagedFilesFromGit, stagedFilesFromArgv, rangeFiles, rangeAddedNameStatus, rangeWaveViolations, forwardsCommitBudget, SURFACE_MAP, DOCS_ONLY, versionOnlyChange, waveNameViolations, stagedWaveViolations, WAVE_TEST_NAME_RE }

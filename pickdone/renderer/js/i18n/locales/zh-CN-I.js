@@ -2,9 +2,9 @@
 export default {
   statsI: {
     CategoryView: {
-      expDoneTitle: '过往已达成 ({r}内)',
-      expUndoTitle: '过期未达成 ({r}内)',
-      empty: '暂无日程'
+      expDoneTitle: '过往已完成 ({r}内)',
+      expUndoTitle: '逾期未完成 ({r}内)',
+      empty: '暂无待办'
     },
     ProjectView: {
       listSep: '，'

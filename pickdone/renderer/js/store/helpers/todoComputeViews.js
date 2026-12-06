@@ -22,7 +22,17 @@ import { showNoDateFilter, buildCalendarList } from './todoViews.js'
 /** @param {{todoList: Array, recycleList: Array}} todoState @param {object} settings */
 export function buildViews (todoState, settings) {
   const { expCompletedDays, expUncompletedDays, upcomingDays } = daysRangeTs(settings)
-  const today = dayjs().startOf('day').valueOf()
+  /* Cross-midnight caliber fix (2026-11-24): the grouping basis is the REACTIVE
+     store.todo.todayTimestamp (normalized to local midnight by setTodayTs), not a bare wall-clock
+     read — a wall-clock read with no state dependency left Today/Yesterday/Recent answering with
+     YESTERDAY's buckets after a quiet midnight until an unrelated row write (same class of bug the
+     habits module fixed in habits.js reactiveTodayTs). The getter also tracks viewEpoch
+     (todo.js state), which the computeViews day-tick action bumps explicitly, so both
+     invalidation channels fire on rollover. Wall clock stays only as the unit-test fallback for
+     plain-object todo states without a todayTimestamp field. */
+  const today = todoState.todayTimestamp
+    ? dayjs(todoState.todayTimestamp).startOf('day').valueOf()
+    : dayjs().startOf('day').valueOf()
   const live = todoState.todoList.filter(t => !t.delete)
 
   const recentExpiredCompleted = []
@@ -33,11 +43,6 @@ export function buildViews (todoState, settings) {
   const upcomingList = []
   const noDateList = []
   const todayDoneList = []
-  // Round-3 perf (ux-perf-finding-10): precompute TodayXView's two groups here (sorted later
-  // with the exact comparator the view used inline: dayStart, then todoTime). x-next = today +
-  // ALL overdue uncompleted (UNCAPPED — cannot reuse recent.expiredUncompleted); x-open = the
-  // no-date uncompleted set, always shown (unlike recent.noDate, gated by showNoDate).
-  const todayXNext = []
 
   live.forEach(t => {
     const ds = t.dayStart
@@ -66,8 +71,7 @@ export function buildViews (todoState, settings) {
     const diff = Math.round((dsNum - today) / DAY_MS)
     if (diff < 0) {
       if (-diff <= expUncompletedDays) recentExpiredUncompleted.push(t)
-      todayXNext.push(t)
-    } else if (diff === 0) { todayList.push(t); todayXNext.push(t) } else if (diff === 1) tomorrowList.push(t)
+    } else if (diff === 0) { todayList.push(t) } else if (diff === 1) tomorrowList.push(t)
     else if (diff === 2) after2List.push(t)
     else if (diff <= upcomingDays) upcomingList.push(t)
   })
@@ -104,7 +108,6 @@ export function buildViews (todoState, settings) {
 
   // Todo box: no-date incomplete
   let box = noDateList.filter(t => !t.complete)
-  const todayXOpen = box.slice() // TodayX "Unscheduled" group: same set, unsorted, no category filter (TodayX always shows it)
   if (settings.todoBoxCategoryId !== -1) box = box.filter(t => t.categoryId === settings.todoBoxCategoryId)
   const dir = settings.todoBoxSortOrder === 'asc' ? 1 : -1
   // Review P3 (2026-09-22): NaN-safe comparators — a NaN createTime/todoTime used to make the
@@ -136,10 +139,16 @@ export function buildViews (todoState, settings) {
     return Math.round((dsNum - today) / DAY_MS) === -1
   })
 
+  // W80-F2 P1: these two groups admit rows via loop 2's `!t.dayStart || t.dayStart <= today`
+  // (dayStart may be undefined/NaN/0 — the documented no-date admission path above), so the raw
+  // `a.dayStart - b.dayStart` subtraction returned NaN for those rows (implementation-defined
+  // order, reshuffling on every recompute — the exact bug class the P3 caliber at the top of this
+  // file documents). Same dsNum normalization as the bucketing loop keeps the comparator total.
+  const dsOf = t => (typeof t.dayStart === 'number' && Number.isFinite(t.dayStart)) ? t.dayStart : 0
   return {
     recent: {
-      expiredCompleted: recentExpiredCompleted.sort((a, b) => a.dayStart - b.dayStart),
-      expiredUncompleted: recentExpiredUncompleted.sort((a, b) => a.dayStart - b.dayStart),
+      expiredCompleted: recentExpiredCompleted.sort((a, b) => dsOf(a) - dsOf(b)),
+      expiredUncompleted: recentExpiredUncompleted.sort((a, b) => dsOf(a) - dsOf(b)),
       today: applySort(todayList),
       tomorrow: tomorrowList,
       dayAfterTomorrow: after2List,
@@ -151,8 +160,6 @@ export function buildViews (todoState, settings) {
     // [w19 NaN-guard] same ||0 fallback caliber as the Review-P3 comparators above — the array
     // itself only ever holds rows with a finite numeric dayStart (the dsNum gate), but a drifted
     // NaN todoTime made the second subtraction return NaN (implementation-defined order).
-    todayXNext: todayXNext.sort((x, y) => ((x.dayStart || 0) - (y.dayStart || 0)) || ((x.todoTime || 0) - (y.todoTime || 0))),
-    todayXOpen,
     // Completed-group sort matches the grouping basis (completedAt first, avoiding sort misplacement when editing after completion)
     // [nan-comparator fix] same ||0 fallback as the Review-P3 (2026-09-22) comparators above —
     // a completed row with NaN completedAt/updateTime made this subtraction return NaN

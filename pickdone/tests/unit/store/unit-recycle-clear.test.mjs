@@ -64,6 +64,7 @@ const t = (k, p) => {
   if (k === 'statsC.RecycleBin.cleared') return p && p.n != null ? `cleared-${p.n}` : 'cleared'
   return k
 }
+const KEYWORD = t('statsC.RecycleBin.clearKeyword')
 
 test('(1) short-circuits on an empty list without the three confirmations', async () => {
   const dispatch = () => { throw new Error('should not dispatch') }
@@ -90,7 +91,7 @@ test('(3) correct keyword + second confirmation passes -> dispatches purgeAllRec
   let dispatched = null
   const dispatch = (a) => { dispatched = a }
   const message = makeMessage()
-  const { $confirm, $prompt } = makeConfirm(['ok', { value: '清空回收站' }, 'ok'])
+  const { $confirm, $prompt } = makeConfirm(['ok', { value: KEYWORD }, 'ok'])
   const r = await clearAllDecision({ list: [{ id: 1 }, { id: 2 }, { id: 3 }], $t: t, $confirm, $prompt, message, dispatch })
   assert.equal(r.dispatched, true)
   assert.equal(dispatched, 'todo/purgeAllRecycle')
@@ -124,7 +125,7 @@ test('(4) cancelling the keyword-input prompt -> no dispatch', async () => {
 test('(4) cancelling the second confirmation -> no dispatch', async () => {
   const dispatch = () => { throw new Error('should not dispatch') }
   const message = makeMessage()
-  const { $confirm, $prompt } = makeConfirm(['ok', { value: '清空回收站' }, 'cancelled'])
+  const { $confirm, $prompt } = makeConfirm(['ok', { value: KEYWORD }, 'cancelled'])
   try {
     await clearAllDecision({ list: [{ id: 1 }], $t: t, $confirm, $prompt, message, dispatch })
     assert.fail('should throw or short-circuit')
@@ -155,10 +156,12 @@ test('RecycleBinView.clearAll must check the list emptiness before confirm (prev
   assert.ok(m, 'the clearAll function was not found')
   const body = m[1]
   // Assertion: the empty-list short-circuit must come before confirm
+  // [UX-B 2026-12-04] the two confirm steps now open through the shared confirmDangerous
+  // helper (cancel-focused); the wiring pin follows the helper call instead of the raw $confirm.
   const emptyCheckIdx = body.indexOf('if (!list.length) return')
-  const confirmIdx = body.indexOf('$confirm')
+  const confirmIdx = body.indexOf('confirmDangerous')
   assert.ok(emptyCheckIdx >= 0, 'the empty list should short-circuit first')
-  assert.ok(confirmIdx > emptyCheckIdx, '$confirm must come after the empty-list short-circuit')
+  assert.ok(confirmIdx > emptyCheckIdx, 'the (cancel-focused) confirm must come after the empty-list short-circuit')
 })
 
 import { readAnchor } from '../../lib/source-anchors.mjs'

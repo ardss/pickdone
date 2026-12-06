@@ -77,6 +77,10 @@ test('ack after abandon: late ack from an abandoned sender does not resurrect th
   const token = t.nextToken()
   t.beginRound([1], token)
   t.abandon(1)
-  assert.equal(t.ack(token, 1), true) // recorded, harmless
+  // W67 F2 (2026-11-19): ack() is now symmetric with abandon() — an abandoned sender's late
+  // in-pipe ack is REFUSED, it is no longer "recorded, harmless". The round itself is still
+  // satisfied (the sole window was abandoned, expected hit 0), so the outcome is unchanged;
+  // only the ack accounting is now consistent with the abandonment.
+  assert.equal(t.ack(token, 1), false)
   assert.equal(t.allAcked(), true) // already satisfied via abandon
 })

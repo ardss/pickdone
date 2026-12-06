@@ -22,6 +22,7 @@
  *     restores peer rows, and LWW on the peer arbitrates genuine edit conflicts.
  */
 import { planSnapshotRowSync, enqueueChipSync, fmtChipDay, snapshotForDelete, restoreSnapshot, clearTaskChips, moveTaskChips } from './planChips.js'
+import { parsePredecessors } from '../../utils/core.js'
 
 
 export const HISTORY_LIMIT = 50 // undo stack cap (entries)
@@ -113,6 +114,10 @@ export function historyBarrierCore (s) {
   s.undoStack.push(snapRaw)
   s._histBytes = (s._histBytes || 0) + snapRaw.length
   evictOverflow(s)
+  // [W92 F1] Id set of the post-reload table: the per-row tombstone gate in persistSnapshotDiffCore
+  // consults it so a stale-epoch baseline can still tombstone rows the reload never delivered
+  // (locally created after the reload) while peer-delivered ids stay protected.
+  s._histBarrierIds = new Set(s.todoList.concat(s.recycleList).map(t => t && t.taskId))
 }
 
 // Break the 400ms chained merge: discrete ops (add/delete/purge) call this so the next push starts a fresh undo step,
@@ -191,8 +196,10 @@ export async function undoStep ({ state, commit, dispatch }) {
   const changedRows = (await dispatch('persistSnapshotDiff', {
     from: cur,
     to: prev,
-    // Round-5 P0: stale-epoch baselines must not tombstone ids the snapshot never saw (peer-created rows)
-    allowDeletes: (prev._e === undefined ? 0 : prev._e) === (state._histEpoch || 0)
+    // Round-5 P0: stale-epoch baselines must not tombstone ids the snapshot never saw (peer-created
+    // rows) — refined [W92 F1] into a per-row gate via barrierIds (see persistSnapshotDiffCore)
+    allowDeletes: (prev._e === undefined ? 0 : prev._e) === (state._histEpoch || 0),
+    barrierIds: state._histBarrierIds
   })) || []
   dispatch('writeCriticalBackup')
   // label reuses the diff result; no more two rounds of full stringify over both snapshots
@@ -214,7 +221,8 @@ export async function redoStep ({ state, commit, dispatch }) {
   const changedRows = (await dispatch('persistSnapshotDiff', {
     from: cur,
     to: next,
-    allowDeletes: (next._e === undefined ? 0 : next._e) === (state._histEpoch || 0)
+    allowDeletes: (next._e === undefined ? 0 : next._e) === (state._histEpoch || 0),
+    barrierIds: state._histBarrierIds
   })) || []
   dispatch('writeCriticalBackup')
   return { ok: true, label: changedRows.length === 1 ? (changedRows[0].taskContent || '') : '' }
@@ -223,7 +231,7 @@ export async function redoStep ({ state, commit, dispatch }) {
 /** Persist the diff after a snapshot switch: rows present in "after" but missing/different in "before" are upserted;
     rows present in "before" but missing in "after" (undoing a "create") are soft-deleted, guaranteeing they can be restored again.
     Returns the changed-rows list (reused for the undo toast's label). Row-change detection uses the updateTime invariant (all writes bump it uniformly via updateTodoFields/reorder/delete). */
-export async function persistSnapshotDiffCore ({ commit }, { from, to, allowDeletes = true }, safeUpsert) {
+export async function persistSnapshotDiffCore ({ commit }, { from, to, allowDeletes = true, barrierIds = null }, safeUpsert) {
   const fromMap = new Map(from.todoList.concat(from.recycleList).map(t => [t.taskId, t]))
   const toRows = to.todoList.concat(to.recycleList)
   const toIds = new Set(toRows.map(t => t.taskId))
@@ -260,6 +268,22 @@ export async function persistSnapshotDiffCore ({ commit }, { from, to, allowDele
       // UI flag at snapshot replay, otherwise a delete row inside a snapshot re-writes it back into
       // memory AND the durable store — the dirty field spreads forever via undo snapshots/sync.
       const clean = { ...row, status: 'update' }; delete clean.deleting
+      // [W71-F1] dangling-predecessor strip on undo-across-purge: the purge path strips purged ids
+      // from survivors (stripPurgedPredecessors, F2 invariant), but the PRE-purge snapshot this
+      // replay restores from still carries those ids in every survivor's predecessors. The row id
+      // guard above only skips the purged rows themselves; surviving rows written back verbatim
+      // would re-introduce dangling edges, get re-stamped and sync the stale references out to
+      // peers. With the durable-existence read already in hand, strip every predecessor id the
+      // durable store no longer knows — same resolution as stripPurgedPredecessors, without the
+      // extra updateTodoFields round-trip. A failed read (durableIds === null) keeps rows verbatim
+      // (the guard can never drop edges based on missing data).
+      if (durableIds && row.predecessors) {
+        try {
+          const preds = parsePredecessors(row.predecessors)
+          const kept = preds.filter(p => durableIds.has(p))
+          if (kept.length !== preds.length) clean.predecessors = kept
+        } catch { /* unparseable predecessors stay verbatim (parse errors never block a restore) */ }
+      }
       // [W8 fix] restore-wins re-stamp: the snapshot row still carries the updateTime of the state
       // being restored TO (i.e. the PRE-edit stamp). Writing it verbatim let a LAN peer's newer
       // LWW round (whose stamp postdates the snapshot) immediately roll the undo back. Re-stamp
@@ -278,7 +302,13 @@ export async function persistSnapshotDiffCore ({ commit }, { from, to, allowDele
       // Round-5 P0: a stale-epoch baseline (taken before an inbound sync reload delivered peer rows) must
       // never tombstone ids it never saw — the delete:true row would propagate to the peer on the next
       // round and delete the task there. Local rows are still restored correctly via the upsert loop.
-      if (!allowDeletes) continue
+      // [W92 F1] per-row refinement: the whole-step epoch boolean also blocked the LEGIT tombstone of a
+      // task the user created locally AFTER the barrier (undoing past it to a pre-reload snapshot hid
+      // the row in memory only — the next reload resurrected it). The tombstone is allowed when the
+      // baseline epoch is current OR the id is absent from the newest barrier snapshot's id set
+      // (provably not delivered by the reload → not peer-created); ids the barrier snapshot DID see
+      // stay protected (the original peer-protection intent).
+      if (!allowDeletes && !(barrierIds && !barrierIds.has(row.taskId))) continue
       // version reset to 0 (same as deleteTodo): a re-delete after restore must re-enter the sync
       // snapshot — syncTodos excludes delete rows already acked with version > 0, so without the
       // reset the undo-of-create soft delete never propagated

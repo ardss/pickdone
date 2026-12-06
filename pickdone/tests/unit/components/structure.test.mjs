@@ -19,8 +19,11 @@ const exists = p => fs.existsSync(rel(p))
 /* ---------- 1. template tag balance ---------- */
 
 // .vue SFC 拆解 helper(2026-09-05 SFC 迁移:模板从 JS 字符串迁入 .vue)
+// Fail-closed(W79-F3,同 check-source-contracts.cjs doctrine):扫描目录缺失=守卫空转假绿,
+// 必须显式爆红,而不是返回 [] 让所有断言空过。
 const walkVue = (dir, acc = []) => {
-  if (!fs.existsSync(rel(dir))) return acc
+  if (!fs.existsSync(rel(dir))) throw new Error(`walkVue: scan dir missing — ${dir} (vacuous guard, fail closed)`)
+  if (!acc.length && !fs.readdirSync(rel(dir)).length) throw new Error(`walkVue: scan dir empty — ${dir} (vacuous guard, fail closed)`)
   for (const f of fs.readdirSync(rel(dir))) {
     const p = dir + '/' + f
     if (fs.statSync(rel(p)).isDirectory()) walkVue(p, acc)
@@ -160,7 +163,9 @@ test('structure: CSS has no --x: var(--x) circular self-reference (once broke --
 test('structure: every CSS custom property referenced is defined (:root or dark)', () => {
   const defined = new Set()
   const used = new Set()
-  for (const f of ['base.css', 'theme-dark.css']) {
+  // ui-system.css joined the scan: it is the third global stylesheet (imported last) and owns the
+  // control-grammar tokens --radius-ctl / --ctl-h / --ctl-h-lg in its :root block
+  for (const f of ['base.css', 'theme-dark.css', 'ui-system.css']) {
     const css = fs.readFileSync(path.join(rel('assets/css'), f), 'utf8')
     for (const m of css.matchAll(/(--[\w-]+)\s*:/g)) defined.add(m[1])
     for (const m of css.matchAll(/var\((--[\w-]+)/g)) used.add(m[1])
@@ -211,7 +216,8 @@ test('structure: main process keeps stdout/stderr EPIPE tolerance and uncaughtEx
   // STRUCTURAL LOCK: 2026-08-30 EPIPE P0 (parent shell exit took the stdout pipe; electron-log writes raised uncaught
   // exceptions popping the main-process error dialog) — refactor will false-red, real bugs stay green; candidate for
   // behavior conversion (would require spawning the packaged Electron binary against a closed pipe; no such harness today)
-  const src = fs.readFileSync(rel('src/main/index.js'), 'utf8')
+  // W79 size-split: the guards now live in src/main/process-error-guards.js, required by index.js
+  const src = fs.readFileSync(rel('src/main/process-error-guards.js'), 'utf8')
   assert.ok(src.includes("stream.on('error'"), 'stdout/stderr missing error swallowing - a broken pipe will crash the main process')
   assert.ok(src.includes("uncaughtException"), 'missing uncaughtException filter')
   assert.ok(src.includes("e.code === 'EPIPE'"), 'uncaughtException does not filter EPIPE')
@@ -430,11 +436,33 @@ function mixinDeclared (file, script) {
   return out
 }
 
+/* [re-anchor] option-object SPREADS (`computed: { ...tomatoFloatComputed }`) declare template
+ * identifiers via the imported module's exported members — same silent-undefined risk class the
+ * mixin walk already covers (TomatoFloatPage float-computed extraction, lane4). Resolve every
+ * `...<name>` whose <name> is a RELATIVE import and merge that module's declared surface. */
+function spreadDeclared (file, script) {
+  const out = new Set()
+  const spec = new Map()
+  for (const m of script.matchAll(/import\s+(?:\{([^}]*)\}|(?:\*\s+as\s+)?(\w+))\s+from\s+['"]([^'"]+)['"]/g)) {
+    if (m[1]) m[1].split(',').forEach(x => { const n = x.trim().split(/\s+as\s+/).pop().trim(); if (n) spec.set(n, m[3]) })
+    if (m[2]) spec.set(m[2], m[3])
+  }
+  for (const m of script.matchAll(/\.\.\.([a-zA-Z_$][\w$]*)/g)) {
+    const target = spec.get(m[1])
+    if (!target || !target.startsWith('.')) continue
+    const abs = path.resolve(path.dirname(rel(file)), target)
+    if (!fs.existsSync(abs)) continue
+    for (const d of collectDeclared(fs.readFileSync(abs, 'utf8'))) out.add(d)
+  }
+  return out
+}
+
 test('structure: template bound identifiers all declared on the component (silent-undefined render guard)', () => {
   const broken = []
   for (const { file, tpl, script } of walkVue('renderer/js')) {
     const declared = collectDeclared(script)
     for (const d of mixinDeclared(file, script)) declared.add(d)
+    for (const d of spreadDeclared(file, script)) declared.add(d)
     const missing = [...collectUsed(tpl)].filter(u => !GLOBAL_TEMPLATE_OK.has(u) && !declared.has(u))
     if (missing.length) broken.push(`${file}: ${missing.join(', ')}`)
   }
@@ -459,4 +487,8 @@ test('structure: SFC style blocks must never be scoped (global cascade contract 
     }
   }
   assert.deepEqual(bad, [], '<style scoped> found (breaks global cascade contract):\n' + bad.join('\n'))
+})
+
+test('structure: template walker fails closed on a missing scan dir (W79-F3 vacuous-walker pin — a vanished renderer/js must turn the guard red, not green)', () => {
+  assert.throws(() => walkVue('renderer/js/does-not-exist-w79'), /vacuous guard, fail closed/)
 })

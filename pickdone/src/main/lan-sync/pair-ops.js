@@ -6,7 +6,7 @@
 const { generatePairingSecret, derivePairingCode } = require('../../../shared/sync-core/pairing.mjs')
 
 module.exports = ({ getState, settingGet, settingPut, busWrite, getSettingsPayload, ensureIdentity,
-  stopSync, startSync, runRound, persistPeerWatermarks, persistPairedPeer, removePairedPeer,
+  stopSync, startSync, runRound, persistPeerWatermarks, persistPairedPeer, removePairedPeer, loadPairedPeers,
   restartSync, // S5: the ONE fail-closed restart path (bootstrap) — awaited everywhere below
   manualPeers, loadPeerWatermarks, notifyRenderers, emitSyncEvent,
   K_PAIRING_SECRET, K_DEVICE_NAME, K_MANUAL_PEERS, K_PEER_WATERMARKS, K_ENABLED,
@@ -42,17 +42,31 @@ module.exports = ({ getState, settingGet, settingPut, busWrite, getSettingsPaylo
     const deviceId = String((p && p.deviceId) || '').trim()
     if (!deviceId) throw new Error('syncUnpairPeer: deviceId is required')
     if (!state.node) throw new Error('syncUnpairPeer: sync is not enabled')
-    // Resolve host/port from the live status so the manual-peer record (keyed by host:port) can go.
-    let host = null
-    let port = null
+    // W41-F2 (P3): resolve EVERY candidate host:port this deviceId dialled, from TWO sources —
+    // the live node status AND the persisted paired-peer record (loadPairedPeers). The old
+    // status-only resolution broke when the peer was OFFLINE at unpair time: no live peer row,
+    // so the manual-peer record (keyed by host:port) survived and restorePeers kept dialling a
+    // revoked, now-unauthorized address after every restart. The paired record persists the
+    // peer's last known address, so it covers the offline case (falls back to no-op when even
+    // the record is missing — nothing to clean).
+    const addrTargets = []
+    const pushTarget = (h, pt) => {
+      const host = String(h || '').trim()
+      const port = Number(pt) || DEFAULT_PORT
+      if (host && !addrTargets.some(t => t.host === host && t.port === port)) addrTargets.push({ host, port })
+    }
     try {
       const peer = (state.node.getStatus().peers || []).find(x => x && x.deviceId === deviceId)
-      if (peer) { host = peer.host; port = peer.port }
+      if (peer) pushTarget(peer.host, peer.port)
     } catch { /* status read is best-effort; the rest still applies */ }
-    if (host) {
-      const rest = manualPeers().filter(x => !(x.host === host && Number(x.port) === Number(port)))
-      settingPut(K_MANUAL_PEERS, JSON.stringify(rest))
-      try { state.node.removePeer(String('manual-' + host + ':' + port)) } catch { /* older nodes: entry dies with the next restart */ }
+    try {
+      const rec = (typeof loadPairedPeers === 'function' ? loadPairedPeers() : {})[deviceId]
+      if (rec && rec.host) pushTarget(rec.host, rec.port)
+    } catch (e) { log.warn('[LanSync] unpair: paired-record address lookup failed:', e && e.message) }
+    for (const t of addrTargets) {
+      const rest = manualPeers().filter(x => !(x.host === t.host && Number(x.port) === t.port))
+      if (rest.length !== manualPeers().length) settingPut(K_MANUAL_PEERS, JSON.stringify(rest))
+      try { state.node.removePeer(String('manual-' + t.host + ':' + t.port)) } catch { /* older nodes: entry dies with the next restart */ }
     }
     // Round-1 P0: drop the persisted paired-peer record too (it keyed the stale address the manual
     // record mirrored); re-pairing then starts from a clean table instead of merging into it.
@@ -97,7 +111,7 @@ module.exports = ({ getState, settingGet, settingPut, busWrite, getSettingsPaylo
     // failed bind rolls K_ENABLED back to false and REJECTS (never enabled-with-node-null).
     await restartSync({ preserveEnabled: settingGet(K_ENABLED) === true })
     notifyRenderers('peer-unpaired')
-    emitSyncEvent('peer-unpaired', { deviceId, host })
+    emitSyncEvent('peer-unpaired', { deviceId, host: addrTargets.length ? addrTargets[0].host : null })
     log.info('[LanSync] unpaired', deviceId, '- shared secret revoked (all peers must re-pair)')
     return { ...getSettingsPayload(), unpaired: deviceId }
   }
