@@ -244,6 +244,20 @@ test('${name}', async () => {
     'Electron files overlapped: ' + JSON.stringify(events))
 })
 
+test('unit files using createRequire, singleton hooks, or fs patches are always isolated (never batched)', () => {
+  const root = fixture({
+    'tests/unit/cjs1.test.mjs': "import test from 'node:test'; import { createRequire } from 'node:module'; void createRequire; test('ok', () => {})",
+    'tests/unit/cjs2.test.mjs': "import test from 'node:test'; const o = { __setDir () {} }; test('ok', () => { o.__setDir('x') })",
+    'tests/unit/fsmut.test.mjs': "import test from 'node:test'; import fs from 'node:fs'; test('ok', () => { const prev = fs.readFileSync; fs.readFileSync = prev })",
+    'tests/unit/pure1.test.mjs': PASS,
+    'tests/unit/pure2.test.mjs': PASS
+  })
+  const r = run(root, '--suite=unit')
+  assert.equal(r.code, 0, r.out)
+  assert.equal(r.summary.batches.pure, 2)
+  assert.equal(r.summary.batches.isolated, 3)
+})
+
 test('cleanup of leftover processes succeeds when there is nothing to stop', () => {
   const r = spawnSync(process.execPath, [RUNNER, '--cleanup'], { encoding: 'utf8' })
   assert.equal(r.status, 0, r.stdout + r.stderr)

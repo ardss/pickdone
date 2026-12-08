@@ -146,9 +146,11 @@ test('rowPut honors an explicit updatedAt like rowPutMany (finding 11)', () => {
   const futureStamp = Date.now() + 30000
   schema.rowPut({ key: 'k', value: { a: 1 }, updatedAt: futureStamp })
   assert.equal(captured[2], futureStamp, 'sync-applied explicit stamp >= the guard must win')
-  schema.rowPut({ key: 'k', value: { a: 3 }, updatedAt: 12345 })
+  // The baseline is taken BEFORE the call: rowPut stamps from its own clock read, which can only
+  // be earlier than a baseline read after it (a millisecond tick in between failed this assertion).
   const guarded = Date.now()
-  assert.ok(captured[2] >= guarded && captured[2] < guarded + 5000, 'an old explicit stamp lands at the W37 guard, never verbatim')
+  schema.rowPut({ key: 'k', value: { a: 3 }, updatedAt: 12345 })
+  assert.ok(captured[2] >= guarded && captured[2] < Date.now() + 5000, 'an old explicit stamp lands at the W37 guard, never verbatim')
   const before = Date.now()
   schema.rowPut({ key: 'k', value: { a: 2 } })
   assert.ok(Math.abs(captured[2] - before) < 5000, 'local writes without a stamp keep the now-stamp')

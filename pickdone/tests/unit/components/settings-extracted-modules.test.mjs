@@ -403,7 +403,11 @@ test('buildIncomingPairState derives the 60s pair-dialog window', () => {
 
 test('mapSyncFeedEvent maps the sync feed kinds and toasts server errors', () => {
   const t = (k, params) => k + (params && params.n != null ? ':' + params.n : '') + (params && params.name ? ':' + params.name : '')
-  assert.deepEqual(mapSyncFeedEvent({ type: 'peer-online', deviceName: 'Desk' }, t).entry, { at: mapSyncFeedEvent({ type: 'peer-online', deviceName: 'Desk' }, t).entry.at, kind: 'pair', peer: 'Desk', detail: 'sync.peerOnlineNotice:Desk' })
+  // One call: `at` is stamped from the clock inside the call, so a second call could land a millisecond later.
+  const pair = { ...mapSyncFeedEvent({ type: 'peer-online', deviceName: 'Desk' }, t).entry }
+  assert.ok(Number.isFinite(pair.at) && Math.abs(pair.at - Date.now()) < 5000, 'entry carries a current timestamp')
+  delete pair.at
+  assert.deepEqual(pair, { kind: 'pair', peer: 'Desk', detail: 'sync.peerOnlineNotice:Desk' })
   const snapshot = mapSyncFeedEvent({ type: 'snapshot-sync', direction: 'push', rows: 7, peer: 'P' }, t)
   assert.equal(snapshot.entry.kind, 'snapshot')
   assert.match(snapshot.entry.detail, /push/)

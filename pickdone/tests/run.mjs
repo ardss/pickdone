@@ -195,15 +195,17 @@ const killTree = pid => {
   else { try { process.kill(pid, 'SIGKILL') } catch { /* already gone */ } }
 }
 
-/** Partition a pool of stateless unit files into balanced batches (LPT snake deal). */
+/**
+ * Partition a pool of stateless unit files into deterministic batches.
+ * Membership depends ONLY on alphabetical path order (never on mutable timing caches), so every
+ * run executes the exact same batches; saved timings only influence dispatch order (longest first).
+ */
 function makeBatches (poolName, poolFiles) {
-  const sorted = poolFiles.slice().sort((a, b) => (lastTimes[b] || 0) - (lastTimes[a] || 0) || a.localeCompare(b))
+  const sorted = poolFiles.slice().sort((a, b) => a.localeCompare(b))
   const count = Math.min(Math.max(concurrency, Math.ceil(sorted.length / 20)), Math.max(1, Math.floor(sorted.length / 2)))
   const buckets = Array.from({ length: count }, () => [])
   sorted.forEach((f, i) => {
-    const row = Math.floor(i / count)
-    const idx = row % 2 === 0 ? i % count : count - 1 - (i % count)
-    buckets[idx].push(f)
+    buckets[i % count].push(f)
   })
   return buckets.filter(b => b.length).map((bucket, idx) => ({
     kind: 'batch',

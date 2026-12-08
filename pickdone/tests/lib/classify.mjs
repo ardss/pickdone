@@ -127,7 +127,12 @@ export function unitTierViolation (src) {
 }
 
 // Stateful module imports checked on comment-stripped raw source (string specifiers preserved).
-const STATEFUL_IMPORTS = /(?:from|import\s*\(|require\s*\()[^\n]*(?:src\/main\/db(?:\.js)?['"`]|electron-log|window-ref)/
+// CJS modules (createRequire / src/main/*), Vuex stores, server stores, and runtime helpers often
+// hold module-level singletons/caches that leak across files under isolation:'none'.
+const STATEFUL_IMPORTS = new RegExp([
+  String.raw`(?:from|import\s*\(|require_?\s*\()[^\n]*(?:src\/main\/|renderer\/js\/store\/|server\/|dragTask(?:\.js)?['"\x60]|tmp-dir(?:\.mjs)?['"\x60]|electron-log|window-ref|better-sqlite3)`,
+  String.raw`\bcreateRequire\b`
+].join('|'))
 const USES_SETUP = /(?:import|require)[^\n]*setup\.mjs/
 
 // Code-level mutations checked on literal-stripped source so string/regex assertions don't trip it.
@@ -142,11 +147,17 @@ const CODE_MUT = new RegExp([
   String.raw`\blocalStorage(?:\.[A-Za-z0-9_.]+)?\s*=`,
   String.raw`localStorage\.(?:setItem|removeItem|clear)`,
   String.raw`\bsetLocale\s*\(`,
+  String.raw`\bdayjs\.(?:locale|extend)\s*\(`,
   String.raw`Module\._load`,
   String.raw`require\.cache`,
   String.raw`module\.register`,
   String.raw`db\.init\s*\(`,
   String.raw`mock\.(?:timers|method|module)`,
+  String.raw`\.__[A-Za-z]`,
+  String.raw`\.prototype\b`,
+  String.raw`Object\.(?:defineProperty|setPrototypeOf)`,
+  String.raw`\bfs\.[A-Za-z0-9_]+\s*=`,
+  String.raw`\bvm\.runIn`,
   String.raw`(?:console\.(?:log|warn|error|info)|Date\.now|setTimeout|setInterval|clearTimeout|fetch|Math\.random)\s*=`,
   String.raw`(?:^|\n)\s*(?:test\.)?(?:before|after|beforeEach|afterEach)\s*\(`
 ].join('|'))
