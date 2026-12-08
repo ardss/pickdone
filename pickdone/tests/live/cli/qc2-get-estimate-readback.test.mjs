@@ -2,7 +2,7 @@
  * `get <id>` reads the estimate back from the live per-task meta key (the todos.estimate column is
  * always 0): after `edit --estimate N` the read-back shows N, 0 when no key exists, and an
  * out-of-range edit stores 20. Spawns the real CLI against an isolated temp better-sqlite3 DB.
- * Run: node --test tests/unit/cli/qc2-get-estimate-readback.test.mjs
+ * Run: node --test tests/live/cli/qc2-get-estimate-readback.test.mjs
  */
 import { test } from 'node:test'
 import path from 'node:path'

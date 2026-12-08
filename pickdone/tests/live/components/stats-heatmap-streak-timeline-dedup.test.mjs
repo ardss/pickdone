@@ -9,7 +9,7 @@
  * 3. Timeline 24h dedup key includes tomatoId: distinct records are not swallowed; a fully
  *    identical duplicate is still deduped.
  * 4. The streak cap is 3650 in both metrics.js and achievements.js.
- * Run: node --test tests/unit/components/stats-heatmap-streak-timeline-dedup.test.mjs
+ * Run: node --test tests/live/components/stats-heatmap-streak-timeline-dedup.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

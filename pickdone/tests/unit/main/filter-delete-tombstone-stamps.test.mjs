@@ -9,9 +9,6 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import os from 'node:os'
-import path from 'node:path'
-import fs from 'node:fs'
 import { createRequire } from 'node:module'
 
 const require_ = createRequire(import.meta.url)
@@ -20,8 +17,7 @@ const { SCHEMA: dbSchema } = require_('../../../src/main/db-schema.js')
 const filters = require_('../../../src/main/db/filters.js')
 
 function makeDb () {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'filter-del-'))
-  const db = new Database(path.join(dir, 't.db'))
+  const db = new Database(':memory:')
   db.exec(dbSchema)
   return db
 }

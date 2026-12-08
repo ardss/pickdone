@@ -8,7 +8,7 @@
  *  - the six `?` hint marks (span.hint-q) carry an accessible name with role=img and NO
  *    fake-button semantics (a button with zero activation logic is a lie to screen readers);
  *    :focus-visible style present in both host style blocks
- * Run: node --test tests/unit/renderer/dialog-a11y-hint-and-escape-contract.test.mjs
+ * Run: node --test tests/live/renderer/dialog-a11y-hint-and-escape-contract.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

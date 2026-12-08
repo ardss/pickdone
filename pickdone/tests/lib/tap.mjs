@@ -14,17 +14,23 @@ export function splitLocation (rawLocation) {
 }
 
 /**
+ * Reads the counts and the failing tests out of the TAP reports node writes for a test run.
+ * Only top-level results are read: a failing subtest fails its file's top-level test too.
+ * The text holds one report per file, each introduced by a "# file: <path>" line; the counts
+ * of the reports add up, and a failure without a location is attributed to its file.
  * @returns {{ total: {tests,passed,failed,cancelled,skipped,todo}, failed: {name,file,line,error}[] }}
  */
 export function parseTap (text) {
   const total = { tests: 0, passed: 0, failed: 0, cancelled: 0, skipped: 0, todo: 0 }
   const failed = []
   const lines = text.split(/\r?\n/)
+  let file = ''
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     let m
+    if (line.startsWith('# file: ')) { file = line.slice(8).trim(); continue }
     if ((m = COUNT.exec(line))) {
-      total[COUNTS[m[1]]] = Number(m[2])
+      total[COUNTS[m[1]]] += Number(m[2])
       continue
     }
     if (!(m = /^(not ok) \d+ - (.*)$/.exec(line))) continue
@@ -44,7 +50,7 @@ export function parseTap (text) {
     }
     if (block[0] === '|-') block.shift() // YAML block scalar marker, not part of the message
     item.error = block.join('\n').trim()
-    if (!item.file) item.file = item.name
+    if (!item.file) item.file = file || item.name
     failed.push(item)
   }
   return { total, failed }

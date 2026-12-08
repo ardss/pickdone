@@ -105,6 +105,6 @@ function main () {
 
 if (require.main === module) main()
 
-// Exported pure pieces so tests/unit/cli/schema-manifest-anchor.test.mjs can pin the anchor
+// Exported pure pieces so tests/live/cli/schema-manifest-anchor.test.mjs can pin the anchor
 // (gate must read the REAL migrations module, not the re-export shim) without running the gate.
 module.exports = { MIGRATIONS_JS, schemaTodosCols, migrationAddCols }

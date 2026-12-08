@@ -9,7 +9,7 @@
  *   - rowToCategory carries deletedAt; attachment row `name` keeps the raw basename;
  *   - listTodos honors limits beyond 500 (view/project fetch ceiling 5000).
  * Isolated temp DB via TODO_DB_DIR; never touches real data. Includes a spawned `edit --reminder` subprocess.
- * Run: node --test tests/unit/cli/cli-app-parity-category-project-docs-reminder-backfill-settings-guards.test.mjs
+ * Run: node --test tests/live/cli/cli-app-parity-category-project-docs-reminder-backfill-settings-guards.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

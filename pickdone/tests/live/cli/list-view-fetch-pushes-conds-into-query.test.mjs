@@ -4,7 +4,7 @@
  * App's FilterView does) instead of losing rows; a user --limit still narrows the result after
  * filtering.
  * Isolated temp DB via TODO_DB_DIR; never touches real data.
- * Run: node --test tests/unit/cli/list-view-fetch-pushes-conds-into-query.test.mjs
+ * Run: node --test tests/live/cli/list-view-fetch-pushes-conds-into-query.test.mjs
  */
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'

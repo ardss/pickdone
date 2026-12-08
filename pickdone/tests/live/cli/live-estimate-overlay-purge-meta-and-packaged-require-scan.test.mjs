@@ -7,7 +7,7 @@
  *     lazy requires) in a simulated packaged layout; node builtins and dev-diagnostic files are out
  *     of scope.
  * Behaviour tests spawn the real CLI against an isolated temp better-sqlite3 DB.
- * Run: node --test tests/unit/cli/live-estimate-overlay-purge-meta-and-packaged-require-scan.test.mjs
+ * Run: node --test tests/live/cli/live-estimate-overlay-purge-meta-and-packaged-require-scan.test.mjs
  */
 import { test } from 'node:test'
 import path from 'node:path'

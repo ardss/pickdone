@@ -6,7 +6,7 @@
  *   2. Bucket hour + slot ts use calendar primitives (getHours/setHours), never ms division, so
  *      slots stay on wall hours across a 25h DST fall-back day and a 23h spring-forward day.
  *   3. tbBucketGet keys agree with the builder keys, and indexById is first-wins.
- * Run: node --test tests/unit/renderer/calendar-timeblock-slot-caliber.test.mjs
+ * Run: node --test tests/live/renderer/calendar-timeblock-slot-caliber.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

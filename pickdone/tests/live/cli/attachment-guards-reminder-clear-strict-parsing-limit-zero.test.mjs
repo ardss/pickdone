@@ -8,7 +8,7 @@
  *   - `--succeed` is a strict enum (true|false|yes|no|1|0), garbage is USAGE;
  *   - `list --limit 0` returns zero rows; absent/invalid falls back to 200.
  * Isolated temp DB via TODO_DB_DIR; never touches real data.
- * Run: node --test tests/unit/cli/attachment-guards-reminder-clear-strict-parsing-limit-zero.test.mjs
+ * Run: node --test tests/live/cli/attachment-guards-reminder-clear-strict-parsing-limit-zero.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

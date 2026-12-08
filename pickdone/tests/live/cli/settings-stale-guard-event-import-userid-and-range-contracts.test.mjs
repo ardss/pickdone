@@ -10,7 +10,7 @@
  *   - `--range week` is the ISO week; next7d keeps the rolling 7-day window;
  *   - recordFix restDuration is capped at 600 (db.js parity) with a strict parse.
  * Isolated temp DB via TODO_DB_DIR; never touches real data.
- * Run: node --test tests/unit/cli/settings-stale-guard-event-import-userid-and-range-contracts.test.mjs
+ * Run: node --test tests/live/cli/settings-stale-guard-event-import-userid-and-range-contracts.test.mjs
  */
 import { test } from 'node:test'
 import path from 'node:path'

@@ -6,7 +6,7 @@
  *   - project --status set/none + the projects status field/filter;
  *   - deterministic --lunar output against a fixed date.
  * Isolated temp DB via TODO_DB_DIR; never touches real data. CLI-surface checks spawn cli/pickdone.js with the same TODO_DB_DIR.
- * Run: node --test tests/unit/cli/saved-views-project-status-lunar-annotation.test.mjs
+ * Run: node --test tests/live/cli/saved-views-project-status-lunar-annotation.test.mjs
  */
 import { test } from 'node:test'
 import path from 'node:path'

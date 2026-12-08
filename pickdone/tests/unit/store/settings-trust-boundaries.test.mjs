@@ -19,6 +19,7 @@ import {
   DEFAULT_SETTINGS, SETTINGS_SCHEMA_V, MAIN_CONSUMED_SETTINGS,
 } from '../../../renderer/js/store/settings-schema.js'
 import { mirrorToDb, consumeUnflushed } from '../../../renderer/js/utils/dbMirror.js'
+import { trackPendingTimers } from '../../lib/timers.mjs'
 
 const stubs = { dbCalls: [], ipc: {}, getSettingsResult: undefined }
 function installBridge () {
@@ -93,11 +94,13 @@ beforeEach(() => {
   installBridge()
 })
 
-afterEach(async () => {
-  // drain the persist (150ms LS) and mirror (2s) debounce timers so a late fire cannot
-  // pollute the next test's LS watermark or dbCall record
-  await tick(2400)
-})
+// The persist (150ms LS) and mirror (2s) debounce timers a test leaves armed are cancelled
+// after it, so a late fire cannot pollute the next test's LS watermark or dbCall record. The
+// tests used to sleep 2.4s after every one of them for the timers to fire; cancelling them gives
+// the same isolation without the wait.
+const timers = trackPendingTimers()
+
+afterEach(() => { timers.clearAll() })
 
 afterEach(() => { delete globalThis.window.todoAPI })
 

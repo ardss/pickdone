@@ -8,7 +8,7 @@
  *   - lib.compareVersions orders prereleases per semver (0.4.0 > 0.4.0-beta.15);
  *   - non-todo command results (settings set / plan set) print their own fields, never "undefined".
  * Isolated temp DB via TODO_DB_DIR; never touches real data.
- * Run: node --test tests/unit/cli/release-tooling-prerelease-versions-semver-and-import-userid.test.mjs
+ * Run: node --test tests/live/cli/release-tooling-prerelease-versions-semver-and-import-userid.test.mjs
  */
 import { test } from 'node:test'
 import path from 'node:path'

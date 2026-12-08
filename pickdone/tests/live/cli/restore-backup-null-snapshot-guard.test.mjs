@@ -3,7 +3,7 @@
  * structured SNAPSHOT_INVALID CliError, never a raw TypeError from property access on the parsed
  * value. Arrays stay legal (legacy flat-shape dumps). Spawns the real CLI against a temp
  * TODO_DB_DIR.
- * Run: node --test tests/unit/cli/restore-backup-null-snapshot-guard.test.mjs
+ * Run: node --test tests/live/cli/restore-backup-null-snapshot-guard.test.mjs
  */
 import { test } from 'node:test'
 import path from 'node:path'

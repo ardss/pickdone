@@ -9,7 +9,7 @@
  *   - `category cleanup-empty`: dry-run lists without changing; --yes --repoint moves tasks,
  *     tombstones junk rows and writes a JSON backup.
  * Deletes TODO_BACKUP_DIR / TODO_USER_DATA_DIR from the env before requiring the modules.
- * Run: node --test tests/unit/cli/tag-rewrite-recycled-rows-category-color-cleanup-empty.test.mjs
+ * Run: node --test tests/live/cli/tag-rewrite-recycled-rows-category-color-cleanup-empty.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

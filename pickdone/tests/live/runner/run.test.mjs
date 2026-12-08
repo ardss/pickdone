@@ -132,6 +132,43 @@ test('untouched', () => {})
   assert.ok(math.lines >= 50)
 })
 
+test('a unit file that starts a process is refused before anything runs', () => {
+  const spawner = `import test from 'node:test'; import { execFileSync } from 'node:child_process'
+test('spawns', () => { execFileSync(process.execPath, ['-v']) })
+`
+  const viaHelper = `import test from 'node:test'; import { spawnApp } from '../lib/runtime.mjs'
+test('spawns', () => { void spawnApp })
+`
+  const root = fixture({ 'tests/unit/a.test.mjs': PASS, 'tests/unit/b.test.mjs': spawner, 'tests/unit/c.test.mjs': viaHelper })
+  const r = run(root, '--suite=unit')
+  assert.equal(r.code, 1)
+  assert.match(r.out, /starts no process/)
+  assert.match(r.out, /tests\/unit\/b\.test\.mjs/)
+  assert.match(r.out, /tests\/unit\/c\.test\.mjs/)
+  assert.equal(r.summary, null)
+})
+
+test('a file over its time budget is stopped and fails the run', () => {
+  const blocks = `import test from 'node:test'
+test('blocks', () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20000) })
+`
+  const root = fixture({ 'tests/unit/a.test.mjs': PASS, 'tests/unit/b.test.mjs': blocks })
+  const env = { ...process.env, TEST_FILE_BUDGET_S: '2' }
+  const r = spawnSync(process.execPath, [RUNNER, `--root=${root}`, '--suite=unit'], { encoding: 'utf8', env })
+  assert.equal(r.status, 1)
+  assert.match(r.stdout + r.stderr, /over the file budget/)
+  const summary = JSON.parse(fs.readFileSync(path.join(root, 'tests', '.artifacts', 'test-summary.json'), 'utf8'))
+  assert.deepEqual(summary.overBudget.map(o => o.file), ['tests/unit/b.test.mjs'])
+})
+
+test('the unit suite has a budget of its own', () => {
+  const root = fixture({ 'tests/unit/a.test.mjs': PASS })
+  const env = { ...process.env, TEST_SUITE_BUDGET_S: '0.001' }
+  const r = spawnSync(process.execPath, [RUNNER, `--root=${root}`, '--suite=unit'], { encoding: 'utf8', env })
+  assert.equal(r.status, 1)
+  assert.match(r.stdout + r.stderr, /suite took .*s, over its budget/)
+})
+
 test('cleanup of leftover processes succeeds when there is nothing to stop', () => {
   const r = spawnSync(process.execPath, [RUNNER, '--cleanup'], { encoding: 'utf8' })
   assert.equal(r.status, 0, r.stdout + r.stderr)

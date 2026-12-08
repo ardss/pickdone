@@ -8,7 +8,7 @@
  *   - `add --deadline` parses like edit and writes deadlineTs;
  *   - `get` surfaces the live meta estimate as `tomatoEstimate` without overwriting the row column.
  * Isolated temp DB via TODO_DB_DIR; never touches real data.
- * Run: node --test tests/unit/cli/import-priority-renewal-estimate-manifest-deadline.test.mjs
+ * Run: node --test tests/live/cli/import-priority-renewal-estimate-manifest-deadline.test.mjs
  */
 import { test } from 'node:test'
 import path from 'node:path'

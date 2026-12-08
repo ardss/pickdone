@@ -7,7 +7,7 @@
  *   - an already-undated task is a documented no-op (nothing written, no audit entry);
  *   - dry-run previews todoTime 0 without writing; only the exact words none|clear clear.
  * Isolated temp DB via TODO_DB_DIR; never touches real data. CLI-surface checks spawn cli/pickdone.js with the same TODO_DB_DIR.
- * Run: node --test tests/unit/cli/edit-date-clear-moves-task-to-todo-box.test.mjs
+ * Run: node --test tests/live/cli/edit-date-clear-moves-task-to-todo-box.test.mjs
  */
 import { test } from 'node:test'
 import path from 'node:path'

@@ -5,7 +5,7 @@
  * necessity (ESM<->CJS across the process boundary).
  * Pins: the export exists; schemaV === SUPPORTED_SCHEMA_V validates OK; SUPPORTED_SCHEMA_V + 1
  * throws SNAPSHOT_FUTURE. Spawns the real CLI against an isolated temp DB.
- * Run: node --test tests/unit/cli/restore-schema-gate-single-source.test.mjs
+ * Run: node --test tests/live/cli/restore-schema-gate-single-source.test.mjs
  */
 import { test } from 'node:test'
 import path from 'node:path'

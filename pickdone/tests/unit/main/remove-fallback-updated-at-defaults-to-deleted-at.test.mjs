@@ -6,9 +6,6 @@
  *  Run: node --test tests/unit/main/remove-fallback-updated-at-defaults-to-deleted-at.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import os from 'node:os'
-import path from 'node:path'
-import fs from 'node:fs'
 import { createRequire } from 'node:module'
 
 const require_ = createRequire(import.meta.url)
@@ -18,8 +15,7 @@ const tomatoOps = require_('../../../src/main/db/tomato-ops.js')
 const plans = require_('../../../src/main/db/plans.js')
 
 function makeDb () {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'remove-updatedat-'))
-  const db = new Database(path.join(dir, 't.db'))
+  const db = new Database(':memory:')
   db.exec(dbSchema)
   return db
 }

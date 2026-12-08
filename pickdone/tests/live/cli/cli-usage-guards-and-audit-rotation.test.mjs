@@ -6,7 +6,7 @@
  *   - batch done on already-complete tasks is an idempotent skip (completedAt untouched, not counted);
  *   - main-process audit: recordCustom lands and survives a rotation window.
  * Isolated temp DB via TODO_DB_DIR; never touches real data. CLI cases spawn cli/pickdone.js with the same TODO_DB_DIR.
- * Run: node --test tests/unit/cli/cli-usage-guards-and-audit-rotation.test.mjs
+ * Run: node --test tests/live/cli/cli-usage-guards-and-audit-rotation.test.mjs
  */
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'

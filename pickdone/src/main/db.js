@@ -94,6 +94,16 @@ function isConnPragmaDegraded () { return connPragmaDegraded }
 
 const SCHEMA = require('./db-schema').SCHEMA + syncSchema.DDL
 
+// The schema is plain DDL, applied as one transaction. Committed statement by statement, each
+// CREATE paid a journal cycle of its own (about 1.2 s for the whole schema on a fresh library,
+// seconds more when several processes initialise at once); one transaction costs ~25 ms. A
+// failed statement leaves the transaction open, and every caller of this closes such a handle.
+function applySchema () {
+  db.exec('BEGIN')
+  db.exec(SCHEMA)
+  db.exec('COMMIT')
+}
+
 // D4 2026-09-24: filter conds whitelist/parse live in shared/filter-core.mjs via db-filter-ops.js // (single source with cli/lib.js applyViewConds and renderer FilterView.vue)
 
 function init (userDataPath) {
@@ -228,7 +238,7 @@ function initInner (userDataPath) {
   // Fresh-install marker: table count BEFORE schema exec (afterwards our own tables exist, so the count is always > 0)
   const preSchemaTables = db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='table'").get().n
   // Pre-release stage: no legacy-schema compatibility burden; create the current schema directly (the old v0.0 migration code was removed with the "no existing users" decision)
-  db.exec(SCHEMA)
+  applySchema()
 
   // ===== schemaVersion single migrator: migrations run once only, no longer re-executed on every startup (probe-style column adds / unconditional UPDATEs are implicit migration debt) =====
   const getVer = () => { try { const r = db.prepare("SELECT value FROM meta WHERE key='schemaVersion'").get(); return Number(r && r.value) || 0 } catch { return 0 } }
@@ -312,7 +322,7 @@ function initInner (userDataPath) {
       db = new loadDriver()(file)
       db.pragma(`key='${key}'`)
       db.prepare('SELECT count(*) FROM sqlite_master').get() // decrypt probe, same as open path
-      db.exec(SCHEMA)
+      applySchema()
       setVer(ver) // re-stamp: the migration loop above ran on the deleted plaintext handle
     }
     log.info('[TodoDB] 数据库已启用加密')

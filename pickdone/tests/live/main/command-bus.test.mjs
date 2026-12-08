@@ -8,7 +8,7 @@
  *     throwing subscriber never breaks the commit result
  *   - op-keyed route (commitOp/commandForOp) matches the manifest reverse index
  *   - manifest gate self-test (cli/check-command-bus.cjs --selftest) passes
- * Run: node --test tests/unit/main/command-bus.test.mjs
+ * Run: node --test tests/live/main/command-bus.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

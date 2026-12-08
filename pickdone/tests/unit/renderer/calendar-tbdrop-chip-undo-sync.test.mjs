@@ -31,6 +31,7 @@ const { crossDayMovePatch, crossDayRevertPatch } = await import('../../../render
 const { localDayKey } = await import('../../../shared/date-key.mjs')
 const { enqueueChipSync } = await import('../../../renderer/js/store/helpers/planChips.js')
 const { tbSlotTs } = await import('../../../renderer/js/utils/calendarBuckets.js')
+const { pollUntil } = await import('../../lib/poll.mjs')
 const { today0, dayStart, dayShift } = await import('../../../renderer/js/utils/todayBounds.js')
 
 function loadCalendar (deps) {
@@ -165,8 +166,9 @@ test('cross-day tbDrop serializes with rowChipSync (no duplicate cal_* chip) and
 
   await calDef.methods.tbDrop.call(ctx, tueTs, 14, null)
   assert.ok(capturedUndo, 'moveWithUndo registered apply/revert')
-  // Wait for apply + serialized chip sync to finish
-  await new Promise(r => setTimeout(r, 80))
+  // Wait for apply + serialized chip sync to finish: the end of the sync is observed, not guessed
+  // with a fixed sleep (under load the 8ms steps of the fake take longer than any fixed wait).
+  await pollUntil(() => fakeDayPlans.rows[0] && fakeDayPlans.rows[0].mm === '14:00', { label: 'the moved chip synced' })
 
   assert.equal(fakeDayPlans.rows.length, 1, 'no duplicate cal_* chip created during rowChipSync race')
   assert.deepEqual(fakeDayPlans.rows[0], {

@@ -28,12 +28,17 @@ const require_ = createRequire(import.meta.url)
 // dirs that never reach a finally).
 const created = new Set()
 let hooksInstalled = false
-// maxRetries: on win32 an open SQLite handle is not released yet at 'exit'-hook time and unlink
-// reports EBUSY/EPERM; retries ease short holds, but a DB dir may still remain on win32 (Linux CI
-// unlink-open semantics succeed outright).
+// Best-effort cleanup at process exit. Do NOT pass maxRetries here: on win32 any SQLite handle
+// still open in this process cannot close while JS is blocked inside the 'exit' hook, so
+// retrying with a delay only burns ~5.5 s per file without ever deleting the directory. When run
+// through tests/run.mjs, the parent runner removes this child's directories right after the child
+// exits and the OS releases its handles; sweepStaleTmpDirs catches leftovers from standalone runs.
 function sweep () {
-  for (const d of created) {
-    try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) } catch { /* best effort */ }
+  for (const d of [...created]) {
+    try {
+      fs.rmSync(d, { recursive: true, force: true })
+      created.delete(d)
+    } catch { /* handle still open on win32; the parent runner or next sweep removes it */ }
   }
 }
 function installExitHooks () {

@@ -6,7 +6,7 @@
  *     machine-local key (e.g. enableSecurityLock) is DENIED_KEY, normal settings stay settable;
  *   - check-command-bus.cjs asserts both derivations on the current tree.
  * Isolated temp DB via TODO_DB_DIR; never touches real data.
- * Run: node --test tests/unit/cli/restore-schema-and-settings-deny-derived-from-registry.test.mjs
+ * Run: node --test tests/live/cli/restore-schema-and-settings-deny-derived-from-registry.test.mjs
  */
 import { test } from 'node:test'
 import path from 'node:path'

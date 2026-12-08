@@ -6,7 +6,7 @@
  *   - folder create + move + cycle guard (nested folders are rejected at the DB write bottleneck);
  *   - hierarchy listing: folders as roots, children indented.
  * Isolated temp DB via TODO_DB_DIR; never touches real data. CLI-surface checks spawn cli/pickdone.js with the same TODO_DB_DIR.
- * Run: node --test tests/unit/cli/batch-operations-and-category-folders.test.mjs
+ * Run: node --test tests/live/cli/batch-operations-and-category-folders.test.mjs
  */
 import { test } from 'node:test'
 import path from 'node:path'

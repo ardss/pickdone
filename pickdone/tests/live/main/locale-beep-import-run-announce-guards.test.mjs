@@ -14,7 +14,7 @@
  *     healthy idle path must not pay the extra probe query on every later poll forever.
  * Isolation: TODO_DB_DIR + TODO_USER_DATA_DIR point at temp dirs — never the real
  * %APPDATA%/pickdone.
- * Run: node --test tests/unit/main/locale-beep-import-run-announce-guards.test.mjs
+ * Run: node --test tests/live/main/locale-beep-import-run-announce-guards.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

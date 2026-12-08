@@ -10,7 +10,7 @@
  *   '#old' → '# ' fragments into task text; a whitespace-only old name is refused as USAGE.
  * ZWSP rows are planted via raw sqlite (the choke point itself refuses them).
  * Isolation: TODO_DB_DIR is an isolated temp dir.
- * Run: node --test tests/unit/main/blankish-category-name-guards.test.mjs */
+ * Run: node --test tests/live/main/blankish-category-name-guards.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

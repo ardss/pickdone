@@ -9,7 +9,7 @@
  *   - evt snapshot prune keeps 10 PER REASON;
  *   - milestone ids are unique across same-ms creation and echoed by id.
  * Isolated temp DB via TODO_DB_DIR; never touches real data. Uses fileURLToPath (not URL.pathname) so CLI subprocesses spawn on a UNC worktree too.
- * Run: node --test tests/unit/cli/reminder-date-backfill-attachment-spool-repeat-defaults-bounds.test.mjs
+ * Run: node --test tests/live/cli/reminder-date-backfill-attachment-spool-repeat-defaults-bounds.test.mjs
  */
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'

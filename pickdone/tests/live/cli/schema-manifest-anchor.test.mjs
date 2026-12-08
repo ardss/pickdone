@@ -3,7 +3,7 @@
  * not the re-export shim, so the migrations-⊆-SCHEMA check cannot pass vacuously. Pins: the
  * anchor resolves to a file carrying the migrations chain; extraction of ADD COLUMN names matches
  * on-disk reality; a migration column absent from SCHEMA is detected. No DB.
- * Run: node --test tests/unit/cli/schema-manifest-anchor.test.mjs
+ * Run: node --test tests/live/cli/schema-manifest-anchor.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

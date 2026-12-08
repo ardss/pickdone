@@ -1,7 +1,7 @@
 /**
  * CLI purge removes the purged tasks' project-v2 membership meta keys (`pd.taskProject.v2:<taskId>`),
  * the same keys the renderer purge drops. Runs the real CLI against an isolated temp DB.
- * Run: node --test tests/unit/cli/purge-taskproject-meta-cleanup.test.mjs
+ * Run: node --test tests/live/cli/purge-taskproject-meta-cleanup.test.mjs
  */
 import { test } from 'node:test'
 import path from 'node:path'

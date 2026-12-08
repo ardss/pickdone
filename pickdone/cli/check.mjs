@@ -21,48 +21,51 @@ const args = process.argv.slice(2)
 const has = name => args.includes(name)
 const LANES = Math.max(1, Math.min(3, os.availableParallelism?.() || 1))
 
-const eslint = ['node', ['node_modules/eslint/bin/eslint.js', 'renderer/js', 'cli', 'src', 'tests', '--quiet', '--cache']]
+const eslint = ['node', ['node_modules/eslint/bin/eslint.js', 'renderer/js', 'cli', 'src', 'tests', 'test', 'shared', '--quiet', '--cache']]
 const tsc = ['node', ['node_modules/vue-tsc/bin/vue-tsc.js', '--noEmit', '--incremental']]
 const node = script => ['node', [script]]
 
 /** [name, command, env or null, timeout in minutes] */
-const BUILD = [['renderer build', 'npm', ['run', 'build:renderer'], null, 15]]
+const BUILD = [['renderer build', 'npm', ['run', 'build:renderer'], null, 10]]
 const STATIC = [
-  ['environment boundary', ...node('cli/check-environment-boundary.mjs'), null, 5],
-  ['commit identity', ...node('cli/check-commit-identity.js'), null, 5],
-  ['version consistency', ...node('cli/check-version-consistency.cjs'), null, 5],
-  ['file size', ...node('cli/check-file-size.cjs'), null, 5],
-  ['boot order', ...node('cli/check-boot-order.cjs'), null, 5],
-  ['module graph', ...node('cli/check-esm-graph.cjs'), null, 5],
-  ['design tokens', ...node('cli/check-tokens.js'), null, 5],
-  ['css freeze', ...node('cli/check-css-freeze.mjs'), null, 5],
-  ['cache stamps', ...node('cli/check-cache-stamp.js'), null, 5],
-  ['source contracts', ...node('cli/check-source-contracts.cjs'), null, 5],
-  ['i18n copy (cli)', ...node('cli/check-i18n.js'), null, 10],
-  ['i18n (app)', ...node('renderer/js/i18n/check-i18n.mjs'), null, 10],
-  ['media language', ...node('cli/check-media-lang.js'), null, 5],
-  ['hover contrast', ...node('cli/check-hover-contrast.cjs'), { HOVER_CONTRAST_SELFTEST: '1' }, 5],
-  ['release fingerprint', ...node('cli/check-fingerprint.js'), null, 5],
-  ['licenses', ...node('cli/check-licenses.js'), null, 5],
-  ['operation feedback', ...node('cli/check-op-feedback.js'), null, 5],
-  ['ipc op coverage', ...node('cli/check-ipc-op-coverage.cjs'), null, 5],
-  ['command bus', ...node('cli/check-command-bus.cjs'), null, 5],
-  ['sync matrix', ...node('cli/check-sync-matrix.cjs'), null, 5],
-  ['dual-write ledger', ...node('cli/check-dualwrite.cjs'), null, 5],
-  ['schema manifests', ...node('cli/check-schema-manifests.cjs'), null, 5],
-  ['eslint', ...eslint, null, 15],
-  ['typecheck', ...tsc, null, 20]
+  ['environment boundary', ...node('cli/check-environment-boundary.mjs'), null, 3],
+  ['commit identity', ...node('cli/check-commit-identity.js'), null, 3],
+  ['version consistency', ...node('cli/check-version-consistency.cjs'), null, 3],
+  ['file size', ...node('cli/check-file-size.cjs'), null, 3],
+  ['boot order', ...node('cli/check-boot-order.cjs'), null, 3],
+  ['module graph', ...node('cli/check-esm-graph.cjs'), null, 3],
+  ['design tokens', ...node('cli/check-tokens.js'), null, 3],
+  ['css freeze', ...node('cli/check-css-freeze.mjs'), null, 3],
+  ['cache stamps', ...node('cli/check-cache-stamp.js'), null, 3],
+  ['source contracts', ...node('cli/check-source-contracts.cjs'), null, 3],
+  ['i18n copy (cli)', ...node('cli/check-i18n.js'), null, 5],
+  ['i18n (app)', ...node('renderer/js/i18n/check-i18n.mjs'), null, 5],
+  ['media language', ...node('cli/check-media-lang.js'), null, 3],
+  ['hover contrast', ...node('cli/check-hover-contrast.cjs'), { HOVER_CONTRAST_SELFTEST: '1' }, 3],
+  ['release fingerprint', ...node('cli/check-fingerprint.js'), null, 3],
+  ['licenses', ...node('cli/check-licenses.js'), null, 3],
+  ['operation feedback', ...node('cli/check-op-feedback.js'), null, 3],
+  ['ipc op coverage', ...node('cli/check-ipc-op-coverage.cjs'), null, 3],
+  ['command bus', ...node('cli/check-command-bus.cjs'), null, 3],
+  ['sync matrix', ...node('cli/check-sync-matrix.cjs'), null, 3],
+  ['dual-write ledger', ...node('cli/check-dualwrite.cjs'), null, 3],
+  ['schema manifests', ...node('cli/check-schema-manifests.cjs'), null, 3],
+  ['eslint', ...eslint, null, 10],
+  ['typecheck', ...tsc, null, 10]
 ]
-const UNIT = [['unit tests', ...node('tests/run.mjs'), null, 60, ['--suite=unit', '--coverage']]]
+// tests/run.mjs enforces its own per-file and per-suite budgets locally (5 min for unit); the
+// stage minutes below are the hard ceiling for CI and coverage runs so nothing drifts back to
+// an hour silently.
+const UNIT = [['unit tests', ...node('tests/run.mjs'), null, 15, ['--suite=unit', '--coverage']]]
 const LIVE = [
-  ['live and integration tests', ...node('tests/run.mjs'), null, 60, ['--suite=live,integration']],
-  ['UI integration', ...node('tests/e2e-journeys/integration-ui.test.mjs'), null, 20],
-  ['updater flow', ...node('tests/integration-updater-ui.mjs'), null, 20],
-  ['UI interaction pool', ...node('tests/run-interactions-shared.mjs'), null, 85],
-  ['CLI smoke', ...node('cli/cli-smoke.js'), null, 20]
+  ['live and integration tests', ...node('tests/run.mjs'), null, 25, ['--suite=live,integration']],
+  ['UI integration', ...node('tests/e2e-journeys/integration-ui.test.mjs'), null, 10],
+  ['updater flow', ...node('tests/integration-updater-ui.mjs'), null, 10],
+  ['UI interaction pool', ...node('tests/run-interactions-shared.mjs'), null, 30],
+  ['CLI smoke', ...node('cli/cli-smoke.js'), null, 10]
 ]
-const VISUAL = [['web visual regression', ...node('scripts/visual-web.mjs'), null, 30, ['--spawn', '--port=6175']]]
-const A11Y = [['accessibility', ...node('cli/a11y-scan.js'), null, 20]]
+const VISUAL = [['web visual regression', ...node('scripts/visual-web.mjs'), null, 15, ['--spawn', '--port=6175']]]
+const A11Y = [['accessibility', ...node('cli/a11y-scan.js'), null, 10]]
 
 function runStage ([name, cmd, argv, extraEnv, minutes, extraArgs = []]) {
   return new Promise(resolve => {

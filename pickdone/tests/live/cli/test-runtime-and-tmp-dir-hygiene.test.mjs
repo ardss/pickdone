@@ -4,7 +4,7 @@
  *     userDataDir is reused as-is (pinned at source level).
  *   - tests/lib/tmp-dir.mjs sweepStaleTmpDirs sweeps stale `todo-cov-*` dirs, keeps fresh ones,
  *     and leaves non-family dirs alone.
- * Run: node --test tests/unit/cli/test-runtime-and-tmp-dir-hygiene.test.mjs
+ * Run: node --test tests/live/cli/test-runtime-and-tmp-dir-hygiene.test.mjs
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'

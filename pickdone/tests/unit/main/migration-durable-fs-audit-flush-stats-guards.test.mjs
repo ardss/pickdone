@@ -43,7 +43,9 @@ function buildPlaintextLib (dir, { withKey = true } = {}) {
   const Driver = require_('../../../vendor/better-sqlite3-multiple-ciphers')
   const file = path.join(dir, 'todos.db')
   const d = new Driver(file)
+  d.exec('BEGIN')
   d.exec(db.SCHEMA)
+  d.exec('COMMIT')
   d.prepare("INSERT INTO todos (id, content, complete, deleted, createdAt, updatedAt, scheduledAt, scheduledDay) VALUES ('c1task', 'C1 survivor row', 0, 0, 1, 1, 0, 0)").run()
   d.close()
   if (withKey) fs.writeFileSync(path.join(dir, 'db.key'), 'a'.repeat(64)) // valid-format but WRONG for the plaintext lib

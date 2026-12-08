@@ -5,7 +5,7 @@
  *   - a schemaV>1 segment is SNAPSHOT_FUTURE on the counted and the non-counted segments alike;
  *   - discovery lists snapshots from the user-chosen settings.backupDir.
  * Spawns the real CLI against an isolated temp DB.
- * Run: node --test tests/unit/cli/restore-backup-validate.test.mjs
+ * Run: node --test tests/live/cli/restore-backup-validate.test.mjs
  */
 import { test } from 'node:test'
 import path from 'node:path'
