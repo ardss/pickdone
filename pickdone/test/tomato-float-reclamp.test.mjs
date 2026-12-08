@@ -1,13 +1,15 @@
-/* C8-tomato-float-display-removed (2026-09-26): the display-metrics-changed / display-removed
- * screen-event callbacks synchronously called setBounds() → defaultBounds() →
- * screen.getPrimaryDisplay().bounds with NO try/catch — any throw from the screen API during a
- * display transition (monitor unplug while the float exists) fired an uncaught exception in the
- * Electron main process. Both listeners now route through a guarded safeReclamp (same convention
- * as startHitPoll's tick / undock's applyIgnore).
- * Electron + electron-log stubbed at a temp dir — never launches electron, never touches the
- * real %APPDATA%.
- * NOTE: pickdone/test/ is NOT auto-discovered by tests/run-all.mjs; run directly:
- * node --test test/tomato-float-reclamp.test.mjs */
+/**
+ * Pins that the tomato float's display-event re-clamp cannot throw an uncaught exception in the
+ * Electron main process (src/main/tomato-float.js). The display-metrics-changed / display-removed
+ * callbacks call setBounds() -> defaultBounds() -> screen.getPrimaryDisplay().bounds, which may throw
+ * during a display transition (monitor unplug while the float exists); both listeners route through a
+ * guarded safeReclamp (same convention as startHitPoll's tick / undock's applyIgnore).
+ * - The display-removed re-clamp path cannot throw an uncaught exception.
+ * - A live window re-clamps successfully when the screen API behaves (intent preserved).
+ * Isolation: electron + electron-log stubbed; never launches electron, never touches the real %APPDATA%.
+ * pickdone/test/ is belongs to no suite; run directly:
+ * node --test test/tomato-float-reclamp.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -37,7 +39,7 @@ process.on('exit', () => { Module._load = origLoad })
 
 const tf = require_('../src/main/tomato-float.js')
 
-test('C8: the display-removed re-clamp path cannot throw an uncaught exception', () => {
+test('the display-removed re-clamp path cannot throw an uncaught exception', () => {
   const boom = { isDestroyed: () => false, setBounds () { throw new Error('getPrimaryDisplay failed during display-removed') } }
   tf.__forceWin(boom)
   try {
@@ -48,7 +50,7 @@ test('C8: the display-removed re-clamp path cannot throw an uncaught exception',
   }
 })
 
-test('C8: a live window re-clamps successfully when the screen API behaves (intent preserved)', () => {
+test('a live window re-clamps successfully when the screen API behaves (intent preserved)', () => {
   let clamped = null
   tf.__forceWin({ isDestroyed: () => false, setBounds (b) { clamped = b } })
   try {

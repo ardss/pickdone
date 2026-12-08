@@ -1,14 +1,13 @@
-/* w29 P3 regression: cross-midnight manual tomato backfill landed its endTime in the FUTURE.
+/* renderer/js/utils/taskMenu.js — cross-midnight manual tomato backfill never lands its
+ * endTime in the FUTURE: startTs is clamped to today's 00:00 when `now - min2*60000` reaches
+ * before midnight, and endTime is clamped to now as well (endTs <= now always); the record
+ * still carries the user's requested focusDuration. A normal mid-day backfill (start inside
+ * today) keeps the exact startTs+duration arithmetic.
  *
- * Bug: taskMenu.js backfill clamped startTs to today's 00:00 when `now - min2*60000` reached
- * before midnight, but computed endTime as startTs + min2*60000 — backfilling e.g. 120min at
- * 00:30 produced endTime 02:30 of a day that had only lived 30 minutes. The record's dateKey
- * (derived from endTime) and its timeline slot sat ahead of now.
+ * Harness: Date.now frozen at 00:30 local, a fake Vue vm with a recording store, stubbed
+ * localStorage and window.todoAPI.
  *
- * Fix: endTime is clamped to now as well (endTs <= now always); the record still carries the
- * user's requested focusDuration.
- *
- * Run: node --test tests/unit/utils/w29-backfill-endtime-clamp.test.mjs
+ * Run: node --test tests/unit/utils/task-menu-backfill.test.mjs
  */
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -52,7 +51,7 @@ function findBackfillItem (vm) {
   return items.find(i => i.icon === 'plus')
 }
 
-test('P3: backfilling 120min at 00:30 clamps endTime to now (never lands in the future)', async () => {
+test('backfilling 120min at 00:30 clamps endTime to now (never lands in the future)', async () => {
   const now = freezeAtHalfPastMidnight()
   const task = { taskId: 't1', taskContent: 'writing', tomato: true, complete: false }
   const { vm, commits } = makeVm(task)
@@ -71,7 +70,7 @@ test('P3: backfilling 120min at 00:30 clamps endTime to now (never lands in the 
   assert.ok(rec.payload.dateKey, 'dateKey still derives from endTime')
 })
 
-test('P3: a normal mid-day backfill (start inside today) keeps the exact startTs+duration arithmetic', async () => {
+test('a normal mid-day backfill (start inside today) keeps the exact startTs+duration arithmetic', async () => {
   realNow = Date.now
   const now = +dayjs().startOf('day') + 8 * 3600000 // 08:00 today: 120min back reaches 06:00, no clamp
   Date.now = () => now

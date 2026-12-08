@@ -1,17 +1,16 @@
 /**
- * W91 F1 regression guards:
+ * Renderer rules — extra anchoring, logger retry, tomato attach and shortcut guards:
  *   1. dateShift.computeDateChange shifts reminderExtra ONLY for extras anchored to the old
- *      day (two-channels-one-field: crossDayMovePatch leaves other-day extras alone) —
- *      behavior test against the exported pure computation.
- *   2. logger.js re-queues a failed flush WITH a retry timer — an idle session no longer
- *      parks the batch forever (behavior test with a stubbed logWrite bridge, real timers).
- *   3. store/tomato.js attach resolves a memory miss once via dbCall('getById') (TL-5
- *      mirror) — behavior test with a stubbed db bridge calling the action directly.
+ *      day (crossDayMovePatch leaves other-day extras alone) — behavior test against the exported
+ *      pure computation.
+ *   2. logger.js re-queues a failed flush WITH a retry timer — an idle session never parks the
+ *      batch forever (behavior test with a stubbed logWrite bridge, real timers).
+ *   3. store/tomato.js attach resolves a memory miss once via dbCall('getById') — behavior test
+ *      with a stubbed db bridge calling the action directly.
  *   4. main.js shortcut guards (pin/unpin input+modal guard, toggleAllSubtasks modal guard,
- *      focusQuickAdd mount poll) — source anchors, same idiom as
- *      f3-modal-guard-and-init-error.test.mjs: main.js boots a full app and cannot be
+ *      focusQuickAdd mount poll) — source anchors: main.js boots a full app and cannot be
  *      imported under Node, so the guard wiring is pinned structurally while the guard
- *      predicate itself (modalOpen) is already behavior-covered there.
+ *      predicate itself (modalOpen) is behavior-covered by the modal guard tests.
  * Run: node --test tests/unit/renderer/overlay-guard-shortcuts-and-extra-anchoring.test.mjs
  */
 import '../../setup.mjs'
@@ -58,7 +57,7 @@ test('computeDateChange without a shift leaves all extras untouched', () => {
   assert.deepEqual(r.next, [extra])
 })
 
-test('computeDateChange clearing the date still zeroes extras (B13)', () => {
+test('computeDateChange clearing the date still zeroes extras', () => {
   const r = computeDateChange({ dateTs: 1, remindTs: 2, reminderExtra: [3] }, null)
   assert.deepEqual(r.next, [])
   assert.equal(r.offsetsCleared, true)

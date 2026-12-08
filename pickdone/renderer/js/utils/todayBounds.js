@@ -44,7 +44,7 @@ export function dayStart (ts) {
  * hour of the next day (spring-forward) — exact-equality dayStart filters then drop rows.
  * (Duration divisors like `(end - start) / 86400000` for day-fraction percentages are NOT day
  * stepping and stay legal.) Enforced by the day-arithmetic guard in
- * tests/unit/renderer/dw3-domain3-time-caliber.test.mjs.
+ * tests/unit/renderer/view-time-caliber-single-source.test.mjs.
  */
 export function dayShift (ts, n) {
   const d = new Date(ts)

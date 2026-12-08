@@ -1,16 +1,15 @@
-/* Sync-author identity chain regression tests (W78 F1, db identity/sync domain):
- *   Identity-1  a JSON-encoded (quoted) stored sync.deviceId yields a BARE syncAuthor on the
- *               boot re-stamp path — before the fix, db.init re-opened an existing db and fed
- *               the raw stored '"<uuid>"' into setSyncAuthor, splitting the author namespace
- *               vs the clean forms loadClock/relay-bootstrap author with
- *   Identity-2  setSyncAuthor is a defensive chokepoint: even a quoted or whitespace-padded
- *               input stamps the bare id (NULL-safe reset)
- *   Identity-3  mid-session critical-backup restore of sync.deviceId re-stamps the author
- *               with the restored bare id (previously the dead pre-restore id kept authoring)
- *   Identity-4  db/rows.js exports each name exactly once (single superset export — the old
- *               duplicate module.exports made the first list silently dead)
- * Real better-sqlite3 via db.init on fresh temp dirs (d11-tombstone-stamps pattern — never
- * the real %APPDATA% profile).
+/* Sync-author identity chain (db identity/sync domain):
+ *   1. a JSON-encoded (quoted) stored sync.deviceId yields a BARE syncAuthor on the boot
+ *      re-stamp path — db.init re-opening an existing db feeds the stored '"<uuid>"' through
+ *      coerceDeviceId, so the author namespace matches the clean forms loadClock/relay-bootstrap
+ *      author with
+ *   2. setSyncAuthor is a defensive chokepoint: even a quoted or whitespace-padded input
+ *      stamps the bare id (NULL-safe reset)
+ *   3. mid-session critical-backup restore of sync.deviceId re-stamps the author with the
+ *      restored bare id
+ *   4. db/rows.js exports each name exactly once (single superset export — a duplicate
+ *      module.exports list would leave the first list silently dead)
+ * Real better-sqlite3 via db.init on fresh temp dirs (never the real %APPDATA% profile).
  * Run: node --test tests/unit/main/sync-author-identity.test.mjs
  */
 import test from 'node:test'
@@ -31,7 +30,7 @@ function freshDir (label) {
 
 // ---------- Identity-1: quoted stored deviceId -> bare syncAuthor on boot ----------
 
-test('Identity-1: boot re-stamp authors with the bare id from a JSON-encoded stored deviceId', () => {
+test('boot re-stamp authors with the bare id from a JSON-encoded stored deviceId', () => {
   const dir = freshDir('bootstamp')
   db.init(dir) // first boot: fresh db has no identity yet (author stays NULL until ensureIdentity)
   assert.equal(dbRows.selfSyncAuthor(), null, 'no identity on a fresh db -> NULL author')
@@ -54,7 +53,7 @@ test('Identity-1: boot re-stamp authors with the bare id from a JSON-encoded sto
   db.close()
 })
 
-test('Identity-1b: coerceDeviceId unwraps the JSON string form and tolerates legacy raw values', () => {
+test('coerceDeviceId unwraps the JSON string form and tolerates legacy raw values', () => {
   assert.equal(dbRows.coerceDeviceId('"uuid-1"'), 'uuid-1')
   assert.equal(dbRows.coerceDeviceId('uuid-legacy'), 'uuid-legacy', 'legacy raw value passes through')
   assert.equal(dbRows.coerceDeviceId(' "padded" '), 'padded')
@@ -65,7 +64,7 @@ test('Identity-1b: coerceDeviceId unwraps the JSON string form and tolerates leg
 
 // ---------- Identity-2: setSyncAuthor defensive chokepoint ----------
 
-test('Identity-2: setSyncAuthor stamps the bare id even from quoted input; null resets', () => {
+test('setSyncAuthor stamps the bare id even from quoted input; null resets', () => {
   dbRows.setSyncAuthor('"quoted-dev"')
   assert.equal(dbRows.selfSyncAuthor(), 'quoted-dev')
   dbRows.setSyncAuthor('bare-dev')
@@ -76,7 +75,7 @@ test('Identity-2: setSyncAuthor stamps the bare id even from quoted input; null 
 
 // ---------- Identity-3: restore re-stamp ----------
 
-test('Identity-3: restoring sync.deviceId re-stamps the author with the restored bare id', () => {
+test('restoring sync.deviceId re-stamps the author with the restored bare id', () => {
   dbRows.setSyncAuthor('dead-pre-restore-id')
   const puts = []
   const n = dbRecovery.restoreMetaEntriesFromCriticalBackup(
@@ -95,7 +94,7 @@ test('Identity-3: restoring sync.deviceId re-stamps the author with the restored
 
 // ---------- Identity-4: rows.js single-export sanity ----------
 
-test('Identity-4: db/rows.js exports one superset — first-list and keyword names all live', () => {
+test('db/rows.js exports one superset — first-list and keyword names all live', () => {
   const names = Object.keys(dbRows)
   assert.equal(new Set(names).size, names.length, 'no duplicate export names')
   for (const n of ['normalizeContent', 'parseOffsets', 'parseReminders', 'packReminders',

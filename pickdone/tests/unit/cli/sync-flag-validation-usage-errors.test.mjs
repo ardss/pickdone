@@ -1,10 +1,8 @@
-/** W94 F4 regression: strict numeric/secret flag validation in the `sync` command group.
- *  `sync pair --port abc` and `--timeout abc` used to fall back SILENTLY to defaults (the
- *  success line then echoed a port that was never user-confirmed); `sync relay enable
- *  --root-key` rode through unvalidated despite the advertised <64hex> contract.
- *  Behavioral: a non-integer port/timeout and a malformed root key are USAGE CliErrors
- *  BEFORE any sync command is written (writeSyncCmd never called); valid values pass.
- *  Mirrors the cli/lib-repeat.cjs intFlag doctrine.
+/**
+ * The `sync` command group validates numeric/secret flags strictly BEFORE any sync command is
+ * written (writeSyncCmd is never called): a non-integer, bare or out-of-range --port / --timeout
+ * and a malformed --root-key are USAGE CliErrors; valid values pass through verbatim.
+ * Runs cli/lib-sync.cjs on a fake lib (nothing is written).
  * Run: node --test tests/unit/cli/sync-flag-validation-usage-errors.test.mjs
  */
 import { test } from 'node:test'

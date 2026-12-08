@@ -1,12 +1,11 @@
-/* W91 F3 (P3) regression: legacy pre-D5 category tombstones (deletedAt=0) must not egress or
- * adjudicate ingress with an effective LWW age of 0.
+/* A legacy category tombstone whose row is still present with deletedAt=0 never egresses or
+ * adjudicates ingress with an effective LWW age of 0 (merge.mjs's `??` does not skip 0, so a
+ * zero age would lose to ANY inbound live row).
  *
- * Egress (sync-apply-hydrate.hydrateRow, category branch): a row-PRESENT tombstone with
- * deletedAt=0 shipped deletedAt:0 — merge.mjs's `??` does not skip 0, so the tombstone's
- * effective age was 0 and it lost to ANY inbound live row. The tomato (:179) and
- * plan/filter (:205) branches already fall back to ptr.ts; the category branch now mirrors
- * them. Ingress (sync-apply.js category localRow): same zero-age shape, normalized with the
- * row's own updatedAt (the honest local stamp when the row is present).
+ * Egress (sync-apply-hydrate.hydrateRow, category branch): such a tombstone hydrates with the
+ * ptr.ts age, like the tomato and plan/filter branches. Ingress (sync-apply.js category
+ * localRow): the same zero-age shape is normalized with the row's own updatedAt (the honest
+ * local stamp when the row is present), so an older live peer row cannot resurrect it.
  *
  * Run: node --test tests/unit/lan-sync/category-tombstone-zero-age.test.mjs
  */

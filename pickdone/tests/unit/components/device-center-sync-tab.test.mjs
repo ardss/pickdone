@@ -1,9 +1,19 @@
 /**
- * Device Center (SettingsSyncTab rework, feature/device-center) — regression guards.
- * Pure logic is extracted verbatim from the .vue script block between the
- * "[component-fixes] pure-start/end" markers and exercised directly; template-level behavior
- * (peer card wiring, pair-request dialog, security strip) is locked in as structural source
- * assertions, following component-fixes-renderer.test.mjs.
+ * Device Center (SettingsSyncTab) contracts (node:test, no Vue mount).
+ * Pure logic is taken from the [component-fixes] pure block of settings/sync-tab-helpers.js and
+ * exercised directly; template-level behaviour is locked in as structural source assertions over the
+ * whole SyncTab family (SFC, add-device wizard, advanced drawer, LAN pairing methods, display
+ * methods, helpers), so the assertions follow the live code however the family is split.
+ * - Peer card: online / offline / recent-error / flush-stalled dot classes and tooltips, pending
+ *   badge, relative times kept fresh by a 30s ticker.
+ * - Pairing: inbound request dialog with countdown, auto-dismiss, focus trap and Esc-to-reject;
+ *   outbound connect / pairing maps every failure to a specific toast; the pending dialog is recovered
+ *   from syncGetStatus on mount.
+ * - Feed: capped snapshot feed with kind labels (zh + en) and a session hint.
+ * - Conflict backups: list shows originalKey (entity:id); Restore goes through the destructive-action
+ *   confirm dialog.
+ * - Flush quarantine is read-only (count + op names, no re-apply); syncEvent listener is disposed in
+ *   beforeUnmount; sync i18n keys are symmetric across zh-CN and en-US.
  * Run: node --test tests/unit/components/device-center-sync-tab.test.mjs
  */
 import { test } from 'node:test'
@@ -88,7 +98,7 @@ test('inbound pair-request auto-dismisses after 60s with countdown', () => {
 
 /* ---------- A7: pairing countdown tracks the real transport window ---------- */
 
-test('A7: recovered pendingPair dialog derives its countdown from status.pendingPair.at (regression)', () => {
+test('recovered pendingPair dialog derives its countdown from status.pendingPair.at (regression)', () => {
   // Without the fix, checkPendingPair dropped `at` and showIncomingPair restarted at a full 60s
   // even when the main-process transport window had mostly elapsed.
   const check = src.match(/checkPendingPair \(\) \{[\s\S]*?\n {4}\},/)
@@ -326,7 +336,7 @@ test('peerFlushStalled: pure helper matches peerState flush-stalled only', () =>
   assert.equal(peerFlushStalled(null), false)
 })
 
-test('flush-stalled notice renders distinctly on the peer card (2026-10-10: via the structured mapper)', () => {
+test('flush-stalled notice renders distinctly on the peer card (via the structured mapper)', () => {
   // work-package C replaced the isUnpairedByRemote/isFlushStalled/lastError template chain
   // with one peerStatusLabel(p) line reading peerState — the mapper must still give
   // flush-stalled its dedicated copy and dot.

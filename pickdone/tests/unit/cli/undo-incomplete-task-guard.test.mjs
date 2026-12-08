@@ -1,12 +1,8 @@
 /**
- * W82 F2 — `done --undo` completed-only guard (P3, cli/lib.js toggleComplete).
- *
- * Undoing an INCOMPLETE task used to write anyway: the no-op patch {complete:false,
- * completedAt:0} re-stamped updateTime (a fake-fresh LWW row that beats real edits on other
- * devices, plus an oplog delta for nothing), and the legacy renewal cleanup could soft-delete
- * a repeat group's pre-generated future instance. Fix: the undo branch skips when the task is
- * not complete and has no repeatId — the same `skipped` envelope shape as the done direction.
- *
+ * `done --undo` on an INCOMPLETE non-repeating task is a skip: no write, no updateTime re-stamp
+ * (a fake-fresh LWW row would beat real edits on other devices), no audit entry. Undo on a complete
+ * task still works, and undo on an incomplete REPEAT instance still runs the renewal cleanup.
+ * Isolated temp DB via TODO_DB_DIR; never touches real data.
  * Run: node --test tests/unit/cli/undo-incomplete-task-guard.test.mjs
  */
 import { test } from 'node:test'

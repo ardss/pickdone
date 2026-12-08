@@ -1,12 +1,10 @@
 /**
- * Tomato phase-sync stale-peer guard (2026-09-27) — regression tests.
+ * Tomato phase-sync stale-peer guard.
  *
- * Root cause fixed here: a throttled float window can persist its stale mid-focus blob AFTER the
- * main window already flipped focus->rest. syncFromStorage's Object.assign used to roll the main
- * window's phase back to the stale 'startTomatoTime'; the phase claim recorded during the first
- * completion then made every retry tick no-op, wedging the tomato phase until the 24h rollover.
- * Fix: patch stamps phaseTs on every status change; syncFromStorage refuses to apply a peer phase
- * older than the local one (preferences still sync).
+ * A throttled float window can persist its stale mid-focus blob AFTER the main window already
+ * flipped focus->rest. Rules: patch stamps phaseTs on every status change (not when status is
+ * unchanged); syncFromStorage refuses to apply a peer phase older than the local one (preferences
+ * still sync) and still applies a peer phase that is not older (fresh peer start).
  *
  * Run: node --test tests/unit/renderer/tomato-phase-guard.test.mjs
  */

@@ -1,17 +1,13 @@
 /**
- * W78-F2: long-lived component toasts must go through the $message wrapper
- * (utils/uiFeedback.js installToastBelowChrome) whose whole point is the 64px
- * below-chrome offset — raw ElementPlus.ElMessage calls land OVER the
- * quick-add/search chrome.
- *
- * Covered sites:
- *  - EpAttachments.openFileUrl (three 6s error/warning toasts)
- *  - TomatoFloatPage.openRemoteTodo (4s missing-todo warning)
- *
- * Behavioral assertion: with the injected $message wrapper present the toast is
- * delivered THROUGH it, and a spy on window.ElementPlus.ElMessage stays cold —
- * i.e. the raw channel is no longer used.
- *
+ * Pins that long-lived component toasts go through the $message wrapper
+ * (utils/uiFeedback.js installToastBelowChrome), whose 64px below-chrome offset keeps them from
+ * landing over the quick-add / search chrome; raw ElementPlus.ElMessage calls are not used.
+ * Covered sites: EpAttachments.openFileUrl (missing-file, structured-error and invoke-rejection
+ * toasts) and TomatoFloatPage.openRemoteTodo (missing-todo warning).
+ * Behavioural assertion: with the injected $message wrapper present the toast is delivered THROUGH
+ * it and a spy on window.ElementPlus.ElMessage stays cold; with a live todo openRemoteTodo summons
+ * the main window and never toasts. Methods are extracted from the SFCs with a recording logger
+ * stand-in injected for the module-scope import.
  * Run: node --test tests/unit/components/toast-wrapper-adoption.test.mjs
  */
 import { test } from 'node:test'

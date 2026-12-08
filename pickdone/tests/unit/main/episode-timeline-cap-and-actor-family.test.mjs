@@ -1,12 +1,11 @@
 /**
- * W94 F3 — queryEpisodesByCategory wire cap + actorType closed family.
- *   [1] the project timeline is bounded at the most recent 1000 entries (the module
- *       comment always claimed a wire-shape bound the code never enforced; `recent`
- *       stays 8 and the newest entries are the ones kept).
- *   [2] episodePut family-checks actorType against the known provenance set — 'agent'
- *       (the only value any current writer mints) stores verbatim, an out-of-family
- *       value stores NULL (same doctrine as role/KNOWN_ROLES), and an omitted actorType
- *       keeps the legacy NULL semantics.
+ * queryEpisodesByCategory wire cap + actorType closed family.
+ *   1. The project timeline is bounded at the most recent 1000 entries (the wire-shape bound is
+ *      enforced; `recent` stays 8 and the newest entries are the ones kept).
+ *   2. episodePut family-checks actorType against the known provenance set — 'agent' (the only
+ *      value any current writer mints) stores verbatim, an out-of-family value stores NULL
+ *      (same doctrine as role/KNOWN_ROLES), and an omitted actorType keeps the legacy NULL
+ *      semantics.
  * Real in-memory SQLite with the v11-v13 migration set (episode-ops wired pattern).
  * Run: node --test tests/unit/main/episode-timeline-cap-and-actor-family.test.mjs
  */

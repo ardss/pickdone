@@ -1,11 +1,12 @@
-/** W95 FC — encryptedProbe's DECRYPT-PROBE phase (PRAGMA key + first page read of sqlite_master)
- *  must apply the same transient-evidence split the OPEN phase got on 2026-10-24 (J4): a read
- *  failure whose message smells transient (disk i/o error / SQLITE_IOERR / EBUSY / EPERM / lock
- *  hold) carries NO decryption verdict and must answer 'unknown' (conservative), never 'no'
- *  ("genuinely corrupt") — 'no' authorized rename + stale-backup rollback of a possibly-healthy
- *  encrypted db. Failure injection: the vendor driver's require-cache entry is swapped for a
- *  stub whose constructor and PRAGMA succeed but whose first page read throws.
- * Run: node --test tests/unit/main/dbrecovery-probe-transient-read.test.mjs */
+/** encryptedProbe's DECRYPT-PROBE phase (PRAGMA key + first page read of sqlite_master) applies
+ *  the same transient-evidence split as the OPEN phase: a read failure whose message smells
+ *  transient (disk i/o error / SQLITE_IOERR / EBUSY / EPERM / lock hold) carries NO decryption
+ *  verdict and answers 'unknown' (conservative), never 'no' ("genuinely corrupt") — 'no'
+ *  authorizes rename + stale-backup rollback of a possibly-healthy encrypted db. A GENUINE
+ *  decrypt failure still answers 'no'.
+ *  Failure injection: the vendor driver's require-cache entry is swapped for a stub whose
+ *  constructor and PRAGMA succeed but whose first page read throws.
+ *  Run: node --test tests/unit/main/dbrecovery-probe-transient-read.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'

@@ -1,17 +1,15 @@
-/* W87 F3 — settings/habits blob family ownership of the `savedAt` row: shared/settings-families.mjs
- * classifies `savedAt` (the habits persist stamp) habits-EXCLUSIVE, but db-sync-schema's local
- * HABITS_BLOB_OWNED copy had drifted and omitted it — so blobOwnsRow('db.settingsState','savedAt')
- * returned true and the SETTINGS blob's tombstoneAbsentRows owned a habits-stamped row: the
- * settings mirror tombstoned it, the habits mirror (whose doc carries savedAt) resurrected it,
- * the settings mirror tombstoned it again — a recurring churn loop, each round emitting oplog
- * deltas. Fix: HABITS_BLOB_OWNED is now DERIVED from settings-families HABITS_EXCLUSIVE_FIELDS,
- * so the two classifications cannot drift. Asserted behavior (real db.init + the setMeta mirror
- * bridge; the blob docs carry a _savedAt watermark strictly FUTURE relative to the seeded rows,
- * which puts the rows on the "authored-over" side of the same Sync-10 causal gate the production
- * mirror runs — equivalent to the rows being backdated):
- *   T1  the settings blob does NOT tombstone a habits-exclusive 'savedAt' row absent from its doc
- *   T2  ownership still works: the settings blob DOES tombstone an absent settings-family row
- *   T3  the habits mirror keeps its own 'savedAt' row alive across a whole-doc mirror write
+/* Blob family ownership of the habits `savedAt` row:
+ * shared/settings-families.mjs classifies `savedAt` (the habits persist stamp) as
+ * habits-EXCLUSIVE, and db-sync-schema's HABITS_BLOB_OWNED set is DERIVED from
+ * HABITS_EXCLUSIVE_FIELDS so the two classifications cannot drift. Otherwise the settings
+ * mirror tombstones the row, the habits mirror resurrects it, and the pair churns oplog deltas
+ * forever.
+ * Asserted behavior (real db.init + the setMeta mirror bridge; the blob docs carry a _savedAt
+ * watermark strictly FUTURE relative to the seeded rows, which puts the rows on the
+ * "authored-over" side of the same causal gate the production mirror runs):
+ *   1. the settings blob does NOT tombstone a habits-exclusive 'savedAt' row absent from its doc
+ *   2. ownership still works: the settings blob DOES tombstone an absent settings-family row
+ *   3. the habits mirror keeps its own 'savedAt' row alive across a whole-doc mirror write
  * Run: node --test tests/unit/main/settings-habits-family-mirror.test.mjs
  */
 import test from 'node:test'

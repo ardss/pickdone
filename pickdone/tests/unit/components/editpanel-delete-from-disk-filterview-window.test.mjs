@@ -1,0 +1,49 @@
+/**
+ * Pins two renderer guards (source-level assertions).
+ * - EditPanel removeFile disk-delete guard (edit-panel/attachments.js deleteFromDisk): the data-safety
+ *   row lookup searches todoList AND recycleList. With the remove-attachment undo toast pending the
+ *   task may sit in the recycle bin; if the lookup missed it there, the physical file would be
+ *   deleted and a later bin restore would revive a row with a 404ing attachment.
+ *   attachmentUrlPresent: a recycle-bin row still counts as present (fail-safe).
+ * - FilterView smart-list window: the clock derives from the reactive todo.todayTimestamp (refreshed
+ *   by the store across midnight), not a bare Date.now() inside a computed, so today / week /
+ *   overdue buckets move at a midnight rollover without waiting for an unrelated store mutation.
+ * Run: node --test tests/unit/components/editpanel-delete-from-disk-filterview-window.test.mjs
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { attachmentUrlPresent } from '../../../renderer/js/utils/attachmentRefs.js'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
+
+test('EditPanel: deleteFromDisk re-checks the row in todoList AND recycleList', () => {
+  // [re-anchor] removeFile/deleteFromDisk moved verbatim to edit-panel/attachments.js (structure-size
+  // ratchet); the row lookup now goes through the `ctx` component reference instead of `this`.
+  const src = fs.readFileSync(path.join(ROOT, 'renderer/js/components/edit-panel/attachments.js'), 'utf8')
+  const block = src.match(/const deleteFromDisk = \(\) => \{[\s\S]*?\n {4}\}/)
+  assert.ok(block, 'deleteFromDisk block not found')
+  assert.ok(/todoList\.concat\(ctx\.\$store\.state\.todo\.recycleList\)\.find/.test(block[0]),
+    'the row lookup must cover recycleList too (task deleted to bin during the undo window)')
+  assert.ok(/attachmentUrlPresent\(row, item\.url\)/.test(block[0]),
+    'the attachmentUrlPresent guard must stay')
+})
+
+test('attachmentRefs: a recycle-bin row still counts as present (fail-safe stays)', () => {
+  const row = { image: JSON.stringify([{ url: 'app://f/a.png' }]), files: '[]' }
+  assert.equal(attachmentUrlPresent(row, 'app://f/a.png'), true)
+  assert.equal(attachmentUrlPresent(null, 'app://f/a.png'), false)
+  assert.equal(attachmentUrlPresent({ image: 'not json' }, 'app://f/x.png'), true, 'malformed JSON counts as present')
+})
+
+test('FilterView: the smart-list window clock is reactive (todayTimestamp), not a bare Date.now()', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'renderer/js/views/FilterView.vue'), 'utf8')
+  const listComputed = src.match(/list \(\) \{[\s\S]*?\n {4}\},/)
+  assert.ok(listComputed, 'FilterView list computed not found')
+  const body = listComputed[0]
+  assert.ok(/todayTimestamp/.test(body), 'the window must derive from the reactive todo.todayTimestamp')
+  assert.ok(!/isoWeekEnd\(Date\.now\(\)\)/.test(body) && !/today0\(\)/.test(body),
+    'no bare non-reactive clock calls left in the window')
+})

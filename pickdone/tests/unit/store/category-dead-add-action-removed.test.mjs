@@ -1,7 +1,7 @@
 /**
- * W84-F1 P3 regression: the category store's dead `add` action is gone. It always returned
- * true (swallowing the persist result — W50/W57 family) and had zero callers; all call sites
- * use the awaited `addCategory` channel, which must remain intact.
+ * The category store exposes no `add` action: an action that always returns true swallows the
+ * persist result, so every caller goes through the awaited `addCategory` channel instead, which
+ * must stay intact (it still runs the real doAddCategory body, duplicate-name guard included).
  * Run: node --test tests/unit/store/category-dead-add-action-removed.test.mjs
  */
 import '../../setup.mjs'

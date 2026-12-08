@@ -1,16 +1,13 @@
 #!/usr/bin/env node
 /**
- * SCHEMA/MIGRATIONS dual-manifest gate (PA-3) — statically proves the two hand-maintained
- * schema manifests stay convergent for the todos table, replacing the runtime self-healing
- * backstop that used to live in db.js's init path.
+ * SCHEMA/MIGRATIONS dual-manifest gate — statically proves the two hand-maintained
+ * schema manifests stay convergent for the todos table.
  *
- * Root removed: db.js used to diff todoToRow's keys against PRAGMA table_info(todos) at every
- * startup (electron main AND the CLI share the same open path) and silently ALTER TABLE'd any
- * missing column with heuristic defaults (NULL-able for anything without a JS default — diverging
- * from the intended NOT NULL contract; index/trigger side effects not replayed), logging a warn
- * and carrying on. That backstop masked the real invariant — a column must be registered in BOTH
- * the SCHEMA CREATE TABLE (fresh install) and the MIGRATIONS chain (existing-DB upgrade) — by
- * healing its violation on every startup path instead of failing red.
+ * The invariant: a column must be registered in BOTH the SCHEMA CREATE TABLE (fresh install)
+ * and the MIGRATIONS chain (existing-DB upgrade). No runtime self-healing is allowed — db.js
+ * must not ALTER TABLE a missing column in at startup path (that would mask the violation with
+ * heuristic defaults that diverge from the intended NOT NULL contract, and would not replay
+ * index/trigger side effects).
  *
  * The gate asserts, at CI/test time:
  *   1. every column todoToRow can emit exists in the SCHEMA todos CREATE TABLE
@@ -18,8 +15,8 @@
  *   2. every migration's `ALTER TABLE todos ADD COLUMN x` exists in the SCHEMA CREATE TABLE
  *      (fresh installs never replay migrations — a miss means an upgradable DB has a column
  *      a fresh install lacks);
- *   3. the runtime self-healing probe stays deleted from db.js (no `ALTER TABLE` in main
- *      code — schema shape changes belong to SCHEMA + MIGRATIONS, nowhere else).
+ *   3. no `ALTER TABLE` backstop exists in main code — schema shape changes belong to SCHEMA +
+ *      MIGRATIONS, nowhere else.
  *
  * Usage: node cli/check-schema-manifests.cjs          # gate
  *       SCHEMA_MANIFEST_SELFTEST=1 node cli/check-schema-manifests.cjs   # negative self-test
@@ -30,10 +27,10 @@ const fs = require('fs')
 const path = require('path')
 
 const ROOT = path.join(__dirname, '..')
-// W79-F3: src/main/db-migrations.js is now a 2-line re-export shim — text-scanning the shim
-// matched zero `ALTER TABLE todos ADD COLUMN`, so the migrations⊆SCHEMA check passed vacuously
-// (fake-green). Anchor the REAL module the shim re-exports (explicit path, same doctrine as the
-// other post-split gates).
+// Anchor the REAL migrations module, not the re-export shim src/main/db-migrations.js:
+// text-scanning the shim matches zero `ALTER TABLE todos ADD COLUMN` and the
+// migrations⊆SCHEMA check would pass vacuously (explicit path, same doctrine as the other
+// post-split gates).
 const MIGRATIONS_JS = path.join(ROOT, 'src', 'main', 'db', 'migrations.js')
 const SELFTEST = !!process.env.SCHEMA_MANIFEST_SELFTEST
 
@@ -62,10 +59,9 @@ function migrationAddCols (migSrc) {
 }
 
 function main () {
-  // The static core DDL lives in db-schema.js (size-ratchet split); db.js concatenates it
-  // with the sync-schema DDL at runtime. Scanning the registry-joined set keeps
-  // every check below intact (todos CREATE TABLE comes from db-schema.js, the no-self-heal
-  // probe still sees db.js's full text).
+  // The static core DDL lives in db-schema.js; db.js concatenates it with the sync-schema DDL at
+  // runtime. Scanning the registry-joined set keeps every check below intact (todos CREATE TABLE
+  // comes from db-schema.js, the no-self-heal probe still sees db.js's full text).
   const dbSrc = readAnchorSet('dbSchemaFamily')
   const migSrc = fs.readFileSync(MIGRATIONS_JS, 'utf8')
   const schemaCols = schemaTodosCols(dbSrc)

@@ -3,10 +3,9 @@
  * (src/main/handlers/extension-connect.js) — mirrors the channel-discipline style of
  * tests/unit/cross-platform/sync-relay-ipc.test.mjs.
  *
- * 2026-12-04 loopback-handshake redesign: the desktop NO LONGER registers anything on
- * the system. Pins:
+ * The desktop registers nothing on the OS level; the contract is:
  *   - exactly two channels (connect / status), nothing else;
- *   - main-window gating: aux-window sender / missing event / senderless → reject (fail-closed);
+ *   - main-window gating: aux-window sender / missing event / senderless -> reject (fail-closed);
  *   - connect() mints a one-time nonce and returns the loopback /connect?n=... URL for the
  *     live door — NEVER the access key, and nothing is written to disk or the registry;
  *   - connect() with no live door fails with an actionable error and no URL;

@@ -1,7 +1,8 @@
-/* QC round 2 (adversarial) — `get` estimate read-back after the X2 per-task meta-key split.
- * The todos.estimate COLUMN is dead (always 0 post-X2); `get <id>` used to echo that 0 even
- * right after a successful `edit --estimate`, so the documented read-back showed the write
- * "vanishing". Behavior tests spawn the real CLI against an isolated temp better-sqlite3 DB.
+/**
+ * `get <id>` reads the estimate back from the live per-task meta key (the todos.estimate column is
+ * always 0): after `edit --estimate N` the read-back shows N, 0 when no key exists, and an
+ * out-of-range edit stores 20. Spawns the real CLI against an isolated temp better-sqlite3 DB.
+ * Run: node --test tests/unit/cli/qc2-get-estimate-readback.test.mjs
  */
 import { test } from 'node:test'
 import path from 'node:path'
@@ -21,7 +22,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const runCliRaw = args => execFileSync(process.execPath, [path.join(ROOT, 'cli', 'pickdone.js'), ...args], { timeout: 180000, encoding: 'utf8' })
 const runCliJson = args => JSON.parse(runCliRaw([...args, '--json']))
 
-test('qc2: get surfaces the live meta estimate, not the dead column, after edit --estimate', () => {
+test('get surfaces the live meta estimate, not the dead column, after edit --estimate', () => {
   const added = runCliJson(['add', 'qc2 estimate readback task'])
   const taskId = added.data ? added.data.taskId : added.taskId
   assert.ok(taskId, 'add --json returns the taskId')
@@ -35,7 +36,7 @@ test('qc2: get surfaces the live meta estimate, not the dead column, after edit 
   assert.equal(row.estimate, 0, 'the DB estimate column is NOT overwritten (it carries accumulated focus minutes)')
 })
 
-test('qc2: get reports 0 for a task with no estimate key', () => {
+test('get reports 0 for a task with no estimate key', () => {
   const added = runCliJson(['add', 'qc2 no estimate task'])
   const taskId = added.data ? added.data.taskId : added.taskId
   const got = runCliJson(['get', taskId])
@@ -43,7 +44,7 @@ test('qc2: get reports 0 for a task with no estimate key', () => {
   assert.equal(row.tomatoEstimate, 0, 'no meta key = no estimate')
 })
 
-test('qc2: clamping roundtrip — out-of-range edit stores 20 and get reflects it', () => {
+test('clamping roundtrip — out-of-range edit stores 20 and get reflects it', () => {
   const added = runCliJson(['add', 'qc2 clamp task'])
   const taskId = added.data ? added.data.taskId : added.taskId
   runCliJson(['edit', taskId, '--estimate', '99'])

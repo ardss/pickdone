@@ -1,3 +1,12 @@
+/**
+ * assets/css/base.css — the todo list fade transition (.listfade enter/leave/move) contract.
+ * Read as text (balanced braces first, so a syntax error cannot swallow later rules):
+ *  - enter/leave transition lists explicit properties, never `all`; the width tween stays so a
+ *    leaving row does not snap; the timing curve is fixed; .listfade-move is transform-only;
+ *  - no duplicate .listfade-leave-active rule.
+ * Run: node --test tests/unit/renderer/css-transitions.test.mjs
+ */
+
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -110,7 +119,7 @@ test('listfade timing curve is preserved exactly', () => {
   }
 })
 
-test('no duplicate .listfade-leave-active rules (dead duplicate removed)', () => {
+test('exactly one .listfade-leave-active rule', () => {
   const css = fs.readFileSync(BASE_CSS, 'utf8')
   const blocks = parseRuleBlocks(css)
   const count = blocks.filter((b) => b.selector.trim() === '.listfade-leave-active').length

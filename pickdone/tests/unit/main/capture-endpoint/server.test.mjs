@@ -1,9 +1,9 @@
 /**
- * [S4 capture-endpoint RED→GREEN] server.js — the real HTTP surface, driven with a pure-Node
- * http client (no electron, no real db — the command bus and meta reads are injected fakes,
- * exactly the seam the main-process wiring uses).
+ * server.js — the real HTTP surface, driven with a pure-Node http client (no electron, no real
+ * db — the command bus and meta reads are injected fakes, exactly the seam the main-process
+ * wiring uses).
  *
- * Behavior under test (red-line 4: user/attacker-visible):
+ * Behavior under test (user/attacker-visible):
  *   - POST /capture with NO key header → 401 and ZERO db writes;
  *   - POST /capture with a WRONG key → 401 and ZERO db writes;
  *   - correct key + valid payload → 201 with a taskId, and the task/SourceRef actually landed

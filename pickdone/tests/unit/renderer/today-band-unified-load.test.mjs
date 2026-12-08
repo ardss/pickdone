@@ -1,17 +1,15 @@
 /**
- * [unified-load 2026-12-05] TodayView band merges onto ONE planned-load model.
+ * TodayView band uses ONE planned-load model.
  *
- * Owner decision: the today page used to show three different workload/harvest numbers.
- * Owner correction (later on 2026-12-05): the numerator is the sum of ENTERED estimates only;
- * The top band's numerator must now be the shared engine utils/loadWarn.js dayPlannedLoad
- * unestimated tasks are counted separately (unestimatedCount) and shown as a task count) fed with
- * today's groups only (overdue/expired groups excluded). The DENOMINATOR is always
- * dailyTomatoTarget; dailyLoadWarnThreshold (0 = off) only drives the warning colour /
- * the Over-by-n chip when planned exceeds it. The old "remaining" figure (余 n) and the
- * threshold-derived effectiveCap are gone, as is the unreachable bandNoEst chip (the engine
- * counts every unfinished task as >= 1, so planned === 0 with unestimated tasks can't happen).
+ * The NUMERATOR is the shared engine utils/loadWarn.js dayPlannedLoad: the sum of ENTERED
+ * estimates only (unfinished tasks only), fed with today's groups only (overdue/expired groups
+ * excluded); unestimated tasks are counted separately (unestimatedCount) and shown as a task
+ * count. The DENOMINATOR is always dailyTomatoTarget; dailyLoadWarnThreshold (0 = off) only
+ * drives the warning colour / the Over-by-n chip when planned exceeds it. No "remaining" figure,
+ * no threshold-derived cap. The engine contract is unchanged: loadLevel stays the threshold gate
+ * (DayRail badge / project chip). zh/en loadR shards stay key-for-key with identical placeholders.
  *
- * The .vue <script> block is evaluated with the loadSFC harness family (see maint-d26 / w9).
+ * The .vue <script> block is evaluated with the loadSFC harness family.
  * Run: node --test tests/unit/renderer/today-band-unified-load.test.mjs
  */
 import { test } from 'node:test'
@@ -148,7 +146,7 @@ test('all-done day: 0 planned against the target, All-done chip instead of numbe
   assert.equal(empty.allDone, false)
 })
 
-test('engine contract unchanged: loadLevel stays the threshold gate (DayRail badge / project chip)', () => {
+test('engine contract: loadLevel stays the threshold gate (DayRail badge / project chip)', () => {
   assert.equal(loadLevel(10, 10), 'ok')
   assert.equal(loadLevel(11, 10), 'warn')
   assert.equal(loadLevel(11, 0), 'off')

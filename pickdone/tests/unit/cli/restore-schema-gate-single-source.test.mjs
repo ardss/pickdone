@@ -1,12 +1,10 @@
 /**
- * Regression: restore-schema-gate-three-copies (2026-10-02, P3).
- *
- * The schema-version gate was triplicated: renderer SCHEMA_V (todoBackup.js), module-private
- * SUPPORTED_SCHEMA_V (dbRecovery.cjs), and an inline `> 1` literal in the CLI
- * (cli/lib-restore-backup.cjs). dbRecovery now EXPORTS SUPPORTED_SCHEMA_V and the CLI gate
- * consumes it, so a future bump cannot drift the CLI from the App. (Renderer↔main remain two
- * declarations by necessity: ESM↔CJS across the process boundary.)
- *
+ * The restore schema-version gate has a single source between the CLI and the main process:
+ * dbRecovery.cjs exports SUPPORTED_SCHEMA_V and the CLI gate consumes it (no inline literal), so a
+ * future bump cannot drift the CLI from the App. Renderer and main remain two declarations by
+ * necessity (ESM<->CJS across the process boundary).
+ * Pins: the export exists; schemaV === SUPPORTED_SCHEMA_V validates OK; SUPPORTED_SCHEMA_V + 1
+ * throws SNAPSHOT_FUTURE. Spawns the real CLI against an isolated temp DB.
  * Run: node --test tests/unit/cli/restore-schema-gate-single-source.test.mjs
  */
 import { test } from 'node:test'

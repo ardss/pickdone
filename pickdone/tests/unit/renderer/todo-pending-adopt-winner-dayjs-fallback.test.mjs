@@ -1,8 +1,8 @@
 /**
  * adoptDuplicateWinnerRow (store/helpers/todoPendingUpserts.js) resolves its day via the core.js
- * dayjs export instead of a bare `window.dayjs` UMD read: in a window-less / dayjs-global-less
- * host the unique-violation flush path used to throw and the adoption was logged as a failure
- * instead of resolving the durably-present winner row.
+ * dayjs export, not a bare `window.dayjs` UMD read: in a window-less / dayjs-global-less host the
+ * unique-violation flush path must still resolve the durably-present winner row. An explicit
+ * dayStart is preferred and an empty query is tolerated.
  *
  * Run: node --test tests/unit/renderer/todo-pending-adopt-winner-dayjs-fallback.test.mjs
  */

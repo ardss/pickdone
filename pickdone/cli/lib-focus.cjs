@@ -20,7 +20,7 @@ module.exports = ({ open, commit, audit, CliError, dayjs, resolveTask, liveTasks
     // bound, but that clamp exists to defuse garbage, not to invite explicit 0. The CLI
     // contract stays deliberately STRICTER than the db clamp: an explicit `--minutes 0`
     // backfill is a bad value (a zero-minute ledger row) and is rejected as USAGE, per the
-    // D17 contract pinned by tests/unit/cli/d17-dom2-cli-fixes.test.mjs F9/F10. This differs
+    // D17 contract pinned by tests/unit/cli/cli-app-parity-date-clear-repeat-restore-subs-tomato-guards.test.mjs F9/F10. This differs
     // from --rest (W84-F2), where a zero-rest RECORD is a legitimate stored state.
     // FOCUS_MAX_MINUTES = the DB-layer clamp (shared/limits.mjs, db.js _recToRow): silently truncating 720 to 240/600 reported success while a different duration landed
     const raw = /^\d+$/.test(String(minutes).trim()) ? parseInt(minutes, 10) : NaN

@@ -1,20 +1,19 @@
-/* W90 F1 regression batch — behavior tests (node:test; extracted-function + direct-import style,
- * no Vue mount and no source assertions: every case executes the fixed code and asserts output).
+/* Behavior tests (node:test; extracted-function + direct-import style, no Vue mount and no
+ * source assertions: every case executes the code and asserts output).
  *
  * Covered:
  *   1. todo.js completion renewal gate: the legacy 'null' repeatId string sentinel must NOT
  *      renew — the gate routes through the shared isRepeatTask predicate (confirm.js), same as
  *      completeAction siblings (RepeatModal / binRestore). Tested twice: the predicate semantics
  *      directly (imported), and the extracted gate expression wired in todo.js (dispatched args).
- *   2. exportRepeatRules.repeatRuleCell: legacy 'null' sentinel exports an empty cell (was a
+ *   2. exportRepeatRules.repeatRuleCell: legacy 'null' sentinel exports an empty cell (never a
  *      literal "null" string in xlsx column K); real rules/ids still render.
  *   3. tomatoFloatComputed.taskPool: the fallback pool reads the REACTIVE store todayTimestamp —
- *      after a simulated midnight rollover it must follow the store value, not a frozen dayjs()
- *      wall-clock read.
+ *      after a midnight rollover it follows the store value, not a frozen dayjs() wall-clock read.
  *   4. demo-data at(): sibling days step through dayShift (todayBounds) — across a DST
  *      spring-forward boundary the next day keeps its wall-clock hour (raw 86400000 drifts).
  *
- * Run: node --test tests/unit/renderer/f1-w90-sentinel-crossmidnight-fixes.test.mjs
+ * Run: node --test tests/unit/renderer/repeat-sentinel-renewal-export-pool-dayshift.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -65,7 +64,7 @@ test('todo.js completion gate: "null"-sentinel task completes without dispatchin
 
 /* ---------------- 2. xlsx export column K sentinel ---------------- */
 
-test('repeatRuleCell: legacy "null" sentinel exports empty cell, real rules still render', () => {
+test('repeatRuleCell: legacy "null" sentinel exports an empty cell, real rules still render', () => {
   assert.equal(repeatRuleCell({ repeatId: 'null' }), '')
   assert.equal(repeatRuleCell({ repeatId: null }), '')
   assert.equal(repeatRuleCell({}), '')

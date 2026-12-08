@@ -1,11 +1,9 @@
 /**
- * CLI deleteCategory → saved-filters cascade tests (originating from fix wave E / review R5; renamed
- *  2026-09-24 from wave-e-fixes.test.mjs to a domain name and grouped under cli/):
- *  P1-3 — CLI deleteCategory cascades saved filters (parity with renderer
- *     category.js purgeFiltersForVictims): filters whose conds.catId references a cascade
- *     victim are tombstoned, backed up in catFiltersBak.<id>, and counted in the result.
- * Isolated temp DB via TODO_DB_DIR, never touches real data (tests/unit/cli/cli-r5 pattern).
- *  (The wave-e release-script half lives in tests/unit/release-version-gate.test.mjs.)
+ * CLI deleteCategory cascades saved filters (parity with renderer category.js purgeFiltersForVictims):
+ * filters whose conds.catId references a cascade victim are tombstoned, backed up in
+ * catFiltersBak.<id>, and counted in the result; a category with no filters reports
+ * removedFilters = 0 and writes no backup.
+ * Isolated temp DB via TODO_DB_DIR; never touches real data.
  * Run: node --test tests/unit/cli/deletecategory-filter-cascade.test.mjs
  */
 import { test } from 'node:test'

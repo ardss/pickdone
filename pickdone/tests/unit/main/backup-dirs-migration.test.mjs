@@ -1,10 +1,10 @@
 /**
- * Regression test for the P2 backup-dirs migration unlink finding (2026-09-26).
+ * Legacy backup migration: a same-named collision is resolved by mtime, the NEWER file survives.
  *
- * migrateLegacyBackups used to fs.unlinkSync(src) unconditionally on a same-named collision,
- * destroying a NEWER legacy snapshot in favor of an older copy already in the active root
- * (snapshot names are second-granularity timestamps, so same-name ≠ same-content).
- * The fix compares mtimes: the newer file survives.
+ * Snapshot names are second-granularity timestamps, so the same name does not mean the same
+ * content: migrateLegacyBackups compares mtimes on a collision and keeps the newer snapshot
+ * whether it is the legacy file or the copy already in the active root. A legacy file absent
+ * from the root is simply moved.
  *
  * Run: node --test tests/unit/main/backup-dirs-migration.test.mjs
  * Isolation: fresh temp dirs only; the real %APPDATA%/pickdone is never touched.

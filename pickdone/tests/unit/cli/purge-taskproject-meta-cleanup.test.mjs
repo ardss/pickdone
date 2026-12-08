@@ -1,8 +1,6 @@
 /**
- * W80-F4 — CLI purge cleans the purged tasks' project-v2 membership meta keys
- * (`pd.taskProject.v2:<taskId>`), renderer parity (helpers/todoPurge.js drops the same keys).
- * Behavior test: real CLI against an isolated temp better-sqlite3 DB (qc-followup paradigm).
- *
+ * CLI purge removes the purged tasks' project-v2 membership meta keys (`pd.taskProject.v2:<taskId>`),
+ * the same keys the renderer purge drops. Runs the real CLI against an isolated temp DB.
  * Run: node --test tests/unit/cli/purge-taskproject-meta-cleanup.test.mjs
  */
 import { test } from 'node:test'
@@ -22,7 +20,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const runCliJson = args => JSON.parse(execFileSync(process.execPath, [path.join(ROOT, 'cli', 'pickdone.js'), ...args, '--json'], { timeout: 180000, encoding: 'utf8' }))
 const taskIdOf = r => (r.data || r).taskId
 
-test('W80-F4: cli purge removes the purged task pd.taskProject.v2 membership meta keys', () => {
+test('cli purge removes the purged task pd.taskProject.v2 membership meta keys', () => {
   const added = runCliJson(['add', 'w80f4 purge membership task'])
   const id = taskIdOf(added)
   const key = 'pd.taskProject.v2:' + id

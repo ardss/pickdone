@@ -1,14 +1,8 @@
 /**
- * W79-F3 regression pin: cli/check-schema-manifests.cjs must anchor the REAL migrations module
- * (src/main/db/migrations.js), not the src/main/db-migrations.js re-export shim. When the
- * migrations chain moved into the db/ domain directory, the gate kept text-scanning the 2-line
- * shim, matched zero `ALTER TABLE todos ADD COLUMN`, and the migrations⊆SCHEMA check passed
- * vacuously (fake green).
- *
- * Pins (behavior, not source-regex on the gate itself):
- *   1. the gate's anchor path resolves to a file that actually carries the migrations chain;
- *   2. the gate's extraction over that real file matches the on-disk grep reality;
- *   3. a column added to migrations but missing from SCHEMA is detected (fail-closed extraction).
+ * cli/check-schema-manifests.cjs anchors the REAL migrations module (src/main/db/migrations.js),
+ * not the re-export shim, so the migrations-⊆-SCHEMA check cannot pass vacuously. Pins: the
+ * anchor resolves to a file carrying the migrations chain; extraction of ADD COLUMN names matches
+ * on-disk reality; a migration column absent from SCHEMA is detected. No DB.
  * Run: node --test tests/unit/cli/schema-manifest-anchor.test.mjs
  */
 import { test } from 'node:test'

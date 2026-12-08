@@ -1,10 +1,10 @@
-/* W93 F4 regression: the sync relay status/disable/forget handlers printed their success
- * line ("✓ relay disabled" / "✓ relay identity forgotten") or emitted an {ok:true}-shaped
- * JSON envelope and exited 0 even when the App's ack carried { ok:false, error } (the
- * documented cli-sync-channel payload contract) — false green on a failed relay operation;
- * `relay status` additionally crashed with a bare TypeError reading fields off undefined
- * ack.status. Also: `sync pair --json` printed the plain-text pairing-code line to STDOUT
- * before the JSON envelope, breaking JSON.parse(stdout).
+/**
+ * cli/lib-sync.cjs relay handlers never report success on a failed ack:
+ *   - relay status / disable / forget with an ack carrying { ok:false, error } throw CliError
+ *     SYNC_ERROR (no success line, no ok-shaped JSON envelope, no crash on an undefined status);
+ *   - a healthy ack still emits the result;
+ *   - `sync pair --json` keeps the plain-text pairing-code hint off stdout so JSON.parse(stdout) works.
+ * Runs on a fake lib with scripted acks.
  * Run: node --test tests/unit/cli/sync-relay-ack-failures-fail-loud.test.mjs
  */
 import test from 'node:test'

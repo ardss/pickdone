@@ -1,15 +1,15 @@
 /**
- * Workspace semantics of window binding (owner decision 2026-12-06: one task binds several
- * windows, a browser window binds the page it shows). Covers what the older per-task tests do
- * not: many entries per task, the version-1 file migration, the page URL and tab title, the
- * background page read after a bind, duplicate pages folded, and the three ways a page entry
- * comes back (already showing / tab put in front / URL opened again).
+ * Workspace semantics of window binding: one task binds several windows, and a browser window
+ * binds the page it shows. Covers what the older per-task tests do not: many entries per task,
+ * the version-1 file migration, the page URL and tab title, the background page read after a
+ * bind, duplicate pages folded, and the three ways a page entry comes back (already showing /
+ * tab put in front / URL opened again).
  *
  * Real store on a temp dir, real handlers, fake adapter + fake openUrl through ctx.__winBindDeps.
  *
  * Run: node --test tests/unit/main/win-bind/workspace.test.mjs
  */
-import { test } from '../../../pilot/runner-shim.mjs'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import fs from 'node:fs'

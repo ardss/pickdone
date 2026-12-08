@@ -1,11 +1,11 @@
-/* GAP-B / GAP-C regression tests (2026-09-19): renderer tomato-ledger writes and setMeta early-
- * returned from the todo-db:call handler BEFORE notifySyncChange, and csv-import wrote through
- * dbm.call with no kick at all — those writes only reached peers at the next 5-minute periodic
- * round (product requirement: seconds-level for the tomato ledger). Covers:
+/* Sync-kick coverage for the write doors that sit outside notifySyncChange: renderer
+ * tomato-ledger writes, setMeta through todo-db:call, and csv-import (which writes through
+ * dbm.call) all kick a sync round themselves — such writes must reach peers right away,
+ * not at the next 5-minute periodic round:
  *   - setMeta via todo-db:call kicks a sync round;
  *   - tomatoAppendMany via todo-db:call kicks a sync round;
  *   - a full import:pick-preview + import:run flow kicks kickSyncRound('csv-import').
- * Real temp DB via db.init (f6 pattern), never touches real data.
+ * Real temp DB via db.init (TODO_DB_DIR), never touches real data.
  * Run: node --test tests/unit/main/gap-sync-kick-coverage.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -74,20 +74,20 @@ const ctx = {
 const h = todoHandlers(ctx)
 const imp = importHandlers({ getMainWindow: () => ({ webContents: e.sender }), dbApi: () => ({}), broadcastTodosChanged: () => {}, log: { warn () {} }, resyncDbWatch: () => null })
 
-test('GAP-B: setMeta via todo-db:call kicks a sync round (early return used to skip it)', () => {
+test('setMeta via todo-db:call kicks a sync round (early return used to skip it)', () => {
   const r = h['todo-db:call'](e, 'setMeta', ['gapKickMetaKey', 'v1'])
   assert.equal(r, true)
   assert.ok(syncKicks.includes('setMeta'), 'setMeta early-return path must call notifySyncChange')
 })
 
-test('GAP-B: tomatoAppendMany via todo-db:call kicks a sync round (ledger must sync in seconds)', () => {
+test('tomatoAppendMany via todo-db:call kicks a sync round (ledger must sync in seconds)', () => {
   const before = syncKicks.length
   const r = h['todo-db:call'](e, 'tomatoAppendMany', [{ tomatoId: 'gapkick1', endTime: Date.now(), focusDuration: 25 }])
   assert.equal(r && r.accepted, 1, 'ledger row must land')
   assert.ok(syncKicks.slice(before).includes('tomatoAppendMany'), 'ledger early-return path must call notifySyncChange')
 })
 
-test('GAP-C: a full preview + import:run flow kicks kickSyncRound("csv-import")', async () => {
+test('a full preview + import:run flow kicks kickSyncRound("csv-import")', async () => {
   const preview = await imp['import:pick-preview'](e)
   assert.equal(preview && preview.ok, true, 'preview must succeed against the temp CSV')
   const r = await imp['import:run'](e, CSV_PATH)

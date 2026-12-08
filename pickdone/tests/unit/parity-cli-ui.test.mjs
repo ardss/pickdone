@@ -1,12 +1,16 @@
-/** CLI ⇄ UI 数据对等门禁（data parity gate）——根治「功能先有 UI 后补 CLI/两边不是一本账」一类问题的结构性防线（2026-09-03 立门）。
- *
- *  背景：CLI 与 UI 共用 src/main/db.js 的 OPS + SQLite + meta 表（cli/lib.js:22 直接 require 同一文件）。
- *  本测试对每个数据域做**双向**回路断言：
- *    CLI 通道写入（cli/lib.js 高层命令）→ db.OPS 读回（= UI 的 dbCall 通道）必须可见且语义正确
- *    UI 通道写入（按 UI 的落库形态直写 OPS）→ CLI 命令读回必须可见且语义正确
- *  任何一域单向可见 = 门禁红。新增数据域时必须在本文件补一组回路。
- *
- *  全程 TODO_DB_DIR 隔离临时库，不碰真实数据。跑法: node tests/parity-cli-ui.test.mjs
+/**
+ * CLI <-> UI data parity gate (src/main/db.js is the one ledger both sides share: cli/lib.js requires
+ * the same OPS + SQLite + meta tables).
+ * For every data domain this file asserts the round trip in BOTH directions:
+ * - CLI channel write (cli/lib.js high-level command) -> read back through db.OPS (= the UI's dbCall
+ *   channel) must be visible and semantically correct.
+ * - UI channel write (the UI's persisted shape written straight through OPS) -> read back through the
+ *   CLI command must be visible and semantically correct.
+ * A domain that is visible in one direction only turns the gate red. A new data domain must add a
+ * round-trip group here.
+ * Isolation: TODO_DB_DIR points at a temp DB for the whole run; real data is never touched. The temp
+ * dir is created at module top and removed in an after() hook that also restores the env var.
+ * Run: node --test tests/unit/parity-cli-ui.test.mjs
  */
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -76,7 +80,7 @@ test('域:分类 — CLI addCategory 与 UI(upsertCategory)互相可见', () => 
   assert.equal(lib.resolveCategory('同级对等乙'), 9877, 'UI 建的分类 CLI 可解析')
 })
 
-test('域:项目标识 — CLI setProjectFlag 写 per-category flag 键,UI 通道(legacy projectCategoryIds 数组)经 union 读同账(X3 2026-09-20)', () => {
+test('域:项目标识 — CLI setProjectFlag 写 per-category flag 键,UI 通道(legacy projectCategoryIds 数组)经 union 读同账', () => {
   lib.setProjectFlag('对等分类', true)
   const catId = lib.resolveCategory('对等分类')
   assert.equal(db.call('getMeta', 'projectCategoryFlag:' + catId), '1', 'CLI 打的项目标必须落在 per-category flag 键(X3 契约)')
@@ -174,7 +178,7 @@ test('域:设置 — CLI settingsSet 落 meta db.settingsState(UI 镜像同键)'
   assert.equal(doc[key.key], true, 'CLI 改的设置必须落在 UI 可见的共享镜像键')
 })
 
-test('域:工作量 — CLI setEstimate 写 per-task meta 键(X2 2026-09-20 契约),UI initFromDb 同账', () => {
+test('域:工作量 — CLI setEstimate 写 per-task meta 键,UI initFromDb 同账', () => {
   const [t] = lib.listTodos({ all: true }).filter(x => x.taskContent === '对等·任务A')
   lib.setEstimate(String(t.taskId), 3)
   assert.equal(db.call('getMeta', 'tomatoEstimateState:' + t.taskId), '3', '预计番茄必须落在 per-task 键 = 整数字符串(X2 契约)')

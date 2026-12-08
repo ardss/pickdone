@@ -1,3 +1,14 @@
+/**
+ * Pins the EditPanel footer copy / delete behaviour.
+ * - formatTaskHandoff stamps the copy time as the snapshot moment and never changes task
+ *   timestamps.
+ * - Copy and trash are equal-size native SVG buttons; trash has a danger hover and keyboard focus.
+ * - delTask (extracted from the SFC): cancelling the confirm never deletes or closes; a confirmed
+ *   delete uses the soft-delete-with-undo exit and closes only on success; a dialog switch cannot
+ *   delete a newly selected task; repeating tasks go through the scoped repeat confirmation.
+ * Source assertions read EditPanel.vue and edit-panel/editPanel.css.
+ * Run: node --test tests/unit/components/task-copy-delete-polish.test.mjs
+ */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

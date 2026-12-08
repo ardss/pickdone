@@ -1,5 +1,5 @@
 /**
- * CLI sync command channel tests (feat/cli-sync-pair):
+ * CLI sync command channel:
  *  - unit: createSyncCmdHandler dispatch/receipt/seq-dedup/error semantics with a fake registry;
  *  - two-node end-to-end: a `pair` command flowed through the channel on node A, answered by a
  *    `pair-respond` command through the channel on node B (real TCP, injected discovery), after

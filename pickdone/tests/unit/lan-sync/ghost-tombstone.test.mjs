@@ -1,13 +1,12 @@
 /**
- * Ghost plan/filter tombstone regression (2026-09-19 live storm): a plan
- * pointer whose chip planAll cannot see hydrates as a tombstone
- * ({deleted, data:null}), and the apply path called planRemoveIds UNCONDITIONALLY —
- * planRemoveIds re-captured the delete into the oplog even when we never had
- * the chip, so two peers echoed the same delete back and forth at ~1000 oplog
- * rows/s (oplog seq burned ~250k/30s live) and every round carried the whole
- * echo (120s+ rounds). Invariant: a delete for a chip/filter we do not have is
- * a no-op with NO write and NO oplog re-capture; a delete for a chip we DO have
- * lands exactly once.
+ * Ghost plan/filter tombstones: a plan pointer whose chip planAll cannot see hydrates as a
+ * tombstone ({deleted, data:null}), and the apply path never calls planRemoveIds
+ * UNCONDITIONALLY — planRemoveIds re-captures the delete into the oplog even when we never had
+ * the chip, so two peers would echo the same delete back and forth (an oplog storm with every
+ * round carrying the whole echo).
+ * Invariant: a delete for a chip/filter we do not have is a no-op with NO write and NO oplog
+ * re-capture; a delete for a chip we DO have lands exactly once; an inbound tombstone identical
+ * to the local tombstone is a no-op (no re-write churn); a strictly newer deletedAt still lands.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

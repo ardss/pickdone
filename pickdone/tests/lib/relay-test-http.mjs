@@ -1,12 +1,9 @@
 /**
- * Load-flake guard for relay HTTP tests (2026-10-11).
+ * Load-flake guard for relay HTTP tests.
  *
- * The full unit suite runs ~11 test-file processes in parallel (node --test
- * default concurrency on a 12-core box). Under that load, a freshly started
- * relay's first HTTP exchanges occasionally die as `fetch failed`
- * (ECONNRESET / connect timeout) BEFORE the server ever sees the request —
- * three different relay tests flaked red across three full-suite runs while
- * passing green standalone every single time.
+ * Several test-file processes run in parallel. Under that load, a freshly started relay's
+ * first HTTP exchanges can die as `fetch failed` (ECONNRESET / connect timeout) BEFORE the
+ * server ever sees the request.
  *
  * Transport-level retries ONLY: an HTTP STATUS is a real answer and is never
  * retried. `registerT` additionally handles the one unsafe retry case — a
@@ -16,9 +13,9 @@
  */
 
 /** POST JSON with connection:close (win32 keep-alive teardown) + bounded
- *  transport retries. Returns the raw fetch Response. tries/backoff tuned to
- *  outlast the multi-second CPU-saturation windows observed under the full
- *  suite (concurrency 4 still spikes loopback connects into ECONNRESET). */
+ *  transport retries. Returns the raw fetch Response. tries/backoff are sized to
+ *  outlast the multi-second CPU-saturation windows seen under the full suite
+ *  (loopback connects still reset under load even at low concurrency). */
 export async function postT (url, body, { secret = null, tries = 5, backoffMs = 150 } = {}) {
   let last = null
   for (let i = 1; i <= tries; i++) {
@@ -27,7 +24,7 @@ export async function postT (url, body, { secret = null, tries = 5, backoffMs = 
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          connection: 'close', // pooled keep-alive teardown crashes on win32 (see relay-registration-guard.test.mjs)
+          connection: 'close', // pooled keep-alive teardown crashes on win32
           ...(secret ? { authorization: `Bearer ${secret}` } : {}),
         },
         body: JSON.stringify(body),

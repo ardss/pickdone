@@ -1,7 +1,11 @@
-/** W84-F2 fix 6 (regression lock): the lunar yearly repeat branch of expandRepeatDates must
- *  align each generated instance to the base moment's hour/minute, exactly like the gregorian
- *  branch — without it a timed lunar-year repeat silently pre-generated as all-day instances.
- *  Run: node --test tests/unit/shared/repeat-lunar-year-keeps-base-time.test.mjs */
+/**
+ * Pins that the lunar yearly repeat branch of expandRepeatDates (shared/repeat-core.mjs) aligns each
+ * generated instance to the base moment's hour / minute exactly like the gregorian branch: a timed
+ * lunar-year repeat never pre-generates as all-day instances.
+ * Lunar conversion is injected as a stub: the point under test is time-of-day preservation, not the
+ * lunar arithmetic (solarlunar's contract).
+ * Run: node --test tests/unit/shared/repeat-lunar-year-keeps-base-time.test.mjs
+ */
 import '../../setup.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

@@ -5,14 +5,15 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 
-// perf-sync-revisions-prune-inline-write-stall (P3):
-// 1. prunePayloads used to run synchronously inside record() after each commit — every write
-//    stalled behind a per-write COUNT + bulk DELETE (symptom of "v2 write path does synchronous
-//    maintenance inline"). The prune must be deferred out of the write hot path.
-// 2. The recent-keep window pick (ORDER BY hlcPhysical DESC, hlcLogical DESC) had no covering
-//    index — every prune sorted the whole sync_revisions table (TEMP B-TREE).
-// Plain-node fixture (cannot require electron db.js here without the full init side effects):
-// drive createRevisionRecorder directly with a getDb stub against the vendor sqlite driver.
+// Revision prune is deferred out of the write hot path, and the recent-keep window pick is
+// index-backed:
+// 1. prunePayloads never runs synchronously inside record() after each commit (no per-write
+//    COUNT + bulk DELETE stall) — it is deferred.
+// 2. The recent-keep window pick (ORDER BY hlcPhysical DESC, hlcLogical DESC) is covered by
+//    an index — the prune never sorts the whole sync_revisions table (TEMP B-TREE).
+// Plain-node fixture (electron db.js is not required here): createRevisionRecorder is driven
+// directly with a getDb stub against the vendor sqlite driver on a temp file.
+// Run: node --test tests/unit/main/db-revisions-prune-defer-index.test.mjs
 
 const require = createRequire(import.meta.url)
 const Database = require('../../../vendor/better-sqlite3-multiple-ciphers')

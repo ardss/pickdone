@@ -1,7 +1,7 @@
 /**
- * [W87 F1] versionCodeOf must order monotonically across component widths. The old 2-digit-part
- * encoding inverted once a minor/patch component reached 100: 1.9.100 (0109100) outranked
- * 1.10.0 (011000). Fixed-width 3-digit parts preserve part-wise numeric order.
+ * versionCodeOf orders monotonically across component widths. Fixed-width 3-digit parts preserve
+ * part-wise numeric order; a 2-digit-part encoding would invert once a component reached 100
+ * (1.9.100 would outrank 1.10.0). The prerelease suffix is ignored.
  *
  * Run: node --test tests/unit/renderer/version-code-partwise-ordering.test.mjs
  */
@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { versionCodeOf } from '../../../renderer/js/utils/core.js'
 
-test('ordering holds for components >= 100 (the old inversion case)', () => {
+test('ordering holds for components >= 100', () => {
   assert.ok(versionCodeOf('1.10.0') > versionCodeOf('1.9.100'), '1.10.0 ranks above 1.9.100')
   assert.ok(versionCodeOf('1.9.100') > versionCodeOf('1.9.99'), 'patch 100 ranks above patch 99')
   assert.ok(versionCodeOf('2.0.0') > versionCodeOf('1.999.999'), 'major dominates any lower major')

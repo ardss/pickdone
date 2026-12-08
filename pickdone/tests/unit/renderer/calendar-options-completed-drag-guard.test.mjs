@@ -1,8 +1,8 @@
 /**
- * [W85 F1] calendarOptions eventDrop / eventDragStop edge page-flip must not reschedule a
- * COMPLETED task. CalendarView's tbDrop, DayDeck drop, MatrixGrid and taskMenu all carry a
- * `raw.complete` guard; these two FullCalendar closures were the only drag paths missing it,
- * so a done chip could be dragged (or edge-flipped) onto another day.
+ * calendarOptions eventDrop / eventDragStop edge page-flip never reschedule a COMPLETED task.
+ * Every drag path (CalendarView tbDrop, DayDeck drop, MatrixGrid, taskMenu, and these two
+ * FullCalendar closures) carries the same `raw.complete` guard: a done chip cannot be dragged or
+ * edge-flipped onto another day, while a live task still dispatches the cross-day / month move.
  * Run: node --test tests/unit/renderer/calendar-options-completed-drag-guard.test.mjs
  */
 import '../../setup.mjs'

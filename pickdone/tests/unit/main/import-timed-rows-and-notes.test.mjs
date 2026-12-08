@@ -1,27 +1,21 @@
-/* W68 F2 fixes — agent F2 domain: import dedup + Todoist leading notes + _dayBounds 12-digit guard.
+/* Import dedup for timed rows, Todoist leading notes, and the _dayBounds 12-digit guard:
  *
- * Covered findings:
- *   #1 P2  src/main/import/index.js: timed CSV rows never deduped on re-import. The import side
- *      keys content+'|'+dueDayIdentity(it.due) (tz-free raw-string identity, W53 F2b), but stored
- *      rows' todoTime is NUMERIC ms, so dedupKeysOf's numeric guard returns '' and the stored
- *      fingerprint pool only carries the legacy content|YYYY-MM-DD bucket — the timed identity key
- *      can never match → re-import reports `create` and double-inserts. Fix: the import side builds
- *      BOTH keys per row and checks either (identity where it works, legacy bucket as fallback),
- *      preserving W53 F2b's tz-free identity for date-only / ISO+offset rows.
- *   #2 P4  src/main/import/index.js: Todoist leading note rows (TYPE=note with no preceding task)
- *      were silently dropped with no report surface. Now counted into report.skipped with a reason,
- *      matching the orphan-sub honesty contract.
- *   #3 P3  src/main/db-stats-ops.js: the `v >= 1e11` "already milliseconds" shortcut admitted
- *      12-digit YYYYMMDDHHmm-shaped values (202611140930 ≈ 2.03e11) as epoch-ms of 1973 → empty
- *      stats. Ambiguity guard: a value in the 1e11..2.1e11 band that also parses as a plausible
- *      YYYYMMDDHHmm slice falls through to the strict YYYYMMDD path; genuine ms stamps still pass.
+ *   #1 src/main/import/index.js: timed CSV rows dedupe on re-import. Stored rows' todoTime is
+ *      NUMERIC ms, so a tz-free raw-string identity alone can never match them; the import side
+ *      builds BOTH keys per row and checks either (identity where it works, legacy bucket as
+ *      fallback), keeping the tz-free identity for date-only / ISO+offset rows.
+ *   #2 src/main/import/index.js: Todoist leading note rows (TYPE=note with no preceding task)
+ *      are counted into report.skipped with a reason, matching the orphan-sub honesty contract;
+ *      note rows WITH a preceding task still attach as notes.
+ *   #3 src/main/db-stats-ops.js: the `v >= 1e11` "already milliseconds" shortcut admits no
+ *      12-digit YYYYMMDDHHmm-shaped values (202611140930 = epoch-ms of 1973 -> empty stats).
+ *      Ambiguity guard: a value in the 1e11..2.1e11 band that also parses as a plausible
+ *      YYYYMMDDHHmm slice falls through to the strict YYYYMMDD path; genuine ms stamps still
+ *      pass, and 8-digit YYYYMMDD callers keep working.
  *
- * W77 F2 (2026-11-22) test-shape correction: the #1 tests used to call importItems directly
- * with STRING dues — a shape production never produces (rowsToItems always parses due strings
- * into numeric ms first, which is why the original identity side was dead code). They now
- * exercise the REAL pipeline (rowsToItems -> importItems), keeping their intent unchanged.
+ * All import scenarios exercise the REAL pipeline (rowsToItems -> importItems).
  *
- * Run: node --test tests/unit/main/import-timed-rows-and-notes.test.mjs (formerly w68-f2-fixes.test.mjs)
+ * Run: node --test tests/unit/main/import-timed-rows-and-notes.test.mjs
  */
 process.env.TZ = 'America/New_York'
 import { test } from 'node:test'
@@ -57,7 +51,7 @@ const importCsv = (title, due) =>
 
 /* ================= #1 timed CSV re-import dedup ================= */
 
-test('W68-F2 #1: re-importing a timed row whose stored todoTime is numeric ms is a no-op', () => {
+test('re-importing a timed row whose stored todoTime is numeric ms is a no-op', () => {
   const title = 'w68 timed dedup task'
   const first = importCsv(title, '2026-11-14 09:30')
   assert.equal(first.imported, 1, 'first import creates the row')
@@ -82,7 +76,7 @@ test('W68-F2 #1: re-importing a timed row whose stored todoTime is numeric ms is
   assert.equal(live.length, 1, 'exactly one live row exists (re-importing is a no-op)')
 })
 
-test('W68-F2 #1: date-only rows keep the W53 tz-free identity contract (no regression)', () => {
+test('date-only rows keep the W53 tz-free identity contract (no regression)', () => {
   const title = 'w68 date-only dedup task'
   const first = importCsv(title, '2026-11-15')
   assert.equal(first.imported, 1)
@@ -91,7 +85,7 @@ test('W68-F2 #1: date-only rows keep the W53 tz-free identity contract (no regre
   assert.equal(again.duplicates, 1)
 })
 
-test('W68-F2 #1: an ISO+offset timed row from another timezone still dedupes via the identity key', () => {
+test('an ISO+offset timed row from another timezone still dedupes via the identity key', () => {
   // W53 F2b scenario: creator +8, reader America/New_York. The legacy reader-local bucket would
   // say 2026-11-13 while the stored creator bucket says 2026-11-14 — only the tz-free identity
   // can match, so the fallback added by this fix must not have broken that path.
@@ -107,7 +101,7 @@ test('W68-F2 #1: an ISO+offset timed row from another timezone still dedupes via
   assert.equal(again.duplicates, 1)
 })
 
-test('W68-F2 #1: timed rows keep the same-machine no-op contract (stored todoTime is numeric ms)', () => {
+test('timed rows keep the same-machine no-op contract (stored todoTime is numeric ms)', () => {
   const title = 'w68 numeric due task'
   const first = importCsv(title, '2026-11-16 08:00')
   assert.equal(first.imported, 1)
@@ -124,7 +118,7 @@ const todoistCsv = [
   'task,Real todoist task,1,1'
 ].join('\n')
 
-test('W68-F2 #2: rowsToItems flags a leading Todoist note row (no preceding task)', () => {
+test('rowsToItems flags a leading Todoist note row (no preceding task)', () => {
   const items = importer.rowsToItems(todoistCsv, 'todoist')
   const orphan = items.find(it => it.orphanNote)
   assert.ok(orphan, 'the leading note row is surfaced with an orphanNote flag')
@@ -132,7 +126,7 @@ test('W68-F2 #2: rowsToItems flags a leading Todoist note row (no preceding task
   assert.ok(items.some(it => it.title === 'Real todoist task'), 'the real task is still parsed')
 })
 
-test('W68-F2 #2: importItems counts a leading note row into report.skipped with a reason', () => {
+test('importItems counts a leading note row into report.skipped with a reason', () => {
   const items = importer.rowsToItems(todoistCsv, 'todoist')
   const report = importer.importItems(items, { dryRun: true, format: 'todoist' })
   assert.equal(report.skipped, 1, 'the orphan note row is counted as skipped')
@@ -143,7 +137,7 @@ test('W68-F2 #2: importItems counts a leading note row into report.skipped with 
   assert.equal(report.duplicates, 0)
 })
 
-test('W68-F2 #2: note rows WITH a preceding task still attach as notes (no regression)', () => {
+test('note rows WITH a preceding task still attach as notes (no regression)', () => {
   const csv = [
     'TYPE,CONTENT,PRIORITY,INDENT',
     'task,Task with note,,1',
@@ -167,20 +161,20 @@ test('W68-F2 #2: note rows WITH a preceding task still attach as notes (no regre
  *   - genuine ms stamps (> 2.1e11) and 8-digit YYYYMMDD callers keep working unchanged.
  */
 
-test('W68-F2 #3: a genuine ms timestamp still passes through unchanged', () => {
+test('a genuine ms timestamp still passes through unchanged', () => {
   const ms = Date.UTC(2026, 10, 14, 12, 0, 0)
   const [f, t] = statsOps._dayBounds({ from: ms, to: ms })
   assert.equal(f, ms, 'real epoch-ms (> 2.1e11 band) is untouched')
   assert.equal(t, +dayjs(ms).add(1, 'day').startOf('day') - 1)
 })
 
-test('W68-F2 #3: a 12-digit value in the band that is NOT a plausible date stays epoch-ms', () => {
+test('a 12-digit value in the band that is NOT a plausible date stays epoch-ms', () => {
   const ms = 150000000000 // 1.5e11: slices to year 1500 month 00 — no calendar reading
   const [f] = statsOps._dayBounds({ from: ms, to: ms })
   assert.equal(f, ms, 'non-date-shaped values in the band keep the ms shortcut')
 })
 
-test('W68-F2 #3: 8-digit YYYYMMDD callers keep working', () => {
+test('8-digit YYYYMMDD callers keep working', () => {
   const [f, t] = statsOps._dayBounds({ from: 20261114, to: 20261114 })
   assert.equal(f, new Date(2026, 10, 14).getTime())
   assert.equal(t, +dayjs(f).add(1, 'day').startOf('day') - 1)

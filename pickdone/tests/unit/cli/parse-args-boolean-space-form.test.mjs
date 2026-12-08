@@ -1,12 +1,8 @@
 /**
- * W87-F2 fix 1 regression — cli-entry-helpers.cjs parseArgs: the space-form branch special-cased
- * only the ORIGINAL four boolean flags (--done/--undone/--no-date/--yes-i-know) while
- * BOOLEAN_FLAGS was widened to {done,undone,no-date,yes-i-know,all,yes,force,replace,folder}.
- * `--replace false` / `--folder false` / `--all false` stored the literal STRING 'false'
- * (truthy downstream — the W84-F2 bug class: `plan set --replace false` really cleared the old
- * chips, `category add --folder false` really created a folder) AND leaked a stray positional
- * ("unknown range false"). ALL BOOLEAN_FLAGS keys now coerce identically in the space and eq
- * forms; a bare flag never eats a real positional.
+ * parseArgs (cli/cli-entry-helpers.cjs) coerces EVERY BOOLEAN_FLAGS key identically in the space
+ * form and the eq form (--done/--undone/--no-date/--yes-i-know/--all/--yes/--force/--replace/
+ * --folder): `--replace false` is boolean false and leaks no stray positional; a bare flag keeps
+ * its default and never eats a real positional; VALUE_KEYS are never interpreted. Pure function.
  * Run: node --test tests/unit/cli/parse-args-boolean-space-form.test.mjs
  */
 import { test } from 'node:test'

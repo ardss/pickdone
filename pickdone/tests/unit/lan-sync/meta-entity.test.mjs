@@ -1,6 +1,6 @@
-/* GAP-A regression tests (2026-09-19): the `meta` entity was captured into the oplog
- * (db-oplog setMeta/deleteMeta rows) but missing from SYNCABLE_ENTITIES/hydrateRow, so milestones,
- * projectCategoryIds, tomatoEstimateState etc. NEVER synced between devices. Covers:
+/* The `meta` entity syncs between devices (milestones, projectCategoryIds, tomatoEstimateState
+ * etc. are captured into the oplog — db-oplog setMeta/deleteMeta rows — and are part of
+ * SYNCABLE_ENTITIES/hydrateRow). Covers:
  *   - a meta row hydrates and applies via setMeta (and lands deleteMeta on tombstone winners);
  *   - machine-local meta keys (cliTomato* runtime, sync.* bookkeeping, ...) neither egress nor ingress;
  *   - the settings/habits BLOB keys stay excluded (field-granular via the `setting` entity bridge);
@@ -29,7 +29,7 @@ function mockState (tables = {}) {
 
 function opCalls (m, op) { return m.calls.filter(c => c.op === op) }
 
-test('meta: inbound row hydrates and applies via setMeta (GAP-A core path)', () => {
+test('meta: inbound row hydrates and applies via setMeta (core path)', () => {
   const m = mockState({ getMeta: k => (k === 'projectCategoryIds' ? null : null), syncOplogSince: () => [] })
   const row = { entity: 'meta', id: 'projectCategoryIds', seq: 9, ts: 200, updatedAt: 200, deleted: false, deletedAt: 0, data: { key: 'projectCategoryIds', value: '[3,7]' } }
   assert.equal(syncApply.applyRowSafe(m.state, row), true, 'absent local meta: inbound row must win')

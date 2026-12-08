@@ -1,8 +1,8 @@
 /**
- * W84-F1 P3 regression: HabitView.monthChecks must cover the FULL 42-cell grid range
- * (including adjacent-month filler cells), not just the current-month prefix. The old
- * startsWith('YYYY-MM') filter left the leading/trailing filler days permanently dot-less
- * even when they had check-ins.
+ * HabitView.monthChecks covers the FULL 42-cell grid range (including adjacent-month filler
+ * cells), not just the current-month prefix: a check-in on a leading or trailing filler day shows
+ * a dot, counts aggregate across habits on the same filler day, and check-in days outside the
+ * 42-cell range are excluded (no unbounded map).
  * Run: node --test tests/unit/renderer/habit-month-grid-checks.test.mjs
  */
 import { test } from 'node:test'

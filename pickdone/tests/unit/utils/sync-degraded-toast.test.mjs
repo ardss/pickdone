@@ -1,13 +1,14 @@
 /**
- * W16 P3 regression (2026-10-28) — the one-shot degraded-sync toast must not be burned while
- * EP (Element Plus) is not ready yet.
+ * renderer/js/utils/syncDegradedToast.js — the one-shot degraded-sync toast (the session's
+ * single warning about oplog-append failures / flush quarantine).
  *
- * Bug: `shown.add(key)` sat BEFORE the `EP.ElMessage` availability check, so an event arriving
- * during early boot marked the alarm as shown without ever showing it — the session's single
- * warning about oplog-append failures / flush quarantine was lost for good.
- *
- * Fix: shown.add runs only after the toast was actually created.
- * Run: node --test tests/unit/utils/w16-sync-degraded-toast.test.mjs
+ * Behaviours pinned:
+ *  1. an event arriving before EP (Element Plus) is ready does NOT consume the one-shot
+ *     alarm — the alarm is marked shown only after the toast was actually created;
+ *  2. one toast per type once actually shown;
+ *  3. unrelated event types never toast (the conflict listener owns sync-conflict).
+ * Harness: injected onSyncEvent / i18n / toast / EP dependencies; no DOM.
+ * Run: node --test tests/unit/utils/sync-degraded-toast.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -25,7 +26,7 @@ function harness () {
   return { toasts, fire }
 }
 
-test('W16: event before EP is ready must NOT consume the one-shot alarm', () => {
+test('event before EP is ready must NOT consume the one-shot alarm', () => {
   const events = []
   const toasts = []
   let epReady = false
@@ -43,7 +44,7 @@ test('W16: event before EP is ready must NOT consume the one-shot alarm', () => 
   assert.equal(toasts.length, 1)
 })
 
-test('W16: one toast per type still holds once actually shown', () => {
+test('one toast per type still holds once actually shown', () => {
   const h = harness()
   h.fire({ type: 'oplog-append-failed' })
   h.fire({ type: 'flush-quarantined' }) // different key: its own one-shot
@@ -53,7 +54,7 @@ test('W16: one toast per type still holds once actually shown', () => {
   assert.equal(h.toasts.length, 2)
 })
 
-test('W16: unrelated event types never toast (the conflict listener owns sync-conflict)', () => {
+test('unrelated event types never toast (the conflict listener owns sync-conflict)', () => {
   const h = harness()
   h.fire({ type: 'something-else' })
   h.fire(null)

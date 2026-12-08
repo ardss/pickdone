@@ -1,5 +1,5 @@
 /**
- * Device Center regression tests (main-process half): enriched getStatus peers
+ * Device Center (main-process half): enriched getStatus peers
  * (online / watermark / pendingCount), the recent + security rings, and the
  * two-way confirmed pairing flow (pair-request -> accept / reject / timeout,
  * plus pair-throttled surfacing into the security ring).

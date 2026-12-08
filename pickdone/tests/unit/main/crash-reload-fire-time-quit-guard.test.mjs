@@ -1,9 +1,11 @@
-/* W79 F2: the render-process-gone crash-reload timer must re-check isQuitting() at FIRE time.
- * Crash-time already checked isQuitting, but a crash just before a confirmed quit armed a 300ms
- * reload that fired INSIDE the will-quit flush window: the reloaded renderer never acks the quit
- * token (waits out the 2s cap) and its debounced writes could land after dbm.close(). The reload
- * schedule now lives behind the createCrashReloadTimer seam (windows.js), which re-checks the
- * quit state when the timer fires (same precedent as security-lock.js's rebuild timer).
+/* The render-process-gone crash-reload timer must re-check isQuitting() at FIRE time.
+ * A crash just before a confirmed quit must not fire a reload INSIDE the will-quit flush window:
+ * the reloaded renderer never acks the quit token (it waits out the 2s cap) and its debounced
+ * writes could land after db close. The reload schedule lives behind the
+ * createCrashReloadTimer seam (windows.js), which re-checks the quit state when the timer fires;
+ * cancel() drops a pending reload and a reschedule replaces it (exactly one fire for back-to-back
+ * crashes). Fire order is driven with an injected clock — no real timers.
+ * Harness: windows.js loaded with an electron stub (plain node, no Electron boot).
  * Run: node --test tests/unit/main/crash-reload-fire-time-quit-guard.test.mjs
  */
 import { test } from 'node:test'
@@ -40,7 +42,7 @@ function makeClock () {
   }
 }
 
-test('W79 F2: reload fires after the delay when no quit is in flight', () => {
+test('reload fires after the delay when no quit is in flight', () => {
   const clock = makeClock()
   let reloads = 0
   const t = createCrashReloadTimer({ isQuitting: () => false, delayMs: 300, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout })
@@ -51,7 +53,7 @@ test('W79 F2: reload fires after the delay when no quit is in flight', () => {
   assert.equal(reloads, 1, 'exactly one reload at fire time')
 })
 
-test('W79 F2 RED: a quit confirmed during the 300ms delay DROPS the reload at fire time', () => {
+test('a quit confirmed during the 300ms delay DROPS the reload at fire time', () => {
   const clock = makeClock()
   let reloads = 0
   let quitting = false
@@ -62,7 +64,7 @@ test('W79 F2 RED: a quit confirmed during the 300ms delay DROPS the reload at fi
   assert.equal(reloads, 0, 'RED before the fix: reload() fired inside the flush window; now the fire-time guard drops it')
 })
 
-test('W79 F2: cancel() drops a pending reload (window closed before the timer fires)', () => {
+test('cancel() drops a pending reload (window closed before the timer fires)', () => {
   const clock = makeClock()
   let reloads = 0
   const t = createCrashReloadTimer({ isQuitting: () => false, delayMs: 300, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout })
@@ -73,7 +75,7 @@ test('W79 F2: cancel() drops a pending reload (window closed before the timer fi
   assert.equal(clock.size, 0, 'no pending timer leaks after cancel')
 })
 
-test('W79 F2: a reschedule replaces the pending reload (exactly one fire for back-to-back crashes)', () => {
+test('a reschedule replaces the pending reload (exactly one fire for back-to-back crashes)', () => {
   const clock = makeClock()
   let reloads = 0
   const t = createCrashReloadTimer({ isQuitting: () => false, delayMs: 300, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout })
@@ -84,7 +86,7 @@ test('W79 F2: a reschedule replaces the pending reload (exactly one fire for bac
   assert.equal(reloads, 1)
 })
 
-test('W79 F2: a throwing fire closure is swallowed (logged), never escapes the timer', () => {
+test('a throwing fire closure is swallowed (logged), never escapes the timer', () => {
   const clock = makeClock()
   const warns = []
   const t = createCrashReloadTimer({

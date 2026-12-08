@@ -1,11 +1,11 @@
 /**
- * round3-stability-finding-8 (2026-09-26): the will-quit chain fire-and-forget stopSyncForQuit()
- * and closed the DB handle in the same tick — the in-flight quit round's peer-watermark
- * persist (which runs after the node settles) hit the closed handle and died as a warn, so
- * quit-time watermark confirmations were lost (data-safe: idempotent re-push next start, but
- * the designed behavior is persist-before-close).
- * The fix: stopSync persists peerWatermarks at its settle point (mirroring the security-ring
- * flush) and stopSyncForQuit returns the promise; index.js flushNow awaits it before dbm.close().
+ * Quit-time peer watermarks are persisted before the DB closes. The in-flight quit round's
+ * peer-watermark persist runs after the node settles, so the will-quit chain must await the node
+ * stop before closing the DB handle (fire-and-forget + close in the same tick loses quit-time
+ * watermark confirmations — data-safe through idempotent re-push next start, but the designed
+ * behavior is persist-before-close).
+ * stopSync persists peerWatermarks at its settle point (mirroring the security-ring flush) and
+ * stopSyncForQuit returns the promise; index.js flushNow awaits it before dbm.close().
  * Driven through the __test hook with a mock db/node (no electron, no real %APPDATA%).
  * Run directly: node --test pickdone/tests/unit/lan-sync/quit-watermark-flush.test.mjs
  */
@@ -59,7 +59,7 @@ function setupWithNode (stopDelayMs) {
   }
 }
 
-test('THE FIX: stopSync persists the peer watermarks that landed during the in-flight round settle', async () => {
+test('stopSync persists the peer watermarks that landed during the in-flight round settle', async () => {
   const t = setupWithNode(25)
   await __test.stopSync()
   assert.ok(t.wasStopped(), 'precondition: node stop resolved')

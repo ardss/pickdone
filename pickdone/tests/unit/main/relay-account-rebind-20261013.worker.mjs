@@ -1,9 +1,9 @@
 /**
- * Worker body for relay-account-rebind-20261013.test.mjs.
+ * Worker body for relay-account-rebind-refused-before-writes.test.mjs.
  *
  * Same disease as relay-413-drain (2026-10-12 root cause): adapter.enable()'s fetch()
  * keeps an undici keep-alive socket + timer handle in the calling process, and under
- * tests/run-all.mjs the per-file child runs with --test-force-exit — the still-closing
+ * tests/run.mjs the per-file child runs with --test-force-exit — the still-closing
  * handle trips the win32 libuv teardown assert (`!(handle->flags & UV_HANDLE_CLOSING)`,
  * exitCode 3221226505 / 0xC0000409) AFTER the subtest has passed, so the file reads as
  * a deterministic in-suite failure (fail at position ~426 on every full run) while a

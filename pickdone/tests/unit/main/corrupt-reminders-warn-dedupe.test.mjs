@@ -1,7 +1,6 @@
-/** W89 F3 fix 4 (P3): the corrupt-reminders warn in rowToTodo used to fire on EVERY row
- *  materialization — every queryTodos scan of the row logged the full warn again, indefinitely.
- *  Now the first occurrence per row id keeps the full warn, repeats are counted silently and
- *  summarized in a one-line count every CORRUPT_WARN_REPEAT_STRIDE repeats.
+/** The corrupt-reminders warn in rowToTodo fires in full ONCE per row id: repeated
+ *  materialization of the same corrupt row (every queryTodos scan) is counted silently and
+ *  summarized in a one-line count every CORRUPT_WARN_REPEAT_STRIDE repeats. Dedupe is per row id.
  *  Run: node --test tests/unit/main/corrupt-reminders-warn-dedupe.test.mjs
  */
 import { test } from 'node:test'
@@ -12,7 +11,7 @@ const require_ = createRequire(import.meta.url)
 const rows = require_('../../../src/main/db/rows.js')
 const electronLog = require_('electron-log')
 
-test('W89 F3: repeated materialization of a corrupt row warns once in full, repeats are counted', () => {
+test('repeated materialization of a corrupt row warns once in full, repeats are counted', () => {
   const origWarn = electronLog.warn
   const calls = []
   electronLog.warn = (...a) => calls.push(a.map(String).join(' '))

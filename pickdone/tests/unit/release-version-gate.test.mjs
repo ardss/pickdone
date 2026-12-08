@@ -1,13 +1,11 @@
 /**
- * Release version gate tests (originating from fix wave E / review R5; renamed 2026-09-24 from
- * wave-e-fixes.test.mjs to a domain name — the release-scripts domain, kept at the tests/unit root
- * alongside the other cross-cutting gates):
- *  P1-1 — release version gate accepts prerelease (0.4.0-beta.15) in BOTH release scripts:
- *     shared pure validator (scripts/release-version.mjs) unit-covered, plus a source anchor
- *     asserting release.mjs / release-finalize.mjs actually route their argv gate through it
- *     (the scripts execute top-level side effects, so we do not import them here).
- *  (The wave-e CLI half, deleteCategory cascading saved filters, lives in
- *   tests/unit/cli/deletecategory-filter-cascade.test.mjs.)
+ * Release version gate (scripts/release-version.mjs), the release-scripts domain.
+ * - isReleaseVersion accepts X.Y.Z and X.Y.Z-prerelease (0.4.0-beta.15) and rejects everything else
+ *   (bare X.Y, trailing dash, v-prefix, build metadata, whitespace, non-strings).
+ * - Both release scripts (release.mjs, release-finalize.mjs) route their argv gate through the shared
+ *   validator and no longer inline a strict X.Y.Z-only regex. The scripts run top-level side effects, so
+ *   they are asserted by source anchor, not imported.
+ * - Branch governance: a candidate branch cannot push main / tag; tagging requires reviewed main.
  * Run: node --test tests/unit/release-version-gate.test.mjs
  */
 import { test } from 'node:test'

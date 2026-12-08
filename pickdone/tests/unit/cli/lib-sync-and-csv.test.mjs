@@ -1,8 +1,12 @@
-/** Contract tests for two extracted-pure modules that had fallen out of every suite's reach:
- *  - cli/lib-sync.cjs (the `sync` command group: status/pair/pair-respond/unpair — plain vs
- *    --json emit, CliError usage/sync/app-not-running paths, ack null vs !ok);
- *  - renderer/js/views/statistics/csv.js (formula-injection neutralization + export table shape).
- * Run: node --test tests/unit/cli/lib-sync-and-csv.test.mjs */
+/**
+ * Contract tests for two pure modules:
+ *   - cli/lib-sync.cjs (the `sync` command group: status/pair/pair-respond/unpair): plain vs
+ *     --json emit, CliError usage/sync/app-not-running paths, ack null vs !ok;
+ *   - renderer/js/views/statistics/csv.js: formula-injection neutralization and the export table
+ *     shape.
+ * lib-sync.cjs runs on a fake lib with programmable acks (nothing is written); no DB.
+ * Run: node --test tests/unit/cli/lib-sync-and-csv.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'

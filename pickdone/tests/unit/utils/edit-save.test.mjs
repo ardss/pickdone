@@ -1,8 +1,8 @@
 /**
  * Domain: renderer/js/utils/editSave.js — the EditPanel save queue.
  *
- * Merged from the former `d7-utils-fixes.test.mjs` (editSave half) and
- * `w27-editsave-partial-batch-failure.test.mjs` (w27 P2 2026-11-01).
+ * Harness: a store stub that can fail dispatches per taskId and records every write; real
+ * timers (short setTimeout waits).
  *
  * Contracts locked here:
  *  - the debounce callback aligns with flushSave: a queued patch commits to its enqueue-time
@@ -37,7 +37,7 @@ function makeStore (failTaskIds) {
 const dirtyPatchFor = k => ({ [k]: 'dirty-' + k })
 const flush = (ms = 450) => new Promise(r => setTimeout(r, ms))
 
-// ------------- enqueue-time task alignment (former d7-utils-fixes half) ---------------
+// ------------------------- enqueue-time task alignment -------------------------------
 
 test('debounce callback commits the queued patch to its enqueue-time task; switched dirty fields go to the current task', async () => {
   const calls = []
@@ -71,7 +71,7 @@ test('queued patch survives the current taskId going null mid-debounce', async (
   assert.deepEqual(calls, [{ taskId: 'a', patch: { title: 'A' } }], 'queued patch still commits to its enqueue-time task')
 })
 
-// ------------- partial batch failure (former w27-editsave half) -----------------------
+// ------------- partial batch failure -----------------------
 
 test('succeeded entries are never replayed after a batch failure (no stale LWW write)', async () => {
   let current = 'A'

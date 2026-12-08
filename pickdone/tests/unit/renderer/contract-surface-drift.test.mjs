@@ -1,9 +1,10 @@
 /**
- * Sharp-review round (2026-09-22) — [renderer-4] contracts.d.ts surface drift guard.
- * contracts.d.ts claims SSOT for the renderer's window-injection face, but it had drifted: 8+ members
- * exposed by preload and actually called by the renderer were absent from TodoAPI, the Window interface
- * lacked `commands`, and the DbCallOp union lagged src/main's ALLOWED_RENDERER_OPS whitelist. Typecheck
- * stayed green only because callers are loose .js — this mirror test makes the drift red instead.
+ * contracts.d.ts surface drift guard for the renderer's window-injection face.
+ * contracts.d.ts is the SSOT, but callers are loose .js so typecheck cannot see drift. This
+ * mirror test makes the drift red:
+ *  - every key of the preload-exposed todoAPI object is declared in contracts.d.ts;
+ *  - the DbCallOp union mirrors src/main ALLOWED_RENDERER_OPS exactly (both directions);
+ *  - the Window interface declares the commands bridge (commit + commitBatch).
  * Run: node --test tests/unit/renderer/contract-surface-drift.test.mjs
  */
 import { test } from 'node:test'

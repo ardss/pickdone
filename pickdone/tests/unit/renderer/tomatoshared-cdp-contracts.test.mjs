@@ -1,7 +1,6 @@
-/** Contract tests for the d11-wave under-covered pure modules:
- *  - renderer/js/utils/tomatoShared.js (the shared tomato countdown/format/dedupe trio —
- *    previously covered only INDIRECTLY through components, so refactors silently dropped
- *    its coverage below the ratchet baseline);
+/** Contract tests for the shared tomato/format modules and the CLI CDP client:
+ *  - renderer/js/utils/tomatoShared.js (the shared tomato countdown/format/dedupe trio, covered
+ *    directly here so a refactor cannot silently drop it);
  *  - shared/sanitize-text.mjs (both exports incl. stripDangerous);
  *  - renderer/js/store/repeatSettings.js (mutations + LS write-through + blob adoption);
  *  - cli/lib-cdp-client.cjs (getJSON / cdpConnect against a minimal in-process WS server,
@@ -143,7 +142,7 @@ test('repeatSettings store: defaults seed, updateSettings writes LS + mirrors bl
   const rootStore = { commit (m, p) { mirrored.push([m, p]) } }
   // W22 P2: probe keys switched to DECLARED REPEAT_DEFAULTS keys (workRest/workFocus were never in
   // the schema — they used to slip in via the bare assign; the key-level whitelist now drops them,
-  // see w22-repeat-settings-whitelist.test.mjs). updateSettings stays the direct user-change path.
+  // see repeat-settings-key-whitelist.test.mjs). updateSettings stays the direct user-change path.
   repeatSettings.mutations.updateSettings.call(rootStore, state, { repeatInterval: 7 })
   assert.equal(state.repeatInterval, 7)
   assert.deepEqual(JSON.parse(lsRef.getItem('repeatSettingsV2State')).repeatInterval, 7)

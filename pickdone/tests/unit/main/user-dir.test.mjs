@@ -1,7 +1,7 @@
-/* D1#7 — user-dir resolution order: TODO_DB_DIR > TODO_USER_DATA_DIR > boot redirect >
- * platform default. The boot branch is the B#1 CLI split-brain fix: after a data-location
- * migration the App boots into the redirect dir, and the CLI must follow it or it opens a
- * DIFFERENT database than the running App.
+/* User-dir resolution order: TODO_DB_DIR > TODO_USER_DATA_DIR > boot redirect >
+ * platform default. The boot branch keeps the CLI on the same database as the running App:
+ * after a data-location migration the App boots into the redirect dir, and the CLI must follow
+ * it or it opens a DIFFERENT database than the running App.
  * Run: node --test tests/unit/main/user-dir.test.mjs
  */
 import { test } from 'node:test'
@@ -49,7 +49,7 @@ test('TODO_USER_DATA_DIR beats the boot redirect (test isolation stays highest)'
   })
 })
 
-test('no env + valid boot file → boot redirect dir (split-brain fix)', () => {
+test('no env + valid boot file → boot redirect dir', () => {
   const home = sandbox('boot')
   withCleanEnv(home, () => {
     const bootDir = path.join(home, 'relocated')

@@ -1,8 +1,8 @@
-/** Regression: a tombstone entry WITHOUT a usable deletedAt (stamp-less delete from a legacy
- *  peer) won the entry resolver but was then immediately pruned by the retention filter
- *  (now - 0 > 30d), so the peer's live copy resurrected it on the next union round and the
- *  two peers ping-ponged forever. A stamp-less tombstone is an explicit delete event no live
- *  age can refute: it must win the resolver AND stay out of the pruner's reach.
+/** A tombstone entry WITHOUT a usable deletedAt (stamp-less delete from a legacy peer) is an
+ *  explicit delete event no live age can refute: it wins the entry resolver AND stays out of the
+ *  retention filter's reach. Otherwise it is pruned right after winning (age 0 > 30d), the
+ *  peer's live copy resurrects it on the next union round and the two peers ping-pong forever.
+ *  Properly stamped tombstones keep the retention semantics; delete holds ties.
  *
  *  Run: node --test tests/unit/lan-sync/stampless-tombstone-merge.test.mjs
  */

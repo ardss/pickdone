@@ -1,8 +1,9 @@
 /**
- * S2 slice — buildHandoff pure function (shared/handoff.mjs; moved from renderer/js/utils/handoff.js).
+ * buildHandoff pure function (shared/handoff.mjs).
  * Pure read-side assembly: episodes + sources + task authority data -> { text, json }.
  * Zero dependencies, no DB writes, no IPC. Ordering: episodes sorted by startedAt asc.
- * Empty episodes must yield a 'no episodes' placeholder text, never throw.
+ * Empty episodes yield a 'no episodes' placeholder text, never throw; verification state
+ * degrades honestly (fresh vs stale) in text + json; inputs are never mutated.
  * Run: node --test tests/unit/renderer/handoff.test.mjs
  */
 import { test } from 'node:test'
@@ -77,7 +78,7 @@ test('json branch maps input fields one-to-one (snapshot-stable)', () => {
   assert.equal(JSON.stringify(again), JSON.stringify(json))
 })
 
-test('verification state degrades honestly: fresh vs stale in text + json (pd20 P0)', () => {
+test('verification state degrades honestly: fresh vs stale in text + json', () => {
   const now = Date.now()
   const DAY = 24 * 60 * 60 * 1000
   const fresh = { level: 'L1', canonicalUri: 'ci://run/42', lastVerifiedAt: now - 2 * DAY }

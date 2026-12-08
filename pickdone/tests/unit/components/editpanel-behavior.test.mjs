@@ -1,10 +1,21 @@
 /**
- * EditPanel / renderer behavior regression batch (2026-09-25).
- *
- * The d1-editpanel-knives.test.mjs suite only anchors source shapes — that is exactly how the
- * bugs fixed here slipped through. These tests drive the REAL module code (imported ESM) against
- * mocked DOM/IPC and assert user-visible behavior.
- *
+ * EditPanel behaviour: drives the real edit-panel modules (imported ESM) against mocked
+ * DOM / IPC and asserts user-visible behaviour, complementing the source-shape anchors of
+ * editpanel-attachments-repeat-delegation.test.mjs.
+ * - Attachments: clipboard image paste does not throw on DataTransferItemList and runs
+ *   preventDefault; png is preferred over jpeg; multiple selection uploads strictly in order; dropped
+ *   non-image files land in the file list.
+ * - ui/openEdit snapshot carries deadlineTs / priority / important and keys ⊇ fingerprint keys ∪
+ *   every e.* field EditPanel reads.
+ * - Disk deletion fires only after the undo toast closes (onDismiss exactly once under Element Plus close
+ *   semantics); rows are resolved via __vueParentComponent + data-task-id.
+ * - Category dropdown closes when the header row is clicked; a failed group-count query resets
+ *   repeatCount to null and warns.
+ * - delSub / removeFile undo relocates by stable _key / reference, not a captured index.
+ * - Hydration dedup: same taskId + visible skips the second hydrate; close clears the key.
+ * - FilterView deletion failure surfaces $message.error and does not navigate away; a degraded host
+ *   (no todoAPI) reports ok=false from todoBackup.
+ * Shared DOM / Vue stubs are installed at the top before the modules are imported.
  * Run: node --test tests/unit/components/editpanel-behavior.test.mjs
  */
 import '../../setup.mjs'
@@ -54,7 +65,7 @@ function pasteCtx () {
 }
 const pngFile = () => new File(['png-bytes'], 'clip.png', { type: 'image/png' })
 
-test('P0 paste: clipboard image paste no longer throws on DataTransferItemList, preventDefault runs, upload lands', async () => {
+test('paste: clipboard image paste no longer throws on DataTransferItemList, preventDefault runs, upload lands', async () => {
   const ctx = pasteCtx()
   let prevented = false
   const uploaded = []
@@ -69,7 +80,7 @@ test('P0 paste: clipboard image paste no longer throws on DataTransferItemList, 
   assert.equal(uploaded[0], 'clip.png')
 })
 
-test('P0 paste: png preferred over coexisting jpeg entries (no duplicate tiles)', async () => {
+test('paste: png preferred over coexisting jpeg entries (no duplicate tiles)', async () => {
   const ctx = pasteCtx()
   const mk = t => ({ type: t, getAsFile: () => new File(['x'], 'f.' + t.split('/')[1], { type: t }) })
   globalThis.window.todoAPI = { uploadAttachment: async ({ name }) => ({ url: 'att://' + name, size: 1 }) }
@@ -82,7 +93,7 @@ test('P0 paste: png preferred over coexisting jpeg entries (no duplicate tiles)'
 })
 
 /* P0-2: openEdit snapshot fields — single source with the fingerprint vocabulary */
-test('P0 snapshot: openEdit carries deadlineTs/priority/important (deadline row + fingerprint vocabulary)', () => {
+test('snapshot: openEdit carries deadlineTs/priority/important (deadline row + fingerprint vocabulary)', () => {
   const s = UI.state()
   UI.mutations.openEdit(s, {
     taskId: 't2', taskContent: 'a', taskDescribe: 'b', todoTime: 111, reminderTime: 222,
@@ -104,7 +115,7 @@ test('P0 snapshot: openEdit carries deadlineTs/priority/important (deadline row 
     'panel-side fingerprint must equal the DB-row-side fingerprint, or shouldRefreshRemote cry-wolves')
 })
 
-test('P0 snapshot shape: openEdit keys ⊇ fingerprint keys ∪ every e.* field EditPanel reads', () => {
+test('snapshot shape: openEdit keys ⊇ fingerprint keys ∪ every e.* field EditPanel reads', () => {
   const s = UI.state()
   UI.mutations.openEdit(s, { taskId: 'x' })
   const snapKeys = Object.keys(s.rightSidebarTodoEdit)
@@ -141,7 +152,7 @@ const clickUndo = msg => {
   link.props.onClick()
 }
 
-test('P1 disk-delete: deletion fires only after the toast closes; hover past the old 5.5s deadline still undoes losslessly', async () => {
+test('disk-delete: deletion fires only after the toast closes; hover past the old 5.5s deadline still undoes losslessly', async () => {
   const t = mock.timers
   t.enable({ apis: ['setTimeout'] })
   try {
@@ -165,7 +176,7 @@ test('P1 disk-delete: deletion fires only after the toast closes; hover past the
   } finally { t.reset() }
 })
 
-test('P1 disk-delete: without undo, onDismiss fires exactly once under REAL Element Plus close semantics', async () => {
+test('disk-delete: without undo, onDismiss fires exactly once under REAL Element Plus close semantics', async () => {
   // Review-fix (2026-09-25): the previous mock never dispatched EP's onClose, so the double
   // channel (patched close → unregister, then EP teardown → props.onClose → unregister again)
   // passed vacuously. This host replicates EP: close() → patched unregister → origClose →
@@ -196,7 +207,7 @@ test('P1 disk-delete: without undo, onDismiss fires exactly once under REAL Elem
 })
 
 /* P1-4: refocusRow locator — Vue3 channel + data attribute */
-test('P1 refocus: findTaskRowEl resolves rows via __vueParentComponent (Vue3) and data-task-id', () => {
+test('refocus: findTaskRowEl resolves rows via __vueParentComponent (Vue3) and data-task-id', () => {
   const row = { __vue__: null, __vueParentComponent: { ctx: { todo: { taskId: 't9' } } } }
   globalThis.document.querySelector = sel => (sel.includes('data-task-id="t9"') ? null : null) // fast path misses
   globalThis.document.querySelectorAll = () => [row]
@@ -210,7 +221,7 @@ test('P1 refocus: findTaskRowEl resolves rows via __vueParentComponent (Vue3) an
 })
 
 /* P2 batch */
-test('P2 cat dropdown: clicking the header row closes the pop (mousedown-close no longer re-toggles)', () => {
+test('cat dropdown: clicking the header row closes the pop (mousedown-close no longer re-toggles)', () => {
   const header = { contains: t => t === 'header-target' }
   const ctxOpen = { $el: { querySelector: sel => sel === '.ep-cat-row' ? header : null }, catOpen: true }
   INTER.catOutsideClose(ctxOpen, { target: 'header-target' })
@@ -222,7 +233,7 @@ test('P2 cat dropdown: clicking the header row closes the pop (mousedown-close n
   assert.equal(ctxClosed.catOpen, false, 'closed pop stays closed on header hover-mousedown')
 })
 
-test('P2 repeat: failed group query resets repeatCount to null (no stale count from the previous task) and warns', async () => {
+test('repeat: failed group query resets repeatCount to null (no stale count from the previous task) and warns', async () => {
   const warns = []
   const origWarn = console.warn
   console.warn = (...a) => warns.push(a.join(' '))
@@ -235,7 +246,7 @@ test('P2 repeat: failed group query resets repeatCount to null (no stale count f
   assert.ok(warns.length === 1 && /repeatGroupInfo/.test(warns[0]), 'failure is no longer silent')
 })
 
-test('P2 pickFiles: multiple selection uploads strictly in order (await between uploadOne calls)', async () => {
+test('pickFiles: multiple selection uploads strictly in order (await between uploadOne calls)', async () => {
   const events = []
   globalThis.window.todoAPI = {
     uploadAttachment: async ({ name }) => {
@@ -260,7 +271,7 @@ test('P2 pickFiles: multiple selection uploads strictly in order (await between 
   } finally { /* real timers */ }
 })
 
-test('P2 drop: non-image files land in the file list instead of being silently swallowed', async () => {
+test('drop: non-image files land in the file list instead of being silently swallowed', async () => {
   const ctx = pasteCtx()
   globalThis.window.todoAPI = { uploadAttachment: async ({ name }) => ({ url: 'att://' + name, size: 1 }) }
   const png = new File(['p'], 'pic.png', { type: 'image/png' })
@@ -271,7 +282,7 @@ test('P2 drop: non-image files land in the file list instead of being silently s
   assert.equal(ctx.fileList[0].name, 'notes.txt')
 })
 
-test('P2 undo placement: delSub/removeFile undo relocates by stable _key/reference, not a captured index', () => {
+test('undo placement: delSub/removeFile undo relocates by stable _key/reference, not a captured index', () => {
   // [re-anchor] delSub/moveSub bodies moved to editpanel/subtaskOps.js and removeFile to
   // edit-panel/attachments.js (structure-size ratchet); the parent delegates one-line each.
   const ops = read('renderer/js/components/editpanel/subtaskOps.js')
@@ -284,7 +295,7 @@ test('P2 undo placement: delSub/removeFile undo relocates by stable _key/referen
   assert.match(rm, /ctx\[arrName\]\.indexOf\(item\)/, 'attachment undo must locate by reference too')
 })
 
-test('P2 hydrate dedup: same taskId+visible skips the second hydrate; close clears the key; internal refresh forces', () => {
+test('hydrate dedup: same taskId+visible skips the second hydrate; close clears the key; internal refresh forces', () => {
   const src = read('renderer/js/components/EditPanel.vue')
   assert.match(src, /hydrate \(force\) \{[\s\S]*?if \(!force && this\._hydKey === key\) return/, 'dedup guard present')
   assert.match(src, /this\._hydKey = null/, 'panel close forgets the key (reopen re-hydrates)')
@@ -293,7 +304,7 @@ test('P2 hydrate dedup: same taskId+visible skips the second hydrate; close clea
   assert.match(read('renderer/js/components/editpanel/remoteGuard.js'), /ctx\.hydrate\(true\)[^\n]*pristine/, 'silent peer-adoption hydrate forces past the dedup')
 })
 
-test('P2 FilterView: filter deletion failure surfaces $message.error and does not navigate away', () => {
+test('FilterView: filter deletion failure surfaces $message.error and does not navigate away', () => {
   const src = read('renderer/js/views/FilterView.vue')
   const fn = src.slice(src.indexOf('async delFilter ()'), src.indexOf('saved (id)'))
   assert.match(fn, /try \{[\s\S]*?filters\/remove[\s\S]*?\} catch \(e\) \{[\s\S]*?\$message\.error/)
@@ -304,7 +315,7 @@ test('P2 FilterView: filter deletion failure surfaces $message.error and does no
   assert.match(fn, /this\.\$router\.replace\(\{ name: 'todo-list-today' \}\)/, 'navigation only on success (after the undo toast is armed)')
 })
 
-test('P2 todoBackup: degraded host (no todoAPI) reports ok=false instead of a bare undefined', async () => {
+test('todoBackup: degraded host (no todoAPI) reports ok=false instead of a bare undefined', async () => {
   const saved = globalThis.window.todoAPI
   delete globalThis.window.todoAPI
   try {
@@ -313,7 +324,7 @@ test('P2 todoBackup: degraded host (no todoAPI) reports ok=false instead of a ba
   } finally { globalThis.window.todoAPI = saved }
 })
 
-test('P2 template wiring: cat pop uses the guarded outside handler; locator import present', () => {
+test('template wiring: cat pop uses the guarded outside handler; locator import present', () => {
   const src = read('renderer/js/components/EditPanel.vue')
   assert.match(src, /v-click-outside="onCatOutside"/)
   assert.match(src, /import \{ findTaskRowEl \} from '\.\.\/utils\/todoRowEl\.js'/)

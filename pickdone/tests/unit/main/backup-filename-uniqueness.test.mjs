@@ -1,10 +1,9 @@
 /**
- * dw-wave6 F21 + D17 (2026-10-02) — same-tag same-second snapshots must not silently overwrite
- * each other, and the collision resolution must not mint FUTURE-dated names. Regression for the
- * old +1s..+900s stamp bumps: a bumped name could collide with a REAL snapshot landing seconds
- * later (the dup snapshot was dedup'd away, so the future name looked free — the real snapshot
- * then atomically overwrote it and the recovery point was gone). Collisions now resolve to a
- * `-dup<n>` suffix AFTER the stamp; the common (no-collision) path keeps the historical naming.
+ * Same-tag same-second snapshots must not silently overwrite each other, and collision
+ * resolution must not mint FUTURE-dated names (a bumped stamp could collide with a REAL snapshot
+ * landing seconds later). Collisions resolve to a `-dup<n>` suffix AFTER the stamp; the common
+ * (no-collision) path keeps the plain timestamped naming, and an exhausted dup space returns null
+ * (never an already-taken name).
  * Run: node --test tests/unit/main/backup-filename-uniqueness.test.mjs
  */
 import { test } from 'node:test'
@@ -25,7 +24,7 @@ const stampOf = ms => {
   return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds())
 }
 
-test('D17/F21: a taken snapshot name resolves to a -dup suffix, never a future-dated stamp', () => {
+test('a taken snapshot name resolves to a -dup suffix, never a future-dated stamp', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dw6-snapname-'))
   try {
     const base = Date.now()
@@ -37,7 +36,7 @@ test('D17/F21: a taken snapshot name resolves to a -dup suffix, never a future-d
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }) }
 })
 
-test('D17/F21: same-second collisions chain -dup1, -dup2, ...; a free name is returned untouched', () => {
+test('same-second collisions chain -dup1, -dup2, ...; a free name is returned untouched', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dw6-snapname-'))
   try {
     const base = Date.now()
@@ -52,7 +51,7 @@ test('D17/F21: same-second collisions chain -dup1, -dup2, ...; a free name is re
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }) }
 })
 
-test('D17/F21: a -dup name never shadows a real timestamped snapshot in the GFS sort', () => {
+test('a -dup name never shadows a real timestamped snapshot in the GFS sort', () => {
   const base = Date.now()
   const stamp = stampOf(base)
   const dup = `auto-${stamp}-dup1.json`
@@ -65,7 +64,7 @@ test('D17/F21: a -dup name never shadows a real timestamped snapshot in the GFS 
   assert.equal(fixUtil.sortBackupNamesNewestFirst([dup, later])[0], later)
 })
 
-test('D17/F21: an exhausted 900-dup-name space returns null (never an already-taken name)', () => {
+test('an exhausted 900-dup-name space returns null (never an already-taken name)', () => {
   const alwaysTaken = () => true
   assert.equal(backup.uniqueSnapshotName(alwaysTaken, 'C:\\dir', 'auto-', '20260925-120000', 1e12), null,
     'exhaustion must return null so the caller can report failure instead of silently overwriting an existing snapshot')

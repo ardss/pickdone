@@ -1,10 +1,13 @@
-/** C1+C9 (2026-10-02) — phase-claims lease + phase whitelist.
+/** Phase-claims lease + phase whitelist.
  *
- * C1: a renderer crash between claim and release used to block that completion phase FOREVER
- * (the claims Map had no expiry). Every claim is now a time-boxed LEASE that auto-expires.
- * C9: arbitrary phase strings used to grow the Map unboundedly. Only the exact shapes the
- * single claimPhase funnel produces ('startTomatoTime:<ms>' / 'startRestTime:<ms>') are
- * accepted; everything else is rejected {won:false} and never enters the Map.
+ * Every claim is a time-boxed LEASE that auto-expires, so a renderer crash between claim
+ * and release never blocks that completion phase forever. Release after expiry is a harmless
+ * false; an owner release inside the window is unchanged.
+ *
+ * Only the exact phase shapes the single claimPhase funnel produces
+ * ('startTomatoTime:<ms>' / 'startRestTime:<ms>') are accepted; anything else is rejected
+ * {won:false}, never enters the Map (no unbounded growth) and cannot release or squat on a
+ * live lease.
  *
  * Run: node --test tests/unit/main/phase-claims-lease.test.mjs
  */
@@ -22,7 +25,7 @@ function withClock () {
   return { c, advance: ms => { t += ms } }
 }
 
-test('C1: a claim lease auto-expires — a crashed owner no longer blocks the phase forever', () => {
+test('a claim lease auto-expires — a crashed owner no longer blocks the phase forever', () => {
   const { c, advance } = withClock()
   const first = c.claim('startTomatoTime:111')
   assert.equal(first.won, true)
@@ -38,7 +41,7 @@ test('C1: a claim lease auto-expires — a crashed owner no longer blocks the ph
   assert.notEqual(second.token, first.token)
 })
 
-test('C1: release after expiry is a harmless false; owner release within the window is unchanged', () => {
+test('release after expiry is a harmless false; owner release within the window is unchanged', () => {
   const { c, advance } = withClock()
   const { token } = c.claim('startRestTime:222')
   assert.equal(c.release('startRestTime:222', token), true, 'owner release inside the window works')
@@ -48,7 +51,7 @@ test('C1: release after expiry is a harmless false; owner release within the win
   assert.equal(c.isClaimed('startRestTime:223'), false)
 })
 
-test('C9: non-legitimate phase shapes are rejected and never enter the Map (unbounded-growth fix)', () => {
+test('non-legitimate phase shapes are rejected and never enter the Map', () => {
   const { c } = withClock()
   for (const bad of ['junk', 'singleton:1', 'startTomatoTime', 'startTomatoTime:', 'startTomatoTime:abc',
     'startTomatoTime:1:2', 'startRestTime:nan', 'startFooTime:123', '', null, 42]) {
@@ -60,7 +63,7 @@ test('C9: non-legitimate phase shapes are rejected and never enter the Map (unbo
   assert.equal(c.claim('startRestTime:1700000000001').won, true)
 })
 
-test('C9: a rejected shape cannot be used to release or squat on a live lease', () => {
+test('a rejected shape cannot be used to release or squat on a live lease', () => {
   const { c } = withClock()
   const { token } = c.claim('startTomatoTime:555')
   assert.equal(c.claim('startTomatoTime:555').won, false)

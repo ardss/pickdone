@@ -93,7 +93,7 @@ import QuickAdd from '../components/QuickAdd.vue'
 import { roleButtonActivate } from '../utils/roleButtonKey.js' // [A9] Space+Enter button activation
 import { ddMenuKey } from '../utils/dd-menu.js' // [W8] shared dd-menu listbox keyboard contract
 
-// [navgate-fix] pure-start (extracted by tests/unit-navgate-fix-ui.test.mjs)
+// [navgate-fix] pure-start (extracted by tests/views-navgate-ui-behaviour.test.mjs)
 /** Restore the persisted today view mode: unknown/missing values fall back (matrix deep link
  *  honored), and a residual 'deps' preference must not resurrect a gated-off view — with
  *  showDepsModule off the segment button is hidden, which would leave the

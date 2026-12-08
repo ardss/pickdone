@@ -1,10 +1,9 @@
 /**
- * Snapshot-request protocol regression tests (2026-09-18): a peer offline longer than the
- * oplog ring window could never converge (the pruned increments are gone forever). The
- * protocol: on a stalled round where the peer's oldest RETAINED seq is past my pull
- * watermark, the next round opens with `snapshot-request`; the peer streams bounded
- * `snapshot-chunk` messages + `snapshot-end {totalRows, cursor}`; the pull watermark
- * advances ONLY on a complete snapshot.
+ * Snapshot-request protocol: a peer offline longer than the oplog ring window still converges
+ * (the pruned increments are gone, so increments alone can never catch it up). The protocol: on
+ * a stalled round where the peer's oldest RETAINED seq is past my pull watermark, the next round
+ * opens with `snapshot-request`; the peer streams bounded `snapshot-chunk` messages +
+ * `snapshot-end {totalRows, cursor}`; the pull watermark advances ONLY on a complete snapshot.
  *
  * Real TCP on 127.0.0.1 ephemeral ports, injected (fake) discovery — no mDNS, no Electron.
  */
@@ -671,7 +670,7 @@ test('snapshot: sender streams chunks directly from the rows array (buildSnapsho
     // Array path: no buildSnapshot JSON string is ever produced.
     buildSnapshotRows: () => rows.slice(),
     // W16 (2026-10-28): schemaVersion is now ENFORCED on the receiving side — a snapshot ABOVE
-    // the local SYNC_SCHEMA_VERSION (1) rejects the whole round (w16-sync-version-gates.test.mjs).
+    // the local SYNC_SCHEMA_VERSION (1) rejects the whole round (sync-version-gates.test.mjs).
     // This test exercises the rows-streaming path, so it advertises the CURRENT schema (the old
     // value 7 codified the pre-W16 lenient intake).
     snapshotSchemaVersion: 1,
@@ -841,7 +840,7 @@ test('snapshot: adversarial chunk streams (missing/duplicate index, totalRows mi
   await server.close()
 })
 
-test('chunkSnapshot: 50k-row scale — chunk count scales linearly, byte budget and tiling hold (2026-09-25 gap: chunking was only proven at 500 rows)', () => {
+test('chunkSnapshot: 50k-row scale — chunk count scales linearly, byte budget and tiling hold', () => {
   const N = 50000
   const rows = []
   for (let i = 0; i < N; i++) rows.push({ entity: 'todo', id: 's' + i, updatedAt: i, data: { taskId: 's' + i, pad: 'y'.repeat(200) } })

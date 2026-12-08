@@ -1,4 +1,4 @@
-/** Remote running-tomato store (feature regression tests):
+/** Remote running-tomato store (behaviour tests):
  *  - the renderer store keeps a per-device `remote` map, drops stale entries, prunes;
  *  - 'tomato-announce' syncEvents land via init; the snapshot reload fills on startup;
  *  - announceLocal composes the payload from the live tomato state (running vs idle);
@@ -119,7 +119,7 @@ test('contract mirror: renderer helpers match the main-process announce module e
   }
 })
 
-test('contract mirror r6: hostile fixtures (long fields, RTL/bidi injection) sanitize IDENTICALLY on both sides', () => {
+test('contract mirror: hostile fixtures (long fields, RTL/bidi injection) sanitize IDENTICALLY on both sides', () => {
   const now = 5_000_000
   // Pre-r6 the renderer mirror did bare String(): the first fixture built a 65-char
   // deviceName renderer-side vs 40 main-side; the RTL override (U+202E) passed unstripped.

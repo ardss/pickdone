@@ -1,15 +1,17 @@
-/* pd20 P1-01 — ProjectView work-handoff section: source contracts (same harness doctrine as
- * projectview-scroll.test.mjs — the renderer views are asserted via their SFC source, no mount).
- * User-visible behavior pinned:
- *   (a) ProjectView mounts the section as a component (same-source overview, NOT a new page
- *       and NOT an agent console);
- *   (b) ProjectHandoff reads ONLY the read-only op (queryEpisodesByCategory) — no write ops;
- *   (c) the 'tasks with episodes only' filter defaults ON and filters renderer-side;
- *   (d) an empty nextAction renders the i18n 'no record' placeholder — the component never
- *       fabricates status (no "AI done"-style labels anywhere in the section);
- *   (e) a task-row click opens the EXISTING EditPanel through ui/openEdit, and stays inert
- *       when the task is not in the live store list;
- *   (f) styles are scoped (css-freeze discipline: no new global CSS).
+/**
+ * ProjectView work-handoff section: source contracts (the renderer views are asserted via their
+ * SFC source, no mount; same harness doctrine as projectview-scroll.test.mjs).
+ * (a) ProjectView mounts the section as a component inside the overview body (same-source
+ *     overview, not a new page and not an agent console), gated on the workEpisode switch alone.
+ * (b) ProjectHandoff reads only the read-only op (queryEpisodesByCategory); failure degrades to
+ *     the empty state.
+ * (c) The 'tasks with episodes only' filter defaults ON and filters renderer-side.
+ * (d) An empty nextAction renders the i18n 'no record' placeholder: the component never fabricates
+ *     status (no "AI done"-style labels).
+ * (e) A task-row click opens the EXISTING EditPanel through the shared util / ui/openEdit and
+ *     stays inert when the task is not in the live store list.
+ * (f) Styles stay in the SFC's style block, never scoped (global cascade contract), with a unique
+ *     proj-ho prefix that does not leak into ProjectView's styles.
  * Run: node --test tests/unit/components/projectview-handoff.test.mjs
  */
 import { test } from 'node:test'

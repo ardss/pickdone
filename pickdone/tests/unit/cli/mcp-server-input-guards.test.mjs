@@ -1,14 +1,13 @@
-/* W93 F4 regression — cli/mcp-server.mjs input guards:
- *   1. pickdone_update_task accepted content:'' / whitespace and wrote a BLANK title
- *      (addTask and the CLI edit surface both reject it — the MCP channel must match);
- *   2. tomato_list / audit_log: {limit:null} hit Number(null)===0 and returned EMPTY arrays
- *      instead of the defaults, and negative values clamped silently to 0 instead of a
- *      self-correctable USAGE error (diverging from the W91 listTasks gate);
- *   3. assertWriteAllowed's error message offered "or enable 'Allow AI writes' in Settings"
- *      as an ALTERNATIVE — but Settings alone never satisfies the gate (contract is
- *      MCP_ALLOW_WRITES=1 AND (TODO_DB_DIR OR aiAllowWrite));
- *   4. a JSON-RPC 2.0 batch of only notifications must produce NO response (the server used
- *      to write a literal '[]' line because the empty array was truthy).
+/**
+ * cli/mcp-server.mjs input guards:
+ *   - pickdone_update_task rejects blank/whitespace content with a USAGE-class tool error;
+ *   - {limit:null} / {n:null} use the DEFAULT page size (not an empty array); negative values are
+ *     USAGE errors, not a silent clamp to 0;
+ *   - the write-gate error message states the real contract (MCP_ALLOW_WRITES=1 AND an isolated
+ *     data dir or aiAllowWrite), not Settings alone;
+ *   - a JSON-RPC batch of only notifications produces NO response (never a literal []); a mixed
+ *     batch answers only its requests.
+ * Runs in-process (handleMessage) on an isolated TODO_DB_DIR with MCP_ALLOW_WRITES=1.
  * Run: node --test tests/unit/cli/mcp-server-input-guards.test.mjs
  */
 import test from 'node:test'

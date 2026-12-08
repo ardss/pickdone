@@ -1,8 +1,8 @@
 /**
- * W87-F2 fix 2 regression — cli/env-clean.js: the legacy %TEMP% root sweep was the only sweep
- * without a directory filter, so a stale FILE (>12h old) whose name matched the TEST_TMP_FAMILY
- * prefix (e.g. `pickdone-notes.txt`) was collected and rmSync'd like a directory. The sweep now
- * uses withFileTypes and skips non-directories, matching the pickdone-tests/ loop.
+ * cli/env-clean.js: the legacy %TEMP% root sweep collects DIRECTORIES only. A stale FILE whose
+ * name matches the TEST_TMP_FAMILY prefix is never a cleanup target (withFileTypes skips
+ * non-directories, matching the pickdone-tests/ loop).
+ * Harness: a fake os.tmpdir() (patched before the module loads) with stale and fresh files.
  * Run: node --test tests/unit/cli/env-clean-root-sweep-files-skipped.test.mjs
  */
 import { test } from 'node:test'

@@ -5,16 +5,18 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 
-// S2 DVV persistence adapter (db-revisions.cjs): dotted version vectors minted on the REAL
+// DVV persistence adapter (db-revisions.cjs): dotted version vectors minted on the REAL
 // local revision write path, persisted into the lazy sync_revision_dvv side table, and
-// re-read by exportToStore/exportStore. Coverage matrix mandated by the work package:
-//   1. default OFF  → zero schema/data footprint (flag-off DB behaves byte-identically)
-//   2. flag ON      → dvv minted + persisted in the SAME transaction as the revision rows
-//   3. crash/restart→ dot counter never reused, dvv rows survive (SQLite atomic commit)
-//   4. duplicate    → re-applying an exported envelope is idempotent (engine dedupe)
-//   5. old data     → missing side table / stale counter degrade safely and self-heal
-//                     (raw recorder fixture — plain temp SQLite, no electron db.js)
-//   6. reversibility→ sub-flag OFF again → store.useDvv false, dvv data inert, counter frozen
+// re-read by exportToStore/exportStore. Coverage matrix:
+//   1. default OFF  -> zero schema/data footprint (flag-off DB behaves byte-identically)
+//   2. flag ON      -> dvv minted + persisted in the SAME transaction as the revision rows
+//   3. crash/restart-> dot counter never reused, dvv rows survive (SQLite atomic commit)
+//   4. duplicate    -> re-applying an exported envelope is idempotent (engine dedupe)
+//   5. old data     -> missing side table / stale counter degrade safely and self-heal
+//                      (raw recorder fixture — plain temp SQLite, no electron db.js)
+//   6. reversibility-> sub-flag OFF again -> store.useDvv false, dvv data inert, counter frozen
+// Isolation: TODO_DB_DIR points at a fresh temp dir.
+// Run: node --test tests/unit/main/db-revisions-dvv.test.mjs
 
 process.env.TODO_DB_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-db-rev-dvv-'))
 const require = createRequire(import.meta.url)

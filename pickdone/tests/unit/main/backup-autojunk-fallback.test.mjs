@@ -1,6 +1,6 @@
-/* W86-F3 regression — selectPrunes must prune auto- prefixed junk names that RE_AUTO cannot
- * parse (mirror of the W34 evt- fallback). Such names belonged to no GFS tier and accumulated
- * forever. Run: node --test tests/unit/main/backup-autojunk-fallback.test.mjs
+/* selectPrunes must prune auto- prefixed junk names that RE_AUTO cannot parse (mirror of the
+ * evt- fallback). Such names belong to no GFS tier and would accumulate forever.
+ * Run: node --test tests/unit/main/backup-autojunk-fallback.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

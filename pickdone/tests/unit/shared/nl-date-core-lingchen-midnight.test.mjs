@@ -1,5 +1,7 @@
-/* W86-F3 regression — 凌晨12点(半) parses to midnight 00:00, not noon 12:00. Chinese
- * convention: 凌晨12点 = midnight; 凌晨1..11点 stay early-morning hours.
+/**
+ * Pins the Chinese hour word 凌晨12点 in the shared NL date core (shared/nl-date-core.mjs): by Chinese
+ * convention 凌晨12点(半) is midnight 00:00 (00:30), not noon 12:00; 凌晨1..11点 stay early-morning hours, and
+ * the 晚上12点 midnight rule is untouched.
  * Run: node --test tests/unit/shared/nl-date-core-lingchen-midnight.test.mjs
  */
 import { test } from 'node:test'

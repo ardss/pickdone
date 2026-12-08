@@ -1,10 +1,11 @@
 /**
- * Legacy 'null' repeatId sentinel guard (W83-F1):
- *  - DepView.quickDelete branched on bare truthy repeatId, so a plain task carrying the
- *    legacy 'null' sentinel opened the RepeatDeleteModal and a repeatId:'null' modal query
- *    batch-deleted every other sentinel task.
- *  - EditPanel.isRepeat had the same bare-truthy bug (repeat-chip/repeat rules misfired).
- *  Both now route through utils/confirm.js isRepeatTask, the single judgment source.
+ * Pins the guard against the legacy 'null' repeatId sentinel: a plain task carrying repeatId 'null'
+ * is not a repeat task. DepView.quickDelete and EditPanel.isRepeat both route through
+ * utils/confirm.js isRepeatTask, the single judgment source.
+ * - isRepeatTask: 'null', null, '' and a missing repeatId are not repeats; a real repeatId is.
+ * - DepView.quickDelete sends sentinel tasks to plain delete and real repeats to the delete modal
+ *   (a sentinel batch query would otherwise delete every other sentinel task).
+ * - EditPanel.isRepeat uses the shared predicate (repeat-chip / repeat rules do not misfire).
  * Run: node --test tests/unit/components/repeat-sentinel-delete-guard.test.mjs
  */
 import '../../setup.mjs'

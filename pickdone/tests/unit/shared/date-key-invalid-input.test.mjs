@@ -1,8 +1,9 @@
 /**
- * W94 F3 — shared/date-key.mjs localDayKey invalid-input guard.
- * An invalid Date instance (NaN time) used to yield the garbage key "NaN-NaN-NaN";
- * it now falls back to the same epoch-0 path the non-Date invalid path uses
- * ("1970-01-01"). Valid Date / ms-timestamp behavior is pinned unchanged.
+ * Pins the invalid-input guard of shared/date-key.mjs localDayKey.
+ * - An invalid Date instance (NaN time) falls back to the same epoch-0 path as a non-Date invalid input
+ *   ("1970-01-01"), never the garbage key "NaN-NaN-NaN".
+ * - A non-numeric input falls back to the epoch-0 key.
+ * - Valid Date and ms-timestamp keys are unchanged by the guard.
  * Run: node --test tests/unit/shared/date-key-invalid-input.test.mjs
  */
 import test from 'node:test'

@@ -1,16 +1,14 @@
 /**
- * ProjectOverviewView: evidence reload race guard + overdue day-caliber.
+ * ProjectOverviewView: evidence reload race guard + overdue day caliber.
  *
- * [Race] reloadEvidence() fires from created() AND the onTodosChanged broadcast. Without a
- * sequence token two overlapping invocations can resolve out of order and the OLDER snapshot
- * lands last, leaving stale evidence (milestones/episodes) on the cards. Each invocation now
- * captures a seq token and only commits if it is still the newest one (same pattern as
- * DepView.loadPos's _posSeq) and the component is still alive.
+ * Race guard: reloadEvidence() fires from created() AND the onTodosChanged broadcast. Each
+ * invocation captures a seq token and only commits if it is still the newest one (same pattern
+ * as DepView.loadPos's _posSeq) and the component is still alive — a stale snapshot never lands
+ * last, and a continuation after unmount does not commit.
  *
- * [Caliber] projectStats' overdue filter compared the raw `t.dayStart < today0` while the load
- * chip on the same card normalizes both sides through dayStart (todayBounds). With a drifted
- * (non-midnight) todayTimestamp a planned-today row counted as overdue AND planned-today at
- * once. Both compare sides now go through the same dayStart caliber.
+ * Caliber: projectStats' overdue filter compares both sides through dayStart (todayBounds), the
+ * same normalization the card's load chip uses — with a drifted (non-midnight) todayTimestamp a
+ * planned-today row is not counted overdue; a genuinely past-day incomplete row still is.
  *
  * Run: node --test tests/unit/renderer/project-overview-evidence-race-and-overdue-caliber.test.mjs
  */

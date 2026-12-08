@@ -1,18 +1,10 @@
 /**
- * W82 F2 — subtask un-check renewal cleanup discriminator (P2, cli/lib-subs.cjs).
- *
- * The un-check path used a bare day-only heuristic (`group.find(x => x.dayStart > t.dayStart)`
- * + "is last"), identical to the one W7 P1 already replaced in lib.js `done --undo` with the
- * shared repeat-undo-core discriminator. A `repeat on` PRE-GENERATED future instance (minted
- * BEFORE the completion — createTime < completedAt) whose dayStart happened to be the next
- * later day was soft-deleted by an innocent sub-uncheck. Fix: lib-subs calls the same
- * findRenewedNextInstance as lib.js undo.
- *
- * Behavior asserted (against the real db layer, d22-style fixture):
- *   - a pre-generated future instance (createTime BEFORE completedAt) SURVIVES the un-check;
- *   - a genuine renewal instance (createTime >= completedAt) is still soft-deleted;
- *   - the un-check itself returns the removedRenewal envelope in both shapes.
- *
+ * cli/lib-subs.cjs un-check uses the shared repeat-undo-core discriminator (findRenewedNextInstance,
+ * the same one `done --undo` uses), not a day-only heuristic:
+ *   - a `repeat on` PRE-GENERATED future instance (createTime before completedAt) SURVIVES the un-check;
+ *   - a genuine renewal instance (createTime at/after completedAt) is soft-deleted;
+ *   - an earlier sibling is left alone; the un-check returns the removedRenewal envelope.
+ * Asserted against the real db layer on an isolated temp DB.
  * Run: node --test tests/unit/cli/subtask-uncheck-renewal-discriminator.test.mjs
  */
 import { test } from 'node:test'

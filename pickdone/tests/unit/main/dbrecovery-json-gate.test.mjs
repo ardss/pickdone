@@ -1,11 +1,10 @@
 /**
- * Regression: JSON-restore gate must require a SUCCESSFUL re-init (2026-09-26, lubancat live).
- *
- * The startup catch-block used to run the JSON restore purely on `source === 'json'`. When the
- * re-init ALSO failed (board case: the vendor sqlite driver cannot load under Debian 11 glibc),
- * the restore still ran — every busCommit inside it throws ("stmts.upsertMany is not a function"
- * against empty prepared statements) and the "recovery" rebuilds nothing while the log shows a
- * restore attempt. The gate now lives in dbRecovery.jsonRestoreAllowed(source, reinitErr).
+ * JSON-restore gate: the restore requires a SUCCESSFUL re-init. The gate lives in
+ * dbRecovery.jsonRestoreAllowed(source, reinitErr) — when the re-init fails (for example the
+ * vendor sqlite driver cannot load), the restore must not run (every busCommit inside it
+ * would throw against empty prepared statements and rebuild nothing). Non-json sources never
+ * restore through the bus. The plain-bak gate declines on a garbage plain-bak with no usable
+ * JSON (null), restores a valid-SQLite-header plain-bak, and lets usable JSON outrank it.
  *
  * Run: node --test tests/unit/main/dbrecovery-json-gate.test.mjs
  */

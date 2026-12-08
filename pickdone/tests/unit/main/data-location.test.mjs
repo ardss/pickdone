@@ -1,4 +1,4 @@
-/* F-RELOC regression tests — configurable data storage location + safe migration.
+/* Configurable data storage location + safe migration.
  *   data-location.cjs (pure node): boot-redirect read/write/clear atomicity + corrupt-JSON
  *   tolerance; validateTarget rejection branches; migrateData success + failure leaves the
  *   SOURCE untouched and writes NO boot file.
@@ -301,7 +301,7 @@ test('preload exposes the two data-location channels aligned with handlers/syste
 
 // ---------- D1 fix-wave regressions (2026-10-21) ----------
 
-test('D1#2 validateTarget rejects a target that CONTAINS the current dir (ancestor)', async () => {
+test('validateTarget rejects a target that CONTAINS the current dir (ancestor)', async () => {
   const root = sandbox('anc')
   const src = path.join(root, 'outer', 'inner-ud')
   fs.mkdirSync(path.join(src, 'backups'), { recursive: true })
@@ -313,7 +313,7 @@ test('D1#2 validateTarget rejects a target that CONTAINS the current dir (ancest
   assert.equal((await dl.migrateData(src, path.join(root, 'outer'))).ok, false)
 })
 
-test('D1#5 windows case-insensitive bypass: casing variant of the current dir is rejected', { skip: process.platform !== 'win32' }, () => {
+test('windows case-insensitive bypass: casing variant of the current dir is rejected', { skip: process.platform !== 'win32' }, () => {
   const root = sandbox('case')
   const src = makeSource(root)
   // Same directory on NTFS, different string: resolve() does not fold case, so the old
@@ -325,7 +325,7 @@ test('D1#5 windows case-insensitive bypass: casing variant of the current dir is
   assert.match(v.reason, /equals the current data directory/)
 })
 
-test('D1#4a migrateData aborts when a NON-EMPTY todos.db-wal/-shm sits in the source (external writer)', async () => {
+test('migrateData aborts when a NON-EMPTY todos.db-wal/-shm sits in the source (external writer)', async () => {
   dl._resetRelocationGatesForTests()
   const home = sandbox('wal-home')
   await withHome(home, async () => {
@@ -351,7 +351,7 @@ test('D1#4a migrateData aborts when a NON-EMPTY todos.db-wal/-shm sits in the so
   })
 })
 
-test('D1#4b migrateData aborts when the source todos.db changes during the copy (concurrent writer)', async () => {
+test('migrateData aborts when the source todos.db changes during the copy (concurrent writer)', async () => {
   dl._resetRelocationGatesForTests()
   const home = sandbox('mtime-home')
   await withHome(home, async () => {
@@ -381,7 +381,7 @@ test('D1#4b migrateData aborts when the source todos.db changes during the copy 
   })
 })
 
-test('D1#6 requiredFiles carries files/ and allowed-backup-dirs.json; trees verified', async () => {
+test('requiredFiles carries files/ and allowed-backup-dirs.json; trees verified', async () => {
   const home = sandbox('files-home')
   await withHome(home, async () => {
     const root = sandbox('files')
@@ -425,7 +425,7 @@ test('D1#6 requiredFiles carries files/ and allowed-backup-dirs.json; trees veri
   })
 })
 
-test('D1#3 boot-redirect write failure is inside the rollback contract (copy undone, stash restored)', async () => {
+test('boot-redirect write failure is inside the rollback contract (copy undone, stash restored)', async () => {
   const home = sandbox('bootfail-home')
   await withHome(home, async () => {
     // Sabotage the boot file path: make it an existing DIRECTORY — the atomic tmp+rename throws,
@@ -449,7 +449,7 @@ test('D1#3 boot-redirect write failure is inside the rollback contract (copy und
   })
 })
 
-test('D1#8c migrateData sets the in-process relocation-pending gate on success', async () => {
+test('migrateData sets the in-process relocation-pending gate on success', async () => {
   dl._resetRelocationGatesForTests()
   const home = sandbox('gate-home')
   await withHome(home, async () => {
@@ -463,7 +463,7 @@ test('D1#8c migrateData sets the in-process relocation-pending gate on success',
   })
 })
 
-test('D1#1 handlers/system.js data:relocate refuses isolated/test instances BEFORE any side effect', async () => {
+test('handlers/system.js data:relocate refuses isolated/test instances BEFORE any side effect', async () => {
   const sys = fs.readFileSync(path.join(process.cwd(), 'src/main/handlers/system.js'), 'utf8')
   const h = sys.indexOf("'data:relocate'")
   const body = sys.slice(h, sys.length)

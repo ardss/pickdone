@@ -1,7 +1,7 @@
-/* S1 vertical slice (P0) — domain service db-episode-ops.cjs + the 6 command-manifest rows.
+/* Domain service db-episode-ops.cjs + its command-manifest rows.
  * User-visible behavior asserted through the command bus (the single write door):
- *   (a) an unregistered command throws USAGE — the red case; after the slice, episode.put
- *       is a registered command that lands a row with the BUS-stamped updatedAt;
+ *   (a) an unregistered command throws USAGE; episode.put is a registered command that lands
+ *       a row with the BUS-stamped updatedAt;
  *   (b) a second put with the same id overwrites the row;
  *   (c) episode.removeIds tombstones (deleted=1) — the row reads back gone, and a repeat
  *       remove is a no-op (id not reported as changed again);

@@ -1,18 +1,16 @@
 /**
- * D2-b/c (pair-by-IP fallback) + D4-ime (composition guard) — behavior regression tests.
- *
- * D2: the add-device field had no port handling, so "127.0.0.1:59801" was sent verbatim as the
- * hostname (main.log: 'getaddrinfo ENOTFOUND 127.0.0.1:59801') and the user only saw the generic
- * 配对失败 toast. Fix: parseConnectAddress splits host:port (bare host keeps port null so main
- * applies DEFAULT_PORT), connectPeer dials the parsed pair, and a DNS-lookup failure maps to the
- * dedicated sync.pairBadAddrMsg toast instead of the generic one.
- *
- * D4: @keyup.enter on the device-name / peer-alias / settings-username fields fired on the IME
- * commit Enter (keyup of the commit has isComposing=false), saving half-converted pinyin. Fix:
- * @keydown.enter with the standard `isComposing || keyCode === 229` guard (blur-save stays).
- *
- * Pure helpers are extracted verbatim between the [component-fixes] markers; template bindings
- * are locked as structural source assertions (same convention as device-center-sync-tab.test.mjs).
+ * Pins the pair-by-IP address parsing and the IME commit guard of the sync / settings fields.
+ * - parseConnectAddress splits host:port (bare host keeps port null so main applies DEFAULT_PORT);
+ *   empty input and out-of-range / garbage ports are rejected; an IPv6 literal passes through.
+ * - connectPeer dials the parsed host / port pair, never the raw field string; a DNS-lookup
+ *   failure maps to the dedicated sync.pairBadAddrMsg toast (key present in both locales), not the
+ *   generic pairing-failed one.
+ * - The device-name, peer-alias and settings-username fields save on keydown Enter behind the
+ *   composition guard (isComposing || keyCode === 229), so the IME commit Enter never saves
+ *   half-converted pinyin (blur-save stays).
+ * Pure helpers are extracted between the [component-fixes] markers of sync-tab-helpers.js; template
+ * bindings are structural source assertions over SettingsSyncTab.vue + syncLanPairMethods.js and
+ * SettingsModal.vue (same convention as device-center-sync-tab.test.mjs).
  * Run: node --test tests/unit/components/sync-connect-address-ime.test.mjs
  */
 import { test } from 'node:test'

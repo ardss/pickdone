@@ -1,23 +1,13 @@
 /**
- * D7/D8 doctrine guard (2026-10-23): a test file must register ALL its tests BEFORE the
- * first one starts — no test() registration above (before) a module-body top-level
- * `await import(...)`.
- *
- * Why a static guard: node --test --test-force-exit has TWO failure faces when the rule is
- * violated (both pinned in docs/perf-debt-ledger.md D7/D8):
- *   1. premature teardown — any test finalizing while waitingOn > subtests.length triggers
- *      harness teardown + process.exit mid-file: cancelledByParent, exit 1 with fail 0;
- *   2. SILENT TRUNCATION — if the loop drains cleanly at that moment, force-exit ends the
- *      child with EXIT 0 and every test registered below the await NEVER RUNS. The gate
- *      read "6/6 green" on an 18-test file for who knows how long (D8 evidence).
- * Timer-based mitigations cannot survive face 1; nothing can detect face 2 at runtime —
- * which is why this is a SOURCE-SHAPE guard, not a runtime check.
- *
- * Heuristic (deliberately simple): flag a file where a line starting with `await ` (column 0,
- * i.e. module body, not inside a test callback) appears AFTER the first line starting with
- * `test(` or `test('`. Column-0 awaits inside describe blocks don't exist in this repo's
- * style; indented awaits (inside tests) are not module-body suspends and are fine.
- *
+ * A test file must register ALL its tests BEFORE the first one starts: no test() registration
+ * above (before) a module-body top-level `await import(...)`. This is a SOURCE-SHAPE guard because
+ * node --test --test-force-exit has two failure faces when the rule is violated: premature
+ * teardown (cancelled tests, exit 1 with fail 0) and SILENT TRUNCATION (exit 0 while every test
+ * registered below the await never runs). Nothing can detect the second face at runtime.
+ * Heuristic (deliberately simple): flag a file where a line starting with `await ` at column 0
+ * (module body, not inside a test callback) appears AFTER the first line that registers a test()
+ * (any indentation - describe-wrapped files count). Scans tests/unit, tests/integration,
+ * tests/visual, tests/e2e and test/. Source scan only; no test is executed.
  * Run: node --test tests/unit/cli/test-file-registration-order.test.mjs
  */
 import test from 'node:test'
@@ -55,7 +45,7 @@ function violation (file) {
   return null
 }
 
-test('D7/D8 doctrine: no test() registration precedes a module-body await import', () => {
+test('no test() registration precedes a module-body await import', () => {
   const offenders = []
   for (const dir of TEST_DIRS) {
     for (const f of collectTestFiles(dir)) {

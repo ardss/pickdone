@@ -1,6 +1,11 @@
-/** Mirror-registry contract guards (2026-09-11 audit class h): several hand-maintained "keep in sync"
- *  pairs have already drifted once each — these tests make drift red instead of remembered.
- * Run: node --test tests/contract-mirrors.test.mjs
+/**
+ * Mirror-registry contract guards: hand-maintained "keep in sync" pairs must make drift red instead of
+ * being remembered (sources are read through tests/lib/source-anchors.mjs).
+ * - SETTINGS_MANIFEST: a key must not appear in two type lists (the categoryId string / number
+ *   double-entry regression).
+ * - The browser-dev shim covers every dbCall op literal the renderer invokes.
+ * - The preload bridge exposes no channel without a main-process sender / handler counterpart.
+ * Run: node --test tests/unit/contract-mirrors.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -56,7 +61,7 @@ test('browser-dev shim covers every dbCall op literal the renderer invokes', () 
   assert.ok(checked > 0, 'sanity: at least one op literal checked')
 })
 
-test('preload exposes no bridge without a main-process sender/handler counterpart (dead-channel class b)', () => {
+test('preload exposes no bridge without a main-process sender/handler counterpart (dead-channel)', () => {
   const preload = readAnchor('preloadIndex')
   // Senders live in subdirectories too (lan-sync/apply-broadcast.js etc. after the 2026-09-27
   // splits), so walk recursively — same as the invoke-handler guard below.
@@ -71,7 +76,7 @@ test('preload exposes no bridge without a main-process sender/handler counterpar
   }
 })
 
-test('every preload invoke() channel literal has a main-process handler counterpart (dead-channel class b)', () => {
+test('every preload invoke() channel literal has a main-process handler counterpart (dead-channel)', () => {
   const preload = readAnchor('preloadIndex')
   // Handlers live in subdirectories too (src/main/handlers/*, lan-sync/*, core/*), so walk recursively —
   // the .on guard above only needs top-level files, invoke handlers do not.

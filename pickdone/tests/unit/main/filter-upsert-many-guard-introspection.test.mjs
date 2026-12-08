@@ -1,11 +1,11 @@
-/** W95 FC — filterUpsertMany must classify guard refusals by introspecting
- *  filters.js exports.lastFilterGuardError (the W42-F2 lastCategoryGuardError rule), not by
- *  hand-mirroring db-filter-ops' refusal predicates. The hand copy only knew the two refusal
- *  shapes that existed at W41-F2/W51-F2; a third refusal shape added inside the filter guard
- *  would silently fold into an identical-content no-op ack (permanent two-end divergence).
- *  Behavior for the existing two shapes stays byte-identical (same reason strings), and the
- *  identical-content no-op suppression still carries no rejection.
- * Run: node --test tests/unit/main/filter-upsert-many-guard-introspection.test.mjs */
+/** filterUpsertMany classifies guard refusals by introspecting filters.js
+ *  exports.lastFilterGuardError (the same rule as lastCategoryGuardError), not by
+ *  hand-mirroring db-filter-ops' refusal predicates — a hand copy only knows the refusal
+ *  shapes that existed when it was written, and a new shape would silently fold into an
+ *  identical-content no-op ack (permanent two-end divergence). The existing shapes keep their
+ *  reason strings byte-identical, a new refusal shape is classified, and identical-content
+ *  no-op suppression still carries no rejection.
+ *  Run: node --test tests/unit/main/filter-upsert-many-guard-introspection.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import os from 'node:os'

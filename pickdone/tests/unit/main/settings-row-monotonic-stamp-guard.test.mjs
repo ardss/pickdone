@@ -1,9 +1,9 @@
-/** Regression: settingsRowPut / settingsRowPutMany used to pass an explicit updatedAt straight
- *  into putRow as the landed stamp — a replayed/restored OLD stamp landed verbatim and rewound
- *  the row's LWW age, letting an older peer edit overtake it. W37 monotonic guard (same caliber
- *  as filters.filterUpsert, 2026-11-06): an explicit stamp is adopted only when it is >= the
- *  local-clock guard (now); otherwise the guard wins. Fresh/future stamps (the sync-apply skew
- *  clamp allows up to +10min) are still preserved, and unstamped local writes keep now.
+/** settingsRowPut / settingsRowPutMany never land a replayed OLD explicit stamp verbatim:
+ *  a restored old stamp would rewind the row's LWW age and let an older peer edit overtake it.
+ *  Monotonic guard (same caliber as filters.filterUpsert): an explicit stamp is adopted only
+ *  when it is >= the local-clock guard (now); otherwise the guard wins. Fresh/future stamps
+ *  (the sync-apply skew clamp allows up to +10min) are still preserved, unstamped local writes
+ *  keep now, and a junk stamp (0 / negative / garbage) falls back to the guard.
  *
  *  Run: node --test tests/unit/main/settings-row-monotonic-stamp-guard.test.mjs
  */

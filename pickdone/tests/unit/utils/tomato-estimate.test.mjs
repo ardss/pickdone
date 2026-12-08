@@ -1,21 +1,19 @@
 /**
  * Domain: renderer/js/utils/tomatoEstimate.js — the estimate mirror, IPC batching and GC.
  *
- * Merged from the former `domainA-estimate-batch.test.mjs` (perf-ensure-estimate-unbatched-ipc-
- * first-paint regression) and `h1-tomato-estimate-gc.test.mjs` (H1 2026-09-16: the map grew
- * forever — purged tasks left stale keys; a recycled id could resurrect a stale estimate).
- *
  * Batching contract: ensureEstimate must not fire N per-key getMeta IPCs on first paint —
  * cold ids coalesce through a microtask-batched queue issuing ONE getMetaManyWithFallback
  * call per generation (epoch-guarded mirror; invalidateEstimateCache bumps the epoch so
- * inbound meta rounds re-fetch). Red before the fix: 300 seeded ids -> 300 getMeta, 0
- * getMetaMany. Green: 0 getMeta, exactly 1 batch per generation.
- * GC contract: pruneEstimates(aliveIds) drops purged keys; setEstimate bounds the map at
- * 5000 keys, oldest-first trimming. Main-process MetaGC owns the DB-meta twin; not covered here.
+ * inbound meta rounds re-fetch): 300 cold ids -> 0 per-key getMeta, exactly 1 batch per
+ * generation; a failing batch host degrades to the per-key fallback without wedging.
+ * GC contract: pruneEstimates(aliveIds) drops purged keys (so a recycled id cannot resurrect
+ * a stale estimate) and persists; setEstimate bounds the map at 5000 keys, oldest-first
+ * trimming. Main-process MetaGC owns the DB-meta twin; not covered here.
+ * Harness: a Map-backed localStorage and a counting todoAPI stub.
  * Run: node --test tests/unit/utils/tomato-estimate.test.mjs
  */
 import '../../setup.mjs'
-import { test, beforeEach } from '../../pilot/runner-shim.mjs'
+import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 
 // --- shared harness: a Map-backed localStorage + counting todoAPI stub ---------------
@@ -47,7 +45,7 @@ const { ensureEstimate, getEstimate, setEstimate, invalidateEstimateCache, prune
 
 const drain = () => new Promise(r => setTimeout(r, 0))
 
-// ------------------------- GC (former h1 regression) ---------------------------------
+// ------------------------- GC ---------------------------------
 
 test('pruneEstimates drops estimates of purged task ids and keeps alive ones', () => {
   setEstimate('dead-1', 3)
@@ -79,7 +77,7 @@ test('pruneEstimates persists the trimmed state to localStorage', () => {
   assert.ok(!('p1' in stored), 'pruned key absent from the persisted blob')
 })
 
-// --------------------- IPC batching (former domainA regression) ----------------------
+// --------------------- IPC batching ----------------------
 
 beforeEach(() => {
   store.clear()

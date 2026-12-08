@@ -1,12 +1,9 @@
 /**
- * Regression: enc-migration-preflight-ignores-key-quarantine-failure (2026-10-02).
- *
- * preflightMigrateResidue (dbRecovery.cjs) used to swallow a failed db.key rename (`catch {}`)
- * and PROCEED: unconditional sidecar rm + copyFileSync(todos.db.plain-bak, todos.db) + return
- * true — while the stale db.key was still on disk. The follow-up init reopened the restored
- * PLAINTEXT db with the OLD WRONG key and db.js landed in the permanent transient/dbEncMismatch
- * dead-loop. Root-cause rule (M-1 / D13 #14 doctrine): a key that cannot be moved aside ABORTS
- * the migration — log the specific error, touch nothing, return false so the next boot retries.
+ * Migration preflight (dbRecovery.preflightMigrateResidue): a db.key that cannot be moved
+ * aside ABORTS the migration — log the specific error, touch nothing, return false so the next
+ * boot retries. It must never swallow a failed db.key rename and proceed with the sidecar rm +
+ * plain-bak copy while the stale db.key is still on disk (the follow-up init would reopen the
+ * restored PLAINTEXT db with the wrong key and land in the dbEncMismatch dead-loop).
  *
  * Run: node --test tests/unit/main/dbrecovery-preflight-key-abort.test.mjs
  */

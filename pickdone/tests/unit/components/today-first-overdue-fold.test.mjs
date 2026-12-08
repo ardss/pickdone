@@ -1,9 +1,12 @@
-/* UX 2026-10-21 (user-reported P1): overdue tasks from many past days pushed TODAY's own tasks
- * below every overdue group — bottom-scrolling to reach them. Fix (user-approved):
- *   1. TodayView renders the today group FIRST, overdue groups after it (completed stays last);
- *   2. overdue groups carry defaultFold:true — TodoGroups collapses them by default with a
- *      SESSION-LOCAL toggle (persisted foldedTodoList machinery untouched for other groups).
- * Run: node --test tests/unit/components/today-first-overdue-fold.test.mjs */
+/**
+ * Pins the Today view order and fold rule, so today's own tasks are never pushed below overdue
+ * groups from past days (source-level assertions on TodayView.vue and TodoGroups.vue).
+ * 1. TodayView renders the today group FIRST, overdue groups after it, completed last.
+ * 2. Overdue groups carry defaultFold:true: TodoGroups collapses them by default with a SESSION-LOCAL
+ *    toggle (sessionFold); the persisted foldedTodoList machinery stays untouched for other groups.
+ * 3. Every isOpen / toggle site goes through the group object (no single-arg isOpen calls).
+ * Run: node --test tests/unit/components/today-first-overdue-fold.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

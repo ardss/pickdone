@@ -1,12 +1,15 @@
 /**
- * Sync UI visibility round regression tests (2026-09-20):
- *   F1  inbound LAN-sync rounds refresh saved filters ('filter' kind) and tomato estimates
- *       ('meta' kind, 1s throttle) — utils/externalReload.js + main.js wiring anchors
- *   F2  LAN-sync habits fold channel: habits/applyExternalPatch merges external fields into
- *       state WITHOUT persisting (no echo loop); stale rounds dropped — store/habits.js +
- *       main.js 'external-habits-changed' wiring anchor
- *   F3  EditPanel stale-snapshot guard: contentFingerprint + shouldRefreshRemote pure helpers,
- *       panel wiring + i18n parity (zh/en) — utils/editPanelRemoteSync.js
+ * What an inbound LAN-sync round refreshes in the UI:
+ *   - inbound rounds refresh saved filters ('filter' kind) and tomato estimates ('meta' kind,
+ *     1s throttle) — utils/externalReload.js + main.js wiring anchors; the full todo/init is
+ *     skipped on meta-only and filter-only rounds; kindsFromChangedEvent parses the op field
+ *   - habits fold channel: habits/applyExternalPatch merges external fields into state WITHOUT
+ *     persisting (no echo loop); stale rounds are dropped; main.js consumes the
+ *     'external-habits-changed' channel defensively; sanitizeSettingsPatch keeps
+ *     DEFAULT_SETTINGS-only validation (habits ride the separate channel)
+ *   - EditPanel stale-snapshot guard: contentFingerprint + shouldRefreshRemote pure helpers
+ *     (none / own-echo / peer change), panel wiring + i18n parity (zh/en) —
+ *     utils/editPanelRemoteSync.js
  *
  * Run: node --test tests/unit/renderer/sync-ui-visibility.test.mjs
  */
@@ -24,7 +27,7 @@ const importSrc = p => import(pathToFileURL(path.join(ROOT, p)).href)
 
 /* ---------------- F1: external reload pipeline ---------------- */
 
-test('F1: reloader dispatches todo/category always, filters only for filter rounds or absent kinds', async () => {
+test('reloader dispatches todo/category always, filters only for filter rounds or absent kinds', async () => {
   const { createExternalReloader } = await importSrc('renderer/js/utils/externalReload.js')
   const dispatched = []
   const store = { dispatch: (m, p) => { dispatched.push([m, p]); return Promise.resolve() } }
@@ -44,7 +47,7 @@ test('F1: reloader dispatches todo/category always, filters only for filter roun
   assert.ok(dispatched.some(([m]) => m === 'filters/load'), 'absent kinds must reload filters')
 })
 
-test('F1: kind gating skips the full todo/init on meta-only and filter-only rounds', async () => {
+test('kind gating skips the full todo/init on meta-only and filter-only rounds', async () => {
   const { createExternalReloader } = await importSrc('renderer/js/utils/externalReload.js')
   const dispatched = []
   const store = { dispatch: (m, p) => { dispatched.push([m, p]); return Promise.resolve() } }
@@ -89,7 +92,7 @@ test('F1: kind gating skips the full todo/init on meta-only and filter-only roun
   assert.deepEqual(dispatched.find(([m]) => m === 'todo/init'), ['todo/init', { preserveHistory: true }])
 })
 
-test('F1: tomato estimate refresh is throttled to 1s across rounds', async () => {
+test('tomato estimate refresh is throttled to 1s across rounds', async () => {
   const { createExternalReloader } = await importSrc('renderer/js/utils/externalReload.js')
   const store = { dispatch: () => Promise.resolve() }
   let estimateReloads = 0
@@ -109,7 +112,7 @@ test('F1: tomato estimate refresh is throttled to 1s across rounds', async () =>
   assert.equal(estimateReloads, 2, 'after the throttle window the refresh runs again')
 })
 
-test('F1: kindsFromChangedEvent parses the op field (comma-joined round kinds)', async () => {
+test('kindsFromChangedEvent parses the op field (comma-joined round kinds)', async () => {
   const { kindsFromChangedEvent } = await importSrc('renderer/js/utils/externalReload.js')
   assert.deepEqual(kindsFromChangedEvent({ reason: 'lan-sync-apply', op: 'todo,filter,meta' }), ['todo', 'filter', 'meta'])
   // D15-B13 (2026-10-03): reason is now the fallback kind source — the setMeta early-return
@@ -121,7 +124,7 @@ test('F1: kindsFromChangedEvent parses the op field (comma-joined round kinds)',
   assert.equal(kindsFromChangedEvent(null), null)
 })
 
-test('F1: main.js wires the extracted reloader (filters + estimates on inbound rounds)', () => {
+test('main.js wires the extracted reloader (filters + estimates on inbound rounds)', () => {
   const src = read('renderer/js/main.js')
   assert.match(src, /createExternalReloader\(/, 'main.js must use the extracted reload pipeline')
   assert.match(src, /kindsFromChangedEvent\(evt\)/, 'main.js must parse round kinds from the broadcast')
@@ -138,7 +141,7 @@ function habitsCtx () {
   return { calls, mod }
 }
 
-test('F2: applyExternalPatch merges external habit fields into state without persisting', async () => {
+test('applyExternalPatch merges external habit fields into state without persisting', async () => {
   const store = (await importSrc('renderer/js/store/habits.js')).default
   const { calls } = habitsCtx()
   const s = { habits: [], moments: [], savedAt: 100 }
@@ -154,7 +157,7 @@ test('F2: applyExternalPatch merges external habit fields into state without per
   assert.equal(calls.lsWrites, 0, 'no LS persist on inbound apply (echo-loop guard)')
 })
 
-test('F2: unchanged content produces no state churn; stale rounds are dropped', async () => {
+test('unchanged content produces no state churn; stale rounds are dropped', async () => {
   const store = (await importSrc('renderer/js/store/habits.js')).default
   habitsCtx()
   const habits = [{ id: 'a', name: 'Drink water', records: {} }]
@@ -173,13 +176,13 @@ test('F2: unchanged content produces no state churn; stale rounds are dropped', 
   assert.equal(s.habits, habits, 'same content re-applied is a stable reference assignment, no re-persist path')
 })
 
-test("F2: main.js consumes the 'external-habits-changed' channel defensively", () => {
+test("main.js consumes the 'external-habits-changed' channel defensively", () => {
   const src = read('renderer/js/main.js')
   assert.match(src, /onExternalHabitsChanged/, 'main.js must register the S1 habits channel')
   assert.match(src, /habits\/applyExternalPatch/, '...routing into store/habits.js')
 })
 
-test('F2: sanitizeSettingsPatch keeps DEFAULT_SETTINGS-only validation (habits ride the separate channel)', async () => {
+test('sanitizeSettingsPatch keeps DEFAULT_SETTINGS-only validation (habits ride the separate channel)', async () => {
   const { sanitizeSettingsPatch } = await importSrc('renderer/js/store/settings.js')
   const out = sanitizeSettingsPatch({ developerMode: true, habits: [{ id: 'x' }], moments: [1], savedAt: 9 })
   assert.deepEqual(out, { developerMode: true }, 'habit fields stay out of the settings patch by design')
@@ -187,7 +190,7 @@ test('F2: sanitizeSettingsPatch keeps DEFAULT_SETTINGS-only validation (habits r
 
 /* ---------------- F3: EditPanel remote-update guard ---------------- */
 
-test('F3: contentFingerprint covers the core editable fields, order-stable and null-tolerant', async () => {
+test('contentFingerprint covers the core editable fields, order-stable and null-tolerant', async () => {
   const { contentFingerprint } = await importSrc('renderer/js/utils/editPanelRemoteSync.js')
   const row = { taskId: 1, title: 'Buy milk', desc: '2L', dateTs: 123, remindTs: 0, priority: 3, important: 1, categoryId: 7, updateTime: 55 }
   assert.equal(contentFingerprint(row), contentFingerprint({ ...row, updateTime: 999 }), 'updateTime is not part of the content fingerprint')
@@ -197,7 +200,7 @@ test('F3: contentFingerprint covers the core editable fields, order-stable and n
   assert.equal(contentFingerprint({ ...row, remindTs: null }), contentFingerprint({ ...row, remindTs: undefined }), 'null/undefined normalize equal')
 })
 
-test('F3: shouldRefreshRemote verdicts — none / own-echo / peer change', async () => {
+test('shouldRefreshRemote verdicts — none / own-echo / peer change', async () => {
   const { shouldRefreshRemote, contentFingerprint } = await importSrc('renderer/js/utils/editPanelRemoteSync.js')
   const row = { title: 'A', desc: '', dateTs: 1, remindTs: 0, priority: 0, important: 0, categoryId: 0, updateTime: 10 }
   assert.equal(shouldRefreshRemote({ baseFingerprint: '', baseUpdateTime: 0, row: null }), 'none')
@@ -207,7 +210,7 @@ test('F3: shouldRefreshRemote verdicts — none / own-echo / peer change', async
   assert.equal(shouldRefreshRemote({ baseFingerprint: contentFingerprint(row), baseUpdateTime: 10, row: peer }), 'changed', 'content + updateTime moved → peer edit')
 })
 
-test('F3: EditPanel wires the guard (watcher, silent re-hydrate vs notice) and i18n parity holds', () => {
+test('EditPanel wires the guard (watcher, silent re-hydrate vs notice) and i18n parity holds', () => {
   const panel = read('renderer/js/components/EditPanel.vue')
   assert.match(panel, /checkRemoteUpdate/, 'panel must watch the live store row')
   assert.match(panel, /refreshFromStore/, 'panel must offer a manual refresh (never auto-overwrite user input)')

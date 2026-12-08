@@ -1,16 +1,10 @@
 /**
- * W82 F2 — month-end overflow regression tests (P1 lib-date.cjs, P2 shared/parse-date.mjs).
- *
- * dayjs chained setters keep the CURRENT day-of-month: `.month(mo-1)` on the 29th-31st of a
- * month silently overflows into the NEXT month, so both date parsers used to
- *   - validate an explicit '2-30' against the WRONG month's daysInMonth (March has 31 → accepted),
- *   - construct '2-15' as March 15 (Jan 31 + month(1) → Feb 31 overflow → Mar 2/3...).
- *
- * The current date is injected, not mocked by monkey-patching: lib-date.parseDate takes an
- * optional `nowArg` (2027-01-31 — a month-end anchor), and parseMilestoneDateCore's injected
- * dayjs factory is wrapped so zero-argument calls resolve to the same anchor (the pure core
- * has no other clock surface). No test depends on today's real date.
- *
+ * Month-end overflow guards in cli/lib-date.cjs parseDate and shared/parse-date.mjs
+ * parseMilestoneDateCore: dayjs chained setters keep the current day-of-month, so '2-30' is
+ * rejected even when today is the 31st and '2-15' lands in FEBRUARY; full Y-M-D paths reject
+ * non-leap Feb 29 and accept the real leap day.
+ * The current date is injected, not mocked: parseDate takes `nowArg` (anchor 2027-01-31) and the
+ * core gets a dayjs facade whose zero-arg calls resolve to the anchor. No test depends on today.
  * Run: node --test tests/unit/cli/parse-date-month-end-overflow.test.mjs
  */
 import { test } from 'node:test'

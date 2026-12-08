@@ -1,12 +1,11 @@
-/** W95 FC — the hardDeleteMany W30 shared-reference guard must scan rowsWithLocalAttachmentRefs,
- *  not materialize the whole todos table via getAll({deleted:null}). The single-row path was
- *  W62-F2-narrowed to exactly this: filterSharedAttachmentFiles' keyOfUrl returns null for any
- *  row without a local:// key, so skipping non-attachment rows is outcome-equivalent for the
- *  guard without loading every row on a batch purge. (db:purge-recycle-bin keeps its full read —
- *  its row set is load-bearing for id derivation, not just the guard.)
- * Observed at the ctx.dbm seam (D3 dependency injection): the batch guard must consult the
- * attachment-scoped read and must NOT consult getAll, while the guard's OUTCOME is unchanged
- * (a file referenced by a surviving attachment row is kept; an exclusively-owned file is unlinked).
+/** The hardDeleteMany shared-reference guard scans rowsWithLocalAttachmentRefs, not the whole
+ *  todos table via getAll({deleted:null}): filterSharedAttachmentFiles' keyOfUrl returns null
+ *  for any row without a local:// key, so skipping non-attachment rows is outcome-equivalent for
+ *  the guard without loading every row on a batch purge. (db:purge-recycle-bin keeps its full
+ *  read — its row set is load-bearing for id derivation, not just the guard.)
+ *  Observed at the ctx.dbm seam (dependency injection): the batch guard must consult the
+ *  attachment-scoped read and must NOT consult getAll, while the guard's OUTCOME is unchanged
+ *  (a file referenced by a surviving attachment row is kept; an exclusively-owned file is unlinked).
  * Run: node --test tests/unit/main/harddelete-many-attachment-guard-scoped-scan.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

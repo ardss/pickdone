@@ -1,12 +1,12 @@
-/* W91 F3 (P1) regression: quarantine id extraction is shape-aware.
+/* Quarantine id extraction is shape-aware.
  *
- * sync-apply-flush.quarantineFlushRows used to read only `r.id`, but todos buffer rows are
- * app-shape (taskId — see sync-apply.js todos buffer / relay-apply rowToTodo) and tomatoes
- * are rec-shape (tomatoId). The parked entry therefore recorded ids: [] for todo/tomato
- * batches, quarantineTodoIds() returned nothing, the relay pull path's parked-verdict stayed
- * 'ok', the cursor advanced and the parked envelopes were relay-GC'd — the W39 F2 silent-loss
- * path re-opened for poison batches over the 500-row sample (ids are the only full capture;
- * row blobs are truncated past QUARANTINE_ROW_SAMPLE).
+ * todos buffer rows are app-shape (taskId — see sync-apply.js todos buffer / relay-apply
+ * rowToTodo) and tomatoes are rec-shape (tomatoId), so sync-apply-flush.quarantineFlushRows
+ * extracts ids by shape, never only `r.id`. A parked entry that recorded ids: [] for todo/tomato
+ * batches would make quarantineTodoIds() return nothing, the relay pull path's parked-verdict
+ * stay 'ok', the cursor advance and the parked envelopes be relay-GC'd — silent loss for poison
+ * batches over the 500-row sample (ids are the only full capture; row blobs are truncated past
+ * QUARANTINE_ROW_SAMPLE).
  *
  * Run: node --test tests/unit/lan-sync/flush-quarantine-shape-aware-ids.test.mjs
  */

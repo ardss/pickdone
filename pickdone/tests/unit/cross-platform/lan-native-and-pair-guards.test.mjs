@@ -1,8 +1,12 @@
-// Review round 1 (2026-12-03) — the Android app pairs and syncs over LAN through the native
-// CapacitorHttp stack, which sends NO Origin header. The origin waiver used to be limited to
-// loopback peers, so every LAN pull/push/refresh from a real phone died with 403
-// origin_rejected. The pair route (pre-authentication) also accepted any content type and
-// any origin, and the refresh route compared the CSRF nonce in non-constant time.
+// A native client (the Android app pairs and syncs over LAN through the CapacitorHttp stack,
+// which sends NO Origin header) is admitted on a LAN bind, while the pre-authentication routes
+// stay guarded:
+//  - LAN bind: a no-Origin peer passes the origin stage; a loopback (default) bind still
+//    rejects a non-loopback no-Origin peer.
+//  - Pair route: refuses text/plain cross-site POSTs and non-allowlisted browser Origins, and
+//    rate limits hammering per peer; a legitimate native JSON pair still succeeds.
+//  - Refresh route: the CSRF nonce is compared in constant time.
+//  - The task DTO carries completedAt both ways so a completion stamped on one device survives.
 //
 // Run: node --test tests/unit/cross-platform/lan-native-and-pair-guards.test.mjs
 import { test, after } from 'node:test'

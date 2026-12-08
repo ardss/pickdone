@@ -1,10 +1,9 @@
 /**
- * Regression (2026-11-26 W85-F4, MEDIUM): cli/check-environment-boundary.mjs's
- * machine-specific Windows path rule enumerated Users|AIControl|ZPROJECT|pickdone-drill|PickDone
- * — this repo's real on-disk layout (drive letter + "Project" / "1-Active-Projects" segments)
- * never matched, so the rule was a no-op on the actual machine. The segments are added; a
- * narrow registered waiver (same shape as the i18n example-IP exception) keeps the committed
- * historical evidence docs green.
+ * cli/check-environment-boundary.mjs: the machine-specific Windows path rule matches ANY real
+ * first directory segment after the drive letter (not just an enumerated few), so repo-layout
+ * paths like K:\Project\1-Active-Projects\... are flagged. A narrow registered waiver keeps the
+ * committed evidence docs green for that rule only; the pre-existing rules are unchanged.
+ * Pure exported findLeaks calls; no fixture tree.
  * Run: node --test tests/unit/cli/environment-boundary-repo-path-segments.test.mjs
  */
 import test from 'node:test'

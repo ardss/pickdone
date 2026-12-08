@@ -3,10 +3,10 @@
  * the LOCAL ROW's real age — a live chip/filter carries its updatedAt, a locally tombstoned one
  * hydrates as a tombstone stamped with its real deletedAt (NOT the pointer's ts), and an unknown
  * id hydrates as a data-less tombstone at the pointer's ts. A peer receiving these rows then runs
- * ordinary delete-wins LWW instead of resurrecting deleted work. Regression guard for the
- * plan/filter hydration block, which no test exercised end-to-end (pointer -> hydrateRow -> wire
- * row shape); losing it silently made deleted chips/filters vanish from egress and re-win LWW on
- * peers that still held them live (ghost resurrection).
+ * ordinary delete-wins LWW instead of resurrecting deleted work. Exercises the plan/filter
+ * hydration block end-to-end (pointer -> hydrateRow -> wire row shape): without it deleted
+ * chips/filters vanish from egress and re-win LWW on peers that still hold them live (ghost
+ * resurrection).
  * Real sqlite rows through db.init on TODO_USER_DATA_DIR/TODO_DB_DIR temp dirs — the real
  * %APPDATA% is never touched.
  * Run: node --test tests/unit/lan-sync/plan-filter-egress-hydration.test.mjs */

@@ -1,11 +1,11 @@
 /**
- * [W86 F1] Per-day trend series must not collide across a year-spanning custom range.
+ * Per-day trend series labels do not collide across a year-spanning custom range.
  *
- * CUSTOM_MAX_DAYS=366 lets a custom statistics range span two calendar years; the old fixed
- * MM/DD labels gave two different days the same label, and buildExportRows keys the CSV
- * per-day table by label — same-label days silently merged their done/focus counts. Labels are
- * now year-aware (YYYY/MM/DD) whenever the range crosses a year boundary; within-year ranges
- * keep the short MM/DD form.
+ * CUSTOM_MAX_DAYS=366 lets a custom statistics range span two calendar years; fixed MM/DD labels
+ * would give two different days the same label, and buildExportRows keys the CSV per-day table by
+ * label — same-label days silently merge their done/focus counts. Rule: labels are year-aware
+ * (YYYY/MM/DD) whenever the range crosses a year boundary; within-year ranges keep the short
+ * MM/DD form.
  * Run: node --test tests/unit/renderer/trend-series-year-span-labels.test.mjs
  */
 import { test } from 'node:test'

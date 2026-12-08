@@ -1,14 +1,15 @@
-/* D15 domain-1 regressions: renderer todo pending-write queue + existence authority + purge/undo invariant.
- * [TL-1] terminal-vs-transient replay classification: a stale-batch entry and a UNIQUE-loser entry
- *        reach a terminal state on replay (the queue empties instead of looping forever).
- * [TL-2] queue durability: a queued entry survives a simulated renderer restart (localStorage
- *        mirror + boot hydration) and is replayed by the boot drain.
- * [TL-4] replay freshness gate: a queued entry whose rows are strictly older than the durable
- *        store's stamps is not re-dispatched verbatim.
- * [TL-5] durable-store existence authority: updateTodoFields resolves a memory-miss row via
- *        getById and lands the edit; a DB-absent taskId yields a structured not-found.
- * [TL-6] purge/undo invariant: undo across a purge never durably writes a purged id, the purged
- *        row leaves the restored in-memory table, and a purge installs a historyBarrier (not a
+/* Renderer todo pending-write queue + existence authority + purge/undo invariant.
+ * Replay classification: a stale-batch entry and a UNIQUE-loser entry reach a terminal state on
+ *        replay (the queue empties instead of looping forever; the loser converts to the winner row).
+ * Queue durability: a queued entry survives a simulated renderer restart (localStorage mirror +
+ *        boot hydration) and is replayed by the boot drain; supersedePendingRow persists the LS
+ *        mirror immediately when it splices an upsert entry.
+ * Replay freshness gate: a queued entry whose rows are strictly older than the durable store's
+ *        stamps is not re-dispatched verbatim.
+ * Durable-store existence authority: updateTodoFields resolves a memory-miss row via getById and
+ *        lands the edit; a DB-absent taskId yields a structured not-found.
+ * Purge/undo invariant: undo across a purge never durably writes a purged id, the purged row
+ *        leaves the restored in-memory table, and a purge installs a historyBarrier (not a
  *        whole-stack historyClear).
  * Run: node --test tests/unit/renderer/todoPendingUpserts.test.js
  */
@@ -19,7 +20,7 @@ import assert from 'node:assert/strict'
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const QKEY = 'todoPendingUpserts'
 
-test('[TL-1a] a stale-batch queue entry reaches a terminal state on replay (no doom loop)', async () => {
+test('a stale-batch queue entry reaches a terminal state on replay (no doom loop)', async () => {
   localStorage.removeItem(QKEY)
   let dispatches = 0
   globalThis.window.todoAPI = {
@@ -41,7 +42,7 @@ test('[TL-1a] a stale-batch queue entry reaches a terminal state on replay (no d
   assert.equal(dispatches, 1, 'the second flush does not re-dispatch the terminal entry (queue is empty, not looping)')
 })
 
-test('[TL-1b] a UNIQUE-loser entry converts to the winner row on replay instead of looping', async () => {
+test('a UNIQUE-loser entry converts to the winner row on replay instead of looping', async () => {
   localStorage.removeItem(QKEY)
   let loserAttempts = 0
   let winnerWrites = 0
@@ -69,7 +70,7 @@ test('[TL-1b] a UNIQUE-loser entry converts to the winner row on replay instead 
   assert.equal(loserAttempts, 1, 'no replay loop: the loser never re-dispatches')
 })
 
-test('[TL-2] a queued entry survives a simulated renderer restart and is replayed at boot drain', async () => {
+test('a queued entry survives a simulated renderer restart and is replayed at boot drain', async () => {
   localStorage.removeItem(QKEY)
   globalThis.window.todoAPI = {
     dbCall: async () => { throw new Error('db down at enqueue time') },
@@ -99,7 +100,7 @@ test('[TL-2] a queued entry survives a simulated renderer restart and is replaye
   assert.ok(!after.entries.some(e => e.params && e.params.taskId === 'tl2_1'), 'the LS mirror drops the entry after successful replay')
 })
 
-test('[TL-4] the replay freshness gate skips rows the durable store already supersedes', async () => {
+test('the replay freshness gate skips rows the durable store already supersedes', async () => {
   localStorage.removeItem(QKEY)
   const dispatched = []
   globalThis.window.todoAPI = {
@@ -142,7 +143,7 @@ test('[TL-4] the replay freshness gate skips rows the durable store already supe
   assert.equal(m.pendingUpserts().length, 0)
 })
 
-test('[TL-5] updateTodoFields resolves a memory-miss row from the durable store; a DB-absent id is a structured not-found', async () => {
+test('updateTodoFields resolves a memory-miss row from the durable store; a DB-absent id is a structured not-found', async () => {
   const { default: todo } = await import('../../../renderer/js/store/todo.js?tl5')
   const state = todo.state()
   state.todoList = []
@@ -170,7 +171,7 @@ test('[TL-5] updateTodoFields resolves a memory-miss row from the durable store;
   assert.ok(res2 && res2.notFound === true && res2.taskId === 'ghost', 'DB-absent taskId yields the structured not-found')
 })
 
-test('[TL-6a] undo across a purge never durably writes a purged id and drops it from restored memory', async () => {
+test('undo across a purge never durably writes a purged id and drops it from restored memory', async () => {
   const undo = await import('../../../renderer/js/store/helpers/undo.js?tl6a')
   const commits = []
   const writes = []
@@ -193,7 +194,7 @@ test('[TL-6a] undo across a purge never durably writes a purged id and drops it 
   assert.equal(changed.length, 1, 'only the existing row counts as changed')
 })
 
-test('[W92-F3] supersedePendingRow persists the LS mirror immediately when it splices an upsert entry', async () => {
+test('supersedePendingRow persists the LS mirror immediately when it splices an upsert entry', async () => {
   localStorage.removeItem(QKEY)
   globalThis.window.todoAPI = {
     dbCall: async () => { throw new Error('db down at enqueue time') },
@@ -213,7 +214,7 @@ test('[W92-F3] supersedePendingRow persists the LS mirror immediately when it sp
     'INVARIANT: the localStorage mirror is re-persisted by the splice itself (no stale entry survives a restart)')
 })
 
-test('[TL-6b] a purge installs a historyBarrier (targeted re-baseline), not a whole-stack historyClear', async () => {
+test('a purge installs a historyBarrier (targeted re-baseline), not a whole-stack historyClear', async () => {
   const { default: todo } = await import('../../../renderer/js/store/todo.js?tl6b')
   const state = todo.state()
   state.todoList = []

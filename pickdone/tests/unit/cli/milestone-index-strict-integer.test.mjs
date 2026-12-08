@@ -1,9 +1,8 @@
 /**
- * Regression (W95 maintenance wave) — cli/lib-projects.cjs milestone index parsing. The old
- * parseInt accepted '2.9' as 2: the range check passed and the WRONG milestone was deleted
- * or linked with a success message. removeMilestone/linkMilestone now demand a strict
- * positive integer (/^\d+$/, same convention as lib-focus.cjs) — fractional or garbage input
- * is a USAGE error and mutates nothing.
+ * cli/lib-projects.cjs milestone index parsing demands a strict positive integer: a fractional
+ * ("2.9") or garbage index is a USAGE error for removeMilestone / linkMilestone and mutates
+ * nothing; a strict integer index works end to end.
+ * Isolated temp DB via TODO_DB_DIR; never touches real data.
  * Run: node --test tests/unit/cli/milestone-index-strict-integer.test.mjs
  */
 import { test } from 'node:test'

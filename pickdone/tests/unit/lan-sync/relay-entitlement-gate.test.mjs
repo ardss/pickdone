@@ -1,6 +1,5 @@
 /**
- * 2026-10-10 — server-authoritative entitlement gate for the sync relay
- * (DEFAULT OFF; feature/syncv2-relay-entitlement).
+ * Server-authoritative entitlement gate for the sync relay (DEFAULT OFF).
  *
  * What is under test here (transport-agnostic, pure seam level):
  *   1. TrustResolver contract — ONLY a server-verified decision grants hosted

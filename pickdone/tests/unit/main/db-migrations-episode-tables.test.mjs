@@ -1,12 +1,13 @@
-/* S1 vertical slice (P0) — idempotent migration v11: work_episodes / source_refs /
- * task_source_links (+ their indexes). User-visible behavior asserted:
+/* Idempotent migrations for the episode tables: v11 creates work_episodes / source_refs /
+ * task_source_links (+ their indexes); v13 probe-adds handoff columns on todos and actor
+ * columns on work_episodes. Behavior asserted:
  *   (a) the migration chain carries a v11 step that CREATES the three tables on a bare
  *       database (a schemaVersion=10 legacy fixture ends at schemaVersion 11 with the
  *       tables present);
- *   (b) re-running the migration is a per-column no-op (idempotent — retried boots and
- *       fresh installs must converge to the identical schema);
- *   (c) the static SCHEMA (fresh-install path) and the migration produce the SAME column
- *       sets — the v8-style dual manifest must not drift.
+ *   (b) re-running a migration is a per-column no-op (idempotent — retried boots and
+ *       fresh installs converge to the identical schema);
+ *   (c) the static SCHEMA (fresh-install path) and the migrations produce the SAME column
+ *       sets — the dual manifest must not drift.
  * Run: node --test tests/unit/main/db-migrations-episode-tables.test.mjs
  */
 import { test } from 'node:test'

@@ -1,11 +1,11 @@
-/** Regression lock (W83 F3, 2026-11-25): the async flush path pre-serializes each chunk's text
- *  when it queues it into `inFlight`, and the pump writes that frozen text verbatim. The no-op
- *  fold in appendEntry must therefore NEVER mutate an entry whose chunk is already queued — the
- *  C16 seal (sealNoopIfDrained at flushAsync/flushNow drain time) nulls lastNoop before the
- *  chunk text freezes, so an identical record landing in the queue window starts a fresh line
- *  instead of silently mutating a frozen one. Contract under test: record fidelity across a
- *  flush boundary = sum of per-line repeat counts; no folded increment may be lost to frozen
- *  text, and every landed line carries an honest repeat count.
+/** Record fidelity across an audit flush boundary.
+ * The async flush path pre-serializes each chunk's text when it queues it into `inFlight`, and
+ * the pump writes that frozen text verbatim. The no-op fold in appendEntry therefore NEVER
+ * mutates an entry whose chunk is already queued: the seal at drain time (sealNoopIfDrained) nulls
+ * lastNoop before the chunk text freezes, so an identical record landing in the queue window
+ * starts a fresh line instead of mutating a frozen one. Contract under test: record fidelity across
+ * a flush boundary = sum of per-line repeat counts; no folded increment may be lost to frozen
+ * text, and every landed line carries an honest repeat count.
  *
  *  Run: node --test tests/unit/main/audit-queued-chunk-fold-fidelity.test.mjs
  */

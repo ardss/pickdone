@@ -1,18 +1,20 @@
 /**
- * [S4 capture-endpoint RED→GREEN] handlers.js — the capture ingest logic (pure, injected bus).
+ * handlers.js — the capture ingest logic (pure, injected bus).
  *
  * Behavior under test:
  *   - a valid payload commits the task through the REAL command bus via the 'todo.put' row
  *     (Inbox shape: no category, no scheduled day) — the bus stamps updateTime itself;
- *   - SourceRef + TaskSourceLink land through the S1 internal rows ('source.put' /
+ *   - SourceRef + TaskSourceLink land through the internal rows ('source.put' /
  *     'tasksource.put' → source_refs / task_source_links) via the same bus;
- *   - THIS slice's 'capture.ingest' internal manifest row (op captureIngest, same setMetaMany impl) carries the dedupe
- *     index pair 'taskSourceLink:<fingerprint>' → {taskId, sourceRefId};
+ *   - the internal 'capture.ingest' manifest row (op captureIngest, same setMetaMany impl) carries
+ *     the dedupe index pair 'taskSourceLink:<fingerprint>' → {taskId, sourceRefId};
  *   - the same dedupeFingerprint re-sent resolves to the SAME task (duplicate, no second row);
  *   - invalid payloads (empty content, non-http sourceUrl, oversized fields) are rejected
  *     WITHOUT any bus commit;
+ *   - a scheduled payload sets dayStart/todoTime and writes tomatoEstimateState;
  *   - the capture row must stay internal (never renderer-reachable, no facade row).
  *
+ * Harness: a fake db layer + a REAL command bus over it.
  * Run: node --test tests/unit/main/capture-endpoint/handlers.test.mjs
  */
 import { test } from 'node:test'

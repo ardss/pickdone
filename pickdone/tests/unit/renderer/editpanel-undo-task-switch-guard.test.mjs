@@ -1,10 +1,12 @@
 /**
- * Undo-task-switch guards (W79 F1/F2) — behavior tests driving the REAL module code.
+ * Undo-task-switch guards — behavior tests driving the REAL module code.
  *
  * The undo closures of delSubWithUndo (subtaskOps) and removeTagWithUndo (tags) fire up to 5s
- * after the removal. If the EditPanel hydrates ANOTHER task inside that window, an unguarded
- * undo spliced/wrote the old task's payload into the new task's list/title and persisted it —
- * cross-task corruption. These tests simulate the hydrate switch and assert the refusal.
+ * after the removal. If the EditPanel hydrates ANOTHER task inside that window, an unguarded undo
+ * would splice/write the old task's payload into the new task's list/title and persist it —
+ * cross-task corruption. Rule: the undo refuses when the panel now shows another task or no task
+ * at all; a same-task undo still restores in place. These tests simulate the hydrate switch and
+ * assert the refusal.
  *
  * The undo closure is captured the way a user would reach it: through the real undo toast's
  * link vnode (window.Vue.h is stubbed to hand back props, so the stubbed $message receives
@@ -67,7 +69,7 @@ function makeCtx (taskId, { e = {}, ...vmExtra } = {}) {
   }
 }
 
-test('F1 subtask undo: after the panel hydrates another task, undo refuses and B list stays intact', () => {
+test('subtask undo: after the panel hydrates another task, undo refuses and B list stays intact', () => {
   const { ctx: vm, record } = makeCtx('tA', {
     subList: [{ _key: 'k1', text: 'A-step' }],
     markDirty () {},
@@ -90,7 +92,7 @@ test('F1 subtask undo: after the panel hydrates another task, undo refuses and B
   assert.deepEqual(record.warnings, ['statsJ.EditPanel.undoStaleTaskMsg'], 'user is told why undo was skipped')
 })
 
-test('F1 subtask undo: same-task undo still restores in place and saves', () => {
+test('subtask undo: same-task undo still restores in place and saves', () => {
   const { ctx: vm, record } = makeCtx('tA', {
     subList: [{ _key: 'k1', text: 'step' }],
     markDirty () {},
@@ -104,7 +106,7 @@ test('F1 subtask undo: same-task undo still restores in place and saves', () => 
   assert.deepEqual(record.warnings, [], 'no warning on the happy path')
 })
 
-test('F1 subtask undo: no current task (panel closed) also refuses instead of misplacing the row', () => {
+test('subtask undo: no current task (panel closed) also refuses instead of misplacing the row', () => {
   const { ctx: vm, record } = makeCtx('tA', {
     subList: [{ _key: 'k1', text: 'A-step' }],
     markDirty () {},
@@ -119,7 +121,7 @@ test('F1 subtask undo: no current task (panel closed) also refuses instead of mi
   assert.equal(record.saved, 1, 'only the removal persisted; the refused undo adds no save')
 })
 
-test('F2 tag undo: after the panel hydrates another task, undo refuses and B title stays intact', () => {
+test('tag undo: after the panel hydrates another task, undo refuses and B title stays intact', () => {
   const patches = []
   const { ctx, record } = makeCtx('tA', {
     e: { title: 'plan #work' },
@@ -139,7 +141,7 @@ test('F2 tag undo: after the panel hydrates another task, undo refuses and B tit
   assert.deepEqual(record.warnings, ['statsJ.EditPanel.undoStaleTaskMsg'], 'user is told why undo was skipped')
 })
 
-test('F2 tag undo: same-task undo re-inserts the tag at its original offset', () => {
+test('tag undo: same-task undo re-inserts the tag at its original offset', () => {
   const { ctx, record } = makeCtx('tA', {
     e: { title: 'plan #work done' },
     fieldPatch: (f, v) => { ctx.e.title = v }

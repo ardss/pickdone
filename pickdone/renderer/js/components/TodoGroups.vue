@@ -36,7 +36,7 @@ import { dayjs, rangeDays } from '../utils/core.js'
 import { dayShift } from '../utils/todayBounds.js'
 import { roleButtonActivate } from '../utils/roleButtonKey.js' // [A9] Space+Enter button activation
 
-// [component-fixes] pure-start (extracted verbatim by tests/component-fixes-renderer.test.mjs)
+// [component-fixes] pure-start (extracted verbatim by tests/renderer-component-source-contracts.test.mjs)
 /** Drop stale persisted fold keys: an `expired-<dayStartTs>` key whose timestamp is before today's
  *  start can never match a group again (the timestamp drifts daily) and would accumulate forever
  *  in settings.foldedTodoList. Non-expired keys pass through untouched. */

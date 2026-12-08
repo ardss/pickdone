@@ -1,9 +1,9 @@
-/** W95 FC — hardDelete/hardDeleteMany must GC `pd.taskProject.v2:<taskId>` inside the delete
- *  transaction, same lifecycle rule purge-ops.cjs already enforced since W80-F3. The per-task
- *  project-assignment meta is a SYNC entity: a recycle-bin "delete permanently" that leaves the
- *  row behind orphans it forever AND fans the stale assignment out to peers. Also pins the
- *  startup computeMetaGc backstop: an assignment key whose owning task id is gone must be
- *  GC-eligible so pre-existing orphans converge.
+/** hardDelete/hardDeleteMany GC `pd.taskProject.v2:<taskId>` inside the delete transaction
+ *  (same lifecycle rule purge-ops.cjs enforces). The per-task project-assignment meta is a
+ *  SYNC entity: a recycle-bin "delete permanently" that leaves the row behind orphans it forever
+ *  AND fans the stale assignment out to peers. Other tasks' assignments stay untouched
+ *  (exact-key delete). Also pins the startup computeMetaGc backstop: an assignment key whose
+ *  owning task id is gone is GC-eligible so pre-existing orphans converge.
  * Run: node --test tests/unit/main/harddelete-taskproject-cascade.test.mjs */
 import '../../setup.mjs'
 import { test } from 'node:test'

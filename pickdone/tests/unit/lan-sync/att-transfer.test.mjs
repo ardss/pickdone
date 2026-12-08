@@ -1,4 +1,4 @@
-/** Attachment file pull over LAN sync (feature regression tests): request/serve/chunk/
+/** Attachment file pull over LAN sync: request/serve/chunk/
  * verify/atomic-write path with a FAKE transport (no sockets), plus the guards:
  *   - sender refuses files >50MB and unknown ids; per-peer request rate cap
  *   - receiver caps the per-round batch (20 files / 64MB) and verifies the sha256 hash

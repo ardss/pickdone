@@ -1,10 +1,10 @@
-// W88 F3 (P3) — audit-rotate capContent must truncate by CODE POINT, not UTF-16 code unit.
-//
-// A bare String.slice could split a surrogate pair (emoji, CJK ext-B), leaving lone surrogates
-// (mojibake / U+FFFD on read) in cli-audit.jsonl lines. The code-point walk mirrors
-// shared/sanitize-text.mjs clipCodePoints and src/main/scheduler.js clipText.
-//
-// Run: node --test tests/unit/shared/audit-rotate-cap-content-surrogate-safe.test.mjs
+/**
+ * Pins that audit-rotate capContent (shared/audit-rotate.cjs) truncates by CODE POINT, not UTF-16 code
+ * unit: a bare String.slice could split a surrogate pair (emoji, CJK ext-B) and leave lone surrogates
+ * (mojibake / U+FFFD on read) in cli-audit.jsonl lines. The code-point walk mirrors
+ * shared/sanitize-text.mjs clipCodePoints and src/main/scheduler.js clipText.
+ * Run: node --test tests/unit/shared/audit-rotate-cap-content-surrogate-safe.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'

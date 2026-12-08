@@ -1,7 +1,8 @@
-/* R7-B P2 regression (2026-09-21): quit-time idle announce must ship with an IMMEDIATE round.
- * Old order: announce written -> stopSyncForQuit killed the node before the debounced kick
- * fired -> peers showed a "running" tomato ghost until TTL. shipQuitRound bypasses the debounce;
- * stopSyncForQuit moved into the will-quit flush window (index.js flushNow, before db close).
+/* Quit-time idle announce ships with an IMMEDIATE round. shipQuitRound bypasses the debounce
+ * (a debounced kick would never fire: stopSyncForQuit would kill the node first, leaving peers
+ * a "running" tomato ghost until TTL); stopSyncForQuit runs in the will-quit flush window
+ * (index.js flushNow, before db close). shipQuitRound without an initialized sync node is a
+ * safe no-op (false).
  *
  * Run: node --test tests/unit/lan-sync/quit-announce-round.test.mjs
  */

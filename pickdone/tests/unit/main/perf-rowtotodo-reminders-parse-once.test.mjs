@@ -1,8 +1,8 @@
-/* perf-rowtotodo-double-reminders-parse regression: rowToTodo used to parse r.reminders
-   twice per row (parseOffsets -> parseReminders, then parseReminders again for .x).
-   Fix hoists one parseReminders call. 2 rows with non-null reminders must trigger
-   exactly 2 JSON.parse calls (fails with 4 on pre-fix code).
-   Run: node --test tests/unit/main/perf-rowtotodo-reminders-parse-once.test.mjs */
+/* rowToTodo parses r.reminders exactly once per row:
+ * the single parseReminders result serves both the offsets and the extras, so 2 rows with
+ * non-null reminders trigger exactly 2 JSON.parse calls. Output is unchanged for reminder-less
+ * and legacy rows.
+ * Run: node --test tests/unit/main/perf-rowtotodo-reminders-parse-once.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'

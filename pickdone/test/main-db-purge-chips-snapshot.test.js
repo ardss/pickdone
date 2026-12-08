@@ -1,14 +1,15 @@
-/* db-purge-planChipsSnapshot-meta (2026-09-26): purgeRecycleBin / purgeSeedTodos (and the
- * hardDelete family) deleted the todos + plan_chips rows but never the per-task
- * `planChipsSnapshot:<taskId>` meta keys the renderer mints for chip-restore — the keys leaked
- * in the meta table forever (asymmetric with the CLI purge, which deletes them for the same
- * taskId-collision reason). The DB layer now deletes the snapshot key inside the SAME delete
- * transaction. The main process is the only correct owner of this lifecycle: seed ids never go
- * through the renderer's bulk empty-bin path, and the DB-layer purged ids include rows the
- * renderer's recycleList may not contain.
- * Fresh temp DB via TODO_DB_DIR — the real %APPDATA% is never touched.
- * NOTE: pickdone/test/ is NOT auto-discovered by tests/run-all.mjs (tests/** + *.test.mjs only);
- * run this file directly: node --test test/main-db-purge-chips-snapshot.test.js */
+/**
+ * Pins that purging tasks also deletes their per-task `planChipsSnapshot:<taskId>` meta keys, inside
+ * the SAME delete transaction: otherwise the keys the renderer mints for chip-restore leak in the
+ * meta table forever (the CLI purge deletes them for the same taskId-collision reason). The main
+ * process owns this lifecycle: seed ids never go through the renderer's bulk empty-bin path, and the
+ * DB-layer purged ids include rows the renderer's recycleList may not contain.
+ * - purgeRecycleBin and purgeSeedTodos delete the purged tasks' snapshot keys; live tasks keep theirs.
+ * - hardDelete / hardDeleteMany cascade the snapshot key too.
+ * Isolation: fresh temp DB via TODO_DB_DIR / TODO_USER_DATA_DIR; the real %APPDATA% is never touched.
+ * pickdone/test/ is discovered by tests/run.mjs as part of the unit suite; run this
+ * file directly: node --test test/main-db-purge-chips-snapshot.test.js
+ */
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')

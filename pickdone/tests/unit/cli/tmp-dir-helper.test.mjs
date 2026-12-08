@@ -1,7 +1,10 @@
 /**
- * D4 共享测试卫生 helper 自检 — tests/lib/tmp-dir.mjs 的 mkdtemp 清理与 env 恢复语义。
- * 回归锚点:①withTmpDir 异常路径仍 rmSync;②withIsolatedEnv 异常路径仍恢复原值、
- *   未触碰键不动、undefined patch 表示删除;③isolatedTmpDir 注册退出兜底(仅查登记)。
+ * Self-check of the shared test-hygiene helper tests/lib/tmp-dir.mjs:
+ *   - withTmpDir: the dir exists inside the callback, is removed afterwards (finally, including a
+ *     throw), and the helper does not swallow the exception;
+ *   - withIsolatedEnv: the patch is applied and restored on success AND on throw; untouched keys
+ *     stay; an undefined patch value deletes the key for the callback scope;
+ *   - isolatedTmpDir: unique dirs, registered for the exit-hook sweep. Creates real temp dirs.
  * Run: node --test tests/unit/cli/tmp-dir-helper.test.mjs
  */
 import assert from 'node:assert/strict'
@@ -67,5 +70,5 @@ test('isolatedTmpDir: unique dirs registered for exit-hook sweep', () => {
   assert.notEqual(a, b)
   assert.ok(fs.statSync(a).isDirectory() && fs.statSync(b).isDirectory())
   // 进程退出时的 rmSync 兜底由 process exit 钩子执行,单测进程内不主动触发;
-  // 这里仅验证 helper 返回可用目录且不抛错(行为回归=run-all 正常收尾无泄漏报错)
+  // 这里仅验证 helper 返回可用目录且不抛错(行为回归=跑测器正常收尾无泄漏报错)
 })

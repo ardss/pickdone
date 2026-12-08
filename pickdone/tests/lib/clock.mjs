@@ -1,20 +1,21 @@
 /**
- * D4 时钟确定性 helper — 测试内「今天」的统一取值口径。
+ * Clock determinism helper — the one rule for "today" inside tests.
  *
- * 背景(2026-09 卫生债审计):17 处 `new Date()` 真实时钟构造 today,仅 4 文件有
- *   setHours(12,0,0,0) 正午护栏。风险在跨午夜/跨时区:模块顶层在 23:59:59.9 求值、
- *   断言在 00:00 后执行时,"今天"错位一天导致 flake。
+ * A real-clock `new Date()` evaluated near midnight makes "today" shift by a day between a
+ * module-top-level evaluation and an assertion that runs after 00:00 — a flake across midnight
+ * and time zones.
  *
- * 口径:所有「今天」一律锚定当日正午(12:00 本地时区)——正午距任一午夜边界都有
- *   12 小时余量,进程跨午夜存活时错位窗口最小;需要午夜值(与 store 的 dayStart
- *   对齐)时由正午再归零到 00:00。跑法配套:node 启动时外部注入 TZ(UTC 与
- *   Asia/Shanghai 各一遍结果一致是本域回归口径),不要在进程内改 TZ(POSIX/Win32
- *   生效时机不一致)。
+ * Rule: every "today" is anchored at local NOON (12:00 local time) — noon has a 12-hour margin
+ * to either midnight boundary, the smallest misalignment window for a process that survives
+ * across midnight. Midnight values (aligned with the store's dayStart) are derived by zeroing a
+ * noon value to 00:00. Companion rule: TZ is injected externally at node start (UTC and
+ * Asia/Shanghai must give identical results — that is this domain's regression bar); never
+ * change TZ inside the process (POSIX/Win32 differ on when it takes effect).
  *
- * 用法:
- *   const today0 = todayMidnightMs()      // 替代 (() => { const d = new Date(); d.setHours(0,0,0,0); return +d })()
- *   const key  = dayKeyOf()               // 'YYYY-MM-DD'(本地时区),替代 dayKey(new Date())
- *   const past = dayKeyOf(-14)            // 相对天数偏移
+ * Usage:
+ *   const today0 = todayMidnightMs()      // instead of (() => { const d = new Date(); d.setHours(0,0,0,0); return +d })()
+ *   const key  = dayKeyOf()               // 'YYYY-MM-DD' (local time), instead of dayKey(new Date())
+ *   const past = dayKeyOf(-14)            // relative day offset
  */
 export function todayNoon (offsetDays = 0) {
   const d = new Date()

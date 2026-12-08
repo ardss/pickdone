@@ -1,14 +1,17 @@
-/* updater-config-read-fail-open (2026-09-26): syncAutoDownload failed OPEN — on a config read
- * failure the updater auto-downloaded updates even though the user's autoDownloadUpdates=false
- * opt-out was on file. The real fail-open path is readConfig's defaults-on-corruption (an
- * unreadable config resets every preference); the updater now fails CLOSED when the opt-out
- * state is UNKNOWABLE (known-failed read via config-store.isReadFailed, or a throw), while
- * keeping the defaults-on behavior for a MISSING config (first install) and for a
- * quarantinable corruption (documented config-store semantics: keys are lost, not destroyed).
- * Plain node: electron-updater / electron / electron-log stubbed, config-store pointed at a
- * fresh temp dir via __setConfigDir — never the real %APPDATA%.
- * Registered in tests/run-all.mjs since 2026-09-28 (was: run directly:
- * node --test test/updater-fail-closed.test.mjs). */
+/**
+ * Pins that the updater auto-download setting fails CLOSED when the user's opt-out state is
+ * UNKNOWABLE: a config read failure must never auto-download updates while
+ * autoDownloadUpdates=false may be on file.
+ * - An opted-out readable config keeps auto-download OFF.
+ * - A missing config keeps the defaults-on default (first install, not a fail-open).
+ * - A corrupt config that FAILS to quarantine: auto-download is refused (fail CLOSED).
+ * - A corrupt config that quarantines successfully: defaults apply (documented residual, default on).
+ * Module isolation: config-store carries module-level mutable state (_readFailed, set when a
+ * quarantine rename fails) with no public reset, so each test loads a fresh module instance.
+ * Isolation: plain node; electron-updater / electron / electron-log stubbed; config-store pointed at a
+ * fresh temp dir via __setConfigDir; never the real %APPDATA%. Run directly.
+ * Run: node --test test/updater-fail-closed.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -67,7 +70,7 @@ test('missing config keeps the defaults-on default (first install, not a fail-op
   assert.equal(autoUpdaterStub.autoDownload, true, 'no config = no opt-out = default on')
 })
 
-test('corrupt config that FAILS to quarantine: auto-download is refused (fail CLOSED — THE FIX)', () => {
+test('corrupt config that FAILS to quarantine: auto-download is refused (fail CLOSED)', () => {
   freshModules()
   const dir = freshDir()
   configStore.__setConfigDir(dir)

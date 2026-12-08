@@ -1,10 +1,9 @@
 /**
- * W94 F3 — appendOplogPointers seeds its legacy-pointer batch inside ONE transaction.
- * The seed loop used to run one autocommit INSERT per row (every sibling multi-row
- * oplog write already used db.transaction), so a mid-batch failure left a partially
- * seeded oplog. Now the whole batch is atomic: a failure anywhere seeds nothing.
- * Behavior asserted through the db.call surface on a fresh temp-dir DB (d13 pattern —
- * never the real %APPDATA% profile).
+ * appendOplogPointers seeds its legacy-pointer batch inside ONE transaction.
+ * The whole batch is atomic: a failure anywhere seeds nothing, a clean batch seeds all rows,
+ * and re-seeding an existing pointer is a no-op.
+ * Behavior asserted through the db.call surface on a fresh temp-dir DB (never the real
+ * %APPDATA% profile).
  * Run: node --test tests/unit/main/oplog-pointer-seed-atomic.test.mjs
  */
 import test from 'node:test'
@@ -25,7 +24,7 @@ function freshDevice (label) {
 
 const pointerCount = () => (db.call('syncOplogSince', { sinceSeq: 0, limit: 10000 }) || []).length
 
-test('a clean pointer batch seeds all rows (behavior unchanged by the transaction wrap)', () => {
+test('a clean pointer batch seeds all rows', () => {
   freshDevice('clean')
   const { seeded } = db.call('appendOplogPointers', [
     { entity: 'meta', id: 'w94-m1' },

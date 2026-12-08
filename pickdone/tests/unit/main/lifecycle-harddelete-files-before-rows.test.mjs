@@ -1,11 +1,9 @@
-/* Lifecycle wave 2026-10-02 — hardDelete files-before-rows ordering:
- * [LC-A4] 'todo-db:call' hardDelete removes the task's owned attachment files BEFORE the bus
- *         commit lands. The unlink used to run only AFTER the commit — a failed/interrupted
- *         unlink (or a crash between commit and unlink) orphaned the private file with its
- *         owning row already gone, the exact rows-before-files order main-ipc-8 rejected for
- *         db:purge-recycle-bin. The inverse residual (commit fails after files deleted) is the
- *         accepted direction, asserted here: when the commit THROWS, the files are already gone.
- * Fails without the fix: the old post-commit unlink leaves the file on disk after the rejection.
+/* hardDelete removes the task's owned attachment files BEFORE the rows:
+ * 'todo-db:call' hardDelete unlinks the owned attachment files before the bus commit lands.
+ * The accepted residual is the inverse one, asserted here: when the commit throws, the files
+ * are already gone (a file without its row is never left behind).
+ * Harness: real temp DB (TODO_DB_DIR), command bus stubbed with a commitOp that throws,
+ * electron stubbed through Module._load.
  * Run: node --test tests/unit/main/lifecycle-harddelete-files-before-rows.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -64,7 +62,7 @@ const api = todoHandlers({
   notifySyncChange: () => {}
 })
 
-test('LC-A4: hardDelete unlinks owned attachment files BEFORE the bus commit (files survive no failed-commit orphaning)', () => {
+test('hardDelete unlinks owned attachment files BEFORE the bus commit (files survive no failed-commit orphaning)', () => {
   const f = 'task-hd-7_1700000000_pic.png'
   fs.writeFileSync(path.join(process.env.TODO_DB_DIR, f), 'private-bytes')
 

@@ -1,10 +1,11 @@
 /**
- * R3-stability / U-12 (2026-09-26): a safeStorage decrypt failure used to downgrade verifyLockPassword
- * to "no password set" (expected='') so ANY input unlocked the app after a DPAPI reset / profile
- * migration, while enableSecurityLock stayed true — a silent fail-open. Now the verify FAILS and the
- * existing lockLoadFailedFallback runs (lock disabled + password cleared atomically + main window
- * restored): the user re-sets a password instead of the lock silently opening for arbitrary input.
- * SEMANTIC CHANGE vs the 2026-09-10 P1 fail-open — flagged to the orchestrator per wave rules.
+ * Pins that a safeStorage decrypt failure never fails OPEN in verifyLockPassword (an unreadable
+ * stored password must not read as "no password set", which would let any input unlock the app after a
+ * DPAPI reset / profile migration while enableSecurityLock stays true).
+ * - A decrypt failure makes verify return false and runs lockLoadFailedFallback (lock disabled +
+ *   password cleared atomically + main window restored): the user re-sets a password.
+ * - Control: a decryptable enc1 password still verifies correctly; plain: storage and the no-password
+ *   unlock path are unchanged.
  * Isolation: electron stubbed via Module._load (decryptString controllable); fresh temp
  * TODO_USER_DATA_DIR; no real %APPDATA%/pickdone and no Electron process.
  * Run: node --test test/security-lock-decrypt-fail.test.js
@@ -19,7 +20,7 @@ process.env.TODO_USER_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'seclock-
 
 let decryptImpl = () => { throw new Error('DPAPI reset: key not recoverable') }
 const electronStub = {
-  BrowserWindow: function () {},
+  BrowserWindow () {},
   safeStorage: {
     decryptString: buf => decryptImpl(buf),
     encryptString: plain => Buffer.from('enc-sim')
@@ -51,7 +52,7 @@ function makeLock (stored) {
   return { lock, calls }
 }
 
-test('U-12: decrypt failure no longer unlocks for arbitrary input — verify returns false and the disable-lock fallback runs', () => {
+test('decrypt failure no longer unlocks for arbitrary input — verify returns false and the disable-lock fallback runs', () => {
   decryptImpl = () => { throw new Error('DPAPI reset') }
   const { lock, calls } = makeLock('enc1:QUJD')
   assert.equal(lock.verifyLockPassword('anything'), false, 'arbitrary input must NOT unlock on an undecryptable blob')
@@ -63,7 +64,7 @@ test('U-12: decrypt failure no longer unlocks for arbitrary input — verify ret
   assert.ok(calls.showMainOrLock >= 1, 'main window restored — availability preserved via reset')
 })
 
-test('U-12 control: a decryptable enc1 password still verifies correctly (no regression on the happy path)', () => {
+test('control: a decryptable enc1 password still verifies correctly (no regression on the happy path)', () => {
   decryptImpl = buf => buf.toString('utf8')
   const { lock, calls } = makeLock('enc1:' + Buffer.from('secret-pw', 'utf8').toString('base64'))
   assert.equal(lock.verifyLockPassword('secret-pw'), true, 'correct input still unlocks')
@@ -71,7 +72,7 @@ test('U-12 control: a decryptable enc1 password still verifies correctly (no reg
   assert.equal(calls.writes.length, 0, 'no fallback on a healthy blob')
 })
 
-test('U-12 control: plain: storage and the no-password unlock path are unchanged', () => {
+test('control: plain: storage and the no-password unlock path are unchanged', () => {
   decryptImpl = () => { throw new Error('must not be called') }
   assert.equal(makeLock('plain:hello').lock.verifyLockPassword('hello'), true)
   assert.equal(makeLock('plain:hello').lock.verifyLockPassword('nope'), false)

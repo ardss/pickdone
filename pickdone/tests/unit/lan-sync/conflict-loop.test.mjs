@@ -1,19 +1,18 @@
 /**
- * Perpetual conflict-loop regression tests (2026-09-18 live incident: ~9 rows
- * conflict on EVERY round between two peers, each round materializing a fresh
- * `-conflict-` recycle-bin copy until the recycle bins ballooned).
+ * A conflict between two peers resolves PERMANENTLY in exactly one round — after the winner is
+ * applied on both sides, the next round's comparison is an identical-content no-op (zero new
+ * conflict copies). Without this, a handful of rows conflict on EVERY round and each round
+ * materializes a fresh `-conflict-` recycle-bin copy until the recycle bins balloon.
  *
- * Root cause being pinned here: the todo payload carries `data.userId`, and each
- * device re-stamps userId to its OWN local account on write. The content compares
- * (merge.mjs contentDiffers + sync-apply rowContentDiffers) only skipped userId at
- * the ROW level, not inside the `data` payload — so the two machines' copies of the
- * same row permanently "differ" in content. With the seq tie-break favoring the
- * inbound row (localRow carries no seq), every round produces a losing side and a
- * fresh conflict copy, whose re-captured winner bounces back the next round.
+ * Why it can go wrong: the todo payload carries `data.userId`, and each device re-stamps
+ * userId to its OWN local account on write. The content compares (merge.mjs contentDiffers +
+ * sync-apply rowContentDiffers) skip userId inside the `data` payload as well as at the ROW
+ * level, so the two machines' copies of the same row never "differ" in content. With the seq
+ * tie-break favoring the inbound row (localRow carries no seq), any residual difference would
+ * produce a losing side and a fresh conflict copy on every round.
  *
- * Invariant under test: a conflict between two rows resolves PERMANENTLY in exactly
- * one round — after the winner is applied on both sides, the next round's comparison
- * is an identical-content no-op (zero new conflict copies).
+ * Conflict copies are also terminal (an inbound copy id never spawns another copy) and
+ * materialization is idempotent (one copy per base id + content).
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

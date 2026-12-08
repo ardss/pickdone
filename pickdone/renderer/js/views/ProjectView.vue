@@ -175,7 +175,7 @@ import ProjectTimeline from '../components/ProjectTimeline.vue'
 const TASK_VIEW_KEY = 'pd20-project-taskview'
 const TASK_VIEWS = ['list', 'board', 'timeline']
 
-// [navgate-fix] pure-start (extracted by tests/unit-navgate-fix-ui.test.mjs)
+// [navgate-fix] pure-start (extracted by tests/views-navgate-ui-behaviour.test.mjs)
 /** Entrance-animation target for a freshly added milestone: saveMilestones returns the list sorted
  *  by date, so "last of saved" can be an older entry — resolve the new node by its own
  *  pre-generated id instead, and degrade to null if the save dropped it */

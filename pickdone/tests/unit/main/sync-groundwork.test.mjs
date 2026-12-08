@@ -1,10 +1,10 @@
-/* P1 sync groundwork regression (src/main/db.js, 2026-09-15):
-   1. schema v5 adds tombstone (deleted/deletedAt) + updatedAt columns to categories/filters/
-      plan_chips/tomato_records, and creates the sync_oplog change-capture table
-   2. user-facing deletes are tombstones (row survives, readers filter it, same-id upsert resurrects)
-   3. call() appends one sync_oplog row per affected entity for every write op; reads and the
-      commitSyncBatch echo path stay silent; sinceSeq pagination works across re-init (persistence)
-   Run: node --test tests/unit/main/sync-groundwork.test.mjs */
+/* Sync groundwork (src/main/db.js):
+    1. schema v5 adds tombstone (deleted/deletedAt) + updatedAt columns to categories/filters/
+       plan_chips/tomato_records, and creates the sync_oplog change-capture table
+    2. user-facing deletes are tombstones (row survives, readers filter it, same-id upsert resurrects)
+    3. call() appends one sync_oplog row per affected entity for every write op; reads and the
+       commitSyncBatch echo path stay silent; sinceSeq pagination works across re-init (persistence)
+    Run: node --test tests/unit/main/sync-groundwork.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import os from 'node:os'

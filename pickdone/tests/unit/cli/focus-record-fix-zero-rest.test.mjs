@@ -1,7 +1,9 @@
-/** W84-F2 fix 5: `record fix --rest 0` used to be rejected by USAGE while 0 is a legal stored
- *  restDuration at the db layer. Explicit 0 is now accepted; non-numeric / negative input is
- *  still a USAGE error.
- *  Run: node --test tests/unit/cli/focus-record-fix-zero-rest.test.mjs */
+/**
+ * `record fix --rest 0` is accepted and stores restDuration 0 (0 is a legal stored value);
+ * non-numeric and negative values are still USAGE errors.
+ * Isolated temp DB via TODO_DB_DIR; never touches real data.
+ * Run: node --test tests/unit/cli/focus-record-fix-zero-rest.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'

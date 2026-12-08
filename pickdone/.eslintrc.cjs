@@ -43,7 +43,7 @@ module.exports = {
     },
     {
       // Node 侧代码
-      files: ['src/main/**/*.js', 'src/preload/**/*.js', 'cli/**/*.{js,mjs}', 'scripts/**/*.{js,cjs,mjs}', 'tests/**/*.mjs', '*.cjs', '.eslintrc.cjs'],
+      files: ['src/main/**/*.js', 'src/preload/**/*.js', 'cli/**/*.{js,mjs}', 'scripts/**/*.{js,cjs,mjs}', 'tests/**/*.mjs', 'test/**/*.{js,mjs,cjs}', '*.cjs', '.eslintrc.cjs'],
       env: { node: true, browser: false, es2022: true },
       parserOptions: { ecmaVersion: 2022 },
       globals: {
@@ -52,6 +52,11 @@ module.exports = {
         // Node 22 全局 WebSocket（CDP 冒烟脚本）
         WebSocket: 'readonly'
       }
+    },
+    {
+      // JSDOM-based DOM tests install window/document/KeyboardEvent globals at runtime
+      files: ['tests/unit/components/unit-a11y-dialog.test.mjs'],
+      env: { browser: true }
     },
     {
       // CDP/WS 协议需要 onmessage=... 闭包内捕获 pending Map；while(true) 是 watch 循环——协议本身有意的模式

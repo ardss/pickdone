@@ -1,16 +1,14 @@
 /**
- * W80-F2 renderer fixes, behavior tests:
- *  - P1 todoComputeViews: recent.expiredCompleted/expiredUncompleted comparators are total on
- *    missing/NaN dayStart (the no-date admission path used to produce a NaN comparator and
- *    implementation-defined reshuffle on every recompute).
- *  - P1 expiryGroups: bucket comparators guard non-numeric taskSort/createTime/dayStart
- *    (CLI/legacy rows used to poison the order in every CategoryView/ProjectView group);
+ * Sort guards and search windows — behavior tests:
+ *  - todoComputeViews: recent.expiredCompleted/expiredUncompleted comparators are total on
+ *    missing/NaN dayStart (deterministic order, never a NaN comparator).
+ *  - expiryGroups: bucket comparators guard non-numeric taskSort/createTime/dayStart;
  *    missing taskSort sorts to the BOTTOM (sortMode.js custom-mode numOr(-Infinity) spec).
- *  - P2 FilterView list comparator: taskSort fallback parity with sortMode.js custom mode.
- *  - P2 SearchView date windows: "last N" ranges span exactly N calendar days including today.
- *  - P2 search.js fuzzy window: tokens up to 24 chars are fully covered (typo past the old
- *    prefix window can still match); threshold unchanged.
- *  - P3 core.dateBadgeColor: badge follows dayStart (the grouping key), not drifted todoTime.
+ *  - FilterView list comparator: taskSort fallback parity with sortMode.js custom mode.
+ *  - SearchView date windows: "last N" ranges span exactly N calendar days including today.
+ *  - search.js fuzzy window: tokens up to 24 chars are fully covered (a typo past the old
+ *    prefix window still matches); threshold unchanged.
+ *  - core.dateBadgeColor: badge follows dayStart (the grouping key), not drifted todoTime.
  *
  * Run: node --test tests/unit/renderer/sort-guards-and-search-windows.test.mjs
  */
@@ -180,13 +178,13 @@ function rowForOffset (id, offsetDays) {
   return { taskId: id, taskContent: 'x', dayStart: t0 + offsetDays * DAY, todoTime: t0 + offsetDays * DAY }
 }
 
-test('SearchView last7 covers exactly 7 days including today (was 8)', () => {
+test('SearchView last7 covers exactly 7 days including today', () => {
   const rows = [-8, -7, -6, -1, 0].map(o => rowForOffset('d' + o, o))
   const ids = searchList(rows, 'last7')
   assert.deepEqual(ids, ['d0', 'd-1', 'd-6'], '8 days ago excluded; today through 6 days ago included (todoTime desc)')
 })
 
-test('SearchView last30 covers exactly 30 days including today (was 31)', () => {
+test('SearchView last30 covers exactly 30 days including today', () => {
   const rows = [-30, -29, -1, 0].map(o => rowForOffset('d' + o, o))
   const ids = searchList(rows, 'last30')
   assert.deepEqual(ids, ['d0', 'd-1', 'd-29'])
@@ -222,7 +220,7 @@ test('dateBadgeColor: drifted todoTime with dayStart today shows today-green, no
   assert.equal(dateBadgeColor({ complete: false, dayStart: t0 + DAY }, store), 'var(--text-3)')
 })
 
-test('dateBadgeColor: undated (no dayStart, no todoTime) stays gray; todoTime-only rows keep legacy behavior', () => {
+test('dateBadgeColor: undated (no dayStart, no todoTime) stays gray; todoTime-only rows keep their behavior', () => {
   assert.equal(dateBadgeColor({ complete: false }, store), 'var(--text-3)')
   assert.equal(dateBadgeColor({ complete: false, todoTime: t0 - DAY }, store), '#ce3a31')
   assert.equal(dateBadgeColor({ complete: true, dayStart: t0 - DAY }, store), 'var(--text-4)')

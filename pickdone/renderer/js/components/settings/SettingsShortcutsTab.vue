@@ -31,7 +31,7 @@
 </template>
 
 <script lang="ts">
-/** [component-fixes] pure-start — shortcut-capture pure helpers (unit-tested in tests/unit/components/d4-shortcuts-tab.test.mjs) */
+/** [component-fixes] pure-start — shortcut-capture pure helpers (unit-tested in tests/unit/components/shortcuts-capture-modifier-rules.test.mjs) */
 
 /** Build the stored combo string from a captured keydown. Meta (Cmd) used to be dropped —
  *  Cmd+X was recorded as plain "x". Modifier order: ctrl, alt, shift, cmd. */
@@ -98,7 +98,6 @@ export default {
   },
   computed: {
     shortcutDefs () {
-      const st = (this.$store && this.$store.state && this.$store.state.settings) || {}
       const defs = [
         { key: 'toggleMainWindow', label: this.$t('statsE.SettingsModal.scToggleWin') },
         { key: 'quickAddGlobal', label: this.$t('statsE.SettingsModal.scQuickAddGlobal') },

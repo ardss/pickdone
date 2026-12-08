@@ -1,18 +1,15 @@
 /**
- * Executed coverage for the three settings modules the 2026-12-04 shell rework extracted out
- * of the SFCs (5993ff18). Until this file they were only SOURCE-PINNED (regex matches on the
- * text) or stripped out of the SFC harnesses' import graph — never executed by any unit test,
- * so their branch-dense logic carried zero executed coverage:
- *
- *   - components/settings/settingsSearch.js   filterSettingsPanels — the cross-tab search core
- *   - components/settings/settingsDataRestore.js  restore stamping + segment labels + displayPath
- *   - components/settings/syncDisplayMethods.js   `this`-bound display formatters of the sync hub
- *   - components/settings/sync-tab-helpers.js  the pure helpers syncDisplayMethods imports (its
- *     only other "tests" eval a source slice via new Function, which never loads the module)
- *
- * Pure modules run as real ESM imports (no SFC compile, no import stripping); the search core
- * gets real DOM nodes from jsdom because its contract IS the DOM walk.
- *
+ * Executed coverage for the settings modules extracted out of the SFCs. Elsewhere they are
+ * only SOURCE-PINNED (regex matches on the text), eval'd as a source slice via new Function, or
+ * stripped out of the SFC harnesses' import graph, so their branch-dense logic never runs as a
+ * module:
+ * - components/settings/settingsSearch.js       filterSettingsPanels, the cross-tab search core
+ * - components/settings/settingsDataRestore.js  restore stamping + segment labels + displayPath
+ * - components/settings/syncDisplayMethods.js    this-bound display formatters of the sync hub
+ * - components/settings/sync-tab-helpers.js      the pure helpers syncDisplayMethods imports
+ * The pure modules run as real ESM imports (no SFC compile, no import stripping); the search core
+ * gets real DOM nodes from jsdom because its contract is the DOM walk. Each node --test file is its
+ * own process, so installing the globals here is self-contained.
  * Run: node --test tests/unit/components/settings-extracted-modules.test.mjs
  */
 import '../../setup.mjs'

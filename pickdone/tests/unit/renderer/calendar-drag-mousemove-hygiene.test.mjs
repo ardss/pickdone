@@ -1,11 +1,11 @@
 /**
- * [W86 F1] calendarOptions eventDragStart must not leak / stack document mousemove listeners.
+ * calendarOptions eventDragStart never leaks or stacks document mousemove listeners.
  *
  * A drag aborted by a background re-render never fires eventDragStop, so its mousemove listener
- * (edge auto-flip driver) stays on document; the next eventDragStart used to install another one
- * on top (edge-flip timers multiply, listeners accumulate per aborted drag). eventDragStart now
- * removes any stale handler before installing the new one. CalendarView's beforeUnmount already
- * removes the residual listener at destroy time (unchanged there).
+ * (edge auto-flip driver) stays on document. Rule: eventDragStart removes any stale handler
+ * before installing the new one, so edge-flip timers and listeners never accumulate per aborted
+ * drag. A clean drag/stop cycle stays one add + one remove. CalendarView's beforeUnmount removes
+ * the residual listener at destroy time.
  * Run: node --test tests/unit/renderer/calendar-drag-mousemove-hygiene.test.mjs
  */
 import '../../setup.mjs'
@@ -65,7 +65,7 @@ test('an aborted drag (no eventDragStop) followed by a new drag keeps exactly on
   }
 })
 
-test('a clean drag/stop cycle behaves as before (one add, one remove)', () => {
+test('a clean drag/stop cycle is one add + one remove', () => {
   const doc = trackDocument()
   const orig = globalThis.document
   globalThis.document = doc

@@ -1,3 +1,16 @@
+/**
+ * Pins formatTaskHandoff (utils/taskHandoff.mjs), the text the EditPanel copy button puts on the
+ * clipboard.
+ * - A full task copy contains ID, original description, dates, category, priority, reminders,
+ *   repeat and predecessor ids, subtasks and attachment references.
+ * - Fresh unsaved panel fields (draft title / description / date, images, files, subtasks) are
+ *   included; an unset date reads as unscheduled.
+ * - The copy never leaks absolute file paths, URL tokens, userId or syncAuthor, and an invalid
+ *   missing ID cannot produce a falsely traceable copied task.
+ * - No focus-history, work-continuity, executor instructions or attachment disclaimers are added.
+ * - UI: the footer gains just the copy icon next to the existing delete control.
+ * Run: node --test tests/unit/components/task-handoff-copy.test.mjs
+ */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

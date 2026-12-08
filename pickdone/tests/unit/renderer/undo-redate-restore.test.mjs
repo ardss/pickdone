@@ -1,9 +1,8 @@
 /* Undo of a date-clear (planSnapshotRowSync's restoreSnapshot+toTs transition): the snapshot-replay
- * executor in store/helpers/undo.js must pass the eff.toTs day to restoreSnapshot (rowChipSync's
- * D14-B4 contract) so the pre-delete chip snapshot is re-homed onto the row's (re-)dated day.
- * Root cause vs symptom: the executor called restoreSnapshot(taskId) verbatim, so undoing a
- * date-clear landed the chips back on the OLD day while the restored row lives on the new day —
- * ghost blocks on the old day, missing chips on the row's day, until planPrune GC'd them.
+ * executor in store/helpers/undo.js passes the eff.toTs day to restoreSnapshot (rowChipSync's
+ * re-homing contract), so the pre-delete chip snapshot is re-homed onto the row's (re-)dated day —
+ * never left on the OLD day as ghost blocks. An effect without toTs (soft-delete undo) keeps the
+ * verbatim restore.
  * Run: node --test tests/unit/renderer/undo-redate-restore.test.mjs
  */
 import '../../setup.mjs'

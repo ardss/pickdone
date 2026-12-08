@@ -1,12 +1,16 @@
-/* round3-startup-perf-finding-3 (2026-09-26): tomatoAll ('SELECT * FROM tomato_records WHERE
- * deleted = 0 ORDER BY endTime DESC') is re-run on every ledger-write reload in every peer
- * window; without a (deleted, endTime) index it is a full SCAN + TEMP B-TREE sort. The schema
- * now carries idx_tomato_records_endtime. Pure perf: this test proves behavior is preserved
- * (same rows, same endTime DESC order, tombstones still hidden) and that the plan actually
- * uses the index with no temp B-tree (the measurable fewer-work proof).
- * Fresh temp DB via TODO_DB_DIR / TODO_USER_DATA_DIR — the real %APPDATA% is never touched.
- * NOTE: pickdone/test/ is NOT auto-discovered by tests/run-all.mjs; run directly:
- * node --test test/db-tomato-endtime-index.test.js */
+/**
+ * Pins the tomato_records (deleted, endTime) index (idx_tomato_records_endtime) that tomatoAll
+ * ('SELECT * FROM tomato_records WHERE deleted = 0 ORDER BY endTime DESC', re-run on every
+ * ledger-write reload in every peer window) relies on.
+ * - The schema ships the index.
+ * - Behaviour is preserved: tomatoAll returns every live row in endTime DESC order, tombstones
+ *   hidden.
+ * - The tomatoAll plan uses the index with no TEMP B-TREE (the fewer-work proof).
+ * Isolation: fresh temp DB via TODO_DB_DIR / TODO_USER_DATA_DIR; the plan probe opens a plain
+ * in-memory db with the same exported SCHEMA (the db module does not export prepare). The real
+ * %APPDATA% is never touched. pickdone/test/ is discovered by tests/run.mjs as part of the unit suite; run
+ * directly: node --test test/db-tomato-endtime-index.test.js
+ */
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -45,7 +49,7 @@ db.call('tomatoAppendMany', rows)
 db.call('tomatoAppendMany', { tomatoId: 'gone', endTime: 1999999999999, dateKey: '2026-09-26', focus: 25, succeed: true, manual: false })
 db.call('tomatoRemoveByIds', ['gone'])
 
-test('idx_tomato_records_endtime exists (THE FIX: schema ships the index)', () => {
+test('idx_tomato_records_endtime exists (schema ships the index)', () => {
   const idx = memDb.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_tomato_records_endtime'").get()
   assert.ok(idx, 'expected index idx_tomato_records_endtime on tomato_records')
 })

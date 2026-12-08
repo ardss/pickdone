@@ -1,12 +1,12 @@
 /**
- * Machine-local settings predicate covers device-config keys (sync-security regression):
+ * Machine-local settings predicate covers device-config keys:
  * sync-apply.js gates settings ingress only on isMachineLocalSettingKey, so every key the
  * float-IPC filter (FLOAT_FORBIDDEN_SETTINGS_KEYS in src/main/handlers/shared.js) treats as
  * machine-config must ALSO classify machine-local here — otherwise a peer can push the row
  * into device config via ingress (worst case: aiAllowWrite, the AI write-authorization gate).
  *
  * Behavior asserted:
- *  - each W16 device-config key (winBounds, winIsMaximized, closeActionMinimize,
+ *  - each device-config key (winBounds, winIsMaximized, closeActionMinimize,
  *    closeTrayNotified, appLocale, enableHardwareAcceleration, autoDownloadUpdates,
  *    aiAllowWrite) is machine-local (never egresses, never overwritten by a peer);
  *  - the pre-existing machine-local keys and prefix families still classify local

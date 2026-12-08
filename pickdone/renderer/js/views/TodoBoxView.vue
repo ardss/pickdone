@@ -124,7 +124,7 @@ import { crossDayMovePatch, crossDayRevertPatch } from '../utils/crossDayMove.js
 import EmptyState from '../components/EmptyState.vue'
 import { roleButtonActivate, roleCheckboxActivate } from '../utils/roleButtonKey.js' // [A8/A9] Space+Enter activation
 
-// [navgate-fix] pure-start (extracted by tests/unit-navgate-fix-ui.test.mjs)
+// [navgate-fix] pure-start (extracted by tests/views-navgate-ui-behaviour.test.mjs)
 /** Split a batch selection for deletion (same repeat criterion as utils/confirm.js deleteWithUndo:
  *  repeatId is a valid repeatId). Recurring instances must not bypass the dedicated scope-confirm
  *  modal, and the modal handles one repeat group per pass, so only the first returns as repeatAsk

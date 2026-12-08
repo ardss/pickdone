@@ -1,8 +1,8 @@
 /**
- * StatisticsView.timelineRows built its last-7-day window without injecting the reactive
- * nowTick — the bare Date.now() default inside chartModels.buildTimelineRows had no reactive
- * dependency, so the 24h timeline froze across midnight while heatmap/giveUps7 refreshed.
- * The computed must pass `now: this.nowTick` like every other KPI card.
+ * StatisticsView.timelineRows forwards the reactive nowTick: `now: this.nowTick` must be passed
+ * to chartModels.buildTimelineRows (the bare Date.now() default has no reactive dependency, so
+ * the 24h timeline would freeze across midnight while heatmap/giveUps7 refresh). The computed
+ * never calls the wall clock itself.
  * Run: node --test tests/unit/renderer/statistics-timeline-nowtick.test.mjs
  */
 import { test } from 'node:test'

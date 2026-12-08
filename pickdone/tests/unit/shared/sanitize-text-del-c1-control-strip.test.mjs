@@ -1,12 +1,12 @@
-// W88 F3 (P3) — CONTROL_RE tightening: DEL (U+007F) and C1 controls (U+0080-U+009F).
-//
-// The control-char class only covered C0 (U+0000-001F); DEL and the C1 block are equally
-// strip-able hostile characters (invisible, spoofing-capable) and the repo's other strip rule
-// (src/main/lan-sync/line-reader.js) already strips U+007F. Sanitizers are only ever TIGHTENED:
-// widening the class can only strip more hostile characters, never alter clean text, so this
-// test pins BOTH the new coverage AND the untouched legacy behavior.
-//
-// Run: node --test tests/unit/shared/sanitize-text-del-c1-control-strip.test.mjs
+/**
+ * Pins the coverage of CONTROL_RE in shared/sanitize-text.mjs: C0 (U+0000-001F), DEL (U+007F) and the C1
+ * controls (U+0080-U+009F) are all stripped (invisible, spoofing-capable characters;
+ * src/main/lan-sync/line-reader.js already strips U+007F).
+ * Sanitizers are only ever TIGHTENED: the class covers the legacy characters (bidi / isolate controls,
+ * BOM) and never alters clean text (adjacent U+00A0 nbsp is NOT in the class). sanitizeText and
+ * stripDangerous strip DEL and C1 too.
+ * Run: node --test tests/unit/shared/sanitize-text-del-c1-control-strip.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 

@@ -1,21 +1,22 @@
 /**
- * [pd20 S3] EditPanel '继续工作' (Continue-work / work-episode) folded section — RED-first pins.
+ * EditPanel '继续工作' (Continue-work / work-episode) folded section.
  *
  * User-visible contract:
- *  - The section is gated by the INDEPENDENT settings switch workEpisode (plain boolean since
- *    the 2026-12-03 graduation; promoted 2026-12-04: default ON, no developerMode requirement).
- *    Switch OFF → the panel renders exactly as before: no section, and zero extra
+ *  - The section is gated by the INDEPENDENT settings switch workEpisode (plain boolean,
+ *    default ON, no developerMode requirement). Switch OFF → no section and zero extra
  *    dbCall('queryEpisodesByTask').
  *  - Switch ON → the section shows the four blocks (现状 / 工作历程 / 关联资源 / 继续工作) and its
  *    data arrives via globalThis.window.todoAPI.dbCall('queryEpisodesByTask', taskId).
- *  - Clicking '复制 Handoff' writes buildHandoff's output (the S2 pure function, injected here as
- *    a mock) to the clipboard — the clipboard payload IS the pure function's return value.
+ *  - Clicking '复制 Handoff' writes buildHandoff's output (the pure handoff builder, injected
+ *    here as a mock) to the clipboard — the clipboard payload IS the pure function's return value.
+ *  - Write paths: episode.put (new / edit keep the SAME id + startedAt), episode.removeIds,
+ *    source.put then tasksource.put, tasksource.remove / source.removeByIds; a rejected commit
+ *    surfaces a clean localized failure line without raw error text and does NOT reset the form.
  *
- * NOTE on the runner: the ask names @vue/test-utils, but @vue/test-utils is NOT a declared
- * dependency of pickdone/package.json (adding it would touch package.json — outside this
- * slice's allowed paths). The repo's unit layer runs node --test; this file mounts the REAL
- * EditPanel.vue / EditPanelWork.vue SFCs (compiled with the installed @vue/compiler-sfc)
- * through the vue runtime in jsdom, which exercises the same user-visible render path.
+ * Harness: @vue/test-utils is NOT a declared dependency of pickdone/package.json. The repo's
+ * unit layer runs node --test; this file mounts the REAL EditPanel.vue / EditPanelWork.vue SFCs
+ * (compiled with the installed @vue/compiler-sfc) through the vue runtime in jsdom, which
+ * exercises the same user-visible render path.
  *
  * Run: node --test tests/unit/renderer/editpanel-work.test.mjs
  */
@@ -85,7 +86,7 @@ const mountedApps = [] // drained in after(): leftover transition timers must no
 const pendingTimers = new Set() // pd20 fix: tracked node timers cleared in after() — the panel's persist-probe/save-queue retries used to fire after cleanupGlobals and hit "window is not defined" (file-level async leak)
 
 /* Strip the SFC <script> block's imports + TS type annotations, keep the option object.
- * Same convention as tests/unit/components/j4-tag-title-dedup.test.mjs. */
+ * Same convention as tests/unit/components/todoitem-title-strips-tag-tokens.test.mjs. */
 function loadScript (sfcPath, deps) {
   const src = fs.readFileSync(sfcPath, 'utf8')
   const m = src.match(/<script[^>]*>([\s\S]*?)<\/script>/)
@@ -356,7 +357,7 @@ function mountPanel ({ settings = {}, episodes = EPISODES, sources = [], commitI
   })()
 }
 
-test('S3 OFF: switch off renders the panel exactly as before — no 继续工作 section, zero queryEpisodesByTask dbCall', async () => {
+test('switch off renders the panel exactly as before — no 继续工作 section, zero queryEpisodesByTask dbCall', async () => {
   const h = await mountPanel({ settings: {} })
   assert.equal(h.section(), null, 'the work-episode section must not render when workEpisode is unset/false (explicit opt-out honored)')
   assert.equal(h.dbCalls.filter(c => c.op === 'queryEpisodesByTask').length, 0, 'switch off must not issue any queryEpisodesByTask dbCall')
@@ -364,7 +365,7 @@ test('S3 OFF: switch off renders the panel exactly as before — no 继续工作
   assert.ok(h.root.querySelector('.ep-title'), 'the edit panel itself still renders')
 })
 
-test('S3 ON: defaults collapsed with summary, expands into focused blocks plus collapsed advanced details', async () => {
+test('defaults collapsed with summary, expands into focused blocks plus collapsed advanced details', async () => {
   const h = await mountPanel({ settings: { workEpisode: true } })
   assert.ok(h.section(), 'the work-episode section renders when workEpisode is on')
   const call = h.dbCalls.find(c => c.op === 'queryEpisodesByTask')
@@ -385,7 +386,7 @@ test('S3 ON: defaults collapsed with summary, expands into focused blocks plus c
   assert.ok(h.section().textContent.includes('晚上补了回归'), 'the work-history block shows episode data from dbCall')
 })
 
-test('S3 ON: clicking Copy Summary writes buildHandoff(payload) to the clipboard', async () => {
+test('clicking Copy Summary writes buildHandoff(payload) to the clipboard', async () => {
   const h = await mountPanel({ settings: { workEpisode: true } })
   await h.expand()
   const btn = h.copyBtn()
@@ -399,7 +400,7 @@ test('S3 ON: clicking Copy Summary writes buildHandoff(payload) to the clipboard
 
 // ---- pd20 write path: the section's ONLY mutation door is the command-bus facade ----
 
-test('pd20 write: filling the episode form and saving commits episode.put with the taskId and the round-trip note, then shows the persisted state line', async () => {
+test('filling the episode form and saving commits episode.put with the taskId and the round-trip note, then shows the persisted state line', async () => {
   const h = await mountPanel({ settings: { workEpisode: true }, episodes: [] })
   assert.ok(h.root.querySelector('.ep-work-summary').textContent.includes('添加进度记录'), 'empty collapsed summary invites adding a note')
   await h.expand()
@@ -422,7 +423,7 @@ test('pd20 write: filling the episode form and saving commits episode.put with t
   assert.ok(h.dbCalls.filter(c => c.op === 'queryEpisodesByTask').length >= 2, 'the list reloads after a successful commit')
 })
 
-test('pd20 write: plain goal-only save keeps the note plain (CLI-written notes stay legible)', async () => {
+test('plain goal-only save keeps the note plain (CLI-written notes stay legible)', async () => {
   const h = await mountPanel({ settings: { workEpisode: true }, episodes: [] })
   await h.expand()
   await h.typeInto('[data-input="new-goal"]', 'Just a goal')
@@ -431,7 +432,7 @@ test('pd20 write: plain goal-only save keeps the note plain (CLI-written notes s
   assert.equal(ep.payload.note, 'Just a goal', 'no field lines → the note IS the goal (plain round-trip)')
 })
 
-test('pd20 edit: clicking a history row fills the form, and saving commits episode.put with the SAME id and preserved startedAt', async () => {
+test('clicking a history row fills the form, and saving commits episode.put with the SAME id and preserved startedAt', async () => {
   const h = await mountPanel({ settings: { workEpisode: true } })
   await h.expand()
   const row = h.root.querySelector('[data-episode-id="1"]')
@@ -447,7 +448,7 @@ test('pd20 edit: clicking a history row fills the form, and saving commits episo
   assert.equal(ep.payload.startedAt, EPISODES[0].startedAt, 'the original startedAt is preserved')
 })
 
-test('pd20 delete: the row delete button commits episode.removeIds with the tombstone id', async () => {
+test('the row delete button commits episode.removeIds with the tombstone id', async () => {
   const h = await mountPanel({ settings: { workEpisode: true } })
   await h.expand()
   await h.click('[data-episode-id="2"] .ep-work-del')
@@ -456,7 +457,7 @@ test('pd20 delete: the row delete button commits episode.removeIds with the tomb
   assert.deepEqual(rm.payload, [2], 'the tombstone carries exactly the deleted episode id')
 })
 
-test('pd20 source: binding commits source.put FIRST then tasksource.put with the minted refId (no optimistic state line)', async () => {
+test('binding commits source.put FIRST then tasksource.put with the minted refId (no optimistic state line)', async () => {
   const h = await mountPanel({ settings: { workEpisode: true }, episodes: [] })
   await h.expand()
   await h.typeInto('[data-input="provider"]', 'github')
@@ -475,7 +476,7 @@ test('pd20 source: binding commits source.put FIRST then tasksource.put with the
   assert.ok(state && state.textContent.includes('已保存'), 'the source state line shows success only after BOTH commits resolved')
 })
 
-test('pd20 source: unlink commits tasksource.remove with the linkId; delete commits source.removeByIds with the refId', async () => {
+test('unlink commits tasksource.remove with the linkId; delete commits source.removeByIds with the refId', async () => {
   const sources = [{ linkId: 7, sourceRefId: 3, providerId: 'manual', externalId: 'x', level: 'L0', canonicalUri: 'manual://x', title: 'X' }]
   const h = await mountPanel({ settings: { workEpisode: true }, episodes: [], sources })
   await h.expand()
@@ -487,7 +488,7 @@ test('pd20 source: unlink commits tasksource.remove with the linkId; delete comm
     'delete tombstones the source ref by refId')
 })
 
-test('pd20 failure: a rejected commit surfaces a clean localized failure line without raw error text and does NOT reset the form', async () => {
+test('a rejected commit surfaces a clean localized failure line without raw error text and does NOT reset the form', async () => {
   const h = await mountPanel({ settings: { workEpisode: true }, episodes: [],
     commitImpl: () => Promise.reject(new Error('db locked')) })
   await h.expand()
@@ -502,7 +503,7 @@ test('pd20 failure: a rejected commit surfaces a clean localized failure line wi
     'the form is NOT reset on failure (the user keeps their input)')
 })
 
-test('pd20: Copy-Handoff JSON remains available inside advanced details (workEpisode now defaults ON after the promotion)', async () => {
+test('Copy-Handoff JSON is available inside advanced details (workEpisode defaults ON)', async () => {
   // pd20 promotion (2026-12-04): the declared setting defaults ON (previously OFF-by-default)
   const { DEFAULT_SETTINGS } = require('../../../renderer/js/store/settings-schema.js')
   assert.equal(DEFAULT_SETTINGS.workEpisode, true,

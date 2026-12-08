@@ -1,12 +1,11 @@
-/* Lifecycle wave 2026-10-02 — attachment alias-map lifecycle (harness: daily-0924-todo-handlers
- * pattern — real temp DB + real command bus, electron stubbed):
- * [LC-A1] db:purge-recycle-bin prunes alias entries whose TARGET file the purge just removed —
- *         they used to leak forever in aliases.json AND kept resolving the dead logical key to a
- *         missing file, so open-file's missing-file guard could never re-pull the original key.
- * [LC-A2] delete-todo-files gets the same alias cleanup (same defect, sibling entry door).
- * [LC-A3] aliases.json is bookkeeping, not an attachment: excluded from the quota scanners
- *         (dirUsage/dirTotalBytes) like the noise-custom slot.
- * Fails without the fix: A1/A2 leave the stale alias in aliases.json; A3 counts aliases.json.
+/* Attachment alias-map lifecycle (harness: real temp DB + real command bus, electron stubbed
+ * through Module._load; TODO_DB_DIR points at a fresh temp dir):
+ *  1. db:purge-recycle-bin prunes alias entries whose TARGET file the purge just removed —
+ *     a stale alias keeps resolving the dead logical key to a missing file, so open-file's
+ *     missing-file guard could never re-pull the original key.
+ *  2. delete-todo-files performs the same alias cleanup (sibling entry door).
+ *  3. aliases.json is bookkeeping, not an attachment: excluded from the quota scanners
+ *     (dirUsage/dirTotalBytes) like the noise-custom slot.
  * Run: node --test tests/unit/main/lifecycle-alias-purge.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -78,7 +77,7 @@ const baseTask = (taskId, extra = {}) => ({
   updateTime: 1, status: 'update', version: 0, ...extra,
 })
 
-test('LC-A1: purge-recycle-bin prunes aliases whose target file was purged, keeps live-target aliases', () => {
+test('purge-recycle-bin prunes aliases whose target file was purged, keeps live-target aliases', () => {
   // recycle-bin row owning the conflict-renamed file `task-purged-1_…_purged-1.png`; the synced
   // row references the ORIGINAL logical key `purged.png` which resolves through the alias map.
   realDb.call('upsert', baseTask('task-purged-1', {
@@ -101,7 +100,7 @@ test('LC-A1: purge-recycle-bin prunes aliases whose target file was purged, keep
   assert.equal(map['kept.png'], 'task-live-1_1700000000_kept-1.png', 'alias whose target still exists must survive')
 })
 
-test('LC-A2: delete-todo-files prunes aliases for the task-owned files too', () => {
+test('delete-todo-files prunes aliases for the task-owned files too', () => {
   // conflict rename keeps the ownership prefix: `..._z.png` → `..._z-1.png` (att-transfer writeAtomic)
   fs.writeFileSync(path.join(AT(), 'task-del-9_1700000000_z-1.png'), 'z-conflict-bytes')
   writeAliasFile({ 'z.png': 'task-del-9_1700000000_z-1.png', 'unrelated.png': 'unrelated-1.png' })
@@ -115,7 +114,7 @@ test('LC-A2: delete-todo-files prunes aliases for the task-owned files too', () 
   assert.equal(map['unrelated.png'], 'unrelated-1.png', 'unrelated alias untouched')
 })
 
-test('LC-A3: aliases.json is excluded from the quota scanners (bookkeeping, not an attachment)', () => {
+test('aliases.json is excluded from the quota scanners (bookkeeping, not an attachment)', () => {
   // isolated scan dir: the harness shares the DB dir with the attachment dir, so counting there
   // would also pick up todos.db/-wal — the quota scanners get their own directory.
   const scanDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lifecycle-alias-quota-'))

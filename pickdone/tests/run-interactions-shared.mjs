@@ -1,18 +1,15 @@
 /**
- * Shared-instance live pool runner (2026-10-23 speed wave, work item 2).
+ * Shared-instance live pool runner.
  *
- * Problem: check-all GROUPS[2] used to run SIX gates through tests/run-interactions-gated.mjs
- * (ui-smoke / e2e / keyboard-e2e / cssom-integrity / ui-coverage / overlay-visibility) and each
- * target booted its OWN Electron instance — 6 boots + up to 6 concurrent instances per full gate.
+ * The full check runs several live gates, and booting one Electron per target costs one boot
+ * and one concurrent instance each. This runner boots ONE isolated instance (fresh mkdtemp
+ * userData, bind-then-release random CDP port, anti-throttle flags — same boot contract as
+ * run-interactions-gated) and runs the targets SEQUENTIALLY against it. Per-target isolation
+ * is a page-level reset (emulation-clear + reload), NOT an app restart; the SQLite/LS state
+ * each target leaves behind is tolerated by design — every target in the pool must self-seed
+ * and assert relatively so that it survives leftover state.
  *
- * This runner boots ONE isolated instance (fresh mkdtemp userData, bind-then-release random CDP
- * port, anti-throttle flags — same boot contract as run-interactions-gated) and runs the targets
- * SEQUENTIALLY against it. Per-target isolation is a page-level reset (emulation-clear + reload),
- * NOT an app restart; the SQLite/LS state each target leaves behind is tolerated by design —
- * every target in the pool already self-seeds and asserts relatively (they were built to survive
- * a reused TODO_ALLOW_REUSE instance).
- *
- * Failure isolation (non-negotiable, preserved from the per-lane world):
+ * Failure isolation (non-negotiable):
  *   - every target gets its own verdict; a red target never reds its siblings
  *   - a target that KILLS the shared instance reds only itself; the instance is respawned
  *     EXACTLY ONCE for the remaining targets; a second death fails the rest with a named cause
@@ -23,19 +20,18 @@
  * killing the shared instance). Both env vars are exported to every target so a target's attach
  * door is its own choice.
  *
- * Usage: node tests/run-interactions-shared.mjs [script.mjs ...]   (defaults to the six gates)
+ * Usage: node tests/run-interactions-shared.mjs [script.mjs ...]   (defaults to the gates below)
  */
 import { spawn, execSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { registerChild, unregisterChild } from './lib/child-registry.mjs'
-import { pickFreePort } from './lib/runtime.mjs' // W16 fix(#4): 复用 runtime 版多段横跨实现(见下)
+import { pickFreePort } from './lib/runtime.mjs' // the one multi-range bind-then-release implementation
 import { fileURLToPath } from 'node:url'
 
 // fileURLToPath (not `new URL().pathname`): pathname is percent-encoded — a checkout path with
-// spaces/non-ASCII made ELECTRON resolve to a %20-laden path and spawn threw ENOENT
-// (same pattern as cli/check-all.js:21).
+// spaces/non-ASCII makes ELECTRON resolve to a %20-laden path and spawn throws ENOENT.
 const appCwd = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const ELECTRON = process.platform === 'win32'
   ? path.join(appCwd, 'node_modules', 'electron', 'dist', 'electron.exe')
@@ -43,31 +39,28 @@ const ELECTRON = process.platform === 'win32'
 
 const DEFAULT_TARGETS = [
   'tests/ui-smoke.mjs',
-  'tests/e2e.test.mjs',
-  // 核心用户旅程回归 2026-10-27
+  'tests/e2e-journeys/e2e.test.mjs',
+  // core user-journey regressions (live)
   'tests/e2e-journeys/j-todo-core.test.mjs',
   'tests/e2e-journeys/j-habit-moment.test.mjs',
   'tests/e2e-journeys/j-rail-stats-settings.test.mjs',
-  // #224 (2026-11-03): the paste-image live journey was EXCLUDEd from run-all yet absent from
-  // every live pool — no gate ran it at all. It fails loud on a failed precondition
-  // (skip=green is not acceptable evidence), so it belongs in the mandatory pool.
+  // the paste-image live journey fails loud on a failed precondition (skip=green is not
+  // acceptable evidence), so it belongs in the mandatory pool.
   'tests/e2e-journeys/j-attachment-image.test.mjs',
-  // pd20 (2026-11-03): the work-episode vertical-slice journey (switch gate → episode put →
-  // sourceRef link → Copy-Handoff clipboard → reload persistence) — same fail-loud live-pool
-  // class as its j-* siblings.
+  // the work-episode vertical-slice journey (switch gate → episode put → sourceRef link →
+  // Copy-Handoff clipboard → reload persistence) — same fail-loud live-pool class as its j-* siblings.
   'tests/e2e-journeys/j-pd20-episode.test.mjs',
-  // pd20 (2026-11-04): the MV3 capture live journey — real Chrome with the unpacked
-  // extension talking to a real isolated app instance (self-spawning like its siblings).
+  // the MV3 capture live journey — real Chrome with the unpacked extension talking to a real
+  // isolated app instance (self-spawning like its siblings).
   'tests/e2e-journeys/j-pd20-extension.test.mjs',
   'tests/keyboard-e2e.mjs',
   'tests/cssom-integrity.mjs',
   'tests/ui-coverage.mjs',
-  'tests/integration/overlay-visibility.test.mjs',
+  'tests/e2e-journeys/overlay-visibility.test.mjs',
 ]
-// W15 2026-10-27: argv used to be treated wholesale as target script paths — a stray flag
-// (`--foo`, a path typo, a relative path that does not exist) became a spawn target and either
-// died obscurely or consumed an 8min budget as a red. Targets must be EXISTING .mjs paths;
-// anything else is a fail-loud listing, not a silent spawn.
+// argv entries are target script paths. A stray flag, a path typo or a relative path that does
+// not exist must not become a spawn target (it would die obscurely or burn a budget as a red).
+// Targets must be EXISTING .mjs paths; anything else is a fail-loud listing, not a silent spawn.
 const requested = process.argv.slice(2)
 if (requested.length) {
   const bad = requested.filter(p => !(p.endsWith('.mjs') && fs.existsSync(path.resolve(appCwd, p))))
@@ -85,16 +78,16 @@ async function cdpAlive (url) {
   try { await fetch(url + '/json/list', { signal: AbortSignal.timeout(800) }); return true } catch { return false }
 }
 
-// W16 fix(#4): 本地 listen(0) 版已删——OS 动态段正是 WinNAT 保留段的猎场(runtime.mjs:33-40
-// 教训:2026-09-23 实锤 9400-9799 整段被吞,单一策略必然再撞)。改用 runtime.mjs 导出的
-// pickFreePort(bind-then-release,候选横跨 9400/12000/18000/21000 四段),单一实现不再漂移。
+// A local listen(0) port picker is deliberately not used: the OS dynamic range is exactly
+// where WinNAT reserved ranges bite (a whole contiguous block can be refused, so a single-range
+// strategy will collide again). pickFreePort from runtime.mjs is bind-then-release across the
+// 9400/12000/18000/21000 ranges — one implementation, no drift.
 let CDP = null
 let child = null
 let tmpDir = null
-// W32 fix(#4) 2026-11-03: bootInstance opened two log fds per boot (stdout+stderr into the
-// shared-pool log) and NEVER closed them — every boot/respawn leaked two handles into this
-// long-lived runner process. The fds are now saved here and closed in reapIsolated (the one
-// place every boot/respawn/exit path funnels through).
+// bootInstance opens two log fds per boot (stdout+stderr into the shared-pool log). They are
+// saved here and closed in reapIsolated — the one place every boot/respawn/exit path funnels
+// through — so this long-lived runner process never leaks handles.
 let logFds = []
 
 function reapIsolated () {
@@ -110,25 +103,23 @@ process.on('exit', reapIsolated)
 
 async function bootInstance () {
   const port = await pickFreePort()
-  // 2026-10-24: per-instance sync port — without an override the shared instance binds the
-  // FIXED default 3442, colliding with the unit tier's lan-sync-journey pair (its B2 restart
-  // then hits EADDRINUSE, sync stays OFF, and the pairing poll reds). No gate-spawned
-  // instance may ever touch the production default port.
+  // Per-instance sync port — without an override the shared instance binds the FIXED default
+  // 3442 and collides with any other concurrently-running instance (the second one then hits
+  // EADDRINUSE, sync stays OFF and pairing polls red). No gate-spawned instance may ever touch
+  // the production default port.
   const syncPort = await pickFreePort()
   CDP = `http://127.0.0.1:${port}`
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-shared-'))
   fs.mkdirSync(path.join(appCwd, 'tests', '.artifacts'), { recursive: true })
-  // 2026-10-26 (W12 artifact hygiene): the log used to carry a per-run pid suffix
-  // (`smoke-shared-pool-<pid>.log`) and was never reaped — every run left a fresh file in
-  // tests/.artifacts forever. Single reused file, opened 'a': bounded to one file, and each
-  // run appends below the previous run's bytes for forensics.
+  // Single reused log file, opened 'a': bounded to one file in tests/.artifacts (no per-run
+  // file left behind), and each run appends below the previous run's bytes for forensics.
   const logFile = path.join(appCwd, 'tests', '.artifacts', 'smoke-shared-pool.log')
-  // W32 fix(#4): the two fds are kept in logFds and closed by reapIsolated (see above).
+  // The two fds are kept in logFds and closed by reapIsolated.
   const logFdOut = fs.openSync(logFile, 'a')
   const logFdErr = fs.openSync(logFile, 'a')
   logFds = [logFdOut, logFdErr]
   const env = { ...process.env, TODO_USER_DATA_DIR: tmpDir, TODO_CDP: CDP, TODO_SYNC_PORT: String(syncPort) }
-  delete env.ELECTRON_RUN_AS_NODE // harness/IDE hosts export it → electron boots as plain Node (check-all strips centrally; belt-and-braces here)
+  delete env.ELECTRON_RUN_AS_NODE // harness/IDE hosts export it → electron boots as plain Node
   child = spawn(ELECTRON, ['.', '--no-focus', '--remote-debugging-port=' + port,
     '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
     ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], {
@@ -136,7 +127,7 @@ async function bootInstance () {
     env,
     stdio: ['ignore', logFdOut, logFdErr]
   })
-  // D4: the shared instance is exactly the kind of child a hard-killed runner used to orphan.
+  // the shared instance is exactly the kind of child a hard-killed runner would orphan — register it
   registerChild(child.pid, { match: ['--remote-debugging-port=' + port], purpose: 'shared live-pool electron' })
   child.once('exit', () => { /* aliveness is polled; reap stays with the exit handler */ })
   let up = false
@@ -160,12 +151,10 @@ async function instanceDead () {
 }
 
 /** Page-level reset between targets: clear leaked emulation, reload, wait for the interactive probe. */
-// 2026-10-26 (W12 Fix 1): the WHOLE reset is now bounded by one 60s deadline. Previously the
-// readiness loop alone ran 40 iterations × (500ms sleep + up to 20s CDP send timeout) ≈ 13.7min
-// worst case — entirely OUTSIDE runTarget's 8min budget — while its own comment claimed a 20s
-// budget, so one wedged page starved the whole pool for a quarter hour before failing generically.
-// Every CDP call now races against the REMAINING deadline and a wedged page throws a NAMED
-// SharedPageResetTimeout fast: the target gets its own named red and the pool moves on.
+// The WHOLE reset is bounded by one 60s deadline: every CDP call races against the REMAINING
+// deadline, so a wedged page throws a NAMED SharedPageResetTimeout fast — the target gets its
+// own named red and the pool moves on. The reset must never run an unbounded wait outside
+// runTarget's per-target budget.
 const RESET_DEADLINE_MS = 60000
 async function resetSharedPage () {
   const deadline = Date.now() + RESET_DEADLINE_MS
@@ -181,9 +170,9 @@ async function resetSharedPage () {
   const send = (method, params = {}) => new Promise(res => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({ id: i, method, params })) })
   // bounded send: the minimal CDP client above has no socket-level timeout, and a wedged page
   // must fail THIS reset (named) instead of hanging the whole pool outside any per-target budget.
-  // The per-call timeout is clamped to the remaining reset deadline (≤20s, ≥1s floor) — under
-  // burst load a CDP round-trip to a LIVE page stalled past 8s and the reset red'd as "timeout
-  // Runtime.enable" (2026-10-23 full gate, both attempts), so the 20s per-call ceiling stays.
+  // The per-call timeout is clamped to the remaining reset deadline (≤20s, ≥1s floor). The 20s
+  // per-call ceiling is required: under burst load a CDP round-trip to a LIVE page can stall
+  // past 8s, and a shorter ceiling reds a healthy page as "timeout Runtime.enable".
   const sendT = (method, params = {}) => Promise.race([
     send(method, params),
     sleep(budgetLeft()).then(() => { throw new Error('timeout ' + method) })
@@ -192,17 +181,16 @@ async function resetSharedPage () {
     await sendT('Runtime.enable'); await sendT('Page.enable')
     await sendT('Emulation.clearDeviceMetricsOverride').catch(() => {}) // a prior target's viewport override must not leak in
     // Canonical view chrome: a fresh instance always boots Today in LIST view, but a previous
-    // target may have persisted todayViewMode='matrix' (TodayView watches it into localStorage;
-    // real incident: ui-smoke [4.6] toggles the view, then keyboard-e2e's .td-title assert saw
-    // no task rows because matrix renders pd-matrix-grid). Restore the fresh-boot baseline —
-    // targets were all designed against a fresh instance's chrome.
+    // target may have persisted todayViewMode='matrix' (TodayView watches it into localStorage,
+    // and matrix renders no task rows for .td-title asserts). Restore the fresh-boot baseline —
+    // targets are all designed against a fresh instance's chrome.
     await sendT('Runtime.evaluate', { expression: `try{localStorage.setItem('todayViewMode','list')}catch(e){}`, returnByValue: true })
-    // W11 2026-10-26: the journey files pin localStorage.appLocale='en-US' and onboardingToursSeen
-    // for their en-US surface assertions — without this sweep those keys persist into every LATE
-    // pool target (keyboard-e2e / cssom-integrity / ui-coverage / overlay-visibility), which then
-    // run against a journey-pinned locale/overlay state instead of the fresh-instance surface.
+    // The journey files pin localStorage.appLocale='en-US' and onboardingToursSeen for their
+    // en-US surface assertions — without this sweep those keys persist into every LATE pool
+    // target, which then runs against a journey-pinned locale/overlay state instead of the
+    // fresh-instance surface.
     await sendT('Runtime.evaluate', { expression: `try{localStorage.removeItem('appLocale');localStorage.removeItem('onboardingToursSeen')}catch(e){}`, returnByValue: true })
-    await sendT('Page.reload') // plain reload: ignoreCache hangs under the app:// protocol (ui-smoke lesson)
+    await sendT('Page.reload') // plain reload: ignoreCache hangs under the app:// protocol
     const probe = `JSON.stringify({ api: !!(window.todoAPI && window.todoAPI.closeRequest), iso: !!(window.todoAPI && window.todoAPI.isDataIsolated) })`
     for (let i = 0; i < 40 && deadline - Date.now() > 0; i++) {
       await sleep(500)
@@ -220,12 +208,11 @@ async function resetSharedPage () {
   }
 }
 
-// W32 fix(#1) 2026-11-03: pool targets that use node:test can t.skip() internally; the old
-// verdict only looked at exit code + instance aliveness, so the live pool could be eroded by
-// unlimited skips while the gate stayed green. Extract each target's skip count from its own
-// stdout (TAP summary anchored after the LAST plan line, same contract
-// cli/check-test-summary.cjs parseSummary uses; when no TAP summary exists — the custom
-// non-node:test targets — fall back to counting `ok ... # SKIP` test-point lines).
+// Pool targets that use node:test can t.skip() internally. The verdict must see those skips,
+// otherwise the live pool can be eroded by unlimited skips while the gate stays green. Each
+// target's skip count is extracted from its own stdout: from the TAP summary anchored after the
+// LAST plan line; when no TAP summary exists (custom non-node:test targets) by counting
+// `ok ... # SKIP` test-point lines.
 function extractSkipCount (out) {
   const lines = String(out).split(/\r?\n/)
   let planIdx = -1
@@ -247,12 +234,11 @@ function runTarget (script) {
   return new Promise(resolve => {
     const t0 = Date.now()
     // strip ELECTRON_RUN_AS_NODE like bootInstance: harness/IDE hosts export it, and the child
-    // target's own spawnApp would otherwise boot electron.exe as plain Node (2026-10-27).
+    // target's own spawnApp would otherwise boot electron as plain Node.
     const env = { ...process.env, TODO_CDP: CDP, TODO_SHARED_CDP: CDP }
     delete env.ELECTRON_RUN_AS_NODE
-    // W32 fix(#1): stdout used to be 'inherit' — the pool never saw the target's TAP summary
-    // and skip counts were invisible. stdout is piped now (buffered for skip extraction, still
-    // echoed line-by-line for the live gate log); stderr stays 'inherit'.
+    // stdout is piped: the pool needs the target's TAP summary for skip extraction, and the
+    // output is still echoed line-by-line for the live gate log. stderr stays 'inherit'.
     const child2 = spawn(process.execPath, [script], {
       cwd: appCwd,
       env,
@@ -278,21 +264,19 @@ function runTarget (script) {
       clearTimeout(killer)
       resolve({ code: code ?? 1, ms: Date.now() - t0, skips: extractSkipCount(out) })
     })
-    // W13 2026-10-26: the promise above only ever resolved from 'exit'. A spawn 'error'
-    // (EMFILE/EBUSY under the 3-lane pool storm) fires WITHOUT an exit event, so runTarget hung
-    // forever and the 8min killer then ran taskkill against an undefined pid. A spawn error now
-    // resolves the SAME verdict shape with a named spawnError — the failure is attributed, not
-    // silently swallowed, and 'exit' firing afterwards is a no-op (resolve is idempotent).
+    // A spawn 'error' (EMFILE/EBUSY under a pool storm) fires WITHOUT an exit event, so it
+    // must resolve the SAME verdict shape with a named spawnError: the failure is attributed,
+    // not silently swallowed, and 'exit' firing afterwards is a no-op (resolve is idempotent).
+    // Without this runTarget hangs and the killer runs against an undefined pid.
     child2.on('error', e => { clearTimeout(killer); resolve({ code: 1, ms: Date.now() - t0, skips: 0, spawnError: e.message }) })
   })
 }
 
 const results = []
 let respawns = 0
-// W32 fix(#1): pool-wide skip total — each target's internal t.skip() count rides the verdict
-// into this accumulator and is emitted as a `# skip N` line in the summary below, so consumers
-// (cli/check-test-summary.cjs --live-pool-skip intake) can fold it into the same ratchet as
-// unit skips instead of letting the pool be silently eroded by skips.
+// Pool-wide skip total: each target's internal t.skip() count rides the verdict into this
+// accumulator and is emitted as a `# skip N` line in the summary, so a consumer can fold it
+// into the same skip ratchet as unit skips instead of letting the pool be eroded by skips.
 let poolSkips = 0
 // Respawn helper: returns false when the instance is dead AND the respawn budget is spent —
 // every not-yet-run target then gets its own named red (never a silent green).
@@ -326,7 +310,7 @@ try {
     const r = await runTarget(script)
     const stillAlive = !(await instanceDead())
     poolSkips += r.skips || 0
-    // W13 2026-10-26: surface a spawn error (see runTarget) as a named note on the verdict.
+    // surface a spawn error (see runTarget) as a named note on the verdict.
     const note = (r.spawnError ? ` [spawn error: ${r.spawnError}]` : '') + (!stillAlive ? ' [instance died during/after this target]' : '')
     results.push({ script, ok: r.code === 0 && stillAlive, ms: r.ms, note })
     console.log(`[shared-pool] ${r.code === 0 && stillAlive ? '✓' : '✗'} ${name} — ${(r.ms / 1000).toFixed(0)}s${note}`)
@@ -339,8 +323,8 @@ console.log('\n[shared-pool] summary:')
 for (const r of results) console.log(` ${r.ok ? '✓' : '✗'} ${(r.ms / 1000).toFixed(0).padStart(4)}s  ${r.script}${r.note ? '  ' + r.note : ''}`)
 const failed = results.filter(r => !r.ok)
 console.log(failed.length ? `[shared-pool] ✗ ${failed.length}/${results.length} target(s) failed` : `[shared-pool] ✓ all ${results.length} target(s) passed`)
-// W32 fix(#1): pool-total skip count in TAP summary-line form. The pool is not itself a TAP
-// stream, so this line stands alone in the summary tail; cli/check-test-summary.cjs folds it
-// into the skip ratchet via its --live-pool-skip intake when wired to this runner's output.
+// Pool-total skip count in TAP summary-line form. The pool is not itself a TAP stream, so this
+// line stands alone in the summary tail; a consumer reading this runner's output folds it into
+// the skip ratchet.
 console.log(`# skip ${poolSkips}`)
 process.exit(failed.length ? 1 : 0)

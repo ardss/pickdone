@@ -3,17 +3,17 @@
  * Single source for TodoItem drag / DayDeck card drop / TodoBoxView batch move-to-today.
  *
  * Covers:
- *  - time-of-day translation + revert (maint-0924 A1/A2);
+ *  - time-of-day translation + revert;
  *  - cross-month / cross-year and DST-safe arithmetic;
- *  - third-day anchor re-anchoring (F2-P3 2026-10-18): a todoTime anchored to a third day
- *    used to be omitted from the patch, so only dayStart moved while the DB's scheduledDay
- *    (derived from todoTime) kept the row on the old day and the move reverted on the next
- *    re-hydration;
- *  - restore-to-today all-day anchoring (no-time task must land todoTime = newDay so the
+ *  - fields not anchored to the old day are omitted from the patch;
+ *  - third-day anchor re-anchoring: a todoTime anchored to a third day keeps its
+ *    time-of-day and re-anchors to the new day, so the DB's scheduledDay (derived from
+ *    todoTime) agrees with dayStart and the move survives re-hydration;
+ *  - restore-to-today all-day anchoring (a no-time task lands todoTime = newDay so the
  *    db scheduledDay derivation agrees).
  * Run: node --test tests/unit/utils/cross-day-move.test.mjs
  */
-import { test } from '../../pilot/runner-shim.mjs'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import dayjs from 'dayjs'
 import { crossDayMovePatch, crossDayRevertPatch } from '../../../renderer/js/utils/crossDayMove.js'
@@ -72,7 +72,7 @@ test('no time / misaligned times: fields not anchored to the old day are omitted
   assert.deepEqual(crossDayRevertPatch({ dayStart: oldDay, todoTime: 0 }, { dayStart: newDay }), { dayStart: oldDay })
 })
 
-test('[restore-to-today fix] a no-time task moves to a new day as ALL-DAY (todoTime = newDay), so the DB scheduledDay derivation agrees', () => {
+test('restore-to-today: a no-time task moves to a new day as ALL-DAY (todoTime = newDay), so the DB scheduledDay derivation agrees', () => {
   // RecycleBinView.restore(patchToToday) on an undated/no-time row: the old dayStart-only patch
   // said "restored to today" in memory while db-rows.js todoToRow unconditionally wrote
   // scheduledDay = 0 for todoTime = 0 — the row silently fell back to the inbox on the next
@@ -89,7 +89,7 @@ test('[restore-to-today fix] a no-time task moves to a new day as ALL-DAY (todoT
   assert.deepEqual(revert, { dayStart: 0, todoTime: 0 })
 })
 
-test('[restore-to-today fix] the day-anchored no-time patch derives scheduledDay = newDay via todoToRow', () => {
+test('restore-to-today: the day-anchored no-time patch derives scheduledDay = newDay via todoToRow', () => {
   // db-rows.js todoToRow is CJS — pull it through createRequire and prove the row mapper now
   // agrees with the memory patch (scheduledDay was the divergence surface).
   const { todoToRow } = require_('../../../src/main/db-rows.js')

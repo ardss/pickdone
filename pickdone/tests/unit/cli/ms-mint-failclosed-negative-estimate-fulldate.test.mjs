@@ -1,16 +1,11 @@
 /**
- * W83 F2 fixes, behavior regression tests:
- *  1. shared/parse-date.mjs FULL Y-M-D milestone dates are calendar-validated (the module's
- *     "invalid returns null" contract): '2026-02-30' used to dayjs-parse into Mar 2 AND report
- *     valid; '2026-13-01' landed next-year January. Both must return null now; real dates pass.
- *  2. cli/lib-projects.cjs msMint fails CLOSED on persistent id collision (mirrors
- *     src/main/db/plans.js W40-F2): after 16 re-mints against a still-taken id it used to
- *     RETURN the taken id and the second milestone collapsed onto the first row.
- *  3. cli/lib.js importEvents counts UNDER-minimum estimates as clamped: a negative estimate
- *     was silently zeroed by clampEstimate while the report claimed an unclamped import.
- *
- * Isolated temp DB via TODO_DB_DIR (d11-cli-round-fixes pattern); the clock/random surfaces in
- * the msMint test are pinned locally and restored, so no test depends on today's real date.
+ * Three contracts:
+ *   - shared/parse-date.mjs FULL Y-M-D milestone dates are calendar-validated (invalid returns
+ *     null): '2026-02-30' and '2026-13-01' are null, real and leap dates pass;
+ *   - cli/lib-projects.cjs msMint fails CLOSED on persistent id collision (throws instead of
+ *     returning the taken id) and mints freely without collision;
+ *   - cli/lib.js importEvents counts a NEGATIVE estimate as clamped (stored 0).
+ * Isolated temp DB via TODO_DB_DIR; never touches real data. The clock/random surfaces in the msMint test are pinned locally and restored.
  * Run: node --test tests/unit/cli/ms-mint-failclosed-negative-estimate-fulldate.test.mjs
  */
 import { test } from 'node:test'

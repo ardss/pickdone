@@ -1,11 +1,10 @@
 /**
- * [W85 F1] tomatoEstimate cold-fetch stale guard is per-id, not global.
+ * tomatoEstimate cold-fetch stale guard is per-id, not global.
  *
- * The old guard snapshotted a single global writeSeq at fetch launch, so editing task B while
- * task A's cold fetch was in flight made A's snapshot look stale: A's freshly returned DB value
- * was dropped AND A was memoized into fetched/epochOf, leaving getEstimate(A) at a permanent 0
- * until the next bulk cache invalidation. Now only a write to the SAME id after its fetch
- * started drops that fetch's value, and a dropped fetch never memoizes the id.
+ * Only a write to the SAME id after its fetch started drops that fetch's DB value, and a dropped
+ * fetch never memoizes the id. A write to a DIFFERENT id during a cold fetch leaves the returned
+ * value intact (a global guard would drop it and leave getEstimate at a permanent 0 until the
+ * next bulk cache invalidation).
  *
  * Run: node --test tests/unit/renderer/tomato-estimate-cold-fetch-per-id-race.test.mjs
  */

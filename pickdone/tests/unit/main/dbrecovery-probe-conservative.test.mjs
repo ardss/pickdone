@@ -1,14 +1,12 @@
 /**
- * dw-wave6 F20 — encryptedProbe must map a db.key READ-IO FAILURE to 'unknown' (conservative),
- * not to the destructive 'no'.
- * Regression for: `catch { return 'no' }` around the key read. The caller (attemptDbRecovery)
- * already existsSync-gated the key file, so a read failure there is a transient IO problem
- * (AV scan / lock held / sharing violation) — mapping it to 'no' ("genuinely corrupt") sent a
- * HEALTHY encrypted db down the rename+quarantine+stale-backup-rollback chain, re-opening the
- * exact wave5 hole ("healthy encrypted db renamed aside") through a side door.
- * Contract: only a READABLE key that is not 64-hex counts as keyless ('no'); unreadable → 'unknown'.
+ * encryptedProbe maps a db.key READ-IO FAILURE to 'unknown' (conservative), not to the
+ * destructive 'no'. The caller (attemptDbRecovery) already existsSync-gates the key file, so
+ * a read failure there is a transient IO problem (AV scan / lock held / sharing violation) —
+ * mapping it to 'no' ("genuinely corrupt") sends a HEALTHY encrypted db down the
+ * rename+quarantine+stale-backup-rollback chain. Contract: only a READABLE key that is not
+ * 64-hex counts as keyless ('no'); unreadable -> 'unknown'.
  * Failure injection: db.key created as a DIRECTORY — existsSync passes, readFileSync throws EISDIR.
- * Run: node --test tests/unit/main/dw6-dbrecovery-probe-conservative.test.mjs
+ * Run: node --test tests/unit/main/dbrecovery-probe-conservative.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -32,7 +30,7 @@ function makeEncryptedDb (ud, keyHex) {
   db.close()
 }
 
-test('F20: unreadable db.key (EISDIR failure injection) probes unknown, never no', () => {
+test('unreadable db.key (EISDIR failure injection) probes unknown, never no', () => {
   const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'dw6-probe-'))
   try {
     makeEncryptedDb(ud, KEY)
@@ -45,7 +43,7 @@ test('F20: unreadable db.key (EISDIR failure injection) probes unknown, never no
   } finally { fs.rmSync(ud, { recursive: true, force: true, maxRetries: 3 }) }
 })
 
-test('F20: unreadable key keeps the HEALTHY db alive end-to-end (no rename, no rollback)', () => {
+test('unreadable key keeps the HEALTHY db alive end-to-end (no rename, no rollback)', () => {
   const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'dw6-probe-'))
   try {
     makeEncryptedDb(ud, KEY)
@@ -66,7 +64,7 @@ test('F20: unreadable key keeps the HEALTHY db alive end-to-end (no rename, no r
   } finally { fs.rmSync(ud, { recursive: true, force: true, maxRetries: 3 }) }
 })
 
-test('F20: a READABLE non-64-hex key probes unknown (M2a conservative parity with db.js keyless rule)', () => {
+test('a READABLE non-64-hex key probes unknown (M2a conservative parity with db.js keyless rule)', () => {
   const ud = fs.mkdtempSync(path.join(os.tmpdir(), 'dw6-probe-'))
   try {
     makeEncryptedDb(ud, KEY)

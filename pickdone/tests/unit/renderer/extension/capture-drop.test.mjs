@@ -1,6 +1,6 @@
-// S6 drag-drop minimal loop: a browser URL dropped on the desktop window must produce the
-// SAME capture payload the MV3 door ingests (normalize + fingerprint + reference rows) —
-// no parallel capture grammar. Pure functions, Node-testable.
+// A browser URL dropped on the desktop window produces the SAME capture payload the MV3 door
+// ingests (normalize + fingerprint + reference rows) — no parallel capture grammar.
+// Pure functions, Node-testable.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { uriListFromDataTransfer, captureUrlPayload } from '../../../../renderer/js/utils/captureDrop.js'

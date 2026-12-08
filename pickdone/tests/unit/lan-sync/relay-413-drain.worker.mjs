@@ -2,7 +2,7 @@
  * Worker body for relay-413-drain.test.mjs.
  *
  * The fetch() global keeps an undici keep-alive socket (plus its timer handle) in the
- * calling process. Under tests/run-all.mjs the per-file child runs with
+ * calling process. Under tests/run.mjs the per-file child runs with
  * --test-force-exit, and that still-closing handle trips the win32 libuv teardown
  * assert (`!(handle->flags & UV_HANDLE_CLOSING)`, exitCode 3221226505 / 0xC0000409)
  * AFTER the test has passed — the file then reads as a random failure even though the

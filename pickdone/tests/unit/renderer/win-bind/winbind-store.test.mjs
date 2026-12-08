@@ -1,14 +1,29 @@
 /**
- * [win-bind RED] Vuex module `winbind` state machine (rendererContract T8).
+ * Vuex module `winbind` state machine (one binding per task).
  *
- * Drives the REAL module with a hand-rolled action context (namespaced-local
- * commit/dispatch applied against the module's own mutations) and a stubbed
- * window.todoAPI — same seam as d12-store-fixes.
+ * Rules:
+ *  1. releaseOutside: identify -> window -> bind; ok = ADD_BINDING entry + bound feedback + success
+ *     toast; bind !ok or identify rejection = bind-failed feedback with a reason (never silent);
+ *     a null-window cancel reason = silent, bind never sent (short-circuits before the re-check
+ *     window); wasCancelled drops the identify snapshot silently; a false value proceeds to bind.
+ *  2. Feature off (no todoAPI win-bind keys): every action is a silent no-op (zero IPC, zero
+ *     feedback); initFromList survives a missing API without touching state.
+ *  3. initFromList hydrates bindings, filters orphan taskIds (deleted tasks) and arms
+ *     onWinBindChanged so a main-side broadcast refreshes the list.
+ *  4. activate maps ok / NOT_FOUND / NO_BINDING / AMBIGUOUS / ACTIVATE_FAILED / ADAPTER_ERROR to
+ *     their feedback copies; unbind removes the binding (idempotent when absent).
+ *  5. PATCH_STATUS drives identifying/activating; SET_FEEDBACK replaces; store/index.js registers
+ *     the module; the renderer's key usage matches the preload exposed surface.
+ *  6. TodoItem dispatches winbind/releaseOutside only through the geometry gate, mounts
+ *     WinBindBadge (click activates, close-x unbinds) and passes the caps to taskMenu, which
+ *     builds window rows only for bound tasks; the i18n keys are paired in zh and en shards.
  *
+ * The REAL module is driven with a hand-rolled action context (namespaced-local commit/dispatch
+ * applied against the module's own mutations) and a stubbed window.todoAPI.
  * Run: node --test --test-force-exit tests/unit/renderer/win-bind/winbind-store.test.mjs
  */
 import '../../../setup.mjs'
-import { test } from '../../../pilot/runner-shim.mjs'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 const mod = (await import('../../../../renderer/js/store/winbind.js')).default
@@ -143,7 +158,7 @@ test('releaseOutside: window=null across ALL cancel reasons = silent, bind never
   }
 })
 
-test('releaseOutside: identify rejection surfaces as bind-failed (F8 doctrine: no silent swallow)', async () => {
+test('releaseOutside: identify rejection surfaces as bind-failed (no silent swallow)', async () => {
   stubApi({ identify: async () => { throw new Error('ipc broken') } })
   const ctx = makeCtx({ todoList: [{ taskId: 'a' }] })
   await mod.actions.releaseOutside(ctx, { taskId: 'a' })

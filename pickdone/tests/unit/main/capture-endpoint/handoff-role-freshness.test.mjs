@@ -1,6 +1,7 @@
-/* W86-F3 regression — GET /handoff must pass through the REAL episode role (not a hardcoded
- * 'human') and the source lastVerifiedAt (so normalizeSource can compute freshness instead of
- * exporting every source as unknown/unverified).
+/* GET /handoff must pass through the REAL episode role (not a hardcoded 'human') and the
+ * source lastVerifiedAt (so normalizeSource can compute freshness instead of exporting every
+ * source as unknown/unverified).
+ * Harness: the real capture server driven by a pure-Node http client.
  * Run: node --test tests/unit/main/capture-endpoint/handoff-role-freshness.test.mjs
  */
 import { test, after } from 'node:test'

@@ -1,10 +1,6 @@
 /**
- * Cross-midnight view regroup regression (2026-11-24): the view groups used to read the wall
- * clock (dayjs().startOf('day')) with no state dependency, and the day-rollover tick's
- * computeViews action never bumped the explicit `viewEpoch` invalidation token — after a quiet
- * midnight the Today/Yesterday/Recent groups kept answering with YESTERDAY's caliber until an
- * unrelated row write happened to re-trigger the getter.
- * Observable behavior covered here:
+ * Cross-midnight view regrouping: the view groups must re-bucket on a quiet midnight with no
+ * row write. Observable behaviour:
  *   1. buildViews derives its grouping basis from the REACTIVE state.todo.todayTimestamp
  *      (setTodayTs channel), so a midnight timestamp flip alone re-buckets every group.
  *   2. the computeViews day-tick action commits setTodayTs AND bumps viewEpoch (the getter's

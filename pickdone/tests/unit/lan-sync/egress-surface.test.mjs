@@ -7,19 +7,22 @@
  *     isMachineLocalSettingKey / metaSnapshotRows
  *
  * Contracts pinned here:
- *   S2 egress truncation: a hydrateRow THROW truncates the delta — incompleteAtSeq is the
+ *   - egress truncation: a hydrateRow THROW truncates the delta — incompleteAtSeq is the
  *   minimum failed seq, failed rows and rows past the truncation point are never pushed,
  *   failures are reported on state.egressHydrationFailures, and the failure event is emitted.
  *   A clean run returns a plain array (no marker).
- *   d12 schemaVersion gate: a NEWER peer snapshot throws on both assembled and chunked
- *   receive paths; equal/older/absent versions pass.
- *   P0-1 flush honesty: a finalizeIngest failure on ingestSnapshotAssembled/Chunked throws
- *   (the pull watermark never advances over dropped rows) and applyCache is cleared in the
- *   finally block either way.
- *   buildSegmentsWrapped: stamps state.pendingToSeq from the engine result's toSeq and
+ *   - schemaVersion gate: a NEWER peer snapshot throws on both assembled and chunked receive
+ *   paths; equal/older/absent versions pass.
+ *   - flush honesty: a finalizeIngest failure on ingestSnapshotAssembled/Chunked throws (the
+ *   pull watermark never advances over dropped rows) and applyCache is cleared in the finally
+ *   block either way.
+ *   - buildSegmentsWrapped: stamps state.pendingToSeq from the engine result's toSeq and
  *   returns only the segments.
- *   withPeerDeviceId: stamps body.deviceId onto each row only when the body carries both
+ *   - withPeerDeviceId: stamps body.deviceId onto each row only when the body carries both
  *   a deviceId and a rows array.
+ *   - adapter: cursor is numeric-or-0 through busWrite, a failed replaceAll flush throws with
+ *   the flush error surfaced to the engine, and machine-local settings rows never leave the
+ *   device.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -75,7 +78,7 @@ function ptrs (...seqs) {
   return seqs.map(seq => ({ entity: 'todo', entityId: 't' + seq, seq }))
 }
 
-test('S2: a hydrateRow throw truncates the delta — incompleteAtSeq is the MINIMUM failed seq, failed rows never pushed', () => {
+test('a hydrateRow throw truncates the delta — incompleteAtSeq is the MINIMUM failed seq, failed rows never pushed', () => {
   const { state, surface, syncApply, events } = makeCtx()
   state.db = { call: op => op === 'syncOplogSince' ? ptrs(1, 2, 3, 4, 5) : null }
   const realHydrate = syncApply.hydrateRow
@@ -101,7 +104,7 @@ test('S2: a hydrateRow throw truncates the delta — incompleteAtSeq is the MINI
   assert.equal(events[0].payload.count, 2)
 })
 
-test('S2: a clean hydration run returns a plain rows array with no truncation marker', () => {
+test('a clean hydration run returns a plain rows array with no truncation marker', () => {
   const { state, surface, events } = makeCtx()
   state.db = { call: op => op === 'syncOplogSince' ? ptrs(10, 11, 12) : null }
 
@@ -113,7 +116,7 @@ test('S2: a clean hydration run returns a plain rows array with no truncation ma
   assert.equal(events.length, 0)
 })
 
-test('d12: a NEWER peer snapshot schemaVersion throws on both receive paths; equal/older/absent pass', () => {
+test('a NEWER peer snapshot schemaVersion throws on both receive paths; equal/older/absent pass', () => {
   const { state, surface } = makeCtx()
   state.db = { call: () => null }
   state.engine = null
@@ -131,7 +134,7 @@ test('d12: a NEWER peer snapshot schemaVersion throws on both receive paths; equ
   }
 })
 
-test('P0-1: a finalizeIngest failure throws on assembled and chunked paths — applyCache is cleared in the finally', () => {
+test('a finalizeIngest failure throws on assembled and chunked paths — applyCache is cleared in the finally', () => {
   const { state, surface, ctx, handlers } = makeCtx()
   state.db = { call: () => null }
   let applied = 0

@@ -315,7 +315,7 @@ test('IPC state survives restart semantics: enabled flag + devices persist in th
   assert.equal(st.running, false)
 })
 
-// run-all doctrine (tests/run-all.mjs): the suite runs with --test-force-exit, so a
+// Runner doctrine (tests/run.mjs): the suite runs with --test-force-exit, so a
 // file must not leave closing handles behind. undici's global fetch pool tears down its
 // keep-alive sockets asynchronously after bridge.close(); give it one settle tick here
 // so force-exit finds nothing mid-close (avoids the Windows libuv UV_HANDLE_CLOSING

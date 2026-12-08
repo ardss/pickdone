@@ -1,16 +1,19 @@
-/* stalled-push-watermark-null LAYER 1 regression (2026-09-26):
- * Before the fix, flushOne set ok=false whenever a bulk op threw — even when the failing op's
- * rows were successfully quarantined under sync.flushQuarantine.<op>. ingestSegment then stamped
- * flushFailed, the ack stayed below the segment, and the sender's push watermark never advanced:
- * the SAME segment (with the SAME poison row) was re-pushed every round forever — a permanent
- * stall. After the fix (Layer 1), a successful quarantine commits the remaining ops and returns
- * { ok: true, quarantined } so the ack advances with appliedToSeq in the sender's seq space;
- * ok=false is reserved for quarantine PARKING failure (log-only drop → fail closed, watermark
- * safe, old behavior). lan-sync-bootstrap finalizeIngest correspondingly surfaces
- * 'flush-quarantined' OUTSIDE the ok===false branch and throws on snapshot only for parking
- * failure.
- * Real DB in fresh temp dirs (TODO_DB_DIR / TODO_USER_DATA_DIR) — never the real %APPDATA%.
- * Run: node --test test/sync-flush-quarantine-ack.test.js */
+/**
+ * Pins that a quarantined poison op does not stall the sync push watermark (src/main/sync-apply.js flushOne
+ * and lan-sync-bootstrap finalizeIngest).
+ * A bulk op whose rows are successfully quarantined under sync.flushQuarantine.<op> commits the
+ * remaining ops and returns { ok: true, quarantined }, so the ack advances with appliedToSeq in the
+ * sender's seq space (ok=false would keep the ack below the segment and re-push the same poison segment
+ * forever). ok=false is reserved for quarantine PARKING failure (log-only drop: fail closed, watermark
+ * safe).
+ * - quarantined poison op no longer fails the flush: the ack can advance.
+ * - quarantine PARKING failure still fails the flush (watermark safe).
+ * - finalizeIngest: a quarantined-but-ok flush acks (no flushFailed) and still surfaces
+ *   flush-quarantined; its snapshot path does not throw (rows are recoverable). A parking failure stamps
+ *   flushFailed and the snapshot path throws.
+ * Isolation: real DB in fresh temp dirs (TODO_DB_DIR / TODO_USER_DATA_DIR); never the real %APPDATA%.
+ * Run: node --test test/sync-flush-quarantine-ack.test.js
+ */
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -56,7 +59,7 @@ function bootState (db, buf, senders = []) {
   return { db, pendingWrites: buf, pendingAnnounces: null, applied: null, getWindowSenders: () => senders }
 }
 
-test('REGRESSION: quarantined poison op no longer fails the flush — ack can advance (Layer 1)', () => {
+test('quarantined poison op does not fail the flush — the ack advances', () => {
   const db = poisonDb()
   const buf = emptyBuf()
   buf.todos = [{ taskId: 'poison-1', taskContent: 'x' }]

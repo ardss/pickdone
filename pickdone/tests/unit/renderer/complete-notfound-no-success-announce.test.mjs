@@ -1,9 +1,11 @@
 /**
- * notFound honesty regression (2026-11-24): updateTodoFields resolves a durable-store miss with
- * the structured { notFound: true } OBJECT — truthy — so the completion feedback in
- * completeAction announced "已完成" (and showed the unlock toast) for a write that never landed.
- * Observable behavior: on a not-found resolution the success announce must NOT fire and the
- * shared failure toast must appear, exactly like a rejected dispatch.
+ * Completion feedback is honest about a not-found write. updateTodoFields resolves a
+ * durable-store miss with the structured { notFound: true } OBJECT (truthy, not a rejection), so
+ * completeAction has to branch on it. Rules:
+ *  - on a not-found resolution the success announce never fires and the shared failure toast
+ *    appears, exactly like a rejected dispatch;
+ *  - unlock feedback is suppressed on not-found (no advisory toast for a dead write);
+ *  - a landed completion keeps its success announce.
  * Run: node --test tests/unit/renderer/complete-notfound-no-success-announce.test.mjs
  */
 import '../../setup.mjs'
@@ -39,7 +41,7 @@ test('a not-found completion resolves silently honest: no success announce, fail
   assert.ok(err, 'the failure toast is shown instead')
 })
 
-test('a landed completion keeps its success announce (unchanged behavior)', async () => {
+test('a landed completion keeps its success announce', async () => {
   const { message, toasts } = makeMessage()
   const announced = []
   const store = makeStore({ taskId: 't1', taskContent: 'A', complete: true })

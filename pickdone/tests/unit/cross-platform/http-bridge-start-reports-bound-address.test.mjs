@@ -1,8 +1,9 @@
-// W88 F3 (P3) — CrossPlatformBridge.start() must resolve the ACTUAL bound address.
+// CrossPlatformBridge.start() resolves the ACTUAL bound address, never a hardcoded loopback.
 //
-// bindAddress is injectable for LAN mode, but start() hardcoded '127.0.0.1' in both the
-// early-return and listen-resolution branches, so a LAN-bound bridge advertised loopback
-// (e.g. to QR-code / device-pairing UIs).
+// bindAddress is injectable for LAN mode. The address start() resolves is what QR-code and
+// device-pairing UIs advertise, so a LAN-bound bridge must report the LAN address in both the
+// first-start and already-running (early-return) branches; the default loopback bind still
+// reports 127.0.0.1.
 //
 // Run: node --test tests/unit/cross-platform/http-bridge-start-reports-bound-address.test.mjs
 import { test, after } from 'node:test'

@@ -1,7 +1,7 @@
 /**
- * DayRail.onDrop must route task rescheduling through crossDayMovePatch so reminders anchored
- * to the old day re-anchor onto the dropped day instead of staying orphaned on an expired day.
- *
+ * DayRail.onDrop routes task rescheduling through crossDayMovePatch so reminders anchored to the
+ * old day re-anchor onto the dropped day instead of staying orphaned on an expired day. An
+ * unscheduled task gets dayStart + todoTime without invented reminders.
  * Run: node --test tests/unit/renderer/dayrail-drop-crossday-reminders.test.mjs
  */
 import '../../setup.mjs'

@@ -1,8 +1,6 @@
 /* Shared CDP mini-client for the CLI-side browser scripts (ui-smoke.js, e2e-walkthrough.js, a11y-scan.js).
- * Extracted 2026-09-28: the three scripts used to carry three near-identical hand copies of
- * getJSON / ws+send / evalJS / killSpawnedChild / sleep, which had already drifted (exception
- * truncation length, exception-description fallbacks) — a ws-hang fix had to be applied three times.
- * Single require source now; per-script differences are parameters, not copies.
+ * Single require source for getJSON / ws+send / evalJS / killSpawnedChild / sleep; per-script
+ * differences are parameters, not copies.
  * Only Node built-ins: usable from plain `node` (the scripts run outside Electron). */
 const http = require('http')
 const { spawn } = require('child_process')
@@ -15,9 +13,9 @@ function getJSON (port, p) {
     http.get({ host: '127.0.0.1', port, path: p, timeout: 2000 }, r => {
       let s = ''; r.on('data', d => { s += d })
       r.on('end', () => {
-        // A stale service on the port can return HTML/empty bodies; JSON.parse inside the
-        // 'end' handler used to escape the Promise domain as an uncaughtException. Route it
-        // through rej so callers' catch/timeout paths fire instead of crashing the script.
+        // A stale service on the port can return HTML/empty bodies; route a JSON.parse failure
+        // through rej so callers' catch/timeout paths fire instead of an uncaughtException
+        // escaping the Promise domain and crashing the script.
         try { res(JSON.parse(s)) } catch (err) { rej(new Error(`non-JSON response from :${port}${p}: ${err.message} body=${s.slice(0, 80)}`)) }
       })
       r.on('error', rej)
@@ -40,8 +38,8 @@ function killSpawnedChild () {
 
 /** Connect the CDP WebSocket and return a small client.
  *  opts.exceptions: pass an array to collect Runtime.exceptionThrown descriptions (scripts that
- *  assert "0 exceptions"); opts.truncLen caps stored/raised description length (was 200 in two
- *  scripts, 300 in the third — unified parameter, default 200);
+ *  assert "0 exceptions"); opts.truncLen caps stored/raised description length (unified
+ *  parameter, default 200);
  *  opts.timeoutMs: per-call cap on send/evalJS so a silent-but-alive socket cannot hang the
  *  script forever (optional; unset = wait for response or socket death). */
 function cdpConnect (wsUrl, { exceptions = null, truncLen = 200, timeoutMs = 0 } = {}) {
@@ -81,9 +79,8 @@ function cdpConnect (wsUrl, { exceptions = null, truncLen = 200, timeoutMs = 0 }
       exceptions.push(((m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text || '')).slice(0, truncLen))
     }
   }
-  // Socket death used to leave every pending Promise unsettled forever — bare
-  // `await evalJS(...)` in ui-smoke/e2e-walkthrough hung the whole script and the
-  // process.on('exit') zombie cleanup never ran. Reject them all so callers fail fast.
+  // Socket death must settle every pending Promise: reject them all so callers fail fast and
+  // the process.on('exit') zombie cleanup gets to run.
   ws.onclose = () => failAll('socket closed with pending calls')
   ws.onerror = () => failAll('socket error')
   const evalJS = async expr => {

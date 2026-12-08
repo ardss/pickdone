@@ -1,8 +1,9 @@
-/** T7 slice-2 RED tests — win-bind persistence store (src/main/win-bind/store.js).
- *  Contract (2026-12-06 workspace semantics): userData/task-window-bindings.json,
+/** win-bind persistence store (src/main/win-bind/store.js).
+ *  Workspace semantics: userData/task-window-bindings.json,
  *  {version:2,bindings:[{id,taskId,ref}]} (v1 files still load), durable atomic write,
- *  corrupt-file .bad quarantine, 12 entries per task / 500 rows, test-only dir relocation. */
-import { test } from '../../../pilot/runner-shim.mjs'
+ *  corrupt-file .bad quarantine, 12 entries per task / 500 rows, test-only dir relocation.
+ *  Run: node --test tests/unit/main/win-bind/store.test.mjs */
+import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

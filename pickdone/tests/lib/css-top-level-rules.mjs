@@ -1,10 +1,10 @@
 /**
  * Comment/string-aware top-level `{` counter for hand-written stylesheets — the disk-side
  * twin of the browser CSSOM rule count (see tests/cssom-integrity.mjs, exact-compare lane).
- * Extracted (2026-11-01, w26) so it can be unit-anchored: cssom-integrity.mjs is a gate that
- * self-executes on import, so its inline copy was untestable — and the inline copy carried a
- * dead escape branch (`'\\\\'` is the 2-char string "\\" at runtime, never equal to the
- * 1-char css[i]) that let `\"` / `\'` escapes close a string scan early and miscount.
+ * Kept as an importable helper so it can be unit-anchored: a copy inline in a gate that
+ * self-executes on import is untestable. Escape handling must be a real single-character
+ * comparison — a `'\\\\'` literal is the 2-char string "\\" at runtime and never equals the
+ * 1-char css[i], which lets `\"` / `\'` escapes close a string scan early and miscount.
  */
 export function countTopLevel (css) {
   let depth = 0, n = 0

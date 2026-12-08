@@ -1,10 +1,10 @@
 /**
- * F4 P3 (2026-10-18) regression tests — runRound reentry guard:
- * the 5-minute interval timer and kickSyncRound could fire while a previous round was still
- * awaiting its sockets, and two concurrent rounds ran syncWithPeer against the SAME peer
- * concurrently (racing writes through both ingest paths). The fix: an async-reentry flag
- * turns an overlapping call into a no-op that latches a follow-up round (run once after the
- * in-flight round settles, so no kick-triggered delta is dropped).
+ * runRound reentry guard: the 5-minute interval timer and kickSyncRound can fire while a previous
+ * round is still awaiting its sockets; two concurrent rounds would run syncWithPeer against the
+ * SAME peer concurrently (racing writes through both ingest paths). An async-reentry flag turns an
+ * overlapping call into a no-op that latches a follow-up round (run once after the in-flight
+ * round settles — in a finally, so a failed round still drains it — and no kick-triggered delta
+ * is dropped). Back-to-back non-overlapping rounds are never suppressed.
  * Driven through __test.setState with a controllable fake node (makeNode pattern of the
  * existing lan-sync tests). Run: node --test tests/unit/lan-sync/run-round-reentry.test.mjs
  */

@@ -1,23 +1,10 @@
 /**
- * W81 F2 — repeatOn's batch expansion must keep the min-512 descending taskSort chain WITHIN
- * a day when several instances land on the SAME scheduled day.
- *
- * The D22 perf pass gave the expansion loop one pre-fetched allRows snapshot, but never wrote
- * each minted instance's taskSort back into it — so two instances expanding onto the same day
- * both computed their sort from the same stale snapshot and received an IDENTICAL taskSort,
- * violating the bottom-insert min-512 descending-chain contract.
- *
- * Same-day batch landing is reached through the engine itself: a 'day'-type rule with a
- * sub-day repeatInterval (rule objects are stored raw; only the CLI flag is integer-validated —
- * synced rule payloads can carry fractional intervals) expands base, base+12h, base+24h, ... —
- * the base+24h and base+36h instances share one dayStart.
- *
- * Pinned at the cli/lib-repeat.cjs factory boundary with an in-memory row store: the real
- * SQLite layer enforces idx_todos_repeat_day (UNIQUE recurGroupId+day for live rows) and would
- * mask the sort arithmetic behind a constraint error, but the module's observable contract —
- * "each batch instance sees its batch predecessors when computing its sort" — is tested here
- * exactly as the module consumes it (the open/commit deps).
- *
+ * repeatOn batch expansion keeps the min-512 descending taskSort chain WITHIN a day when several
+ * instances land on the same scheduled day: each batch instance sees its batch predecessors when
+ * computing its sort (distinct-day expansion keeps each fresh day starting at 1024).
+ * Same-day landing is reached through the engine itself (a 'day' rule with a sub-day
+ * repeatInterval). Pinned at the cli/lib-repeat.cjs factory boundary with an in-memory row store: the
+ * real SQLite layer enforces idx_todos_repeat_day and would mask the sort arithmetic.
  * Run: node --test tests/unit/cli/repeat-batch-same-day-sort-chain.test.mjs
  */
 import { test } from 'node:test'

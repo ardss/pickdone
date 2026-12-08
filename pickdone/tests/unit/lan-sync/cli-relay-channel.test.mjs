@@ -1,5 +1,5 @@
 /**
- * CLI relay channel tests (2026-10-11, journey-relay slice) — the relay transport becomes
+ * CLI relay channel — the relay transport is
  * drivable headlessly through the SAME cliSyncCmd channel the LAN-sync ops use:
  *   - relay-status  → relayGetStatus (status payload straight through)
  *   - relay-enable  → relaySetEnabled {enabled:true, account, baseUrl, rootKey?}

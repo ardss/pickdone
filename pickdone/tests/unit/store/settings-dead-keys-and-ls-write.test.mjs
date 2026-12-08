@@ -1,10 +1,11 @@
 /**
- * Settings store behavior batch (W79 F3/F4/F6):
- *  - F4: dead settings keys (showCompleteNoDate, isDefaultSubTaskFolded, showTodoCheckboxOrder,
- *        isCalendarBackgroundUserSelected, showHolidayMarkers) are gone from the schema/manifest
- *        and load() sheds them from stored blobs;
- *  - F6: writeLsBlob propagates safeSet's outcome instead of always reporting success;
- *  - F3: SettingsModal close() latches the discard confirm (no double-stacked dialogs).
+ * Settings store behaviour pins:
+ *   - dead settings keys (showCompleteNoDate, isDefaultSubTaskFolded, showTodoCheckboxOrder,
+ *     isCalendarBackgroundUserSelected, showHolidayMarkers) are gone from the schema/manifest and
+ *     load() sheds them from stored blobs;
+ *   - writeLsBlob propagates safeSet's outcome (true on a successful write, false when storage
+ *     blocks it) instead of always reporting success;
+ *   - SettingsModal close() latches the discard confirm (re-entry stacks no second dialog).
  *
  * Run: node --test tests/unit/store/settings-dead-keys-and-ls-write.test.mjs
  */
@@ -25,7 +26,7 @@ const read = p => readFileSync(path.join(ROOT, p), 'utf8')
 
 const DEAD_KEYS = ['showCompleteNoDate', 'isDefaultSubTaskFolded', 'showTodoCheckboxOrder', 'isCalendarBackgroundUserSelected', 'showHolidayMarkers']
 
-test('F4: dead keys are gone from DEFAULT_SETTINGS and the shared CLI manifest', async () => {
+test('dead keys are gone from DEFAULT_SETTINGS and the shared CLI manifest', async () => {
   const schema = await import('../../../renderer/js/store/settings-schema.js')
   const { SETTINGS_MANIFEST } = await import('../../../shared/settings-manifest.mjs')
   for (const k of DEAD_KEYS) {
@@ -35,7 +36,7 @@ test('F4: dead keys are gone from DEFAULT_SETTINGS and the shared CLI manifest',
   }
 })
 
-test('F4: load() sheds the dead keys from a legacy localStorage blob', async () => {
+test('load() sheds the dead keys from a legacy localStorage blob', async () => {
   const legacy = {
     appLocale: 'zh-CN',
     showCompleteNoDate: true,
@@ -54,7 +55,7 @@ test('F4: load() sheds the dead keys from a legacy localStorage blob', async () 
   assert.equal(state.tomatoTime, 30, 'live keys survive the strip untouched')
 })
 
-test('F6: writeLsBlob returns true on a successful write and false when storage blocks it', async () => {
+test('writeLsBlob returns true on a successful write and false when storage blocks it', async () => {
   const mod = await import('../../../renderer/js/store/settings.js')
   const state = { ...mod.DEFAULT_SETTINGS, _lsAt: 1 }
   const LS = globalThis.localStorage; const realSetItem = LS.setItem.bind(LS)
@@ -78,7 +79,7 @@ test('F6: writeLsBlob returns true on a successful write and false when storage 
   }
 })
 
-test('F3: SettingsModal close() latches the discard confirm — re-entry stacks no second dialog', async () => {
+test('SettingsModal close() latches the discard confirm — re-entry stacks no second dialog', async () => {
   const sfc = read('renderer/js/components/SettingsModal.vue')
   // extract the real close() method body from the SFC and evaluate it as a function we can
   // invoke against a mock `this` (no Vue mount needed; the assertions are on $confirm calls)

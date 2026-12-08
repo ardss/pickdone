@@ -1,7 +1,10 @@
-/** W84-F2 fix 4: `tomato list --limit 0` used to silently become 30 rows (`parseInt(0)||30`),
- *  splitting from the B12 contract where explicit 0 means zero rows. Flag absent still defaults
- *  to 30; unparsable/negative input keeps the old tolerance (default 30).
- *  Run: node --test tests/unit/cli/tomato-list-zero-limit.test.mjs */
+/**
+ * `tomato list --limit 0` returns zero rows (explicit 0 = zero rows, the same contract as `list`),
+ * not the default 30. Flag absent defaults to its normal limit; a positive limit is honored;
+ * unparsable/negative input keeps the default.
+ * Isolated temp DB via TODO_DB_DIR; never touches real data.
+ * Run: node --test tests/unit/cli/tomato-list-zero-limit.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'

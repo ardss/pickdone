@@ -122,7 +122,7 @@ after(async () => {
   await new Promise(r => setTimeout(r, 300))
 })
 
-test('qa-r7 P1: NATIVE client shape (valid token + CSRF, NO Origin header, loopback peer) can pull', async () => {
+test('NATIVE client shape (valid token + CSRF, NO Origin header, loopback peer) can pull', async () => {
   const pull = await post(port, '/crossplatform/pull', { deviceId: 'android-native-1', messageId: 'nat-pull-1' }, {
     Authorization: `Bearer ${nativeToken.token}`,
     'X-PickDone-Request': nativeToken.csrfHeader
@@ -132,7 +132,7 @@ test('qa-r7 P1: NATIVE client shape (valid token + CSRF, NO Origin header, loopb
   assert.equal(pull.json.ok, true)
 })
 
-test('qa-r7 P1: NATIVE client shape can push through the same gate', async () => {
+test('NATIVE client shape can push through the same gate', async () => {
   const push = await post(port, '/crossplatform/push', {
     deviceId: 'android-native-1',
     messageId: 'nat-push-1',

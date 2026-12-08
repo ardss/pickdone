@@ -1,15 +1,15 @@
 /**
- * Cross-day move DST regression (2026-11-24): crossDayMovePatch used to re-anchor
- * todoTime/reminderTime/reminderExtra onto the new day by MILLISECOND offset
- * (`newDay + (t - startOfDay(t))`) — across a DST transition the old day's offset encodes a
- * different local wall time on the new day (weekGrid.js: 24h-ms stepping is forbidden), so a
- * 09:30 schedule dragged across 2026-03-08 (spring-forward) landed 10:30 and across
- * 2026-11-01 (fall-back) landed 08:30. The fix re-anchors with the sanctioned calendar
- * primitive (todayBounds.dayShift), preserving the wall-clock time-of-day.
+ * crossDayMovePatch preserves the wall-clock time-of-day across a DST transition.
+ * todoTime/reminderTime/reminderExtra are re-anchored onto the new day with the calendar
+ * primitive (todayBounds.dayShift), never by MILLISECOND offset from the old day (weekGrid.js:
+ * 24h-ms stepping is forbidden): a 09:30 schedule stays 09:30 on a 23h spring-forward day and on
+ * a 25h fall-back day. Old-day reminder extras keep wall time; other-day extras stay untouched;
+ * the revert patch restores exactly the fields the move rewrote.
  * TZ is set BEFORE any import (static imports hoist — all imports here are dynamic);
  * node --test runs each file in its own process.
  * Run: node --test tests/unit/renderer/crossday-move-dst-wallclock.test.mjs
  */
+
 process.env.TZ = 'America/New_York'
 
 const { test } = await import('node:test')

@@ -1,7 +1,7 @@
 /**
- * [S4 capture-endpoint RED→GREEN] secret.js — the X-PickDone-Key handshake primitive.
+ * secret.js — the X-PickDone-Key handshake primitive.
  *
- * Behavior under test (user/attacker-visible):
+ * Behavior under test:
  *   - generateKey() mints a 48-hex-char key; two calls never collide.
  *   - keysMatch(provided, expected) is TRUE only for the exact key; missing/empty/wrong/short
  *     provided values all fail; comparison is constant-time (timingSafeEqual on sha256

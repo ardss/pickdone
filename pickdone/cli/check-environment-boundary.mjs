@@ -8,15 +8,15 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const rules = [
-  // W85 F4 (2026-11-26): the enumeration missed this repo's real on-disk layout
-  // (drive letter + "Project" / "Active-Projects" segments) — those were never flagged, so
-  // the rule was a no-op on the actual machine. Add both real repo path segments.
+  // The machine-path rule matches drive letter + any of the listed root segments; keep the list
+  // equal to the real on-disk layout of the machines this repo is developed on, or the rule
+  // is a no-op.
   ['machine-specific Windows path', /\b[A-Z]:[\\/](?:Users|AIControl|ZPROJECT|pickdone-drill|PickDone|Project|Active-Projects)(?:[\\/]|(?=['"\s]|$))/i],
   ['private LAN address', /\b(?:192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b/],
   // Machine-name rule: Windows auto-generated names are one alphanumeric token that
   // always contains a digit after the vendor prefix. Requiring the digit (and banning
   // '-' in the suffix) keeps real names detected while ordinary compound identifiers
-  // such as the mobile lane's desktop-contract module no longer false-positive.
+  // (such as desktop-contract) do not false-positive.
   ['personal Windows computer name', /\bDESKTOP-[A-Za-z0-9]*[0-9][A-Za-z0-9]*\b/],
   ['absolute personal home path', /\/(?:home|Users)\/[A-Za-z0-9._-]+\/[A-Za-z0-9._~/-]+/i]
 ]
@@ -30,12 +30,10 @@ export const isScannedPath = name => {
   return /^(?:pickdone\/|\.github\/|docs\/|CONTRIBUTING\.md$|README\.md$)/.test(p)
 }
 
-// W85 F4 (2026-11-26): registered historical evidence docs that legitimately record this
-// repo's own absolute path (convergence master plan table + journey audit logs). Adding the
-// Project/Active-Projects segments to the machine-path rule surfaced them all at once; they
-// are committed audit evidence, not shipped source, so the machine-path rule is waived for
-// exactly these paths (same narrow shape as the i18n example-IP exception below). The rule
-// itself stays fully in force everywhere else, including every other docs file.
+// Registered evidence docs that legitimately record this repo's own absolute path (committed
+// audit evidence, not shipped source). The machine-path rule is waived for exactly these paths
+// (same narrow shape as the i18n example-IP exception below) and stays fully in force
+// everywhere else, including every other docs file.
 const MACHINE_PATH_EVIDENCE = [
   'docs/AI-CONVERGENCE-MASTER-PLAN.md',
   'docs/journey-findings/pd-audit-evidence/d2-i18n-log-v2-boot-defect.json',

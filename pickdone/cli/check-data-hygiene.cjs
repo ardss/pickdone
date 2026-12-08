@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* eslint-env node */
 /**
- * Data-hygiene linter (maint/d24) — READ-ONLY diagnostic gate. NOT part of check:all: it lints the
+ * Data-hygiene linter — READ-ONLY diagnostic gate. NOT part of check:all: it lints the
  * CONFIGURED database (TODO_DB_DIR > TODO_USER_DATA_DIR > platform default), and a real user DB with
  * historical junk would trip it, so it is a standalone tool: `node cli/check-data-hygiene.cjs`.
  * The linter itself never writes: it only calls read ops on the db module (the same idempotent
@@ -13,7 +13,7 @@
  *       the same normKey the CLI resolves with)
  *   (c) category rows with createTime = 0 (un-datable rows, statistics/audit hostile)
  *   (d) id clusters > 5 within one millisecond (categories are minted Date.now()*1000 + jitter —
- *       a >5 cluster signals a broken/fast mint loop that once caused silent upsert overwrites)
+ *       a >5 cluster signals a broken/fast mint loop that silently overwrites rows on upsert)
  *   (e) live tasks whose categoryId points at a tombstoned/missing category (dangling references
  *       — the App falls back to unfiled, the CLI keyword paths resolve to nothing)
  *
@@ -31,7 +31,7 @@ function collectFindings (cats, liveTasks) {
   const findings = []
   const flag = (check, detail) => findings.push({ check, detail })
 
-  const { isBlankishName } = require('../src/main/blankish-name.cjs') // D25 W1
+  const { isBlankishName } = require('../src/main/blankish-name.cjs')
   const emptyNamed = cats.filter(c => isBlankishName(c.categoryName))
   for (const c of emptyNamed) flag('empty-category-name', `category id ${c.categoryId} has an empty/whitespace name`)
 

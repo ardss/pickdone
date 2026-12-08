@@ -1,18 +1,9 @@
 /**
- * W81 F2 — the CLI focus-bind probe must read the MIGRATED durable session key.
- *
- * W55 F2 (src/main/tomato-session.js) moved the running-session meta row from the bare
- * 'tomatoRunningSession' key to 'sync.tomatoRunningSession' (SESSION_KEY) and DELETES the
- * legacy row after the one-time migration. cli/lib-chips.cjs focusBoundTo() still read only
- * the legacy key, so on every migrated machine the probe was permanently empty and deleting
- * a focus-bound task never wrote the attach-null detach command — the completion record then
- * booked to a recycle-bin taskId.
- *
- * Pinned behavior (observable, via the public lib.deleteTodo path):
- *   1. session row under the NEW 'sync.tomatoRunningSession' key (legacy absent) → detach written
- *   2. session row under the LEGACY key only (pre-migration DB, one-version compat) → detach written
- *   3. running session bound to a DIFFERENT task → no detach (binding correctness intact)
- *
+ * The CLI focus-bind probe reads the running-session meta row from the migrated key
+ * 'sync.tomatoRunningSession' AND falls back to the legacy 'tomatoRunningSession' key for
+ * one version. Observable via lib.deleteTodo: deleting a focus-bound task writes the attach-null
+ * detach command for either key; a session bound to another task triggers no detach.
+ * Isolated temp DB via TODO_DB_DIR; never touches real data.
  * Run: node --test tests/unit/cli/tomato-session-key-migration-fallback.test.mjs
  */
 import { test } from 'node:test'

@@ -1,10 +1,9 @@
 /**
- * [W86 F1] DayRail plan prune keep-window contract: [-7d, +366d].
+ * DayRail plan prune keep-window contract: [-7d, +366d].
  *
- * The call-site contract (DayRail.prune, per maint-d26) keeps plan buckets from the past week
- * through the ~1-year reachable future horizon. collectPruneKeepKeys must produce exactly that
- * set — the header comment previously described it inverted ([-366d,+7d]); this test pins the
- * authoritative window so comment and behavior can never drift apart again.
+ * The call-site contract (DayRail.prune) keeps plan buckets from the past week through the ~1-year
+ * reachable future horizon. collectPruneKeepKeys must produce exactly that set; this test pins the
+ * authoritative window so comment and behavior can never drift apart.
  * Run: node --test tests/unit/renderer/dayrail-prune-keep-window-contract.test.mjs
  */
 import { test } from 'node:test'

@@ -110,7 +110,7 @@ const dayjs = window.dayjs
 const SPAN = DECK_SPAN_DAYS // [w16-deck] base window ±30 days (was ±7); extends to cover the selected day, capped in dayWindow.js
 const VISIBLE = 3 // Number of layers revealed on each side of the center
 
-// [navgate-fix] pure-start (extracted by tests/unit-navgate-fix-ui.test.mjs)
+// [navgate-fix] pure-start (extracted by tests/views-navgate-ui-behaviour.test.mjs)
 /** Source list for card bucketing: only a real array (pre-filtered by the parent view, e.g. the
  *  today page's project filter) overrides the store list; anything else falls back so standalone
  *  usages keep reading the store unchanged */

@@ -1,7 +1,10 @@
-/** Source-anchor registry self-check (tests/lib/source-anchors.mjs; renamed 2026-09-24 from w4-source-anchors.test.mjs to a domain name): (tests/lib/source-anchors.mjs):
- *  every registered anchor must point at a file (or directory, for dir-scan anchors)
- *  that actually exists — catches renames/moves that would otherwise break the
- *  source-anchored test class with confusing ENOENTs instead of a named failure.
+/**
+ * Source-anchor registry self-check (tests/lib/source-anchors.mjs): every registered anchor must point at a
+ * file (or directory, for dir-scan anchors) that actually exists, so renames / moves surface as a named
+ * failure instead of confusing ENOENTs across the source-anchored test class.
+ * The registries are compared against enumerated key sets (ANCHORS and ANCHOR_SETS): add or remove a
+ * key deliberately in this file, never silently.
+ * Run: node --test tests/unit/source-anchor-registry.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

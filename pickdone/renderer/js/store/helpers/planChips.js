@@ -6,7 +6,7 @@
  * SINGLE FACADE (2026-09-12 convergence): moveTaskChips / clearTaskChips / snapshotForDelete /
  * restoreSnapshot have exactly one implementation (utils/dayPlans.js) and are re-exported from here.
  * Store consumers (undo.js / todo.js) must import these names from THIS module, never from
- * utils/dayPlans.js directly — guarded by tests/unit/store/w4-plan-chips-facade.test.mjs.
+ * utils/dayPlans.js directly — guarded by tests/unit/store/plan-chips-facade-identity.test.mjs.
  */
 import { dayjs, FMT } from '../../utils/core.js'
 import { moveTaskChips, clearTaskChips, snapshotForDelete, snapshotForDeleteMany, restoreSnapshot } from '../../utils/dayPlans.js'

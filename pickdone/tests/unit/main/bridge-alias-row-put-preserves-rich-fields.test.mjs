@@ -1,10 +1,11 @@
-/** Regression: the cross-platform bridge put path feeds canonical rows (t.id set, t.taskId
- *  absent) through todoToRow's canonical-aliasing branch. That branch used to map only a subset
- *  of columns, so a whole-row put from a mobile peer silently dropped subtasks, the packed
- *  reminders column, priority, sort, focus minutes, recurrence group, status, images and
- *  attachments — the upsert then wrote defaults into those columns and fanned the wipe out via
- *  the oplog. The alias branch must carry the full persisted column set through, mirroring the
- *  W80-F3 handoff precedent.
+/** A whole-row put from the cross-platform bridge keeps every persisted column.
+ *
+ * The bridge put path feeds canonical rows (t.id set, t.taskId absent) through todoToRow's
+ * canonical-aliasing branch. That branch must carry the FULL persisted column set through —
+ * subtasks, the packed reminders column, priority, sort, focus minutes, recurrence group,
+ * status, images and attachments — otherwise the upsert writes defaults into those columns and
+ * fans the wipe out to peers via the oplog. Canonical scalar columns, tombstones and handoff
+ * fields keep mapping as before.
  *
  *  Run: node --test tests/unit/main/bridge-alias-row-put-preserves-rich-fields.test.mjs
  */

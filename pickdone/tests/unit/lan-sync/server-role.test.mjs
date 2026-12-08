@@ -122,7 +122,7 @@ test('server-role: a snapshot-request while busy answers snapshot-busy and serve
   assert.equal(socket.sent[0].type, 'snapshot-busy')
 })
 
-test('S7: appliedToSeq comes from the engine-validated span, never the outer envelope toSeq', () => {
+test('appliedToSeq comes from the engine-validated span, never the outer envelope toSeq', () => {
   // The outer {fromSeq, toSeq} are pack-time wire values a corrupt/mismatched peer build can
   // raise above the body's real max row. The receiver must ack only what ingestSegment actually
   // validated and applied: 'the pull watermark never exceeds the highest seq actually applied'

@@ -1,17 +1,11 @@
 /**
- * EpDependencies snapshot contract (exp-modules fix 2026-12-03).
- *
- * The edit-panel deps block (EpDependencies) reads `task.predecessors` — `task` is EditPanel's
- * hydrated snapshot `e`, built by ui.buildEditSnapshot from PANEL_FIELD_MAP. The map lacked
- * `predecessors`, so the panel ALWAYS hydrated with an empty dep list: the deps row showed
- * "0 个前置" on tasks that had predecessors, and any addPred/rmPred through the panel emitted a
- * predecessors array computed from [] — silently wiping the task's real dependencies (headless
- * demo repro: keyboard-linked edge A→B, then opening B in the panel and adding one candidate
- * rewrote predecessors from [A] to [candidate]).
- *
- * These tests pin the contract: the snapshot vocabulary carries predecessors (raw JSON-string
- * passthrough, same as the db row) and the deps-block save path round-trips the hydrated list
- * without loss.
+ * Pins the EditPanel snapshot contract for task dependencies.
+ * The deps block (EpDependencies) reads task.predecessors from EditPanel's hydrated snapshot, built
+ * by ui.buildEditSnapshot from PANEL_FIELD_MAP. The map carries predecessors as a raw JSON-string
+ * passthrough of the db row (null default), so the panel hydrates with the task's real dependency
+ * list and an addPred / rmPred through the panel round-trips the hydrated list without loss. A
+ * missing entry would hydrate the panel with an empty list and wipe the real dependencies on save.
+ * A shape gate asserts e.predecessors is not whitelisted out of the snapshot contract.
  * Run: node --test tests/unit/components/ep-deps-snapshot-predecessors.test.mjs
  */
 import '../../setup.mjs'

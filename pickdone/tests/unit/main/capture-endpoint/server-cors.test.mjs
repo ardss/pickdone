@@ -1,8 +1,8 @@
 /**
- * [S4 capture-endpoint RED→GREEN] CORS surface — the browser extension's origin is a random
- * chrome-extension:// id, so the endpoint answers with Access-Control-Allow-Origin: * (the
- * X-PickDone-Key handshake, not CORS, is the security boundary) and handles the OPTIONS
- * preflight without touching the db.
+ * CORS surface — the browser extension's origin is a random chrome-extension:// id, so the
+ * endpoint answers with Access-Control-Allow-Origin: * (the X-PickDone-Key handshake, not CORS,
+ * is the security boundary) and handles the OPTIONS preflight without touching the db, before
+ * auth and the kill switch.
  *
  * Each test pins a DISTINCT base port: node:test runs after() hooks between tests, and on
  * Windows rebinding a loopback port the instant its previous listener closed gets the new

@@ -1,5 +1,5 @@
 /**
- * Worker body for d-wave-relay-20261014.test.mjs (fix F4 wave 2026-10-14).
+ * Worker body for relay-pull-snapshot-and-fetch-guards.test.mjs (fix F4 wave 2026-10-14).
  *
  * Exercises the FULL relay loopback (real HTTP relay + real adapter + real
  * relay-sync-apply against a real temp db) — the same protocol shapes that trip the

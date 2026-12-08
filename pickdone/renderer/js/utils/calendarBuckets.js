@@ -9,7 +9,7 @@
  *           pre-trimmed to the visible month ± a buffer. taskById replaces the
  *           linear todoList.find at every eventClick/eventDrop/peek site.
  * Semantics contract: the predicates below mirror the former inline filters 1:1
- * (guarded by tests/unit/renderer/dw5-calendar-perf.test.mjs equivalence tests).
+ * (guarded by tests/unit/renderer/calendar-buckets-equivalence.test.mjs equivalence tests).
  */
 
 const DAY = 86400000

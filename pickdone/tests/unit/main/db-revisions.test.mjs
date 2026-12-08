@@ -1,3 +1,12 @@
+// Local revision recording contract (db.revisions* ops, flag-gated):
+//   - flag OFF by default: writes record nothing, the v1 runtime is untouched;
+//   - flag ON: writes mint revisions with write-time payload and correct lineage, and a
+//     hard-deleted row records a tombstone revision;
+//   - the recorded DAG exports into sync-core and materializes the exact live state, and the
+//     payload hash verifies against the stored payload;
+//   - the flag flip itself is a machine-local op and is not recorded.
+// Isolation: real db.init on a fresh temp dir (TODO_DB_DIR) — never the real profile.
+// Run: node --test tests/unit/main/db-revisions.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

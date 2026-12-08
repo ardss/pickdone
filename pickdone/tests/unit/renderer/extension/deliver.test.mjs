@@ -1,7 +1,8 @@
 /**
- * [S4 extension RED→GREEN] deliver() — the service-worker delivery function must attach the
- * X-PickDone-Key handshake header (read from chrome.storage.local, where the settings flow
- * stores the key the user pasted) on every POST to the configured endpoint.
+ * deliver() — the service-worker delivery function attaches the X-PickDone-Key handshake header
+ * (read from chrome.storage.local, where the settings flow stores the key the user pasted) on
+ * every POST to the configured endpoint. Without a stored key the request still goes out
+ * WITHOUT the header; a non-ok response throws (the queue records the failure and backs off).
  *
  * fetch is stubbed; no chrome.* dependency (deps injected).
  *

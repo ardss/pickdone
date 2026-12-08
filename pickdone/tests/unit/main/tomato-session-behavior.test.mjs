@@ -1,5 +1,5 @@
 /**
- * Behavior tests for src/main/tomato-session.js (TQ-1 durable running-tomato-session row).
+ * Behavior tests for src/main/tomato-session.js (the durable running-tomato-session row).
  *
  * The module's contract: the main process keeps a durable 'tomatoRunningSession' meta row that
  * survives any renderer death mode. A running focus phase is always either recorded (booked as an
@@ -152,7 +152,7 @@ test('reconcileDecision: fresh focus → pending, expired focus → book, any re
   assert.deepEqual(reconcileDecision({ status: 'startRestTime', startedAt: T0 }, T0 + 60_000), { action: 'void', startedAt: T0 }, 'rest is voided regardless of elapsed time')
 })
 
-test('reconcileDecision: booked focus duration is the phase budget (W33 F2: min(wall clock, tomatoTime))', () => {
+test('reconcileDecision: booked focus duration is the phase budget (min(wall clock, tomatoTime))', () => {
   const focus = { status: 'startTomatoTime', startedAt: T0, tomatoTime: 25 }
   // W33 F2: the bookable quantity is bounded by the phase's own budget — a modest wall-clock
   // overrun still books exactly the stage's tomatoTime (the overshoot is not focus the user did)

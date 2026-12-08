@@ -1,9 +1,19 @@
 /**
- * Structural guard tests — locks the incidents that actually happened into regression checks:
- *   1. All component/view template strings have balanced tags (the settings modal failing to open was rooted in an unclosed div)
- *   2. Referenced local static assets actually exist (lessons from element font 404s / leftover hashed filenames)
- *   3. CSS forbids circularly self-referencing tokens (--brand: var(--brand) once caused white blocks on selected date cells)
- *   4. Both host index.html files reference identical local asset sets (Electron and browser debug host stay in sync)
+ * Structural guard tests over renderer, CSS, hosts and main process:
+ * 1. All component / view templates have balanced tags (an unclosed div makes a modal unopenable).
+ * 2. Referenced local static assets exist (Electron and browser debug hosts; CSS url() too); both
+ *    index.html files reference the same local vendor / css script sets; renderer-dist stays in
+ *    lockstep with the source entry.
+ * 3. CSS: no circularly self-referencing tokens, every referenced custom property is defined, no
+ *    raw control characters, theme-dark.css keeps its dark token block / rule-count floor / zero
+ *    light-theme pollution.
+ * 4. Framework contracts: Element Plus runtime in place, date / time pickers never bind @change,
+ *    zero Vue2 legacy APIs and transition class names.
+ * 5. Component contracts: every template-bound identifier is declared on the component; SFC style
+ *    blocks are never scoped; the settings Data Management tab is not duplicated.
+ * 6. Main process keeps stdout / stderr EPIPE tolerance and uncaughtException pipe-error filtering.
+ * Directory walkers fail closed: a missing or empty scan dir turns the guard red instead of
+ * asserting over zero files.
  * Run: npm test
  */
 import { test } from 'node:test'
@@ -132,7 +142,7 @@ test('structure: Element Plus runtime in place (icons are inline SVG, theme-chal
 /* ---------- 3a. CSS files contain no raw control characters ---------- */
 
 
-test('structure: CSS files contain no raw control characters (one stray control char made CSSOM silently swallow the whole .modal-container rule, 2026-09-01)', () => {
+test('structure: CSS files contain no raw control characters (a stray control char makes CSSOM silently swallow the whole rule)', () => {
   const bad = []
   const cssDir = rel('assets/css')
   const BS = String.fromCharCode(92) // single backslash so the \uXXXX escapes survive string concatenation into RegExp
@@ -149,7 +159,7 @@ test('structure: CSS files contain no raw control characters (one stray control 
 
 /* ---------- 3. CSS tokens must not self-reference circularly ---------- */
 
-test('structure: CSS has no --x: var(--x) circular self-reference (once broke --brand entirely)', () => {
+test('structure: CSS has no --x: var(--x) circular self-reference (it breaks the token entirely)', () => {
   const bad = []
   const cssDir2 = rel('assets/css')
   for (const f of fs.readdirSync(cssDir2)) {
@@ -202,7 +212,7 @@ test('structure: both index.html files share the same local vendor/css script se
 
 /* ---------- 5. shape guards for known incidents ---------- */
 
-test('structure: settings modal Data Management tab not duplicated (parallel merges once produced twin panels)', () => {
+test('structure: settings modal Data Management tab not duplicated (no twin panels)', () => {
   // STRUCTURAL LOCK: twin-data-panel merge incident — refactor will false-red, real bugs stay green; candidate for
   // behavior conversion (needs a Vue mount harness; counting `tab==='data'` occurrences is the cheapest reliable guard)
   const src = fs.readFileSync(rel('renderer/js/components/SettingsModal.vue'), 'utf8')
@@ -489,6 +499,6 @@ test('structure: SFC style blocks must never be scoped (global cascade contract 
   assert.deepEqual(bad, [], '<style scoped> found (breaks global cascade contract):\n' + bad.join('\n'))
 })
 
-test('structure: template walker fails closed on a missing scan dir (W79-F3 vacuous-walker pin — a vanished renderer/js must turn the guard red, not green)', () => {
+test('structure: template walker fails closed on a missing scan dir (a vanished renderer/js must turn the guard red, not green)', () => {
   assert.throws(() => walkVue('renderer/js/does-not-exist-w79'), /vacuous guard, fail closed/)
 })

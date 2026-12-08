@@ -1,7 +1,11 @@
-/** W84-F2 fix 2: `settings set` used to require a truthy value, so string-type settings whose
- *  legal clear value is the empty string (backupDir / weatherCity / searchDateRange …) could
- *  never be emptied from the CLI. The reserved single-word token `clear`/`none` now maps to ''.
- *  Run: node --test tests/unit/cli/settings-set-clear-token.test.mjs */
+/**
+ * `settings set <key> clear|none` stores the empty string, so string settings (backupDir,
+ * weatherCity, searchDateRange ...) can be emptied from the CLI. A non-clearing value lands
+ * verbatim, a multi-word value containing the token is not interpreted as clear, and a missing
+ * value is still USAGE.
+ * Isolated temp DB via TODO_DB_DIR; never touches real data.
+ * Run: node --test tests/unit/cli/settings-set-clear-token.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'

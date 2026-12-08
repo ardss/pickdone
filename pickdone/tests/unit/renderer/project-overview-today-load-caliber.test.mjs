@@ -1,11 +1,9 @@
 /**
- * [W85 F1] ProjectOverviewView "planned today" load uses the DayRail day caliber.
- *
- * The card's today-load filter used a bare strict `t.dayStart === today0` — a drifted row whose
- * dayStart carries a non-midnight time-of-day was excluded, forking from the DayRail's
- * dayStart-normalized caliber. Both sides are now normalized through dayStart (todayBounds).
- * The .vue <script> block is evaluated with the loadSFC harness family (see maint-d26), and the
- * projects computed is driven against a minimal store mock.
+ * ProjectOverviewView "planned today" load uses the DayRail day caliber: both sides are
+ * normalized through dayStart (todayBounds), so a drifted row whose dayStart carries a
+ * non-midnight time-of-day still counts toward the today load; rows on other days do not.
+ * The .vue <script> block is evaluated with the loadSFC harness family, and the projects computed
+ * is driven against a minimal store mock.
  *
  * Run: node --test tests/unit/renderer/project-overview-today-load-caliber.test.mjs
  */

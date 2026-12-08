@@ -1,9 +1,10 @@
 /**
- * [PD20 VS Code extension MVP RED→GREEN] read door + link-source — the loopback door gains
- * read-only GET routes (/tasks, /projects, /sources, /episodes, /handoff) and one write route
- * (POST /link-source) for the VS Code extension. Every route sits behind the SAME gates as
- * the ingest door: kill switch → per-request X-PickDone-Key handshake. No route reads or
- * writes anything db-side without passing both.
+ * Read door + link-source — the loopback door serves read-only GET routes (/tasks, /projects,
+ * /sources, /episodes, /handoff) and one write route (POST /link-source) for the VS Code
+ * extension. Every route sits behind the SAME gates as the ingest door: kill switch →
+ * per-request X-PickDone-Key handshake. No route reads or writes anything db-side without
+ * passing both. Unknown GET paths stay 404 (no catch-all read); OPTIONS preflight is answered
+ * without touching the db; linkSource dedupes by uri and never accepts arbitrary provider ids.
  *
  * Run: node --test tests/unit/main/capture-endpoint/read-door.test.mjs
  */

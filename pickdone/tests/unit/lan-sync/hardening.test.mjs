@@ -1,5 +1,5 @@
 /**
- * Round-3 hardening regression tests (node-level, real TCP on 127.0.0.1 ephemeral ports):
+ * Node-level hardening (real TCP on 127.0.0.1 ephemeral ports):
  *   - peer-bookkeeping LRU cap (MAX_PEERS = 64): a discovery flood cannot grow the tables;
  *   - security-ring seed shape validation: malformed persisted entries are dropped at the
  *     trust boundary (the ring is rendered verbatim in Device Center);

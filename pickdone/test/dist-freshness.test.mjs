@@ -1,8 +1,15 @@
-/* Regression (2026-09-28, ask leftover): app-dev.mjs's distFresh fingerprint missed shared/**
- * and assets/** — editing a shared module (or an asset) left the dist reading as "fresh", so
- * `npm start` skipped the vite rebuild and the dev session silently ran stale build output.
- * isDistFresh (extracted to scripts/dist-freshness.mjs) now fingerprints renderer/js,
- * renderer/index.html, vite.config.mjs, shared/** and assets/**. Plain node, temp fixtures. */
+/**
+ * Pins isDistFresh (scripts/dist-freshness.mjs), the fingerprint app-dev.mjs uses to decide whether
+ * `npm start` may skip the vite rebuild. It fingerprints renderer/js, renderer/index.html,
+ * vite.config.mjs, shared/** and assets/**, so editing a shared module or an asset never leaves the
+ * dist reading as fresh (a stale build would be served silently).
+ * - dist newer than ALL sources -> fresh, rebuild skipped.
+ * - A shared/** or assets/** change newer than dist -> not fresh; a renderer/js change -> not fresh.
+ * - Missing dist -> not fresh (first run must build).
+ * - A stat failure inside the recursive walk -> not fresh, no throw.
+ * Plain node, temp fixtures (no electron launch, no real %APPDATA%).
+ * Run: node --test test/dist-freshness.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -40,14 +47,14 @@ test('dist newer than ALL sources (incl. shared/assets) → fresh, rebuild skipp
   assert.equal(isDistFresh(root), true)
 })
 
-test('THE FIX: a shared/** change newer than dist → NOT fresh (pre-fix: true, stale dist served)', () => {
+test('a shared/** change newer than dist → NOT fresh', () => {
   const root = fixtureAppRoot()
   build(root)
   touch(root, ['shared', 'sort-core.mjs'])
   assert.equal(isDistFresh(root), false, 'editing shared/** must invalidate the dist')
 })
 
-test('THE FIX: an assets/** change newer than dist → NOT fresh (pre-fix: true)', () => {
+test('an assets/** change newer than dist → NOT fresh', () => {
   const root = fixtureAppRoot()
   build(root)
   touch(root, ['assets', 'img', 'logo.png'])
@@ -67,7 +74,7 @@ test('missing dist → NOT fresh (first run must build)', () => {
   assert.equal(isDistFresh(root), false)
 })
 
-test('THE FIX: stat failure inside recursive walk → NOT fresh, no throw (pre-fix: raw EPERM/ENOENT stack crashed npm start)', () => {
+test('stat failure inside recursive walk → NOT fresh, no throw (no raw EPERM/ENOENT stack)', () => {
   const root = fixtureAppRoot()
   build(root)
   const realStatSync = fs.statSync

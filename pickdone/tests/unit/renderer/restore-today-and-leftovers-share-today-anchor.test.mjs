@@ -1,19 +1,14 @@
 /**
- * Restore-to-today and leftover migration read one "today" anchor (day-caliber regression).
+ * Restore-to-today and leftover migration read one "today" anchor (day-caliber rule).
  *
- * Bug 1: RecycleBinView.restore seeded its restore-to-today day from wall-clock
- * `dayjs().startOf('day')` instead of the reactive store owner (todo.todayTimestamp).
- * An app open across midnight restored "to today" onto the PREVIOUS calendar day until
- * the midnight tick fired. Fixed: restore reads this.$store.state.todo.todayTimestamp,
- * the same sanctioned source the sibling isOverdue already uses (W9). prependDate's
- * current-year side is aligned the same way.
+ * RecycleBinView.restore seeds its restore-to-today day from the reactive store owner
+ * (todo.todayTimestamp), never from wall-clock `dayjs().startOf('day')` — the same sanctioned
+ * source the sibling isOverdue uses — so an app open across midnight restores "to today" onto the
+ * CURRENT calendar day. prependDate's current-year side is aligned the same way.
  *
- * Bug 2: utils/leftovers.js (maybeAskLeftovers) built its asked-flag day, its
- * yesterday scan window and its move target from independent bare `dayjs()` reads.
- * Around the midnight tick the flag day and the window/move day could disagree
- * (flag said "asked today" while the window still scanned the previous day, or the
- * move landed on the wrong calendar day). Fixed: all day reads route through the
- * todayBounds primitives (today0 / dayShift / dayStart) off one anchor.
+ * utils/leftovers.js (maybeAskLeftovers) routes its asked-flag day, its yesterday scan window
+ * and its move target through the todayBounds primitives (today0 / dayShift / dayStart) off one
+ * anchor, so the flag day, the window and the move day always agree; the move keeps time-of-day.
  *
  * Run: node --test tests/unit/renderer/restore-today-and-leftovers-share-today-anchor.test.mjs
  */

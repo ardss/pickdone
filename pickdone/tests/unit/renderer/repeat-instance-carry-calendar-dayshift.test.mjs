@@ -1,12 +1,9 @@
 /**
- * [W86 F1] RepeatModal instance generation must carry deadlineTs / reminderExtra by CALENDAR
- * day stepping (dayShift from renderer/js/utils/todayBounds.js), not by raw ms day-diff.
- *
- * The old code computed carryDayDiff as a difference of two local-midnight ms values; across a
- * DST transition that delta is 23h/25h, so every carried absolute timestamp landed ±1h off the
- * instance's wall-clock time (deadline drifted to 23:xx of the previous day / 01:xx of the next).
- * The shared renewal path (shared/repeat-core.mjs renewalCarryFields) has the same caliber and
- * already steps by calendar days.
+ * RepeatModal instance generation carries deadlineTs / reminderExtra by CALENDAR day stepping
+ * (dayShift from renderer/js/utils/todayBounds.js), never by raw ms day-diff: local midnights
+ * are 23h/25h apart across a DST transition, so an ms difference would land every carried
+ * absolute timestamp ±1h off the instance's wall-clock time. The shared renewal path
+ * (shared/repeat-core.mjs renewalCarryFields) has the same caliber.
  *
  * Behavior is driven through the real generate() flow with a stubbed store: the observable is
  * the addTodo payload (deadlineTs / todoReminderExtra values) — no source mirroring.

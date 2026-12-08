@@ -3,17 +3,17 @@
 /**
  * Sync-matrix contract gate: docs/sync-matrix.md ↔ the code's actual sync surface.
  *
- * The matrix doc is the hand-audited sync coverage contract. Nothing previously verified that
- * the code still matches it — an entity could silently drop out of sync coverage (bug class
- * seen in past waves). This gate cross-checks, both directions:
+ * The matrix doc is the hand-audited sync coverage contract. Nothing else verifies that the
+ * code still matches it — an entity could silently drop out of sync coverage. This gate
+ * cross-checks, both directions:
  *
  *   1. Every entity the doc lists as syncable (§3 round kinds) must still exist in the code's
  *      authoritative registry: SYNCABLE_ENTITIES in src/main/sync-apply-hydrate.js (the apply pipeline's
  *      egress/ingress allowlist).
  *   2. Every code entity must appear in the doc — UNKNOWN = ERROR, forcing the doc to be updated
  *      in the same commit that adds a syncable entity.
- *   3. The command manifest (src/main/command-manifest.js, the write-surface registry the
- *      command-bus wave created) must agree: every sync:'full' command's entity must be
+ *   3. The command manifest (src/main/command-manifest.js, the write-surface registry) must
+ *      agree: every sync:'full' command's entity must be
  *      SYNCABLE, every SYNCABLE entity must have at least one sync:'full' command, and no
  *      sync:'local' entity may be SYNCABLE (machine-local entities never egress).
  *   4. DATA_CHANNEL_KINDS (src/main/lan-sync-bootstrap.js) must match the doc's §3 declaration
@@ -34,9 +34,8 @@ const path = require('path')
 const ROOT = process.env.SYNC_MATRIX_ROOT ||
   path.dirname(path.dirname(__filename))
 // Doc default is anchored to THIS file's repo, not SYNC_MATRIX_ROOT — the root override exists
-// for code-side fixtures whose temp tree has no docs/.
-// Lane 2 (docs consolidation): sync-matrix.md moved from pickdone/docs/ to the repo-root
-// docs/ (single documentation home), so the default path gained one more level up.
+// for code-side fixtures whose temp tree has no docs/. The doc lives in the repo-root docs/
+// (single documentation home), hence the extra level up.
 const DOC = process.env.SYNC_MATRIX_DOC ||
   path.join(path.dirname(path.dirname(__filename)), '..', 'docs', 'sync-matrix.md')
 

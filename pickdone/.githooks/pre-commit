@@ -1,125 +1,53 @@
 #!/bin/sh
-# pre-commit TIER-1 gate (lane1 M4, anti-pattern 3) — static checks on the staged set ONLY.
-# Budget: <= 5 seconds. The full unit-test stage (check-test-summary.cjs, 45s+ and sensitive to
-# foreign parallel-session churn) moved to .githooks/pre-push (Tier 2) — the single biggest
-# source of `--no-verify` abuse in W34..W76 (dozens of commits carry that tag in their message).
-# Retained here (per the master plan Tier-1 contract):
-#   1. node --check on staged .js/.cjs/.mjs blobs
-#   2. eslint on staged files (cli/lint-staged.mjs, staged-blob aware)
-#   3. check-environment-boundary.mjs (machine-identity leak scan)
-#   4. check-file-size.cjs --staged (structure ratchet, staged set only)
-#   5. check-source-contracts.cjs (the source-anchor static contracts, single process)
-#   6. check-commit-identity.js (public-repo identity metadata)
-#   7. check-test-scope.cjs CLI mode as a hard gate: blocks NEWLY ADDED wave-named test files
-#      (anti-pattern 2); prints its JSON scope verdict otherwise, exit 0.
-# The gates demoted to pre-push (check-version-consistency, check-tokens, check-css-freeze,
-# check-boot-order --staged, check-esm-graph, check-test-summary) still run on every push and
-# in the check:all merge gate — nothing lost, only re-tiered.
-# Install: git config core.hooksPath .githooks (run once at repo setup, see npm run setup:hooks)
-# CWD normalization: git invokes hooks from the repo toplevel while every gate below is written
-# against pickdone/.
+# Static checks on the staged files only. They take seconds; tests run at push time.
+# Install once with: npm run setup:hooks
 cd "$(git rev-parse --show-toplevel)/pickdone" || { echo "  ✗ pickdone directory not found"; exit 1; }
 
-# Unnumbered pre-stage (fixture pins in tests/unit/cli/w25-maintenance-gates run stage 1 in
-# isolation and assert the chain advances to "2/4" after it — keep the 4-stage labels stable;
-# only the environment-boundary gate is guaranteed present in those fixture repos).
 node cli/check-environment-boundary.mjs || exit 1
 
-echo "[pre-commit] 1/4 syntax check (node --check on staged .js/.cjs/.mjs)"
-fail=0
-# while-read line-by-line instead of a for loop: for word-splits on whitespace, so staged paths
-# containing spaces were silently skipped. Filter .[cm]?js covers .js/.cjs/.mjs; tr -d '\r'
-# tolerates CRLF list lines. git prints repo-root-relative paths (pickdone/...) while this hook
-# has cd'd into pickdone/ — strip the prefix before the existence probe (same normalization as
-# cli/lint-staged.mjs / check-file-size.cjs), and refuse to pass when staged js exist but ZERO
-# were checked (normalization broken = fake green; per-file missing counts red loudly too).
-# ACMR: after `git mv` the new path is Rename-only and must still enter the static gate;
-# -c core.quotePath=false so non-ASCII names are not octal-escaped into missed checks.
-jslist=/tmp/hook-staged-js.$$
-errfile=/tmp/hook-check.err.$$ # $$ suffix: concurrent hook instances overwrite each other's error file
-trap 'rm -f "$jslist" "$errfile" /tmp/hook-blob.$$.* 2>/dev/null' EXIT
-# -i: uppercase extensions (FOO.JS / FOO.MJS) must enter the checked set too — with the old
-# case-sensitive grep they were dropped from BOTH the list and the checked count, so the
-# zero-checked breaker never fired and node --check was silently skipped (W95).
-git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR | tr -d '\r' | grep -iE '\.[cm]?js$' > "$jslist" || true
+echo "[pre-commit] 1/4 syntax of staged js/cjs/mjs files"
+# The check reads the staged content, not the file on disk, so a partly staged file is checked
+# as it will be committed. Staged paths that cannot be found refuse the commit: a check that
+# silently skipped every file would read as a pass.
+list=$(mktemp)
+git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR | tr -d '\r' | grep -iE '\.[cm]?js$' > "$list" || true
 checked=0
 missing=0
 while IFS= read -r f; do
-  case "$f" in
-    pickdone/*) rel="${f#pickdone/}" ;;
-    *) rel="../$f" ;;
-  esac
+  case "$f" in pickdone/*) rel="${f#pickdone/}" ;; *) rel="../$f" ;; esac
   if [ ! -f "$rel" ]; then
-    echo "  ✗ 路径归一化失效: staged 文件在磁盘上找不到 \"$rel\"（git 报 \"$f\"）"
+    echo "  ✗ staged file not found on disk: $f"
     missing=$((missing + 1))
     continue
   fi
-  # W25 fix: node --check must see the INDEX blob, not the worktree file — with `git add -p`
-  # partial staging the committed content was never checked. When staged != worktree (probe is
-  # a bare `git diff`, index vs worktree), write `git show :<path>` to a temp file preserving
-  # the extension. Path spec ":/$f" is repo-root-relative; a bare "$f" would resolve against
-  # pickdone/ (this hook's cwd) and miss.
   target="$rel"
-  if ! git diff --quiet -- ":/$f" 2>/dev/null; then
-    target="/tmp/hook-blob.$$.${f##*/}"
-    if ! git show ":0:$f" > "$target" 2>/dev/null; then
-      echo "  ✗ 无法读取 staged blob: $f —— 拒绝放行"
-      fail=1
-      break
-    fi
+  # node --check only knows lower-case extensions, so an upper-case one (FOO.MJS) always goes
+  # through the copy with a lower-case suffix.
+  ext=$(printf '%s' "${f##*.}" | tr '[:upper:]' '[:lower:]')
+  if [ "$ext" != "${f##*.}" ] || ! git diff --quiet -- ":/$f" 2>/dev/null; then
+    target=$(mktemp --suffix=".$ext") || exit 1
+    git show ":0:$f" > "$target" || { echo "  ✗ cannot read the staged content of $f"; exit 1; }
   fi
-  # W95: node --check itself cannot parse an uppercase-extension path (ERR_UNKNOWN_FILE_EXTENSION
-  # for ".JS"), so an uppercase file that enters the checked set would false-red even when clean.
-  # Normalize the check target to a lowercase extension via a temp copy (cleaned by the trap).
-  ext="${f##*.}"
-  lcext=$(printf '%s' "$ext" | tr '[:upper:]' '[:lower:]')
-  if [ "$ext" != "$lcext" ]; then
-    # copy the RESOLVED check target (the staged blob when diverged, else the worktree file)
-    chk_src="$target"
-    target="/tmp/hook-blob.$$.normalized.$lcext"
-    cp "$chk_src" "$target" 2>/dev/null || { echo "  ✗ 无法复制待检文件: $f —— 拒绝放行"; fail=1; break; }
+  if ! node --check "$target"; then
+    echo "  ✗ syntax error: $f"
+    rm -f "$list"
+    exit 1
   fi
-  if ! node --check "$target" 2>"$errfile"; then
-    echo "  ✗ 语法错误: $f"
-    cat "$errfile"
-    fail=1
-    break
-  fi
+  [ "$target" != "$rel" ] && rm -f "$target"
   checked=$((checked + 1))
-done < "$jslist"
-[ $fail -eq 1 ] && exit 1
-# The zero-checked breaker only fires when staged js actually exist: an empty list (pure docs
-# commit) legitimately checks 0 files. A non-empty list with checked=0 — or any missing file —
-# means path normalization partially failed: refuse the fake green.
-jslist_nonempty=0; [ -s "$jslist" ] && jslist_nonempty=1
-rm -f "$jslist"
-if [ "$missing" -gt 0 ]; then
-  echo "  ✗ 有 $missing 个 staged 的 js/cjs/mjs 文件在磁盘上找不到（路径归一化部分失效）——拒绝假绿"
-  exit 1
-fi
-if [ "$jslist_nonempty" -eq 1 ] && [ "$checked" -eq 0 ]; then
-  echo "  ✗ 有 staged 的 js/cjs/mjs 文件但 0 个通过了语法检查（路径归一化失效）——拒绝假绿"
-  exit 1
-fi
-echo "  ✓ 通过（检查 $checked 个文件）"
+done < "$list"
+rm -f "$list"
+[ "$missing" -gt 0 ] && exit 1
+echo "  ✓ $checked file(s)"
 
-echo "[pre-commit] 2/4 commit identity + ESLint on staged files (0 errors to pass)"
-# Commit identity is inside the numbered stages (not a pre-stage) because the w25 fixture repos
-# ship ONLY the environment-boundary gate; every gate after stage 1 may legitimately be absent
-# there — the chain just stops at the first missing module, AFTER stage 1's contract is proven.
+echo "[pre-commit] 2/4 commit identity, ESLint on staged files"
 node cli/check-commit-identity.js || exit 1
 node cli/lint-staged.mjs || exit 1
 
-echo "[pre-commit] 3/4 structure size ratchet (staged set only)"
+echo "[pre-commit] 3/4 file size limits"
 node cli/check-file-size.cjs --staged || exit 1
 
-echo "[pre-commit] 4/4 source-anchor contracts + wave-name test gate"
-# Static architecture contracts (*.contracts.mjs) — the anti-pattern-2 home for source-text
-# assertions. Single process, sub-second.
+echo "[pre-commit] 4/4 source contracts"
 node cli/check-source-contracts.cjs || exit 1
-# Anti-pattern 2 hard block: a NEWLY ADDED (git status A) test file matching the work-order
-# wave shape is refused. Exit 1 with the file list; otherwise prints the JSON scope verdict
-# (data for humans, the unit stage itself now lives in pre-push).
-node cli/check-test-scope.cjs || exit 1
 
-echo "[pre-commit] all tiers passed ✓"
+echo "[pre-commit] all stages passed ✓"

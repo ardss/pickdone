@@ -1,5 +1,5 @@
 /**
- * S6 unit tests for the shared read-throw/abort-write settings-map store helper
+ * The shared read-throw/abort-write settings-map store helper
  * (src/main/lan-sync/settings-map-store.js).
  *
  * Contract under test:
@@ -33,7 +33,7 @@ function makeLog () {
   return { warn: (...a) => warnings.push(a.join(' ')), warnings }
 }
 
-test('S6: a failed read throws and latches degraded; persist is skipped while degraded', () => {
+test('a failed read throws and latches degraded; persist is skipped while degraded', () => {
   const { rows } = makeBacking()
   const log = makeLog()
   const CORRUPT = '{"a": 1,,,' // undecodable durable value
@@ -50,7 +50,7 @@ test('S6: a failed read throws and latches degraded; persist is skipped while de
   assert.match(log.warnings[0], /persist SKIPPED/, 'the skip is loud')
 })
 
-test('S6: a malformed-but-READABLE value yields the default WITHOUT degrading', () => {
+test('a malformed-but-READABLE value yields the default WITHOUT degrading', () => {
   const { rows } = makeBacking()
   const store = createJsonSettingStore({ settingGet: k => rows.get(k) ?? null, settingPut: (k, v) => rows.set(k, v), log: makeLog(), key: 'k', name: 'test map', defaultValue: '{"d": true}' })
   rows.set('k', '"a plain string"') // valid JSON, wrong shape — readable, not a read failure
@@ -60,7 +60,7 @@ test('S6: a malformed-but-READABLE value yields the default WITHOUT degrading', 
   assert.equal(v, 'a plain string')
 })
 
-test('S6: validate() rejecting a readable value yields the default without degrading', () => {
+test('validate() rejecting a readable value yields the default without degrading', () => {
   const { rows } = makeBacking()
   const store = createJsonSettingStore({
     settingGet: k => rows.get(k) ?? null, settingPut: (k, v) => rows.set(k, v), log: makeLog(),
@@ -75,7 +75,7 @@ test('S6: validate() rejecting a readable value yields the default without degra
   assert.equal(rows.get('k'), '{"ok":1}')
 })
 
-test('S6: a later SUCCESSFUL load re-arms persistence', () => {
+test('a later SUCCESSFUL load re-arms persistence', () => {
   const { rows } = makeBacking()
   const store = createJsonSettingStore({ settingGet: k => rows.get(k) ?? null, settingPut: (k, v) => rows.set(k, v), log: makeLog(), key: 'k', name: 'test map', defaultValue: '{}' })
 
@@ -92,7 +92,7 @@ test('S6: a later SUCCESSFUL load re-arms persistence', () => {
   assert.equal(rows.get('k'), '{"x":2}')
 })
 
-test('S6: markDegraded latches manually; persist failure (throwing settingPut) is reported false', () => {
+test('markDegraded latches manually; persist failure (throwing settingPut) is reported false', () => {
   const { rows } = makeBacking()
   const log = makeLog()
   const store = createJsonSettingStore({
@@ -117,7 +117,7 @@ test('S6: markDegraded latches manually; persist failure (throwing settingPut) i
   assert.match(log.warnings[1], /persist failed.*disk full/)
 })
 
-test('S6: missing key yields the parsed default and keeps persistence armed', () => {
+test('missing key yields the parsed default and keeps persistence armed', () => {
   const { rows } = makeBacking()
   const store = createJsonSettingStore({ settingGet: k => rows.get(k) ?? null, settingPut: (k, v) => rows.set(k, v), log: makeLog(), key: 'absent', name: 'test map', defaultValue: '{"seeded":1}' })
   assert.deepEqual(store.load(), { seeded: 1 })

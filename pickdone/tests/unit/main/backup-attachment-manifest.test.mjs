@@ -1,8 +1,7 @@
 /**
- * F4 P2 (2026-10-18) regression tests — attachment-loss visibility across the backup/restore
- * chain (degraded SIDE-CAR manifest scope):
+ * Attachment-loss visibility across the backup/restore chain (side-car manifest scope):
  *   - every snapshot write rides a sidecar `att-manifest-<snapshot>` manifest (key+size per
- *     file, deterministic order, no timestamps so the C7 content-dedup twin compare stays stable);
+ *     file, deterministic order, no timestamps so the content-dedup twin compare stays stable);
  *   - the JSON restore reports (never blocks on) which referenced attachment files are missing
  *     on disk — from the sidecar, or derived from the todoState rows for older backups.
  * Run: node --test tests/unit/main/backup-attachment-manifest.test.mjs

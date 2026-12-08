@@ -1,10 +1,10 @@
 /**
- * F4 P3 (2026-10-18) regression tests — notify-sound destroyed-window guard:
- * the send point only truthy-checked the window; during teardown (window/webContents destroyed
- * between the check and the send) webContents.send threw "Object has been destroyed", the outer
- * catch swallowed it, and the reminder played muted with NO beep fallback. The fix guards both
- * the window and its webContents and FALLS THROUGH to the system beep, so notifications are
- * never silent. Run: node --test tests/unit/main/notify-sound-destroyed-guard.test.mjs
+ * Notify-sound destroyed-window guard: a reminder notification is never silent.
+ * The sound send point guards both the window and its webContents; a destroyed window, a
+ * destroyed webContents behind a live window, or a send that throws at the last moment all fall
+ * through to the system beep fallback instead of being swallowed. A live window receives the
+ * play-sound message with an app:// URL.
+ * Run: node --test tests/unit/main/notify-sound-destroyed-guard.test.mjs
  */
 import { test, afterEach } from 'node:test'
 import assert from 'node:assert/strict'

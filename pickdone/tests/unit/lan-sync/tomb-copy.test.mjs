@@ -1,11 +1,13 @@
-/* Tombstone-vs-live silent resurrection fix (2026-10-08): an inbound LIVE todo edit with a
- * strictly newer updatedAt that overwrites a local TOMBSTONE used to resurrect the row with NO
- * trace of the user's deletion (live drill: 10/10 deterministic). LWW winner adjudication is
- * by-design; the fix preserves the deleted row's last content as a terminal recycle-bin
- * conflict copy and counts it in the applied round (conflicts[] → UI toast), via the same
- * minting path as the live-vs-live loser.
+/* Tombstone-vs-live: an inbound LIVE todo edit with a strictly newer updatedAt that overwrites a
+ * local TOMBSTONE never resurrects the row with NO trace of the user's deletion. LWW winner
+ * adjudication is by-design; the deleted row's last content is preserved as a terminal
+ * recycle-bin conflict copy and counted in the applied round (conflicts[] → UI toast), via the
+ * same minting path as the live-vs-live loser. Re-applying the same row mints no second copy,
+ * and an inbound live row byte-identical to the deleted content spawns no copy. For plan chips
+ * and filters a live edit OLDER than the local delete does not resurrect the tombstone
+ * (delete-wins), while a strictly newer one still applies.
  * Executing test over the real applyRowSafe/applyRowInner pipeline (mock hydration cache, same
- * harness shape as fix-20260928-dup-conflict-copy.test.mjs).
+ * harness shape as conflict-copy-dedupe-scans-pending-writes.test.mjs).
  * Run: node --test tests/unit/lan-sync/tomb-copy.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

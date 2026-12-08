@@ -1,13 +1,14 @@
-/* Empty-category choke point (2026-10-08) — executing regression over the REAL db:
+/* Empty-category choke point — behavior executed over the REAL db:
  *   1. upsertCategory refuses an INSERT whose trimmed name is empty (no row written, false).
  *   2. An UPDATE carrying an empty/whitespace name never blanks an existing non-empty name.
  *   3. A patch with color=''/createdAt=0 preserves the existing row's values.
  *   4. Inbound sync TOMBSTONES with stripped fields still land (name guard gated on !deleted).
- *   5. restoreCategoriesFromCriticalBackup skips nameless backup rows (P2 pollution root cause).
+ *   5. restoreCategoriesFromCriticalBackup skips nameless backup rows.
  *   6. import resolveCat rejects a whitespace/zero-width-only list name LOUDLY.
  *   7. Source pin: audit writer skips category.upsert lines for no-op (result === false) ops
  *      (appendEntry is not exported and the resolver drops entries outside Electron — a
  *      functional test would need an app shell, so the guard itself is pinned).
+ * Isolation: TODO_DB_DIR is an isolated temp dir.
  * Run: node --test tests/unit/main/cat-chokepoint.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

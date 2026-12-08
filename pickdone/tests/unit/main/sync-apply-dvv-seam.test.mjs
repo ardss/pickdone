@@ -5,12 +5,14 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 
-// S2: the unified causal RECEIVE seam — sync-apply.causalInboundRelation(state, envelope).
+// The unified causal RECEIVE seam — sync-apply.causalInboundRelation(state, envelope).
 // Read-only classification of an inbound envelope against the persisted local DAG through
 // the read-only `revisionsStoreSnapshot` op. Contract under test:
-//   - sub-flag OFF → { enabled: false, relation: 'unknown' } and the db is never consulted
-//   - sub-flag ON  → 'equal' | 'descendant' | 'ancestor' | 'concurrent' | 'unknown'
+//   - sub-flag OFF -> { enabled: false, relation: 'unknown' } and the db is never consulted
+//   - sub-flag ON  -> 'equal' | 'descendant' | 'ancestor' | 'concurrent' | 'unknown'
+//   - unknown entity and legacy (dvv-less) envelopes fall back to unknown
 //   - any internal failure degrades to { enabled: false, relation: 'unknown' } (v1 fallback)
+// Run: node --test tests/unit/main/sync-apply-dvv-seam.test.mjs
 
 process.env.TODO_DB_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-sync-apply-dvv-'))
 const require = createRequire(import.meta.url)

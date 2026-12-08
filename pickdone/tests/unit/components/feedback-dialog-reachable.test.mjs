@@ -1,11 +1,11 @@
 /**
- * [pd 2026-12-03, found live in the real Electron host] The feedback dialog must be reachable.
- *
- * FeedbackModal is mounted from layout.vue on ui.showFeedbackModal, and store/ui.js owns the
- * openFeedback mutation — but before this guard NO component ever committed it: the Settings
- * "feedback channels" button opened the GitHub issues page directly, so the reworked
- * pre-filled-issue dialog (and its scrubbed diagnostics opt-in) could never be reached by a user.
- *
+ * Pins that the feedback dialog is reachable (source-level assertions).
+ * FeedbackModal is mounted from layout.vue on ui.showFeedbackModal and store/ui.js owns the
+ * openFeedback / closeFeedback mutations.
+ * - The Settings "feedback channels" button opens the in-app dialog through ui/openFeedback and never
+ *   bypasses it with a bare openExternal link.
+ * - The dialog is mounted on $store.state.ui.showFeedbackModal; submit builds the issue URL
+ *   (buildFeedbackIssueUrl) and opens exactly that URL.
  * Run: node --test tests/unit/components/feedback-dialog-reachable.test.mjs
  */
 import { test } from 'node:test'

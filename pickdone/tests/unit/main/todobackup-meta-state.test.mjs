@@ -1,10 +1,10 @@
 /**
- * Regression test for the P1 todoBackup-meta-keys-omitted finding (2026-09-26).
+ * Backup dumps carry the DB-meta-only data surfaces in a versioned `metaState` segment.
  *
- * buildBackupDump emitted no meta segment, so backup/restore lost every DB-meta-only data
- * surface: repeat rules (repeatRule:<rid>), per-task tomato estimates (tomatoEstimateState:<taskId>),
- * and project deadline/status/flag/milestones (project*:<id> + projectCategoryIds). The fix adds
- * metaStateKeys/collectMetaState and emits a versioned `metaState` segment.
+ * buildBackupDump emits metaStateKeys/collectMetaState so backup/restore keeps every
+ * DB-meta-only surface: repeat rules (repeatRule:<rid>), per-task tomato estimates
+ * (tomatoEstimateState:<taskId>), and project deadline/status/flag/milestones
+ * (project*:<id> + projectCategoryIds). The segment is omitted when null/degraded.
  *
  * Run: node --test tests/unit/main/todobackup-meta-state.test.mjs
  * Isolation: pure node --test; window.todoAPI is stubbed, no Electron, no real userData.

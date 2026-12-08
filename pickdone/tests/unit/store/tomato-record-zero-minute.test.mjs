@@ -1,8 +1,8 @@
 /**
- * W84-F1 P2 regression: updateRecord's focusDuration floor must be 0, not 1.
- * giveUp deliberately records a 0-minute focus (DB layer clamp floor is 0 by design —
- * src/main/db/tomato-ops.js), and the old Math.max(1, …) silently inflated every
- * corrected 0-minute ledger entry into 1 minute on reload-divergent memory.
+ * updateRecord's focusDuration floor is 0, not 1: giveUp deliberately records a 0-minute focus
+ * (the DB layer clamp floor is 0 by design - src/main/db/tomato-ops.js), so a corrected 0-minute
+ * ledger entry is never inflated to 1 minute. Sub-minute and negative corrections clamp down to 0;
+ * normal durations and the upper clamp are unchanged.
  * Run: node --test tests/unit/store/tomato-record-zero-minute.test.mjs
  */
 import '../../setup.mjs'

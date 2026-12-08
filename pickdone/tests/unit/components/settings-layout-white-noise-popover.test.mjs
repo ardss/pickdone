@@ -1,0 +1,232 @@
+/**
+ * Pins the settings-page layout rhythm and the TomatoBar white-noise entry.
+ * Settings layout (SettingsModal.vue + settings/settingsModal.css, source-level assertions):
+ * A1. The search bar, left nav column and tab panels share one top padding (var(--space-4)).
+ * A2. The dead el-tabs rules (20px nav padding, nth-child compensations, full-width underline,
+ *     40px tab height) stay removed in favour of the semantic .settings-nav__item navigation.
+ * A3. Hints sit left-aligned under labels in .form-item__meta or wrap full-width inside
+ *     .form-item__control.
+ * A4. Empty-label rows (dev hint / open-panel button / privacy note) use .form-item--bare; no
+ *     empty label spans remain.
+ * TomatoBar noise entry (behavioural, real method bodies):
+ * B1. The bar renders the noise toggle identically on every route (it is a uniform strip).
+ * B2. Clicking the toggle opens the chip popover: none + the NOISES registry entries.
+ * B3. Picking a chip writes settings.whiteNoiseAudio through the settings/update action and
+ *     closes the popover; a failed write ({ok:false}) keeps it open (same contract as the float
+ *     page).
+ * B4. Escape and outside clicks close the popover; the current whiteNoiseAudio selection is
+ *     reflected.
+ * Run: node --test tests/unit/components/settings-layout-white-noise-popover.test.mjs
+ */
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createRequire } from 'node:module'
+const require = createRequire(import.meta.url)
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
+const MODAL = path.join(ROOT, 'renderer/js/components/SettingsModal.vue')
+const MODAL_CSS = path.join(ROOT, 'renderer/js/components/settings/settingsModal.css')
+const BAR = path.join(ROOT, 'renderer/js/components/TomatoBar.vue')
+
+// [re-anchor] the modal's global styles were extracted verbatim to settings/settingsModal.css
+// (structure-size ratchet); assert against the parent + the extracted stylesheet together.
+const modalSrc = fs.readFileSync(MODAL, 'utf8') + '\n' + fs.readFileSync(MODAL_CSS, 'utf8')
+const barSrc = fs.readFileSync(BAR, 'utf8')
+const barTemplate = barSrc.match(/<template>([\s\S]*)<\/template>/)[1]
+
+/* ===================== Task A: settings UX (source-level contracts) ===================== */
+
+test('settings search bar, left nav column, and tab panels have clean unified top rhythm', () => {
+  const nav = modalSrc.match(/\.settings-nav \{[\s\S]*?\}/)
+  assert.ok(nav, '.settings-nav sidebar rule found')
+  const search = modalSrc.match(/\.settings-search \{[\s\S]*?\}/)
+  assert.ok(search, '.settings-search rule found')
+  const header = modalSrc.match(/\.settings-header \{[\s\S]*?\}/)
+  assert.ok(header, '.settings-header rule found')
+  const panel = modalSrc.match(/\.tab-panel \{[^}]*\}/)
+  assert.ok(panel, '.tab-panel rule found')
+  assert.ok(!/--space-5/.test(panel[0]), 'tab panel top padding no longer the 20px token')
+})
+
+test('dead el-tabs rules removed in favor of semantic .settings-nav__item navigation', () => {
+  assert.ok(!/\.setting_tabs \.el-tabs__nav \{ padding-left: 20px !important; \}/.test(modalSrc),
+    'old 20px nav padding must stay gone')
+  assert.ok(!/\.setting_tabs \.el-tabs__item:nth-child\(2\)/.test(modalSrc),
+    'old el-tabs nth-child compensation must stay gone')
+  assert.ok(!/\.setting_tabs \.el-tabs__item:last-child/.test(modalSrc),
+    'old el-tabs last-child compensation must stay gone')
+  assert.ok(!/left: 20px; right: 20px; bottom: 0/.test(modalSrc),
+    'old full-width underline ::after must stay gone')
+  assert.ok(!/height: 40px; line-height: 40px;/.test(modalSrc), 'dead 40px tab height must stay gone')
+  assert.match(modalSrc, /\.settings-nav__item\.is-active/)
+})
+
+test('hints sit left-aligned under labels in .form-item__meta or wrap full-width inside .form-item__control', () => {
+  assert.match(modalSrc, /\.form-item__meta \.tip|\.form-item__control \.tip/)
+  assert.match(modalSrc, /text-align: left/)
+})
+
+test('empty-label rows use .form-item--bare and no empty label spans remain', () => {
+  const labelRule = modalSrc.match(/\.form-item--bare \.form-item__label \{[^}]*\}/)
+  const ctlRule = modalSrc.match(/\.form-item--bare \.form-item__control \{[^}]*\}/)
+  assert.ok(labelRule && ctlRule, '.form-item--bare variant rules exist')
+  assert.match(labelRule[0], /display: none/)
+  assert.match(ctlRule[0], /justify-content: flex-start/)
+  assert.ok(!/form-item__label"><\/span>/.test(modalSrc), 'no empty form-item__label spans left')
+})
+
+/* ===================== Task B: TomatoBar noise entry (behavior) ===================== */
+
+let cleanupGlobals = () => {}
+
+before(() => {
+  const { JSDOM } = require('jsdom')
+  const dom = new JSDOM('<!doctype html><html><body></body></body></html>'.replace('</body></body>', '</body></html>'), { url: 'http://localhost/' })
+  const w = dom.window
+  const g = globalThis
+  const setGlobal = (k, v) => {
+    try { g[k] = v } catch { Object.defineProperty(g, k, { value: v, configurable: true, writable: true }) }
+  }
+  for (const [k, v] of Object.entries({
+    window: w, document: w.document, navigator: w.navigator,
+    HTMLElement: w.HTMLElement, Element: w.Element, Node: w.Node, SVGElement: w.SVGElement,
+    CustomEvent: w.CustomEvent, KeyboardEvent: w.KeyboardEvent, Event: w.Event
+  })) setGlobal(k, v)
+  cleanupGlobals = () => {
+    for (const k of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'Node', 'SVGElement', 'CustomEvent', 'KeyboardEvent', 'Event']) {
+      try { delete g[k] } catch { Object.defineProperty(g, k, { value: undefined, configurable: true }) }
+    }
+    dom.window.close()
+  }
+})
+
+after(() => { cleanupGlobals() })
+
+function loadBarComponent () {
+  const m = barSrc.match(/<script[^>]*>([\s\S]*?)<\/script>/)
+  assert.ok(m, 'TomatoBar.vue: <script> block not found')
+  const code = m[1]
+    .replace(/^\s*import\s+[^;]+?from\s+'[^']+'\s*(\/\/[^\n]*)?$/mg, '')
+    .replace(/\bas\s+any\b/g, '')
+    .replace(/export\s+default\s*\{/, 'return {')
+  // stubs for the stripped imports: mediaRegistry.NOISES mirrors the real registry shape
+  const NOISES = [
+    { id: 'rain', file: 'rain.mp3', labelKey: 'statsH.TomatoBar.noiseRain' },
+    { id: 'whitenoise', file: 'whitenoise.ogg', labelKey: 'statsH.TomatoBar.noiseWhitenoise' }
+  ]
+  const factory = new Function('dayjs', 'FMT', 'formatMMSS', 'NOISES', 'remainingSecOfState', 'store', 'roleButtonActivate', 'observeDispatch', code)
+  return factory(
+    () => ({ format: () => 0 }), 'date', n => '00:00', NOISES,
+    () => 1500, null, fn => fn, () => Promise.resolve({ ok: true })
+  )
+}
+
+function mountBar ({ routeName = 'todo-list-today', whiteNoiseAudio = '', updateOk = true } = {}) {
+  const Vue = require('vue')
+  const Vuex = require('vuex')
+  const Comp = loadBarComponent()
+  Comp.template = barTemplate // full build of vue (compile available) renders the SFC template
+  const calls = { updates: [] }
+  const store = Vuex.createStore({
+    state: {
+      tomato: { status: 'default' },
+      settings: { whiteNoiseAudio, dailyTomatoTarget: 8 },
+      todo: { views: { todayTodoList: [] }, todoList: [] }
+    },
+    actions: {
+      'settings/update' (ctx, patch) {
+        calls.updates.push(patch)
+        return updateOk ? Promise.resolve({ ok: true }) : Promise.resolve({ ok: false, error: new Error('ipc down') })
+      }
+    }
+  })
+  const app = Vue.createApp(Comp)
+  app.use(store)
+  app.config.globalProperties.$route = { name: routeName }
+  app.config.globalProperties.$t = key => key
+  app.component('app-icon', { template: '<i/>' })
+  const host = globalThis.document.createElement('div')
+  globalThis.document.body.appendChild(host)
+  const vm = app.mount(host)
+  return { vm, calls, host }
+}
+
+const q = (vm, sel) => vm.$el.querySelector(sel)
+
+test('the bar renders the ♪ noise toggle identically on every route (no slim variant)', () => {
+  for (const routeName of ['todo-list-today', 'stats-view']) {
+    const mounted = mountBar({ routeName })
+    try {
+      assert.ok(q(mounted.vm, '.tb-noise-toggle'), `noise toggle rendered on ${routeName}`)
+      assert.match(q(mounted.vm, '.tb-noise-toggle').getAttribute('aria-expanded'), /false/)
+    } finally { mounted.vm.$.appContext.app.unmount() }
+  }
+})
+
+test('clicking the toggle opens the chip popover: none chip + the NOISES registry entries', async () => {
+  const { vm } = mountBar()
+  try {
+    q(vm, '.tb-noise-toggle').click()
+    await vm.$nextTick()
+    const pop = q(vm, '.tb-noise-pop')
+    assert.ok(pop, 'popover opens on click')
+    const chips = [...pop.querySelectorAll('.tb-noise__item')]
+    assert.equal(chips.length, 3, 'none + 2 registry noises')
+    assert.match(chips[0].textContent, /noiseNone/, 'first chip is the no-playback option')
+    assert.match(chips[0].className, /\bon\b/, 'with an empty whiteNoiseAudio the none chip is marked on')
+  } finally { vm.$.appContext.app.unmount() }
+})
+
+test('picking a chip writes settings.whiteNoiseAudio and closes; a failed write keeps the popover open', async () => {
+  const ok = mountBar()
+  try {
+    ok.vm.toggleNoise()
+    await ok.vm.$nextTick()
+    const chips = [...ok.vm.$el.querySelectorAll('.tb-noise__item')]
+    chips[1].click() // 'rain'
+    await ok.vm.$nextTick()
+    await Promise.resolve()
+    assert.deepEqual(ok.calls.updates, [{ whiteNoiseAudio: 'rain' }], 'settings/update carries the picked id')
+    await ok.vm.$nextTick()
+    assert.equal(q(ok.vm, '.tb-noise-pop'), null, 'popover collapses after a successful pick')
+  } finally { ok.vm.$.appContext.app.unmount() }
+
+  const fail = mountBar({ updateOk: false })
+  try {
+    fail.vm.toggleNoise()
+    await fail.vm.$nextTick()
+    ;[...fail.vm.$el.querySelectorAll('.tb-noise__item')][1].click()
+    await Promise.resolve()
+    await fail.vm.$nextTick()
+    assert.ok(q(fail.vm, '.tb-noise-pop'), 'popover stays open when the write reports {ok:false}')
+  } finally { fail.vm.$.appContext.app.unmount() }
+})
+
+test('Escape and outside clicks close the popover; reflect the current whiteNoiseAudio selection', async () => {
+  const { vm } = mountBar({ whiteNoiseAudio: 'whitenoise' })
+  try {
+    vm.toggleNoise()
+    await vm.$nextTick()
+    assert.ok(q(vm, '.tb-noise__item.on'), 'current selection chip marked on')
+    vm.toggleNoise() // close again so the Escape leg exercises a real open→close transition
+    await vm.$nextTick()
+    globalThis.document.dispatchEvent(new globalThis.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await vm.$nextTick()
+    assert.equal(q(vm, '.tb-noise-pop'), null, 'Escape closes the popover')
+
+    vm.toggleNoise()
+    await vm.$nextTick()
+    globalThis.document.body.dispatchEvent(new globalThis.Event('click', { bubbles: true }))
+    await vm.$nextTick()
+    assert.equal(q(vm, '.tb-noise-pop'), null, 'outside click closes the popover')
+
+    vm.toggleNoise()
+    await vm.$nextTick()
+    q(vm, '.tb-noise-pop').dispatchEvent(new globalThis.Event('click', { bubbles: true }))
+    await vm.$nextTick()
+    assert.ok(q(vm, '.tb-noise-pop'), 'a click inside the popover does not close it')
+  } finally { vm.$.appContext.app.unmount() }
+})

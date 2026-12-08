@@ -47,8 +47,8 @@ test('snapshotString is byte-identical to whole-table JSON.stringify across rand
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 
-  let todoList = []
-  let recycleList = []
+  const todoList = []
+  const recycleList = []
   let clock = 5000
   const edit = row => {
     // mirrors upsertLocal's Object.assign(list[i], merged) — in-place write, updateTime bumped

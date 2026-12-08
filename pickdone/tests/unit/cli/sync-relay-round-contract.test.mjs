@@ -1,9 +1,7 @@
 /**
- * W87-F2 fix 4 regression — cli/lib-sync.cjs `sync relay sync`: after the throw guard
- * (`!ack.ok || !ack.result || ack.result.ok !== true` → CliError SYNC_ERROR) the human path
- * still carried a dead `✗ relay round failed` branch that could never execute. The throw IS
- * the contract; a failed round must throw the named CliError, and only a successful round
- * reaches the success line.
+ * cli/lib-sync.cjs `sync relay sync`: a failed round (bad ack or bad ack.result) THROWS the named
+ * CliError SYNC_ERROR - the throw is the contract, there is no printed failure branch - and only a
+ * successful round reaches the success summary line. Runs on a fake lib with a scripted ack.
  * Run: node --test tests/unit/cli/sync-relay-round-contract.test.mjs
  */
 import { test } from 'node:test'

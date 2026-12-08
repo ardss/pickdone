@@ -276,7 +276,7 @@ module.exports = function buildMigrations (syncSchema, migrationsOverride) {
       // ts/status) and Decision (choice/alternatives/tradeoffs/decider/ts/rationale/
       // relatedFindings + the revocable supersedes relation). Pure IF NOT EXISTS DDL (v11
       // style — additive, an upgraded library and this boot's SCHEMA-exec'd tables converge;
-      // the column-identical parity is asserted by pd20-finding-decision.test.mjs). Family
+      // the column-identical parity is asserted by finding-decision-storage.test.mjs). Family
       // columns (confidence/verificationLevel/status) are NULLable TEXT: an out-of-family
       // value stores NULL — never fabricated (v13 role doctrine). List-shaped columns
       // (sourceRefs/alternatives/tradeoffs/relatedFindings) are JSON arrays; a non-array

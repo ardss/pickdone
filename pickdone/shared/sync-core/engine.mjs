@@ -108,7 +108,7 @@ export function createEngine({ localStore, deviceId, clock = monotonicClock() })
             // shedding catch below (carry.seq - 1 or older) made the carry's own flush call
             // pack({fromSeq > toSeq}) -> SegmentRangeError, so buildSegments failed EVERY round
             // whenever a shed carry landed as the terminal segment (permanent sync outage for
-            // large backlogs; regression-tested in tests/unit/sync/engine.test.mjs).
+            // large backlogs; regression-tested in tests/live/sync/engine.test.mjs).
             toSeq = carry.seq
           }
           carry = null

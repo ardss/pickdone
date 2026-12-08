@@ -1,17 +1,14 @@
 /**
- * Project page scroll + milestone rail regression (2026-09-13 incidents).
- *
- * 1. Scroll: the app skeleton pins `.page` at viewport height (overflow:hidden) and gives the
- *    ONLY scrollable region to `.page__main`; ProjectView kept the data-growing `.proj-head`
- *    header and the tab row OUTSIDE that scroller, so the tab body was starved toward 0px and
- *    the header's lower half was clipped — nothing could scroll. Contract: a single
- *    `.page__main.proj-scroll` wraps header + tabs + body.
- * 2. Milestone rails: the strip dots were space-evenly spread while the track above used a
- *    proportional date scale — the two axes visibly disagreed. Contract: one `.proj-ms__main`
- *    column holds track + strip and both read the same `msScale.pos`.
- * 3. Hint copy: the timeline node tooltip claimed "double-click to edit, click to remove" while
- *    nodes edit on single click and have no remove affordance at all.
- *
+ * Project page scroll + milestone rail contracts (source assertions on ProjectView.vue and
+ * projectView.css, which holds the extracted .proj-body rules).
+ * 1. Scroll: the app skeleton pins .page at viewport height and gives the only scrollable region to
+ *    .page__main. ProjectView wraps header + tabs + body in a single `.page__main.proj-scroll`, so
+ *    the whole page scrolls (the header is never hoisted above the scroller, tab bodies are plain
+ *    .proj-body). The deps board height is measured from the real header extent.
+ * 2. Milestone rails: one `.proj-ms__main` column holds track + strip and both read the same
+ *    msScale.pos (no evenly-spread second axis).
+ * 3. Milestone add / edit is ONE dialog (title + date together); the hint copy tells the truth
+ *    (click edits, removal lives in the card).
  * Run: node --test tests/unit/components/projectview-scroll.test.mjs
  */
 import { test } from 'node:test'

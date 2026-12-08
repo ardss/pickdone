@@ -1,8 +1,7 @@
-/* W86-F3 regression — prune ordering across writers with variable-width pids.
- * compareNumericSuffix used whole-suffix (length, lex) ordering; a `<ms><pid><seq>` suffix
- * minted by a writer with a WIDER pid looks "newer" than a later-ms archive from a narrow-pid
- * writer, so pruneArchives could delete the NEWEST archive and keep an older one. Ordering
- * must be field-wise: ms stamp first (numerically), pid+seq remainder after.
+/* Audit archive prune ordering across writers with variable-width pids.
+ * A `<ms><pid><seq>` suffix minted by a writer with a WIDER pid must not look "newer" than a
+ * later-ms archive from a narrow-pid writer, or pruneArchives would delete the NEWEST archive and
+ * keep an older one. Ordering is field-wise: ms stamp first (numerically), pid+seq remainder after.
  * Run: node --test tests/unit/main/audit-rotate-variable-width-suffix-order.test.mjs
  */
 import { test } from 'node:test'

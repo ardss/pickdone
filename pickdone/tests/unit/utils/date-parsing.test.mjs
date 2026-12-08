@@ -2,16 +2,16 @@
  * Domain: renderer date-parsing utilities — nlDate.parseNaturalDate and
  * milestones.parseMilestoneDate.
  *
- * Merged from the former `d7-utils-fixes.test.mjs` (milestones + nlDate halves) and
- * `w29-nldate-explicit-year.test.mjs` (w29 P3: explicit-year roll-forward bug).
+ * Harness: the reference "now" is frozen at 2026-03-10 10:00 local, so "3pm" alone is in
+ * the future and "9am" in the past.
  *
  * Contracts locked here:
- *  - bare 'M-D' milestone input resolves to the CURRENT year (V8's fallback Date parse turns
- *    '9-22' into 2001-09-22 and used to short-circuit the year-completion branch);
- *  - an out-of-range time (3:99pm) gives up wholesale — no date chip while the raw text
+ *  1. bare 'M-D' milestone input resolves to the CURRENT year (never V8's fallback of
+ *    2001-09-22 for '9-22');
+ *  2. an out-of-range time (3:99pm) gives up wholesale — no date chip while the raw text
  *    stays in the body;
- *  - an explicit year (YYYY-MM-DD numeric or "Mon D YYYY") is NEVER rolled forward even when
- *    the combined datetime is in the past; implicit dates keep a single corrective roll.
+ *  3. an explicit year (YYYY-MM-DD numeric or "Mon D YYYY") is NEVER rolled forward even
+ *    when the combined datetime is in the past; implicit dates keep a single corrective roll.
  * Run: node --test tests/unit/utils/date-parsing.test.mjs
  */
 import '../../setup.mjs'
@@ -25,7 +25,7 @@ const { dayjs } = await import('../../../renderer/js/utils/core.js')
 // base = 2026-03-10 10:00 local — "3pm" alone would be future, "9am" past
 const base = dayjs('2026-03-10 10:00:00')
 
-// ---------------------------- milestones (former d7 half) ----------------------------
+// --------------------------------- milestones ---------------------------------
 
 test('milestones: bare M-D input resolves to the current year, not V8\'s 2001 fallback', () => {
   const y = dayjs().year()
@@ -39,7 +39,7 @@ test('milestones: bare M-D input resolves to the current year, not V8\'s 2001 fa
   assert.equal(parseMilestoneDate('not a date'), null)
 })
 
-// ------------------------------ nlDate (former d7 half) -------------------------------
+// ------------------------------ nlDate -------------------------------
 
 test('nlDate: out-of-range time gives up wholesale — no chip while the raw text stays in the body', () => {
   const r = parseNaturalDate('tomorrow 3:99pm', dayjs('2026-03-10T10:00'))
@@ -51,7 +51,7 @@ test('nlDate: out-of-range time gives up wholesale — no chip while the raw tex
   assert.ok(ok.date, 'valid time still yields a date')
 })
 
-// ------------------- explicit-year roll-forward (former w29 half) ---------------------
+// ------------------- explicit-year roll-forward ---------------------
 
 test('"Jan 15 2020 3pm" keeps the user\'s literal date (no roll-forward despite being past)', () => {
   const r = parseNaturalDate('Jan 15 2020 3pm', base)

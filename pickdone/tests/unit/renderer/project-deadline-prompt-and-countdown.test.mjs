@@ -1,11 +1,10 @@
 /**
- * ProjectView deadline/milestone fixes:
- *  - setDeadline's $prompt inputPattern was the literal backslash+S regex (/\\S/), which
- *    rejected every non-empty date text at the Element Plus pattern stage — the
- *    inputValidator (real date parsing) never ran and deadline setting was unusable.
- *  - countdownOf divided raw milliseconds by 86400000 and ceil'd, so a DST 25h day
- *    (fall-back) reported "2 days left" for a milestone due tomorrow. It now uses the
- *    same dayStart calendar-day diff as daysLeft.
+ * ProjectView deadline prompt and milestone countdown:
+ *  - setDeadline's $prompt inputPattern accepts non-blank input (the same regex body as the
+ *    rename prompt — one caliber); the inputValidator (real date parsing) is what rejects bad
+ *    dates
+ *  - countdownOf counts CALENDAR days (the dayStart calendar-day diff daysLeft uses), never
+ *    raw ms / 86400000 — a milestone due tomorrow is "1 day left" across a DST 25h day
  * Run: node --test tests/unit/renderer/project-deadline-prompt-and-countdown.test.mjs
  */
 import { test } from 'node:test'

@@ -1,24 +1,23 @@
 /**
- * [S4 capture-endpoint RED→GREEN] SettingsCaptureTab.vue — settings-tab behaviors + the
- * SettingsModal registration anchors.
+ * SettingsCaptureTab.vue — settings-tab behaviors + the SettingsModal registration anchors.
  *
  * The .vue is exercised BEHAVIORALLY: the plain-JS <script> block is extracted, the single
  * commandBus import is replaced by a recording stub, and the options object (data/mounted/
  * methods) is driven directly against a stubbed window.todoAPI — the same stub seam the
- * winbind store tests use. Template wiring is locked with source anchors (repo convention:
- * w16-deck / maint-* tests).
+ * winbind store tests use. Template wiring is locked with source anchors.
  *
- * Behavior under test (red-line 4):
+ * Behavior under test:
  *   - the toggle DEFAULTS OFF (absent meta rows = off; nothing exposed until the user opts in);
- *   - enabling commits the enable meta row AND mints + persists a 48-hex access key;
- *   - refresh() NEVER mints or writes a key as a read side effect (2026-12-04 UX fix: the old
- *     mint-on-open silently wrote a key every time the tab rendered with none stored);
+ *   - enabling commits the enable meta row AND mints + persists a 48-hex access key; disabling
+ *     commits the enable row with 0;
+ *   - refresh() NEVER mints or writes a key as a read side effect (no silent mint on open);
  *   - the key text + Copy + Regenerate controls only render while enabled (v-if anchor);
  *   - Regenerate persists a NEW key (different from the old one) through the SAME bus door;
  *   - Copy writes the key text to the clipboard;
- *   - SettingsSyncTab hosts the rows inside its "Browser & editor extensions" section, owns
- *     the service toggle (extDoorEnabled -> toggleCapture via the ref) and collapses the
- *     manual rows into a "manual setup (fallback)" details block.
+ *   - SettingsSyncTab hosts the rows inside its "Browser & editor extensions" section, owns the
+ *     service toggle (extDoorEnabled -> toggleCapture via the ref) and collapses the
+ *     manual rows into a "manual setup (fallback)" details block;
+ *   - SettingsModal: no standalone capture tab; legacy capture/cross keys remap to Connections.
  *
  * Run: node --test tests/unit/renderer/settings/capture-tab.test.mjs
  */
@@ -103,7 +102,7 @@ test('turning the toggle back OFF commits the enable row with 0', async () => {
   assert.equal(commits.length, 1, 'disabling writes no secret')
 })
 
-test('refresh NEVER mints or writes a key as a read side effect (UX fix: no silent mint on open)', async () => {
+test('refresh NEVER mints or writes a key as a read side effect (no silent mint on open)', async () => {
   const { inst, commits } = await mount({ metaRows: [['_captureEndpointEnabled', '1']] })
   assert.equal(inst.captureEnabled, true)
   assert.equal(inst.captureKey, '', 'no key stored means NO key is shown — and none is written behind the user\'s back')
@@ -171,7 +170,7 @@ test('SettingsSyncTab hosts the extensions section (import + registration + head
   assert.ok(SYNC_SRC.includes('sync.connectErrNotListening'), 'the strip copy is localized')
 })
 
-test('SettingsModal: the standalone capture tab is gone; legacy capture/cross keys remap to Connections', () => {
+test('SettingsModal: no standalone capture tab; legacy capture/cross keys remap to Connections', () => {
   assert.ok(!/\['capture',/.test(MODAL_SRC), "the tabs computed no longer carries a 'capture' entry")
   assert.ok(!MODAL_SRC.includes('<settings-capture-tab'), 'the modal no longer renders a standalone capture panel')
   assert.match(MODAL_SRC, /LEGACY_TAB_MAP = \{[^}]*cross: 'sync'[^}]*\}/, 'legacy cross key remaps to the Connections hub')

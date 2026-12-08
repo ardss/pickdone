@@ -1,16 +1,13 @@
-/* journey-relay.cjs fail-cleanup + boot-gate regression (OFFLINE: no SSH, no network, no
- * process spawn — pure source-contract pins, runs in well under 60s).
- *
- * Pins the two leak/deadlock classes observed in real runs:
- *   1. FAIL/interrupt path must ALWAYS run killInstances before exiting — a mid-journey
- *      failure or Ctrl+C otherwise leaks device A's spawned instance holding the temp dir.
- *   2. killInstances is strictly PATH-scoped ($_ .Path -eq) — never a bare process-name
- *      kill, so real installs / drill instances (e.g. C:\pickdone-drill) are untouchable.
- *   3. The boot poll gates the first local CLI call on the app-owned todos.db — an eager
- *      CLI poll creates a plaintext DB and forces the exe into migration (db.key superseded,
- *      bus unreachable: APP_NOT_RUNNING observed for 60s+ on 2026-10-11).
- *
- * Run: node --test tests/unit/cli/jrelay-fail-cleanup.test.mjs */
+/**
+ * cli/journey-relay.cjs fail-cleanup + boot-gate contracts (OFFLINE: no SSH, no network, no
+ * process spawn - pure source-contract pins):
+ *   1. the FAIL/interrupt path always runs killInstances before exiting (no leaked device
+ *      instance holding the temp dir); the success path cleans up too;
+ *   2. killInstances is strictly PATH-scoped ($_ .Path -eq) - never a bare process-name kill;
+ *   3. the boot poll gates the first local CLI call on the app-owned todos.db (an eager CLI poll
+ *      would create a plaintext DB and force the exe into migration).
+ * Run: node --test tests/unit/cli/jrelay-fail-cleanup.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

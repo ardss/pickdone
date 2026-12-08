@@ -1,9 +1,11 @@
-/** W84-F2 fix 1: the parseArgs eq form used to store the literal value string, so
- *  `--replace=false` / `--folder=false` / `--all=false` carried truthy 'false' strings and every
- *  downstream `!!opts.x` judged TRUE. Eq-form values are now interpreted as booleans within a
- *  deliberate boundary: VALUE_KEYS are never interpreted; unknown keys only read exact lowercase
- *  'true'/'false'; known boolean flags additionally accept 1/yes/0/no.
- *  Run: node --test tests/unit/cli/eq-flag-boolean-coercion.test.mjs */
+/**
+ * parseArgs (cli/cli-entry-helpers.cjs) interprets the eq form `--flag=value` as a boolean within
+ * a deliberate boundary: VALUE_KEYS are never interpreted; unknown keys read only exact lowercase
+ * true/false; known boolean flags also accept 1/yes/0/no. `--replace=false` / `--folder=false` /
+ * `--all=false` are real false values, so plan set appends and category add creates a category.
+ * Isolated temp DB via TODO_DB_DIR; never touches real data.
+ * Run: node --test tests/unit/cli/eq-flag-boolean-coercion.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'

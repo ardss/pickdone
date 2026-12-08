@@ -1,8 +1,8 @@
 /**
- * [W87 F1] taskMenu manual backfill: when the midnight clamp fires (requested minutes exceed
- * those elapsed since 00:00), the record's focusDuration must be booked from the ACTUAL
- * [startTs, endTime] window — not the requested duration, which used to leave phantom minutes
- * past the wall clock in stats/timeline.
+ * taskMenu manual backfill: when the midnight clamp fires (requested minutes exceed those
+ * elapsed since 00:00), the record's focusDuration is booked from the ACTUAL [startTs, endTime]
+ * window — never the requested duration, which would leave phantom minutes past the wall clock in
+ * stats/timeline. Without the clamp the requested duration is kept.
  *
  * Run: node --test tests/unit/renderer/taskmenu-backfill-books-clamped-duration.test.mjs
  */

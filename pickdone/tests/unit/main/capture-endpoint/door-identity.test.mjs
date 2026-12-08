@@ -1,8 +1,10 @@
-// J3 sentinel (qa-r7 P1) — door IDENTITY headers. A silent EADDRINUSE fallback to 7789+1
-// left both ends blind: the extension kept posting to a port held by a stranger and the user
-// saw nothing. Every door answer now carries `X-PickDone-Door: 1` + `X-PickDone-Port: <n>`
-// so any client (extension popup probe, VS Code extension) can prove it is talking to the
-// REAL PickDone door and learn the actual port. Red-first: these headers did not exist.
+// Door IDENTITY headers. A silent EADDRINUSE fallback to 7789+1 must stay visible: every door
+// answer carries `X-PickDone-Door: 1` + `X-PickDone-Port: <n>` so any client (extension popup
+// probe, VS Code extension) can prove it is talking to the REAL PickDone door and learn the
+// actual port — including the port actually bound after a fallback.
+// Harness: the real capture server driven by a pure-Node http client; the base port is squatted
+// with a net server to force the fallback.
+// Run: node --test tests/unit/main/capture-endpoint/door-identity.test.mjs
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'

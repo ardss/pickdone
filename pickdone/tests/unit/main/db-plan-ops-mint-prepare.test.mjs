@@ -1,8 +1,7 @@
 /**
- * F4 P3 (2026-10-18) regression test — planAddMany id-collision lookup hoisted out of the loop:
- * `taken` used to re-run db.prepare('SELECT 1 FROM plan_chips WHERE id = ?') for every mint and
- * every collision retry; the statement is now prepared exactly ONCE per call. Behavior (unique
- * ids, accepted/rejected shape) must be unchanged.
+ * planAddMany id-collision lookup is prepared exactly ONCE per call (hoisted out of the
+ * mint/collision-retry loop) while the behavior stays identical: unique minted ids, the
+ * accepted/rejected shape unchanged.
  * Run: node --test tests/unit/main/db-plan-ops-mint-prepare.test.mjs
  */
 import { test } from 'node:test'

@@ -1,8 +1,8 @@
 /**
- * [W87 F1] tomato syncFromStorage stale-peer branch: the PHASE_KEYS exclusion must include the
- * running phase's planned-duration stamps (_plannedFocusMin / _plannedRestMin) and the pending
- * rest row id (_pendingRestRowId). A throttled peer blob used to overwrite them, making the
- * W77-F1 void-expiry check misjudge planned minutes.
+ * tomato syncFromStorage stale-peer branch: the PHASE_KEYS exclusion includes the running
+ * phase's planned-duration stamps (_plannedFocusMin / _plannedRestMin) and the pending rest row
+ * id (_pendingRestRowId), so a throttled peer blob never overwrites them (the void-expiry check
+ * relies on the planned minutes). A fresh peer still carries the planned stamps forward.
  *
  * Run: node --test tests/unit/renderer/tomato-stale-peer-keeps-planned-phase-stamps.test.mjs
  */

@@ -1,16 +1,14 @@
 /**
- * TodoGroups fold behavior — MOUNTED component test (not source-string assertions).
- *
- * Regression for the 2026-09-09 incident: TodoGroups.toggle() added the fold key and
- * pruneExpiredFoldKeys immediately deleted it, so expired groups could never collapse.
- * The pure-function tests all stayed green because nothing executed the actual
- * "user clicks group header -> state survives in settings" chain.
- *
- * Skeleton: real Vue 3 + real Vuex 4 mounted into a jsdom document. The SFC script is
- * extracted from TodoGroups.vue, its two imports are replaced with test doubles
- * (TodoItem stub, the real dayjs UMD build), and the component is mounted for real.
- * Every assertion reads component state / store state after a toggle — never the source text.
- *
+ * TodoGroups fold behaviour: a MOUNTED component test (real Vue 3 + real Vuex 4 in jsdom), not
+ * source-string assertions. Every assertion reads component state / store state after a toggle.
+ * - An expired group from yesterday: toggle persists the fold key, second toggle re-expands (toggle
+ *   and pruneExpiredFoldKeys agree).
+ * - Today group: collapse / expand round trip via store state.
+ * - prune does not eat in-window keys (an 8-day-old expired key survives under the default 30d
+ *   range); beyond the active window the key is dropped on the next toggle; the cutoff follows a
+ *   narrowed range (expiredUncompletedTodoRange=7d prunes an 8-day-old key).
+ * Skeleton: the SFC script is extracted from TodoGroups.vue, its two imports are replaced with test
+ * doubles (TodoItem stub, the real dayjs UMD build) and the component is mounted for real.
  * Run: node --test tests/unit/components/todogroups-fold-behavior.test.mjs
  */
 import { test, before, after } from 'node:test'

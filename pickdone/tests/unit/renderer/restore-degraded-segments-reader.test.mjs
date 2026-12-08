@@ -1,14 +1,10 @@
 /**
- * Regression: restore-degraded-segments-marker-never-consumed (2026-10-02, P2).
- *
- * Sync-13's contract ("so a restore (and a human) can tell", todoBackup.js) was half-built: the
- * WRITER put degradedSegments into every degraded dump, but no reader existed — neither the UI
- * restore (SettingsDataTab.applyRestoreDump) nor the startup restore
- * (dbRecovery.restoreSegmentsFromCriticalBackup) read the field (probe-verified absent from the
- * restore result). Now describeDegradedSegments renders the marker and applyRestoreDump surfaces
- * a NON-BLOCKING warning naming the missing surfaces (planState → schedule chips; metaState →
- * repeat rules/estimates/project meta). The main-process side is pinned in
- * tests/unit/main/d12-recovery-handlers.test.mjs.
+ * The degraded-backup marker is consumed by a reader. todoBackup.js writes degradedSegments
+ * into every degraded dump; describeDegradedSegments renders the marker and
+ * SettingsDataTab.applyRestoreDump surfaces a NON-BLOCKING warning naming the missing surfaces
+ * (planState → schedule chips; metaState → repeat rules/estimates/project meta) in addition to
+ * reportRestoreResult — the warning is never a gate. The main-process side
+ * (dbRecovery.restoreSegmentsFromCriticalBackup) is pinned in the main test suite.
  *
  * Run: node --test tests/unit/renderer/restore-degraded-segments-reader.test.mjs
  */
@@ -23,7 +19,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const importSrc = p => import(pathToFileURL(path.join(ROOT, p)).href + '?fresh=' + Date.now())
 const dataTab = readFileSync(path.join(ROOT, 'renderer/js/components/settings/SettingsDataTab.vue'), 'utf8')
 
-test('reader exists: describeDegradedSegments annotates each missing surface (red before the fix: no reader at all)', async () => {
+test('describeDegradedSegments annotates each missing surface', async () => {
   const { describeDegradedSegments, DEGRADED_SEGMENT_HINTS } = await importSrc('renderer/js/store/helpers/todoBackup.js')
   assert.equal(describeDegradedSegments(undefined), '', 'clean or pre-Sync-13 dump: no marker, no warning')
   assert.equal(describeDegradedSegments([]), '')
@@ -37,7 +33,7 @@ test('reader exists: describeDegradedSegments annotates each missing surface (re
 
 test('applyRestoreDump consumes the marker: warning is surfaced in addition to reportRestoreResult, and is NOT a gate', () => {
   // source-shape assertions (the component cannot be mounted in plain node — same harness as
-  // tests/unit/components/dw2-settings-data-tab-fixes.test.mjs):
+  // tests/unit/components/settings-restore-backup-locale-contracts.test.mjs):
   // 1. the dump's degradedSegments field reaches the shared renderer,
   assert.match(dataTab, /describeDegradedSegments\(b\.degradedSegments\)/,
     'red before the fix: nothing in the component read b.degradedSegments')

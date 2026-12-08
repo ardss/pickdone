@@ -1,9 +1,11 @@
-// W88 F3 (P3) — the /capture ingest route must match the query-stripped path.
+// The /capture ingest route must match the query-stripped path.
 //
 // Every sibling route (reads, /handoff, /link-source) matches pathOnly (req.url split on '?'),
-// but /capture compared the RAW req.url against CAPTURE_PATH, so a versioned query like
-// `POST /capture?v=2` 404'd while `GET /tasks?taskId=x` matched fine.
+// but /capture must do the same, so a versioned query like `POST /capture?v=2` is routed to the
+// ingest handler (201) exactly like the bare path. Query stripping must not widen the route set:
+// an unknown path with a query still 404s.
 //
+// Harness: the real capture server driven by a pure-Node http client on a free loopback port.
 // Run: node --test tests/unit/main/capture-endpoint/capture-path-query-tolerant.test.mjs
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'

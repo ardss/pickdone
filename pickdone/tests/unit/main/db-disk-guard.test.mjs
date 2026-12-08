@@ -1,8 +1,8 @@
-/* UX 2026-10-21 (user-reported recurring dialog): with the system volume full, SQLite's first
- * page read surfaces SQLITE_IOERR and the boot dialog mislabeled a HEALTHY db as
- * "todos.db 与 db.key 不匹配 (...): disk I/O error", offering reset-data for an intact database.
- * Fix: (1) init now fails EARLY with an explicit low-disk message when the volume has <256MB;
- * (2) a disk-I/O failure at the decrypt probe is classified as dbDiskIoError, not dbEncMismatch.
+/* Low-disk-space guard on database init. With the system volume full, SQLite's first page read
+ * surfaces SQLITE_IOERR and a HEALTHY db must not be mislabeled as a key mismatch with a
+ * reset-data offer. Rules: (1) init fails EARLY with an explicit low-disk message when the
+ * volume has <256MB free; (2) a disk-I/O failure at the decrypt probe is classified as
+ * dbDiskIoError, not dbEncMismatch.
  * Run: node --test tests/unit/main/db-disk-guard.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

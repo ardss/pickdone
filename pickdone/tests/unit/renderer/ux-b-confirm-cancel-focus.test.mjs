@@ -1,20 +1,19 @@
 /**
- * UX batch B (2026-12-04) — confirmation dialogs & destructive-action flows.
+ * Confirmation dialogs & destructive-action flows.
  *
- * Owner decisions implemented here:
+ * Rules implemented here:
  *   1. Two tiers: (a) undoable actions stay confirm-free with the 5s undo toast;
  *      (b) NOT-undoable actions confirm through the shared confirmDangerous helper where the
  *      DEFAULT FOCUS is the CANCEL button, the confirm button names the outcome, the title
- *      names the object — Enter must never perform an irreversible action.
+ *      names the object — Enter never performs an irreversible action.
  *   2. Deleting a category FOLDER whose cascade removes more than one category confirms first
  *      (title names the folder, message names the sub-category count + 未分类 move, confirm =
  *      删除, cancel focused); a single plain category stays confirm-free with undo.
  *
  * Element-plus evidence relied on by the helper (cited in utils/confirm.js): the message box
- * focuses the CONFIRM button whenever state.autofocus is truthy (index.vue...mjs:141, default
- * :79); `autofocus` is a documented option (message-box.type.d.ts:70) that messageBox.mjs:60-61
- * forwards onto the box state, and autofocus:false makes the box focus its tabindex="-1"
- * container (index.mjs:50) where Enter has NO keydown binding — only the buttons have one.
+ * focuses the CONFIRM button whenever state.autofocus is truthy; `autofocus` is a documented
+ * option that messageBox forwards onto the box state, and autofocus:false makes the box focus its
+ * tabindex="-1" container where Enter has NO keydown binding — only the buttons have one.
  *
  * Run: node --test tests/unit/renderer/ux-b-confirm-cancel-focus.test.mjs
  */
@@ -105,7 +104,7 @@ function makeCtx ({ categories, confirmImpl }) {
   return { ctx, commits }
 }
 
-test('[decision 2] folder cascade >1 category confirms FIRST; cancel leaves the store untouched', async () => {
+test('folder cascade >1 category confirms FIRST; cancel leaves the store untouched', async () => {
   const calls = []
   const { ctx, commits } = makeCtx({
     categories: [FOLDER, CHILD],
@@ -126,7 +125,7 @@ test('[decision 2] folder cascade >1 category confirms FIRST; cancel leaves the 
   assert.equal(commits.length, 0, 'NO mutation before the dialog resolves — cancel leaves everything intact')
 })
 
-test('[decision 2] confirming the folder dialog proceeds through the existing unchanged path', async () => {
+test('confirming the folder dialog proceeds through the existing unchanged path', async () => {
   const { ctx, commits } = makeCtx({
     categories: [FOLDER, CHILD],
     confirmImpl: () => Promise.resolve('confirm')
@@ -136,7 +135,7 @@ test('[decision 2] confirming the folder dialog proceeds through the existing un
   assert.ok(commits.some(([t, id]) => t === 'category/softDelete' && id === 1), 'the existing softDelete path ran unchanged')
 })
 
-test('[decision 2] a SINGLE plain category never confirms (undoable tier, exactly as before)', async () => {
+test('a SINGLE plain category never confirms (undoable tier)', async () => {
   let called = 0
   const { ctx } = makeCtx({ categories: [FOLDER, CHILD], confirmImpl: () => { called++; return Promise.resolve() } })
   const ran = await deleteCategoryWithUndo(ctx, CHILD)
@@ -144,7 +143,7 @@ test('[decision 2] a SINGLE plain category never confirms (undoable tier, exactl
   assert.equal(called, 0, 'victims.length === 1 → no dialog, straight to the undo-toast path')
 })
 
-test('[decision 2] legacy stub contexts without $confirm keep the old no-dialog behavior', async () => {
+test('legacy stub contexts without $confirm open no dialog', async () => {
   const { ctx, commits } = makeCtx({ categories: [FOLDER, CHILD] })
   const ran = await deleteCategoryWithUndo(ctx, FOLDER)
   assert.equal(ran, true, 'no $confirm capability → no gate (defensive; both real callers are components)')
@@ -183,7 +182,7 @@ test('RecycleBinView: purge + clear steps 1/3 go through the helper; step 3 name
   assert.match(clearAll, /clearFinalConfirm[\s\S]*?confirmButtonText: this\.\$t\('statsC\.RecycleBin\.btnPurge'\)/, 'FINAL step confirm names the outcome (彻底删除), not 继续')
 })
 
-test('RecycleBinView: error toasts no longer concatenate raw exception text', () => {
+test('RecycleBinView: error toasts carry no raw exception text', () => {
   assert.ok(!/restoreFailedMsg'\) \+ \(e/.test(RECYCLE), 'restore failures stop appending e.message')
   assert.ok(!/purgeFailedMsg'\) \+ \(e/.test(RECYCLE), 'purge failures stop appending e.message')
   assert.match(RECYCLE, /console\.error\('\[recycle\] restore failed:', e\)/, 'original error is logged instead')
@@ -241,7 +240,7 @@ test('ProjectView: milestone remove + unproject are cancel-focused with object-n
   assert.ok(!PROJECT.includes("'statsB.ProjectView.tip'"), 'generic 提示 title gone from both dialogs')
 })
 
-test('ProjectOverviewView: duplicate 当前阶段 fact row removed; error toasts de-rawed', () => {
+test('ProjectOverviewView: no duplicate 当前阶段 fact row; error toasts carry no raw exception text', () => {
   assert.ok(!OVERVIEW.includes("statsJ.overview.stage"), 'the pill is the only status surface on the card')
   assert.match(OVERVIEW, /proj-status/, 'the status pill itself stays')
   assert.ok(!/statusChangeFailed', \{ m:/.test(OVERVIEW), 'statusChangeFailed no longer fed the raw message')

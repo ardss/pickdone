@@ -1,15 +1,15 @@
 /**
- * W94 F3 — the shared English-time peel is the true single source (peelEnglishTime in
- * shared/nl-date-core.mjs), with the W88 conservative guard merged in, and BOTH consumers
- * wired to it:
- *   [1] shared peel contract: {h, min, hasTime, text} with the W93 return shape,
- *       digit boundaries (?<!\d)(?!\d) so an illegal numeric run cannot re-anchor to a
- *       bogus clock time, and the time-context keyword window (bare H:MM measurements
- *       stay unconsumed; CJK date words keep legit phrasing working).
- *   [2] CLI: cli/nl-date.cjs peels English time before the Chinese core — "明天 3pm"
- *       parses to tomorrow 15:00 (used to leave "3pm" stranded in the title).
- *   [3] renderer: renderer/js/utils/nlDate.js imports the shared peel (its local copy is
- *       gone) and the mixed CJK+English dispatch keeps the W88 pins.
+ * Pins that the shared English-time peel (peelEnglishTime in shared/nl-date-core.mjs) is the single
+ * source and that BOTH consumers are wired to it.
+ * 1. Shared peel contract: {h, min, hasTime, text}; digit boundaries so an illegal numeric run cannot
+ *    re-anchor to a bogus clock time; a time-context keyword window so a bare H:MM measurement stays
+ *    unconsumed while CJK date words keep legit phrasing working; an illegal 12h hour yields
+ *    hasTime:false with the text untouched.
+ * 2. CLI: cli/nl-date.cjs peels English time before the Chinese core, so "明天 3pm" parses to tomorrow
+ *    15:00; pure Chinese input and the empty-input null contract are unchanged.
+ * 3. Renderer: renderer/js/utils/nlDate.js imports the shared peel (no local copy) and the mixed
+ *    CJK+English dispatch keeps the conservative pins.
+ * Isolation: imports tests/setup.mjs for the window / document shims the renderer-side import needs.
  * Run: node --test tests/unit/shared/nl-date-english-time-peel-shared.test.mjs
  */
 import test from 'node:test'
@@ -51,19 +51,19 @@ test('peelEnglishTime: 24h H:MM with a date word or time-context keyword is cons
   assert.deepEqual({ h: withEnCtx.h, min: withEnCtx.min }, { h: 9, min: 45 })
 })
 
-test('peelEnglishTime: a bare H:MM measurement without context stays unconsumed (W88 guard)', () => {
+test('peelEnglishTime: a bare H:MM measurement without context stays unconsumed', () => {
   const r = peelEnglishTime('比赛回放 ended 2:45')
   assert.equal(r.hasTime, false, 'a bare H:MM with no time-context keyword is not a reminder time')
   assert.equal(r.text, '比赛回放 ended 2:45', 'the token stays in the text')
 })
 
-test('peelEnglishTime: an illegal numeric run cannot re-anchor to a bogus clock time (W88 guard)', () => {
+test('peelEnglishTime: an illegal numeric run cannot re-anchor to a bogus clock time', () => {
   const r = peelEnglishTime('明天 25:00 meet')
   assert.equal(r.hasTime, false, '25:00 must not re-anchor to 5:00')
   assert.equal(r.text, '明天 25:00 meet', 'the illegal token stays verbatim')
 })
 
-test('peelEnglishTime: an illegal 12h hour yields hasTime:false with text untouched (W93 contract)', () => {
+test('peelEnglishTime: an illegal 12h hour yields hasTime:false with text untouched', () => {
   const r = peelEnglishTime('明天 45pm 买菜')
   assert.equal(r.hasTime, false)
   assert.equal(r.text, '明天 45pm 买菜', 'reject returns the input unchanged')
@@ -98,7 +98,7 @@ test('CLI parseNaturalDate: empty input returns the null contract', () => {
 
 /* ---------- [3] renderer uses the shared peel (local copy gone) ---------- */
 
-test('renderer mixed CJK+English dispatch keeps the W88 pins via the shared peel', async () => {
+test('renderer mixed CJK+English dispatch keeps the conservative pins via the shared peel', async () => {
   const { parseNaturalDate } = await importMod('renderer/js/utils/nlDate.js')
   const illegal = parseNaturalDate('明天 25:00 meet', base)
   assert.ok(illegal.date, 'the CJK date word still parses')

@@ -1,11 +1,10 @@
-/** W90 F3 (P3) regression: reconcileDecision's void arm fired on ANY future stamp
- *  (`now < row.startedAt`), but the ingress door (sessionRowFromTransition) deliberately
- *  accepts stamps up to +STAMP_CLAMP_MS — a live focus reported through the accepted window
- *  could be voided at boot with no ledger row, violating the module invariant ("always
- *  recorded or explicitly given up"). The void arm must only fire BEYOND the clamp window;
- *  an in-window future stamp falls through to the age checks and reads 'pending' (the
- *  renderer's own hydration resumes it — never booked with a bogus duration). The far-past
- *  'book' doctrine (m1) is asserted untouched.
+/** reconcileDecision voids a row only on a future stamp BEYOND the stamp-clamp window.
+ *  The ingress door (sessionRowFromTransition) deliberately accepts stamps up to +STAMP_CLAMP_MS,
+ *  so an in-window future stamp must NOT be voided at boot with no ledger row ("always recorded
+ *  or explicitly given up"): it falls through to the age checks and reads 'pending' (the
+ *  renderer's own hydration resumes it — never booked with a bogus duration). A far-future
+ *  stamp still voids, an in-window future REST row keeps the rest-is-disposable contract, and
+ *  a far-past expired focus row still books.
  *
  *  Run: node --test tests/unit/main/tomato-session-future-stamp-window.test.mjs
  */
@@ -41,7 +40,7 @@ test('in-window future-stamped REST row keeps the rest-is-disposable contract (v
   assert.equal(reconcileDecision(rest, T0).action, 'void', 'rest is never a ledger asset, regardless of stamp skew')
 })
 
-test('m1 parity: a far-past expired focus row still books (doctrine untouched)', () => {
+test('a far-past expired focus row still books (doctrine untouched)', () => {
   const T0 = 1_700_000_000_000
   const row = { status: 'startTomatoTime', startedAt: T0 - 2 * 60 * 60_000, tomatoTime: 25, restTime: 5 }
   const d = reconcileDecision(row, T0)

@@ -1,10 +1,10 @@
 /**
- * F4 P2 (2026-10-18) regression tests — legacy backup migration must be copy-then-atomic-replace:
- *   - the old newer-wins branch unlinked dst BEFORE renameSync(src,dst); a rename failure
- *     (EXDEV / AV-lock / disk full) destroyed BOTH snapshots. The fix copies src to a temp name
- *     inside the root and atomically renames over dst; a failure keeps BOTH original files.
- *   - the no-conflict rename failure used to be a bare catch{} (silent moved=0); it must log and
- *     keep the legacy file.
+ * Legacy backup migration must be copy-then-atomic-replace:
+ *   - on a same-name collision the migration copies src to a temp name inside the root and
+ *     atomically renames over dst; a rename failure (EXDEV / AV-lock / disk full) keeps BOTH
+ *     snapshots — dst is never unlinked before the replace lands;
+ *   - a no-conflict rename failure logs and keeps the legacy file (never a silent moved=0);
+ *   - crash-residue tmp files from an interrupted replace are swept.
  * Rename failure is simulated by monkey-patching fs.renameSync (the module holds the shared fs
  * object, so the patch reaches it). Temp dirs only — the real profile is never touched.
  * Run: node --test tests/unit/main/backup-dirs-migration-safety.test.mjs

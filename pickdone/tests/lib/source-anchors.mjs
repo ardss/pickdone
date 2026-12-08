@@ -3,7 +3,7 @@
  * Single source for the "read production source and assert on its shape" test class:
  * tests import ANCHORS instead of hand-writing '../../../src/...' literals, so a file
  * move is a one-line change here rather than a sweep across ~a dozen test files.
- * Existence of every registered anchor is itself guarded by tests/unit/w4-source-anchors.test.mjs.
+ * Existence of every registered anchor is itself guarded by the source-anchor unit test.
  */
 import path from 'node:path'
 import fs from 'node:fs'
@@ -21,12 +21,9 @@ export const ANCHORS = {
   externalDbWatch: 'src/main/external-db-watch.js',
   preloadIndex: 'src/preload/index.js',
   installerNsh: 'build/installer.nsh',
-  /** Renderer (non-view)
-   *  [assertion-quality 2026-10-25] four zero-consumer anchors removed (cliLib,
-   *  todayBounds, onboardingVue, settingsStore-single-file) — a registry entry kept
-   *  alive only by its own self-check is dead weight; re-add deliberately if a
-   *  consumer actually needs the indirection. cliLib consumers pin via
-   *  ANCHOR_SETS.cliChipsFamily instead. */
+  /** Renderer (non-view). A registry entry kept alive only by its own self-check is dead
+   *  weight — register an anchor only when a consumer needs the indirection. cliLib consumers
+   *  pin via ANCHOR_SETS.cliChipsFamily. */
   rendererMain: 'renderer/js/main.js',
   /** Day-caliber single source (dayShift/dayStart/today0) + its enforcement scan root */
   rendererJsDir: 'renderer/js',
@@ -50,28 +47,27 @@ export function readAnchor (key) {
 }
 
 /**
- * Ordered file-SET anchors (2026-10-24, GPT-adjudicated P1): one logical unit that spans
- * several files after a split (store + extracted pure module, facade + factory family...).
- * Before this registry, each consumer hand-built its own `read(a) + read(b)` concatenation
- * with ad-hoc separators and hand-written sibling paths — six call sites, six slightly
- * different shapes. Consumers now call readAnchorSet(key) and get ONE canonical joined text
- * (files in declared order, '\n'-separated — the explicit newline also kills the old bare-
- * concatenation hazard where the last char of file A could glue onto the first of file B).
+ * Ordered file-SET anchors: one logical unit that spans several files (store + extracted pure
+ * module, facade + factory family, ...). Consumers call readAnchorSet(key) and get ONE canonical
+ * joined text (files in declared order, '\n'-separated — the explicit newline also prevents the
+ * bare-concatenation hazard where the last char of file A glues onto the first of file B); each
+ * consumer must NOT hand-build its own `read(a) + read(b)` concatenation with ad-hoc separators
+ * and hand-written sibling paths.
  */
 export const ANCHOR_SETS = {
-  /** settings store + extracted DEFAULT_SETTINGS/keys-manifest module (split 2026-10-24) */
+  /** settings store + extracted DEFAULT_SETTINGS/keys-manifest module */
   settingsStoreFamily: ['renderer/js/store/settings.js', 'renderer/js/store/settings-schema.js'],
-  /** tomato store + extracted pure helpers (split 2026-10-24) */
+  /** tomato store + extracted pure helpers */
   tomatoStoreFamily: ['renderer/js/store/tomato.js', 'renderer/js/store/tomato-pure.js'],
-  /** db recovery facade + restore family module (split 2026-10-24) */
+  /** db recovery facade + restore family module */
   dbRecoveryFamily: ['src/main/dbRecovery.cjs', 'src/main/db-recovery-restore.cjs'],
-  /** db DDL module + facade (split 2026-10-24; SCHEMA = require('./db-schema').SCHEMA + tail) */
+  /** db DDL module + facade (SCHEMA = require('./db-schema').SCHEMA + tail) */
   dbSchemaFamily: ['src/main/db-schema.js', 'src/main/db.js'],
-  /** CLI entry + chips family module (split 2026-10-24) */
+  /** CLI entry + chips family module */
   cliChipsFamily: ['cli/lib.js', 'cli/lib-chips.cjs'],
   /** statistics csv helpers + the view that absorbs them */
   statisticsViewFamily: ['renderer/js/views/statistics/csv.js', 'renderer/js/views/StatisticsView.vue'],
-  /** english + chinese E-wave locale bundles (media-language pairing scans read both) */
+  /** english + chinese E-series locale bundles (media-language pairing scans read both) */
   i18nLocaleE: ['renderer/js/i18n/locales/en-US-E.js', 'renderer/js/i18n/locales/zh-CN-E.js']
 }
 

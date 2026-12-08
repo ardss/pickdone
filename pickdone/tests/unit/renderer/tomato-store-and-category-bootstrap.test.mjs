@@ -1,24 +1,24 @@
 /**
- * W77-F1 renderer store regression guards (tomato.js / habits.js / main.js boot ordering).
- * Fixes pinned here:
- *   [fix1] tomato giveUp on the REST phase claims 'startRestTime' first (the old path claimed {}
- *          unconditionally) — a float tick's finishRest and this giveUp could both settle the same
- *          row and both transition over a cancelled rest (last-writer-wins restDuration). Claim
- *          loss follows the shared state exactly like the focus branch.
- *   [fix2] main.js bootstrap awaits settings/initFromDb BEFORE category/init — mergeableLsTombstones
- *          used to read the PRE-sync default recycleBinAutoDeleteDays (30d) and drop
- *          older-than-30d rows on a freshly synced machine before a "never purge" setting arrived.
- *   [fix3] tomato loadState(voidExpired) compares elapsed against the phase's OWN planned duration
- *          (stamped at phase start), not the live tomatoTime/restTime setting — lowering 25→5
- *          mid-focus then restarting no longer voids a real 10-minute focus with no ledger row.
- *          The overnight-stale (>=24h) voiding stays intact.
- *   [fix4] habits persist refuses while a future-schema blob has been seen in localStorage —
- *          readLs already refused such blobs (empty defaults) but one local edit used to erase the
- *          future-version data from LS AND the durable DB meta row (downgrade-drown).
- *   [fix5] tomato giveUp on the idle/default path (nothing running here or in the shared mirror)
- *          early-returns instead of emitting reportRunningTransition('clear') +
- *          announceCrossDevice('idle') for a phase this window never saw running.
- * Run: node --test tests/unit/renderer/tomato-store-and-category-bootstrap.test.mjs (formerly w77-f1-store.test.mjs)
+ * Renderer store rules (tomato.js / habits.js / main.js boot ordering):
+ *  - tomato giveUp on the REST phase claims 'startRestTime' first — a float tick's finishRest and
+ *    this giveUp could both settle the same row; claim loss follows the shared state exactly like
+ *    the focus branch, claim win settles the measured rest exactly once
+ *  - main.js bootstrap awaits settings/initFromDb BEFORE category/init — mergeableLsTombstones
+ *    must read the synced recycleBinAutoDeleteDays, not the pre-sync default (a "never purge"
+ *    setting cannot drop older rows on a freshly synced machine); category.js reads the purge
+ *    setting from rootState.settings at merge time
+ *  - tomato loadState(voidExpired) compares elapsed against the phase's OWN planned duration
+ *    (stamped at phase start), not the live tomatoTime/restTime setting — lowering 25→5 mid-focus
+ *    then restarting does not void a real 10-minute focus with no ledger row; legacy blobs without
+ *    the stamp keep the live-setting void behavior; the overnight-stale (>=24h) voiding stays
+ *  - habits persist refuses while a future-schema blob has been seen in localStorage — readLs
+ *    already refused such blobs; one local edit must not erase the future-version data from LS
+ *    AND the durable DB meta row; without a future blob the latch stays off
+ *  - tomato giveUp on the idle/default path (nothing running here or in the shared mirror)
+ *    early-returns instead of emitting reportRunningTransition('clear') + announceCrossDevice('idle')
+ *    for a phase this window never saw running; with a peer focus running it still books the
+ *    measured abandon
+ * Run: node --test tests/unit/renderer/tomato-store-and-category-bootstrap.test.mjs
  */
 import '../../setup.mjs'
 import { test } from 'node:test'
@@ -47,7 +47,7 @@ const clearTomato = () => {
 
 /* ---------- [fix3] loadState voids against the phase's OWN planned duration ---------- */
 
-test('[fix3] a focus whose setting was lowered mid-focus is NOT voided at restart when its planned stamp says otherwise', async () => {
+test('a focus whose setting was lowered mid-focus is NOT voided at restart when its planned stamp says otherwise', async () => {
   clearTomato()
   seedTomatoBlob({ schemaV: 1, status: 'startTomatoTime', startedAt: Date.now() - 10 * MIN, tomatoTime: 5, restTime: 5, _plannedFocusMin: 25 })
   const tomato = (await importSrc('renderer/js/store/tomato.js')).default
@@ -55,27 +55,27 @@ test('[fix3] a focus whose setting was lowered mid-focus is NOT voided at restar
     'a real 10-minute focus planned at 25 must survive the restart (live setting 5 must not void it)')
 })
 
-test('[fix3] a rest phase planned at 20 is not voided by a lowered restTime=1 after 2 elapsed minutes', async () => {
+test('a rest phase planned at 20 is not voided by a lowered restTime=1 after 2 elapsed minutes', async () => {
   clearTomato()
   seedTomatoBlob({ schemaV: 1, status: 'startRestTime', startedAt: Date.now() - 2 * MIN, tomatoTime: 25, restTime: 1, _plannedRestMin: 20 })
   const tomato = (await importSrc('renderer/js/store/tomato.js')).default
   assert.equal(tomato.state.status, 'startRestTime', 'the rest is judged against its own planned 20 minutes')
 })
 
-test('[fix3] legacy blobs without the stamp keep the old live-setting void behavior', async () => {
+test('legacy blobs without the stamp keep the live-setting void behavior', async () => {
   clearTomato()
   seedTomatoBlob({ schemaV: 1, status: 'startTomatoTime', startedAt: Date.now() - 10 * MIN, tomatoTime: 5, restTime: 5 })
   const tomato = (await importSrc('renderer/js/store/tomato.js')).default
   assert.equal(tomato.state.status, 'default', 'no stamp -> falls back to the live setting (5 < 10min elapsed -> voided)')
 })
 
-test('[fix3] startFocus and completeFocus stamp the planned durations at phase start', () => {
+test('startFocus and completeFocus stamp the planned durations at phase start', () => {
   const src = read('renderer/js/store/tomato.js')
   assert.ok(src.includes("_plannedFocusMin: state.tomatoTime"), 'startFocus stamps the planned focus minutes')
   assert.ok(src.includes("_plannedRestMin: s.restTime"), 'completeFocus stamps the planned rest minutes')
 })
 
-test('[fix3] the overnight-stale (>=24h) voiding stays intact regardless of the planned stamp', async () => {
+test('the overnight-stale (>=24h) voiding stays intact regardless of the planned stamp', async () => {
   clearTomato()
   seedTomatoBlob({ schemaV: 1, status: 'startTomatoTime', startedAt: Date.now() - 25 * 60 * MIN, tomatoTime: 25, restTime: 5, _plannedFocusMin: 600 })
   const tomato = (await importSrc('renderer/js/store/tomato.js')).default
@@ -97,7 +97,7 @@ const restState = (elapsedMs) => {
   }
 }
 
-test('[fix1] giveUp on the rest phase LOSES the claim (peer finishRest went first): follows the shared state, never settles', async () => {
+test('giveUp on the rest phase LOSES the claim (peer finishRest went first): follows the shared state, never settles', async () => {
   clearTomato()
   const tomato = (await importSrc('renderer/js/store/tomato.js')).default
   const { st, startedAt } = restState(1.2 * MIN)
@@ -116,7 +116,7 @@ test('[fix1] giveUp on the rest phase LOSES the claim (peer finishRest went firs
   assert.equal(st.status, 'default', 'this window converges on the shared default instead of blind-writing its own view')
 })
 
-test('[fix1] giveUp on the rest phase WINS the claim: settles the measured rest exactly once and lands on default', async () => {
+test('giveUp on the rest phase WINS the claim: settles the measured rest exactly once and lands on default', async () => {
   clearTomato()
   const tomato = (await importSrc('renderer/js/store/tomato.js')).default
   const { st } = restState(1.2 * MIN) // 1.2 min rest -> measured 1
@@ -129,7 +129,7 @@ test('[fix1] giveUp on the rest phase WINS the claim: settles the measured rest 
   assert.equal(patches, 1, 'exactly one final patch (claim loss path would also have patched, but this is the won path)')
 })
 
-test('[fix1] the rest claim site exists in giveUp and releases on settle failure (structural)', () => {
+test('the rest claim site exists in giveUp and releases on settle failure (structural)', () => {
   const src = read('renderer/js/store/tomato.js')
   const giveUpBody = src.slice(src.indexOf('giveUp ({'), src.indexOf('completeFocus ({'))
   assert.ok(giveUpBody.includes("claimPhase('startRestTime', s.startedAt)"),
@@ -140,7 +140,7 @@ test('[fix1] the rest claim site exists in giveUp and releases on settle failure
 
 /* ---------- [fix5] idle giveUp early-returns ---------- */
 
-test('[fix5] giveUp with nothing running here or in the shared mirror early-returns: no writes, no announce, no durable-row clear', async () => {
+test('giveUp with nothing running here or in the shared mirror early-returns: no writes, no announce, no durable-row clear', async () => {
   clearTomato()
   const tomato = (await importSrc('renderer/js/store/tomato.js')).default
   // shared mirror shows nothing running
@@ -166,7 +166,7 @@ test('[fix5] giveUp with nothing running here or in the shared mirror early-retu
   }
 })
 
-test('[fix5] giveUp from default with a peer focus running in the shared mirror still books the measured abandon (caliber preserved)', async () => {
+test('giveUp from default with a peer focus running in the shared mirror still books the measured abandon', async () => {
   clearTomato()
   const tomato = (await importSrc('renderer/js/store/tomato.js')).default
   seedTomatoBlob({ schemaV: 1, status: 'startTomatoTime', startedAt: Date.now() - 10 * MIN, tomatoTime: 25, restTime: 5 })
@@ -182,7 +182,7 @@ test('[fix5] giveUp from default with a peer focus running in the shared mirror 
 
 /* ---------- [fix2] boot ordering: settings/initFromDb before category/init ---------- */
 
-test('[fix2] bootstrap awaits settings/initFromDb BEFORE category/init', () => {
+test('bootstrap awaits settings/initFromDb BEFORE category/init', () => {
   const src = read('renderer/js/main.js')
   const settingsIdx = src.indexOf("await store.dispatch('settings/initFromDb')")
   const categoryIdx = src.indexOf("await store.dispatch('category/init')")
@@ -192,7 +192,7 @@ test('[fix2] bootstrap awaits settings/initFromDb BEFORE category/init', () => {
   assert.ok(!/\n\s*store\.dispatch\('settings\/initFromDb'\)\.catch/.test(src), 'the old fire-and-forget dispatch is gone')
 })
 
-test('[fix2] category.js reads the purge setting from rootState.settings at merge time (observation pin, file untouched)', () => {
+test('category.js reads the purge setting from rootState.settings at merge time', () => {
   const src = read('renderer/js/store/category.js')
   assert.ok(src.includes('mergeableLsTombstones(rows, rootState && rootState.settings && rootState.settings.recycleBinAutoDeleteDays)'),
     'the mergeableLsTombstones consumer keeps reading the (now-synced) setting')
@@ -200,7 +200,7 @@ test('[fix2] category.js reads the purge setting from rootState.settings at merg
 
 /* ---------- [fix4] habits persist refuses while a future-schema blob is latched ---------- */
 
-test('[fix4] a future-schema blob is refused at load AND latches: an edit afterwards does not erase it from LS or DB', async () => {
+test('a future-schema blob is refused at load AND latches: an edit afterwards does not erase it from LS or DB', async () => {
   globalThis.localStorage.removeItem(HABITS_KEY)
   const futureBlob = { schemaV: 99, habits: [{ id: 'h-future', name: 'FutureShape', records: { '2027-01-01': true } }], moments: [], savedAt: Date.now(), deleted: [], deletedMoments: [] }
   globalThis.localStorage.setItem(HABITS_KEY, JSON.stringify(futureBlob))
@@ -229,7 +229,7 @@ test('[fix4] a future-schema blob is refused at load AND latches: an edit afterw
   }
 })
 
-test('[fix4] without a future blob the latch stays off and persist works normally', async () => {
+test('without a future blob the latch stays off and persist works normally', async () => {
   globalThis.localStorage.removeItem(HABITS_KEY)
   const habitsNs = await importSrc('renderer/js/store/habits.js')
     const habits = habitsNs.default

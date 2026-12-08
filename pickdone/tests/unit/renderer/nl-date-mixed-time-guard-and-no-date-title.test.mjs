@@ -1,19 +1,20 @@
 /**
- * W88 F1 — natural-language date / quick-add regression guards (4 fixes).
+ * Natural-language date / quick-add rules:
  *
- *   [1] P3 nlDate mixed CJK+English peel: a bare H:MM now carries the same [W76 F5] context
- *       guard the pure-English branch has, plus digit boundaries so an illegal run
- *       ("明天 25:00 meet") can no longer re-anchor the hour group to "5:00" and book a
- *       bogus 05:00 reminder with a mangled title.
- *   [2] P3 nlDate English branch: a numeric date match that FAILS range validation
+ *   [1] nlDate mixed CJK+English peel: a bare H:MM carries the same time-context guard the
+ *       pure-English branch has, plus digit boundaries, so an illegal run ("明天 25:00 meet")
+ *       cannot re-anchor the hour group to "5:00" and book a bogus 05:00 reminder with a mangled
+ *       title; a legal bare H:MM with a time-context or date word is still consumed.
+ *   [2] nlDate English branch: a numeric date match that FAILS range validation
  *       ("2026-13-45 next friday") falls through to month-name/weekday parsing instead of
- *       short-circuiting the whole chain.
- *   [3] P3 main.js quick-add hotkey: Ctrl+N outside editors requires plain Ctrl (no
- *       Shift/Alt), matching the z-branch modifier discipline. Verified by extracting the
- *       real window keydown handler from main.js and dispatching synthetic events.
- *   [4] P3 quickAddDate.submitRestText: under the explicit "no date" chip (pickedDate === 0)
- *       a consumed NL time is re-injected into the title as HH:mm ("明天3pm 买牛奶" →
- *       "买牛奶 15:00") instead of vanishing; the reminder stays 0 (no day to anchor it).
+ *       short-circuiting the whole chain; a VALID numeric date is untouched by the fall-through.
+ *   [3] main.js quick-add hotkey: Ctrl+N outside editors requires plain Ctrl (no Shift/Alt),
+ *       matching the z-branch modifier discipline; the in-editor guard still holds. Verified by
+ *       extracting the real window keydown handler from main.js and dispatching synthetic events.
+ *   [4] quickAddDate.submitRestText: under the explicit "no date" chip (pickedDate === 0) a
+ *       consumed NL time is re-injected into the title as HH:mm ("明天3pm 买牛奶" → "买牛奶 15:00")
+ *       instead of vanishing; the reminder stays 0 (no day to anchor it); every other
+ *       pickedDate state keeps the restText contract.
  *
  * Run: node --test tests/unit/renderer/nl-date-mixed-time-guard-and-no-date-title.test.mjs
  */
@@ -30,7 +31,7 @@ const importMod = p => import(pathToFileURL(path.join(ROOT, p)).href)
 
 /* ---------- [1] mixed CJK+English bare H:MM guard ---------- */
 
-test('[1a] mixed input with an illegal numeric run does not re-anchor to a bogus clock time', async () => {
+test('mixed input with an illegal numeric run does not re-anchor to a bogus clock time', async () => {
   const { parseNaturalDate } = await importMod('renderer/js/utils/nlDate.js')
   const { dayjs } = await importMod('renderer/js/utils/core.js')
   const base = dayjs('2026-11-27T16:00:00')
@@ -45,7 +46,7 @@ test('[1a] mixed input with an illegal numeric run does not re-anchor to a bogus
   assert.ok(!/\d{2}:\d{2}/.test(r2.label), 'label never carries a time derived from an illegal run')
 })
 
-test('[1b] mixed input with a time-context or date word still consumes a legal bare H:MM', async () => {
+test('mixed input with a time-context or date word still consumes a legal bare H:MM', async () => {
   const { parseNaturalDate } = await importMod('renderer/js/utils/nlDate.js')
   const { dayjs } = await importMod('renderer/js/utils/core.js')
   const base = dayjs('2026-11-27T16:00:00') // Friday
@@ -61,7 +62,7 @@ test('[1b] mixed input with a time-context or date word still consumes a legal b
 
 /* ---------- [2] numeric-date range failure falls through ---------- */
 
-test('[2a] an out-of-range numeric date no longer suppresses weekday parsing', async () => {
+test('an out-of-range numeric date does not suppress weekday parsing', async () => {
   const { parseNaturalDate } = await importMod('renderer/js/utils/nlDate.js')
   const { dayjs } = await importMod('renderer/js/utils/core.js')
   const base = dayjs('2026-11-27T10:00:00') // Friday
@@ -73,7 +74,7 @@ test('[2a] an out-of-range numeric date no longer suppresses weekday parsing', a
   assert.ok(!r.restText.includes('next friday'), 'the consumed weekday phrase is stripped')
 })
 
-test('[2b] an out-of-range numeric date falls through to month-name parsing too', async () => {
+test('an out-of-range numeric date falls through to month-name parsing too', async () => {
   const { parseNaturalDate } = await importMod('renderer/js/utils/nlDate.js')
   const { dayjs } = await importMod('renderer/js/utils/core.js')
   const base = dayjs('2026-11-27T10:00:00')
@@ -83,7 +84,7 @@ test('[2b] an out-of-range numeric date falls through to month-name parsing too'
   assert.ok(r.restText.includes('2026-13-45'))
 })
 
-test('[2c] a VALID numeric date is untouched by the fall-through (regression guard)', async () => {
+test('a VALID numeric date is untouched by the fall-through', async () => {
   const { parseNaturalDate } = await importMod('renderer/js/utils/nlDate.js')
   const { dayjs } = await importMod('renderer/js/utils/core.js')
   const base = dayjs('2026-11-27T16:00:00')
@@ -130,14 +131,14 @@ function makeHotkeyCtx ({ inEditor = false } = {}) {
   return { calls, press }
 }
 
-test('[3] plain Ctrl+N outside editors focuses quick-add (existing contract intact)', () => {
+test('plain Ctrl+N outside editors focuses quick-add', () => {
   const { calls, press } = makeHotkeyCtx()
   press({})
   assert.equal(calls.focused, 1, 'focusQuickAdd ran')
   assert.equal(calls.prevented, 1, 'default prevented')
 })
 
-test('[3] Ctrl+Shift+N and Ctrl+Alt+N no longer trigger quick-add outside editors', () => {
+test('Ctrl+Shift+N and Ctrl+Alt+N do not trigger quick-add outside editors', () => {
   const { calls, press } = makeHotkeyCtx()
   press({ shift: true })
   press({ alt: true })
@@ -146,7 +147,7 @@ test('[3] Ctrl+Shift+N and Ctrl+Alt+N no longer trigger quick-add outside editor
   assert.equal(calls.prevented, 0)
 })
 
-test('[3] the in-editor guard still holds for plain Ctrl+N', () => {
+test('the in-editor guard still holds for plain Ctrl+N', () => {
   const { calls, press } = makeHotkeyCtx({ inEditor: true })
   press({})
   assert.equal(calls.focused, 0, 'inside an input the hotkey stays inert')
@@ -154,7 +155,7 @@ test('[3] the in-editor guard still holds for plain Ctrl+N', () => {
 
 /* ---------- [4] no-date chip re-injects the consumed NL time into the title ---------- */
 
-test('[4a] submitRestText re-injects the stripped HH:mm under the explicit no-date chip', async () => {
+test('submitRestText re-injects the stripped HH:mm under the explicit no-date chip', async () => {
   const { submitRestText } = await importMod('renderer/js/utils/quickAddDate.js')
   const { parseNaturalDate } = await importMod('renderer/js/utils/nlDate.js')
   const { dayjs } = await importMod('renderer/js/utils/core.js')
@@ -164,7 +165,7 @@ test('[4a] submitRestText re-injects the stripped HH:mm under the explicit no-da
   assert.equal(title, '买牛奶 15:00', 'the consumed time re-enters the title, got ' + title)
 })
 
-test('[4b] a pure date+time input under the no-date chip still yields the time as the title', async () => {
+test('a pure date+time input under the no-date chip still yields the time as the title', async () => {
   const { submitRestText } = await importMod('renderer/js/utils/quickAddDate.js')
   const { parseNaturalDate } = await importMod('renderer/js/utils/nlDate.js')
   const { dayjs } = await importMod('renderer/js/utils/core.js')
@@ -173,7 +174,7 @@ test('[4b] a pure date+time input under the no-date chip still yields the time a
   assert.equal(title, '15:00', 'nothing is lost even when restText is empty, got ' + title)
 })
 
-test('[4c] every other pickedDate state keeps the existing restText contract', async () => {
+test('every other pickedDate state keeps the restText contract', async () => {
   const { submitRestText } = await importMod('renderer/js/utils/quickAddDate.js')
   const parsed = { restText: '买牛奶', label: '明天 15:00', date: {} }
   assert.equal(submitRestText({ pickedDate: null, parsed, raw: 'raw-x' }), '买牛奶', 'no chip: plain restText, no re-injection')
@@ -183,7 +184,7 @@ test('[4c] every other pickedDate state keeps the existing restText contract', a
   assert.equal(submitRestText({ pickedDate: null, parsed: { restText: '', label: '明天' }, raw: 'raw-x' }), 'raw-x', 'empty restText falls back to raw (no-date refusal contract intact)')
 })
 
-test('[4d] the no-date chip still suppresses the reminder (time is title fidelity only)', async () => {
+test('the no-date chip suppresses the reminder (time is title fidelity only)', async () => {
   const { reminderTsFromParse } = await importMod('renderer/js/utils/quickAddDate.js')
   const TS = 1700000000000
   assert.equal(reminderTsFromParse({ pickedDate: 0, parsed: { date: { valueOf: () => TS }, label: '明天 15:00' } }), 0,

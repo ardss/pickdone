@@ -1,0 +1,103 @@
+/**
+ * View UX source contracts (behavior tests where the module imports cleanly under Node):
+ *  - RecycleBinView.purge: the single-item permanent-delete confirm names its button with the
+ *    EXISTING statsC.RecycleBin.btnPurge key (no generic "OK" on the least reversible action in
+ *    the app; no new i18n key minted).
+ *  - TodoBoxView batch delete + HabitView del habit/del moment confirms: same naming via the
+ *    EXISTING statsC.TodoBox.btnDelete key.
+ *  - Transition durations tokenized to base.css --dur-fast/--dur-slow (TodoBoxView row + tools
+ *    btn, RecycleBin .row-btn, HabitView .habit-wd + .habit-check).
+ *  - MatrixGrid: the two .matrix-task:hover rules are merged into one; box-shadow is in the
+ *    transition list (fades with the background instead of snapping).
+ *  - RepeatModal: no dead @keyframes modal-pop (defined, never referenced).
+ *  - StatisticsView: the CSV export layer (statistics/csv.js) keeps plain digits — a
+ *    data-exchange format, verified behaviorally via buildExportRows; the view-side fmtCount pure
+ *    block (never wired to the template) does not exist.
+ *
+ * Run: node --test tests/unit/renderer/views-purge-confirm-transition-csv-rules.test.mjs
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+import { readAnchorSet } from '../../lib/source-anchors.mjs'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
+const read = p => readFileSync(path.join(ROOT, p), 'utf8')
+
+const RECYCLE = read('renderer/js/views/RecycleBinView.vue')
+const TODOBOX = read('renderer/js/views/TodoBoxView.vue')
+const HABIT = read('renderer/js/views/HabitView.vue')
+const MATRIX = read('renderer/js/components/MatrixGrid.vue')
+const REPEAT = read('renderer/js/components/RepeatModal.vue')
+const EN_C = read('renderer/js/i18n/locales/en-US-C.js')
+const ZH_C = read('renderer/js/i18n/locales/zh-CN-C.js')
+
+test('recycle-bin purge confirm button is action-named with the existing btnPurge key', () => {
+  const purge = RECYCLE.slice(RECYCLE.indexOf('purge (t) {'))
+  assert.match(purge, /confirmButtonText: this\.\$t\('statsC\.RecycleBin\.btnPurge'\)/,
+    'single-item permanent delete must name its confirm button (btnPurge), not a generic 确定/OK')
+  // key reuse, not a new key: btnPurge still defined in BOTH locale shards (F5 must not touch locales)
+  assert.match(EN_C, /btnPurge: /)
+  assert.match(ZH_C, /btnPurge/)
+})
+
+test('batch delete keeps the btnDelete key; habit/moment confirms moved to outcome labels', () => {
+  assert.match(TODOBOX, /confirmDelete.*confirmButtonText: this\.\$t\('statsC\.TodoBox\.btnDelete'\)/s)
+  // [UX-B 2026-12-04] the habit/moment dialogs no longer borrow the generic 删除
+  // (statsC.TodoBox.btnDelete): each names its own outcome via a dedicated key, opened through
+  // the cancel-focused confirmDangerous helper.
+  const delHabit = HABIT.slice(HABIT.indexOf('delHabitConfirm'))
+  const delMoment = HABIT.slice(HABIT.indexOf('delMomentConfirm'))
+  assert.match(delHabit, /confirmButtonText: this\.\$t\('statsB\.HabitView\.btnDeleteConfirm'\)/)
+  assert.match(delMoment, /confirmButtonText: this\.\$t\('statsB\.HabitView\.delMomentBtn'\)/)
+  assert.ok(!delHabit.includes('statsC.TodoBox.btnDelete'), 'habit delete must not borrow the generic TodoBox 删除 label any more')
+  assert.match(delHabit, /confirmDangerous\(/, 'habit delete goes through the cancel-focused helper')
+  // key reuse, not a new key: btnDelete still defined in both shards (TodoBox batch delete still uses it)
+  assert.match(EN_C, /btnDelete: /)
+  assert.match(ZH_C, /btnDelete/)
+})
+
+test('transition durations use base.css --dur-fast/--dur-slow tokens', () => {
+  // TodoBoxView row: large bg/state transition (.3s) -> slow; tools btn (.2s hover color) -> fast
+  assert.match(TODOBOX, /todo-box-list-item\{position:relative;[^}]*transition:all var\(--dur-slow\)/)
+  assert.match(TODOBOX, /__tools \.btn\{[^}]*transition:all var\(--dur-fast\)/)
+  // RecycleBin .row-btn hover reveal -> fast
+  assert.match(RECYCLE, /\.row-btn\{[^}]*transition:all var\(--dur-fast\)/)
+  // HabitView weekday toggle + check circle -> fast
+  assert.match(HABIT, /\.habit-wd \{[^}]*transition: all var\(--dur-fast\)/s)
+  assert.match(HABIT, /\.habit-check \{[^}]*transition: all var\(--dur-fast\), transform var\(--dur-fast\)/s)
+  // no raw hard-coded durations left on the touched declarations
+  assert.ok(!/transition:all \.3s cubic-bezier/.test(TODOBOX), 'TodoBoxView row still hard-codes .3s')
+  assert.ok(!/transition:all \.2s/.test(RECYCLE), 'RecycleBin .row-btn still hard-codes .2s')
+  assert.ok(!/transition: all \.12s/.test(HABIT), 'HabitView .habit-wd still hard-codes .12s')
+  // tokens exist in base.css (three tiers). [assertion-quality 2026-10-25] the exact
+  // durations (.15/.25/.35) are design parameters, not contract — asserting their precise
+  // values made any re-tuning red. The contract is: the tokens EXIST and are CONSUMED
+  // via var(--dur-*) (the positive pins above already prove consumption).
+  const BASE = read('assets/css/base.css')
+  assert.match(BASE, /--dur-fast:\s*\d?\.?\d+s/)
+  assert.match(BASE, /--dur-mid:\s*\d?\.?\d+s/)
+  assert.match(BASE, /--dur-slow:\s*\d?\.?\d+s/)
+})
+
+test('MatrixGrid hover rules merged into one; box-shadow transitions with the background', () => {
+  const hovers = MATRIX.match(/\.matrix-task:hover \{[^}]*\}/g) || []
+  assert.equal(hovers.length, 1, 'exactly ONE .matrix-task:hover rule (was split in two)')
+  assert.match(hovers[0], /background: var\(--hover-bg\)/)
+  assert.match(hovers[0], /box-shadow: 0 1px 4px rgba\(0, 0, 0, \.08\)/, 'hover shadow lives in the merged rule')
+  const taskRule = MATRIX.match(/\.matrix-task \{[^}]*\}/s)[0]
+  assert.match(taskRule, /transition: background var\(--dur-fast\), transform var\(--dur-fast\), box-shadow var\(--dur-fast\)/,
+    'box-shadow is in the transition list so it fades with background')
+})
+
+test('RepeatModal defines no dead @keyframes modal-pop', () => {
+  assert.ok(!/modal-pop/.test(REPEAT), 'modal-pop keyframes were defined but never referenced')
+})
+
+test('CSV export stays plain digits; the view-side fmtCount pure block (never wired to the template) does not exist', () => {
+  const flat = readAnchorSet('statisticsViewFamily')
+  assert.ok(!flat.includes('1,234') && !flat.includes('6,543.5'), 'CSV cells must never contain thousands separators')
+  assert.ok(!/pure-start/.test(read('renderer/js/views/StatisticsView.vue')), 'dead fmtCount pure block is gone (lint no-unused-vars)')
+})

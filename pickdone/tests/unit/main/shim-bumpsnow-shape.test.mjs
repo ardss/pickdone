@@ -1,9 +1,10 @@
 /* browser shim bumpSnow contract (browser-dev/todo-browser-shim.js), aligned with src/main/db.js
-   bumpSnow: 600-minute storage clamp (shared/limits.mjs FOCUS_MAX_MINUTES), dedupKey idempotency
-   ({ ok:true, minutes:0, deduped:true } on replay), landing on todos.focusMinutes (used to go to a
-   meta-only bucket — stats always read 0), and structured { ok:false, reason:'missing'|'deleted' }.
-   Isolated vm sandbox like the pre-2026-09-28 version of this file.
-   Run: node --test tests/unit/main/shim-bumpsnow-shape.test.mjs */
+    bumpSnow: 600-minute storage clamp (shared/limits.mjs FOCUS_MAX_MINUTES), dedupKey idempotency
+    ({ ok:true, minutes:0, deduped:true } on replay), landing on todos.focusMinutes (so stats read
+    it), and structured { ok:false, reason:'missing'|'deleted' }. Also pins updateSettings
+    persisting to the settingsState LS key and that an unimplemented dbCall op throws.
+    Isolated vm sandbox.
+    Run: node --test tests/unit/main/shim-bumpsnow-shape.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 /**
- * Media language-pairing gate (SOP-05 §5, 2026-09-06 mixing-language audit follow-up).
+ * Media language-pairing gate (SOP-05 §5).
  *
- * The English README once embedded a split-screen demo gif captured on a Chinese-UI app
- * window (the zh variant lived beside it under a -zh suffix). Images cannot be language-
- * checked automatically, so the enforceable rule is a naming/namespace convention:
+ * Images cannot be language-checked automatically, so the enforceable rule is a naming/namespace
+ * convention:
  *
  *   - README.md (the ENGLISH surface) may only reference media under docs/media/en/
  *     or carrying an `-en`/`.en`/`_en` marker in its filename/parent dir.
@@ -17,7 +16,7 @@
 const fs = require('fs')
 const path = require('path')
 
-const ROOT = path.resolve(__dirname, '..', '..') // pickdone/cli -> repo root (was THREE levels up: READMEs never found, mediaRefs always [], gate permanently fake-green)
+const ROOT = path.resolve(__dirname, '..', '..') // pickdone/cli -> repo root (the READMEs live there)
 const README_EN = path.join(ROOT, 'README.md')
 const README_ZH = path.join(ROOT, 'README.zh-CN.md')
 
@@ -25,11 +24,10 @@ function mediaRefs (file) {
   if (!fs.existsSync(file)) return []
   const src = fs.readFileSync(file, 'utf8')
   const refs = []
-  // W27 fix (2026-11-01): the markdown arm used to capture [^)\s]+ — any reference containing a
-  // SPACE (or wrapped in angle brackets) silently escaped BOTH the existence check and the EN
-  // marker check (fail-open): `![demo](docs/media/en/my demo.png)` was simply never seen. Widen
-  // the capture to [^)]+, trim stray whitespace and strip the optional <...> wrapper so such
-  // refs reach both checks (a title-suffixed `(...) "title"` form reds on existence — fail-closed).
+  // The markdown arm captures up to the closing paren: a reference containing a SPACE, or
+  // wrapped in angle brackets, must reach BOTH the existence check and the EN marker check.
+  // Stray whitespace is trimmed and the optional <...> wrapper stripped; a title-suffixed
+  // `(...) "title"` form reds on existence (fail-closed).
   const md = /!\[[^\]]*\]\(([^)]+)\)|<img[^>]+src=["']([^"']+)["']/g
   let m
   while ((m = md.exec(src))) {
@@ -42,8 +40,8 @@ function mediaRefs (file) {
 
 const problems = []
 for (const [file, isEn] of [[README_EN, true], [README_ZH, false]]) {
-  // 2026-09-23 P3: a missing README previously returned zero mediaRefs and the gate exited GREEN —
-  // scan-surface collapse. Fail closed like check-tokens.js (missing checked object = red).
+  // Fail closed like check-tokens.js: a missing README means the gate has nothing to scan
+  // (missing checked object = red), never a green.
   if (!fs.existsSync(file)) { problems.push(`scan surface missing: ${file} — the gate has nothing to scan, refusing the fake green`); continue }
   for (const ref of mediaRefs(file)) {
     if (/^(https?:)?\/\//.test(ref)) continue // remote assets are out of scope

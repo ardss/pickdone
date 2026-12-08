@@ -1,24 +1,20 @@
-/* W53 F2b fix 3 — CSV import dedup fingerprint was timezone-asymmetric for TIMED rows.
+/* CSV import dedup fingerprint is timezone-symmetric for TIMED rows.
  *
- * The stored side (creatorDayBucket) re-expressed the row's dayStart in the CREATOR's tz;
- * the import side derived the bucket from the READER-local calendar of the parsed due
- * instant. For an ISO due with an offset ("2026-11-14T02:00:00+08:00"), a reader west of
- * the creator landed on the PREVIOUS calendar date, so re-importing the same row against a
- * synced library double-inserted — the "re-importing is a no-op" contract broke.
+ * The stored side (creatorDayBucket) re-expresses the row's dayStart in the CREATOR's tz;
+ * an import side deriving the bucket from the READER-local calendar of the parsed due instant
+ * would land on a different calendar date for an ISO due with an offset
+ * ("2026-11-14T02:00:00+08:00") read west of the creator, double-inserting on re-import.
  *
- * Fix contract: BOTH sides derive the day identity from one shared tz-free form. Legacy key
- * form (content|YYYY-MM-DD via creatorDayBucket) stays in the fingerprint pool for backward
- * compatibility with pre-fix rows. Date-only rows keep their current shape.
+ * Contract: BOTH sides derive the day identity from one shared tz-free form (dueDayIdentity is
+ * derived from the raw due string). The legacy key form (content|YYYY-MM-DD via
+ * creatorDayBucket) stays in the fingerprint pool for backward compatibility. Date-only rows
+ * keep their current shape.
  *
- * W77 F2 #1 (2026-11-22) test-shape correction: these tests used to call importItems
- * directly with STRING dues — a shape production never produces, because rowsToItems always
- * parses due strings into numeric ms before importItems sees them (which is exactly why the
- * original tz-free identity was dead code there). The suite now exercises the REAL pipeline
- * (rowsToItems → importItems) while keeping its cross-timezone intent unchanged.
+ * The tests exercise the REAL pipeline (rowsToItems -> importItems).
  *
  * Isolation: TODO_DB_DIR + TODO_USER_DATA_DIR point at temp dirs; process TZ is pinned to
  * America/New_York BEFORE any require so this test is deterministic on any dev machine.
- * Run: node --test tests/unit/main/import-timezone-dedup.test.mjs (formerly w53-f2b-import-tz-dedup.test.mjs)
+ * Run: node --test tests/unit/main/import-timezone-dedup.test.mjs
  */
 process.env.TZ = 'America/New_York'
 import { test } from 'node:test'
@@ -48,7 +44,7 @@ const ticktickCsv = (title, due) => [
 const findRows = title =>
   db.call('queryTodos', { deleted: 0 }).filter(t => String(t.taskContent || '').trim() === title)
 
-test('W53-F2b: dueDayIdentity is derived from the raw due string, timezone-free', () => {
+test('dueDayIdentity is derived from the raw due string, timezone-free', () => {
   const id = importer.dueDayIdentity
   assert.equal(id('2026-11-14'), '2026-11-14', 'date-only rows keep the plain YYYY-MM-DD identity')
   assert.equal(id('2026-11-14 23:30'), '2026-11-14T23:30', 'timed rows fold HH:mm into the identity')
@@ -57,7 +53,7 @@ test('W53-F2b: dueDayIdentity is derived from the raw due string, timezone-free'
   assert.equal(id(1731600000000), '', 'numeric stamps have no string identity (the raw string side covers them)')
 })
 
-test('W53-F2b: re-importing an ISO+offset row created in another timezone is a no-op (no double insert)', () => {
+test('re-importing an ISO+offset row created in another timezone is a no-op (no double insert)', () => {
   const csv = ticktickCsv('w53 tz timed task', '2026-11-14T02:00:00+08:00')
   const first = importer.importItems(importer.rowsToItems(csv, 'ticktick'), { dryRun: false, format: 'ticktick' })
   assert.equal(first.imported, 1, 'first import creates the row')
@@ -80,7 +76,7 @@ test('W53-F2b: re-importing an ISO+offset row created in another timezone is a n
   assert.equal(findRows('w53 tz timed task').length, 1, 'exactly one live row exists (re-importing is a no-op)')
 })
 
-test('W53-F2b: date-only rows keep the legacy no-op contract', () => {
+test('date-only rows keep the legacy no-op contract', () => {
   const csv = ticktickCsv('w53 tz date-only task', '2026-11-15')
   const first = importer.importItems(importer.rowsToItems(csv, 'ticktick'), { dryRun: false, format: 'ticktick' })
   assert.equal(first.imported, 1)
@@ -90,7 +86,7 @@ test('W53-F2b: date-only rows keep the legacy no-op contract', () => {
   assert.equal(findRows('w53 tz date-only task').length, 1)
 })
 
-test('W53-F2b: legacy fingerprint pool still matches rows with an unparseable due string (backward compat)', () => {
+test('legacy fingerprint pool still matches rows with an unparseable due string (backward compat)', () => {
   // A stored row whose raw due string has NO tz-free identity (exotic vendor format) must
   // still dedup through the legacy content|YYYY-MM-DD form.
   const rows = db.call('queryTodos', { deleted: 0 })

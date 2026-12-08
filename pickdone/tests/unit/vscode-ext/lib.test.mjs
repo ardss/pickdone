@@ -1,5 +1,10 @@
-// Red-first unit tests for the VS Code extension pure helpers (S6): reference-shaped
-// capture only — diagnostics summarize to counts/sources/lines, never message text.
+/**
+ * Unit tests for the VS Code extension pure helpers (vscode-extension/lib.js): context capture is
+ * reference-shaped only. diagnosticsSummary reports counts / sources / lines and never message text;
+ * buildContextTitle is reference-shaped and bounded; buildDeepLink uses the renderer hash route with
+ * encoding.
+ * Run: node --test tests/unit/vscode-ext/lib.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 const { diagnosticsSummary, buildContextTitle, buildDeepLink } = await import('../../../vscode-extension/lib.js')

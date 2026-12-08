@@ -1,8 +1,8 @@
 /**
- * W84-F1 P2 regression: EpReminders.addRemindRow must move the DATE forward one day when
- * the +30min stagger wraps past midnight. The old code reused the previous row's date after
- * the %1440 wrap, so a 23:30 row's "+ add" minted 00:00 on the SAME day — a reminder a full
- * 24h in the past that expired before it could fire.
+ * Pins EpReminders.addRemindRow: when the +30min stagger wraps past midnight, the date moves
+ * forward one day (23:30 + 30min -> 00:00 of the NEXT day). A non-wrapping stagger keeps the same
+ * date, and undated rows stay undated across a wrap.
+ * The shipped addRemindRow body is extracted from the SFC and compiled, not re-typed.
  * Run: node --test tests/unit/components/epreminders-midnight-wrap.test.mjs
  */
 import { test } from 'node:test'

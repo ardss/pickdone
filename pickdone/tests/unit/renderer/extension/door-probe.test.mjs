@@ -1,6 +1,6 @@
-// J3 sentinel (qa-r7 P1): a 7789 port conflict must produce a USER-VISIBLE state with
-// retry guidance — never a silent failure. The classifier is pure ESM so both the popup
-// and Node tests share the exact same user-facing wording.
+// A 7789 port conflict must produce a USER-VISIBLE state with retry guidance — never a silent
+// failure. The classifier is pure ESM so both the popup and Node tests share the exact same
+// user-facing wording.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { classifyDoorProbe, DOOR_HEADER, PORT_HEADER } from '../../../../extension/shared/door-probe.js'

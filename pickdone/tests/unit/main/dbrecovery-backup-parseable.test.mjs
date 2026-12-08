@@ -1,13 +1,13 @@
 /**
- * Regression tests for three dbRecovery findings (2026-09-26):
- *   1. json-exists-vs-parseable (P2): attemptDbRecovery used fs.existsSync only on the disaster
- *      backup JSON — a torn/corrupt file yielded source:'json' → "recovery" onto an EMPTY db that
- *      also outranked a usable todos.db.plain-bak. Now the whole file must JSON.parse (with object
- *      shape) to count as a JSON source; an unparseable file falls through to plain-bak (with a
- *      truthful label) or returns null when plain-bak is absent too.
- *   2. B2 filter/plan LWW restamp: restored saved-filter and plan-chip rows carry backup-time
- *      updatedAt; LAN LWW on a newer peer silently reverted the restore. Restore must re-stamp fresh.
- *   3. meta-keys-omitted restore side: the metaState segment re-puts whitelisted meta entries only.
+ * dbRecovery — backup source honesty and restore re-stamping:
+ *   1. json-exists-vs-parseable: the disaster backup JSON must JSON.parse (with object shape)
+ *      to count as a JSON source — an unparseable file falls through to plain-bak (with a
+ *      truthful label) or returns null when plain-bak is absent too; it must never yield
+ *      source:'json' onto an EMPTY db that outranks a usable todos.db.plain-bak.
+ *   2. Filter/plan LWW restamp: restored saved-filter and plan-chip rows are re-stamped with a
+ *      fresh updatedAt, so LAN LWW from a newer peer cannot silently revert the restore.
+ *   3. meta-keys-omitted restore side: the metaState segment re-puts whitelisted meta entries
+ *      only; a schemaV-gated segment and a missing callback are honest no-ops.
  *
  * Run: node --test tests/unit/main/dbrecovery-backup-parseable.test.mjs
  * Isolation: fresh mkdtemp dirs only; the real %APPDATA%/pickdone is never touched.
@@ -64,7 +64,7 @@ test('a parseable JSON backup still wins as source json (unchanged happy path)',
   assert.equal(r.source, 'json')
 })
 
-test('B2: restored saved-filter rows are re-stamped with a fresh updatedAt (LAN LWW cannot self-revert)', () => {
+test('restored saved-filter rows are re-stamped with a fresh updatedAt (LAN LWW cannot self-revert)', () => {
   const before = Date.now()
   const raw = { backup: { filterState: JSON.stringify({ schemaV: 1, list: [{ id: 'f1', name: 'a', updatedAt: 1000 }] }) } }
   fs.mkdirSync(path.join(ud, 'backups'), { recursive: true })
@@ -80,7 +80,7 @@ test('B2: restored saved-filter rows are re-stamped with a fresh updatedAt (LAN 
   assert.equal(got[0].id, 'f1')
 })
 
-test('B2: restored plan-chip rows are re-stamped with a fresh updatedAt', () => {
+test('restored plan-chip rows are re-stamped with a fresh updatedAt', () => {
   const before = Date.now()
   const raw = { backup: { planState: JSON.stringify({ schemaV: 1, chips: [{ id: 'p1', taskId: 't1', day: '2026-09-26', mm: 30, updatedAt: 1000 }] }) } }
   fs.mkdirSync(path.join(ud, 'backups'), { recursive: true })

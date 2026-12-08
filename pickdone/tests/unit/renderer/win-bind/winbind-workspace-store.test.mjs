@@ -1,14 +1,25 @@
 /**
- * [workspace] Vuex module `winbind` — one task, many entries (owner decision 2026-12-06:
- * "一个任务可以多窗口，并且需要绑定到具体网页…它的定位其实是一个工作区").
+ * Vuex module `winbind` — one task, many entries (a task's window workspace).
  *
- * Drives the REAL module with a hand-rolled action context and a stubbed window.todoAPI
+ * Rules:
+ *  1. refresh builds per-task arrays and drops entries of unknown tasks.
+ *  2. releaseOutside adds another entry to the same task instead of replacing it; a full store is
+ *     an error toast and nothing is added.
+ *  3. activate without entryId opens the whole workspace and reports the reopened pages; with
+ *     entryId it opens that one entry only; a partly failed workspace is a warning, a missing
+ *     window an error.
+ *  4. unbind with entryId removes one entry and leaves the rest.
+ *  5. Mutations: ADD replaces the same id, UPDATE appends an unseen entry, REMOVE of an empty
+ *     task is a no-op.
+ *  6. Feature off (no winBind keys on the bridge): every action is a silent no-op.
+ *
+ * The REAL module is driven with a hand-rolled action context and a stubbed window.todoAPI
  * (same seam as winbind-store.test.mjs).
- *
  * Run: node --test --test-force-exit tests/unit/renderer/win-bind/winbind-workspace-store.test.mjs
  */
+
 import '../../../setup.mjs'
-import { test } from '../../../pilot/runner-shim.mjs'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 const mod = (await import('../../../../renderer/js/store/winbind.js')).default

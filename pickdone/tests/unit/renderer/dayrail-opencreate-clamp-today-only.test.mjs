@@ -1,8 +1,7 @@
 /**
- * [W87 F1] DayRail openCreateAt: the future-clamp (clicked minute pulled back to now-30min)
- * must fire only when the rail is viewing TODAY. On a past day a 22:00 click is already
- * history — clamping it against the current wall clock relocated the entry into the past-day
- * equivalent of "now-30min" (observed: yesterday's 22:00 became 08:44).
+ * DayRail openCreateAt applies the future-clamp (clicked minute pulled back to now-30min) ONLY
+ * when the rail is viewing TODAY. A click on a past day keeps the clicked minute (it is already
+ * history and must not be relocated to a different time); a future day is refused up front.
  *
  * Behavior asserted through the component method with injected deps (loadSFC harness family).
  * Run: node --test tests/unit/renderer/dayrail-opencreate-clamp-today-only.test.mjs
@@ -99,7 +98,7 @@ function runOpenCreate (selTs, clickedMin) {
   return captured
 }
 
-test('[W87 F1] past-day 22:00 click keeps the clicked minute (no now-30min relocation)', () => {
+test('past-day 22:00 click keeps the clicked minute (no now-30min relocation)', () => {
   const yesterday = today0() - DAY
   const cap = runOpenCreate(yesterday, 22 * 60)
   assert.ok(cap.draft, 'create card opens on a past day')
@@ -107,13 +106,13 @@ test('[W87 F1] past-day 22:00 click keeps the clicked minute (no now-30min reloc
   assert.ok(!cap.warned, 'no refusal toast')
 })
 
-test('[W87 F1] today click beyond now still clamps to now-30min', () => {
+test('today click beyond now still clamps to now-30min', () => {
   const cap = runOpenCreate(today0(), 22 * 60) // 22:00 is in the future at 09:14
   assert.ok(cap.draft, 'create card opens on today')
   assert.equal(cap.draft.startMin, 9 * 60 + 14 - 30, 'future click pulled back to now-30min')
 })
 
-test('[W87 F1] future day is refused up front (pre-existing W76 F7 behavior intact)', () => {
+test('future day is refused up front', () => {
   const cap = runOpenCreate(today0() + DAY, 10 * 60)
   assert.equal(cap.draft, null, 'no card on a future day')
   assert.ok(cap.warned, 'refusal toast shown')

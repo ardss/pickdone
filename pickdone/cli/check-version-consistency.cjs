@@ -1,23 +1,17 @@
 #!/usr/bin/env node
-/* 版本一致性门禁 —— package.json 与 package-lock.json 必须报同一个版本。
+/* Version consistency gate — package.json and package-lock.json must report the same version.
  *
- * 为什么需要一条独立门禁（2026-11-21）：beta.41 是手工改 package.json 版本号打的包，
- * lockfile 忘了一起改，停在 beta.40。而 cli/check-test-scope.cjs 的「版本中性化」把两个
- * 文件都判成了无害：
- *   - package.json：只差 version 字段 → 中性
- *   - package-lock.json：**完全没改动** → 中性（lockVersionOnly 的 staged===head 分支）
- * 于是提交门禁把单测阶段整个跳过了，版本漂移只被 P1-4h 这条单测发现——而那条单测正好
- * 被同一个门禁 DEFERRED 掉了。绿灯、漂移、无人知晓。
+ * Why a dedicated gate: it does not depend on any test run. It reads the two files, compares
+ * three fields and goes red on a mismatch — millisecond cost, suited to pre-commit and the CI
+ * static stage. A version bump that touches only one of the two manifests must be caught here,
+ * before anything else decides whether the commit is "test-neutral".
  *
- * 这条门禁不依赖任何测试运行：读两个文件，比三个字段，不一致就红。毫秒级，适合放进
- * pre-commit 和 CI 静态阶段。
+ * Usage:
+ *   node cli/check-version-consistency.cjs            # read the worktree files
+ *   node cli/check-version-consistency.cjs --staged   # read the index blobs (the truth under partial staging)
+ *   node cli/check-version-consistency.cjs --dir=DIR  # read the given directory (self-tests / fixtures)
  *
- * 用法：
- *   node cli/check-version-consistency.cjs            # 读工作区文件
- *   node cli/check-version-consistency.cjs --staged   # 读 index blob（部分暂存时才是真相）
- *   node cli/check-version-consistency.cjs --dir=DIR  # 读指定目录（自测/夹具用）
- *
- * 退出码：0 一致（或无 lockfile，跳过），1 不一致/不可解析。
+ * Exit code: 0 consistent (or no lockfile, skipped), 1 inconsistent / unparsable.
  */
 const fs = require('fs')
 const path = require('path')
@@ -31,12 +25,13 @@ const staged = args.includes('--staged')
 const dirArg = (args.find(a => a.startsWith('--dir=')) || '').slice('--dir='.length)
 const manifestDir = dirArg ? path.resolve(dirArg) : APP_ROOT
 
-/** 读一个清单的原始文本。--staged 时按 index blob 读（`:0:` = 已解决的冲突态），
- *  路径必须是仓库根相对的 `pickdone/...`：工作树根目录另有一个 workspace package.json，
- *  裸 `:0:package.json` 会静默读到错的文件（与 check-test-scope.cjs 同款坑）。 */
+/** Read a manifest's raw text. In --staged mode read the index blob (`:0:` = resolved conflict
+ *  state); the path must be repo-root-relative `pickdone/...`: the worktree root holds a
+ *  separate workspace package.json, and a bare `:0:package.json` would silently read the wrong
+ *  file. */
 function readManifest (name) {
   if (staged && !dirArg) {
-    // W86 F4: scrub the hook-injected GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE (same pattern as
+    // Scrub the hook-injected GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE (same pattern as
     // check-commit-identity.js) — under a pre-commit hook the injected env would point the
     // `git show :0:...` subprocess at the wrong index/repo and silently misread the manifest.
     const env = { ...process.env }
@@ -45,13 +40,12 @@ function readManifest (name) {
     try {
       return execFileSync('git', ['show', `:0:pickdone/${name}`], gitOpts)
     } catch {
-      // W96 F3: the fallback when a manifest is not staged must be the HEAD blob, NEVER the
-      // worktree file. The old fallback read the worktree, so in --staged mode a staged
-      // package.json (new version) paired against an UNSTAGED lockfile edit reported the
-      // worktree's (already fixed) lock — a false green for exactly the drift the gate exists
-      // to catch; and a dirty worktree also fooled pre-push's full (non-staged) mode reading.
-      // HEAD is the committed truth the push would publish — comparing staged index vs HEAD
-      // blob is the only consistent staged-mode pairing.
+      // The fallback when a manifest is not staged must be the HEAD blob, NEVER the worktree
+      // file: in --staged mode a staged package.json paired against an UNSTAGED lockfile edit
+      // would otherwise be compared with the worktree's lock (a false green for exactly the drift
+      // this gate exists to catch), and a dirty worktree would also fool pre-push's full mode.
+      // HEAD is the committed truth the push would publish — staged index vs HEAD blob is the
+      // only consistent staged-mode pairing.
       try {
         return execFileSync('git', ['show', `HEAD:pickdone/${name}`], gitOpts)
       } catch {
@@ -85,8 +79,9 @@ const pkg = parse(pkgRaw, 'package.json')
 const lock = parse(lockRaw, 'package-lock.json')
 
 if (!pkg) {
-  // 两个清单都不存在 = 这不是应用仓库（hook 夹具、别的 git 仓库调用同一个钩子）→ 没东西可查。
-  // 只缺 package.json 却留着 lockfile 才是异常态（删了清单没删 lock）→ 仍然 fail-closed。
+  // Both manifests missing = this is not the app repo (a hook fixture, or another git repo
+  // calling the same hook) → nothing to check. Only package.json missing while the lockfile
+  // remains is an abnormal state (manifest deleted, lock left behind) → still fail-closed.
   if (!lockRaw) {
     console.log('✓ 版本一致性: 无清单文件，跳过')
     process.exit(0)
@@ -95,8 +90,8 @@ if (!pkg) {
   process.exit(1)
 }
 if (!lock) {
-  // 没有 lockfile 的安装方式（个别只读/无网环境）不该被这条门禁误伤；
-  // 但只要 lockfile 存在，就必须一致。
+  // Installations without a lockfile (some read-only / offline environments) must not be hit
+  // by this gate; but whenever the lockfile exists, it must be consistent.
   console.log('✓ 版本一致性: 无 package-lock.json，跳过')
   process.exit(0)
 }
@@ -116,8 +111,7 @@ if (problems.length) {
   console.error('  修复（二选一）：')
   console.error(`    cd pickdone && npm version ${pkgVersion} --no-git-tag-version --allow-same-version`)
   console.error(`    手动把 package-lock.json 的两处 version 改成 ${pkgVersion}`)
-  console.error('  为什么拦：只改一侧时 check-test-scope 会把两个清单都判为"版本中性"，单测阶段被整体跳过，')
-  console.error('           漂移只能靠 P1-4h 单测发现——而那条单测正是被同一个门禁 DEFERRED 的。')
+  console.error('  为什么拦：两处版本号漂移时，按清单判断"版本文件"的检查会得出不一致的结论。')
   process.exit(1)
 }
 

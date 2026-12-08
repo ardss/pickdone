@@ -1,9 +1,11 @@
-/** W84-F2 fix 3: events-import tags used to be concatenated into the task desc without any
- *  legality check — a tag containing a TAG terminator ('a b', 'x,y') can never be extracted again
- *  by TAG_RE and becomes a ghost tag (sidebar counts it, no task reachable). Illegal names now
- *  reject the event row into `failed` (same tolerance contract as other BAD_EVENT rejections);
- *  legal tags import normally with `#`-prefixed normalization.
- *  Run: node --test tests/unit/cli/events-import-tag-validation.test.mjs */
+/**
+ * events-import validates tags: a tag containing a TAG terminator (space, comma) can never be
+ * extracted again, so the event row is rejected into `failed` (same tolerance contract as other
+ * BAD_EVENT rejections) and nothing partial is written. Legal tags import normally with a
+ * `#`-prefixed normalization.
+ * Isolated temp DB via TODO_DB_DIR; never touches real data.
+ * Run: node --test tests/unit/cli/events-import-tag-validation.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'

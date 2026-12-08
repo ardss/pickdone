@@ -1,18 +1,17 @@
-/* first-pair echo conflict repro (2026-09-26 live incident, machine A "Du" vs B "lubancat"):
- * After pairing, B (fresh profile) pulls A's ops, applies them (each applied write is re-captured
- * into B's oplog), and pushes A's own rows BACK to A. On A, applyRowInner compares the echo
- * against the identical local row: updatedAt ties, and the tiebreak goes to seq — but the LOCAL
- * side never carries a seq (sync-apply.js todo localRow = { updatedAt, deleted, deletedAt, data }),
- * so localRow.seq reads as 0 and the echo's ptr.seq always wins the tie. Whether that tie-win is
- * harmless depends ENTIRELY on the echo's content being byte-identical to A's row:
- *   - identical  -> the identical-content no-op (sync-apply.js) returns false, nothing happens;
- *   - any roundtrip instability -> contentDiffers fires, and A's OWN task is materialized to the
- *     recycle bin as `<taskId>-conflict-...` while the echo overwrites the live row.
- * Known instability: todoToRow recomputes scheduledDay from todoTime in the WRITING device's
- * local timezone instead of honoring the payload's carried dayStart — B's stored copy differs
- * from A's whenever the devices' timezones differ, and B's echo then content-differs forever.
- * Real DB in fresh temp dirs (TODO_DB_DIR / TODO_USER_DATA_DIR) — never the real %APPDATA%.
- * Run: node --test test/sync-echo-first-pair-conflict.test.js */
+/**
+ * Pins how a first-pair echo is treated on the originating device (src/main/sync-apply.js).
+ * After pairing, a fresh peer pulls the ops, applies them (each applied write is re-captured into its
+ * oplog) and pushes the origin's own rows back. On the origin the echo ties with the identical local
+ * row on updatedAt and the tiebreak goes to seq, so the echo always wins the tie. Whether that is
+ * harmless depends entirely on the echo being byte-identical to the local row:
+ * - an identical echo is the designed no-op (no conflict, no write);
+ * - any round-trip instability (todoToRow recomputing scheduledDay from todoTime in the writing
+ *   device's timezone instead of honoring the payload's carried dayStart) content-differs forever and
+ *   bins the origin's OWN task into the recycle bin as a conflict copy.
+ * So todoToRow honors the carried dayStart and never re-derives it in the writer timezone.
+ * Isolation: real DB in fresh temp dirs (TODO_DB_DIR / TODO_USER_DATA_DIR); never the real %APPDATA%.
+ * Run: node --test test/sync-echo-first-pair-conflict.test.js
+ */
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -74,7 +73,7 @@ test('echo with byte-identical content is the designed no-op (no conflict, no wr
   assert.equal(conflictCopies().length, before, 'no recycle-bin copy minted')
 })
 
-test('REPRO: echo whose scheduledDay was recomputed in the peer timezone bins A\'s own task', () => {
+test('echo whose scheduledDay was recomputed in the peer timezone bins A\'s own task', () => {
   const t = seedLocalTodo('tid_echo_tz')
   // B applied A's row via todoToRow, which IGNORED the carried dayStart and recomputed
   // scheduledDay from todoTime in B's local timezone (e.g. UTC vs UTC+8 -> previous day).
@@ -89,7 +88,7 @@ test('REPRO: echo whose scheduledDay was recomputed in the peer timezone bins A\
   assert.equal(live.dayStart, t.dayStart, 'A\'s own dayStart survives')
 })
 
-test('FIX (source): todoToRow honors the carried dayStart instead of re-deriving it in the writer tz', () => {
+test('todoToRow honors the carried dayStart instead of re-deriving it in the writer tz', () => {
   const { todoToRow, rowToTodo } = require('../src/main/db-rows.js')
   const todoTime = T0 + 2 * 3600 * 1000
   // The origin computed a scheduled day that THIS device's tz would never derive (peer tz wrote it).

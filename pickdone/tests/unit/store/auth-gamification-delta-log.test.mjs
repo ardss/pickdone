@@ -1,11 +1,8 @@
-/** Gamification delta-log contract tests (renderer/js/store/auth.js).
- *  The module header is the spec: own deltas are already inside the LS total (U1) so init folds
- *  ONLY peer keys; base-migration deltas fold as per-field max (idempotent); the folded-guard
- *  makes each peer delta fold exactly once (U2: only after a successful non-null read); peer
- *  subtotals fold per-generation (U9b: contribution = total − accounted − individually folded
- *  covered keys); the device compacts its own ≥7d deltas into a generation-growing subtotal;
- *  saveSnowGain dedups retries by dedupKey (maint-d7).
- * Run: node --test tests/unit/store/auth-gamification-delta-log.test.mjs */
+/**
+ * Gamification delta-log contract tests (renderer/js/store/auth.js).
+ * The module header is the spec: own deltas are already inside the LS total, so init folds ONLY peer keys; base-migration deltas fold as per-field max (idempotent); the folded guard makes each peer delta fold exactly once (only after a successful non-null read); peer subtotals fold per-generation (contribution = total - accounted - individually folded covered keys); the device compacts its own >=7d deltas into a generation-growing subtotal; saveSnowGain dedups retries by dedupKey.
+ * Run: node --test tests/unit/store/auth-gamification-delta-log.test.mjs
+ */
 import '../../setup.mjs'
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
@@ -67,7 +64,7 @@ test('initGamification folds PEER deltas exactly once; a second init is a no-op 
   assert.equal(h.state.user.snow, 22)
 })
 
-test('U1: OWN delta keys are skipped at init (their value is already in the LS total)', async () => {
+test('OWN delta keys are skipped at init (their value is already in the LS total)', async () => {
   const h = makeHarness()
   // discover the generated device id, then plant an OWN delta in the shared index
   await mod.actions.initGamification(h.store) // also emits the one-time base migration
@@ -83,7 +80,7 @@ test('U1: OWN delta keys are skipped at init (their value is already in the LS t
   assert.equal(h.state.user.snow, s0, 'own delta not folded twice')
 })
 
-test('U2: a null (not-yet-synced) peer delta is retried on the next init, never marked folded', async () => {
+test('a null (not-yet-synced) peer delta is retried on the next init, never marked folded', async () => {
   const h = makeHarness()
   h.meta.set(INDEX_KEY, JSON.stringify([P + 'peerC:1']))
   // peerC:1 deliberately absent from meta → null read
@@ -108,7 +105,7 @@ test('base-migration deltas fold as per-field MAX (idempotent), not summed', asy
   assert.equal(h.state.user.tomatoGain, Math.max(2, 0, 9))
 })
 
-test('U9b peer subtotal: folds only the not-yet-accounted generation (guard subtraction)', async () => {
+test('peer subtotal: folds only the not-yet-accounted generation (guard subtraction)', async () => {
   const h = makeHarness()
   // device already folded gen1's contribution (30) and an individually-covered key (20)
   h.ls.setItem('gamification.folded', JSON.stringify({
@@ -126,7 +123,7 @@ test('U9b peer subtotal: folds only the not-yet-accounted generation (guard subt
   assert.equal(folded[sk].s, 30)
 })
 
-test('U9b compaction: own ≥7d increment deltas fold into a generation-growing subtotal', async () => {
+test('compaction: own ≥7d increment deltas fold into a generation-growing subtotal', async () => {
   const h = makeHarness()
   await mod.actions.initGamification(h.store) // emit base migration + seed device id
   const me = h.ls.getItem('gamification.deviceId')
@@ -181,7 +178,7 @@ test('subtotal payload: compacted list ages out past the retention window (bound
   assert.equal(subtotal.compactedTs[k1], undefined, 'aged cover-time entry dropped too')
 })
 
-test('peer subtotal: cumulative absorbed accounting is drift-free across generations even when the payload ages out entries (leak-gamification-subtotal-compacted-array)', async () => {
+test('peer subtotal: cumulative absorbed accounting is drift-free across generations even when the payload ages out entries', async () => {
   const h = makeHarness()
   const sk = P + 'pX:c'
   const k1 = P + 'pX:1'
@@ -213,7 +210,7 @@ test('peer subtotal: cumulative absorbed accounting is drift-free across generat
   assert.equal(folded3[sk].absorbed, 65, 'guard carries the cumulative accounted amount')
 })
 
-test('folded guard: guards absorbed into a subtotal generation are pruned once their meta rows are gone; live-meta guards are kept (leak-gamification-folded-ls-never-pruned)', async () => {
+test('folded guard: guards absorbed into a subtotal generation are pruned once their meta rows are gone; live-meta guards are kept', async () => {
   const h = makeHarness()
   const sk = P + 'pY:c'
   const k1 = P + 'pY:1' // meta deleted by the owner's compaction → guard becomes prunable
@@ -234,7 +231,7 @@ test('folded guard: guards absorbed into a subtotal generation are pruned once t
   assert.equal(h.state.user.snow, s0)
 })
 
-test('shared index: entries whose meta stays null past the grace window are pruned; readable entries never are (leak-gamification-index-dead-peers)', async () => {
+test('shared index: entries whose meta stays null past the grace window are pruned; readable entries never are', async () => {
   const h = makeHarness()
   const DAY = 86400000
   const deadKey = P + 'gone:1' // retired device — meta row never arrives
@@ -275,7 +272,7 @@ test('saveSnowGain: same dedupKey applied exactly once; bare-number legacy paylo
   t.mock.timers.reset()
 })
 
-test('gain dedup: the in-memory guard is bounded — oldest keys are evicted and re-apply, recent keys still dedup (leak-gain-dedup-memory-set)', async t => {
+test('gain dedup: the in-memory guard is bounded — oldest keys are evicted and re-apply, recent keys still dedup', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const h = makeHarness({ snow: 0, tomatoGain: 0 })
   for (let i = 0; i < 210; i++) await mod.actions.saveSnowGain(h.store, { gain: 1, dedupKey: 'k' + i })

@@ -109,7 +109,7 @@ import { fmtMonth, fmtDate, fmtFull, wdLabel, buildCalendarOptions } from './cal
 import { weekGridStart } from '../utils/weekGrid.js'
 import { today0, dayStart, dayShift } from '../utils/todayBounds.js'
 // Perf (domain-5, 2026-09-23): O(1) time-block bucket lookups + task index + cursor-window
-// event trimming. Pure helpers, equivalence-guarded by tests/unit/renderer/dw5-calendar-perf.test.mjs
+// event trimming. Pure helpers, equivalence-guarded by tests/unit/renderer/calendar-buckets-equivalence.test.mjs
 import { buildTbBuckets, tbBucketGet, tbSlotTs, indexById, inCursorWindow, TB_HOURS } from '../utils/calendarBuckets.js'
 // solarlunar → FullCalendar adapter lives in utils/lunarAdapter.js (structure-size ratchet)
 import LUNAR from '../utils/lunarAdapter.js'

@@ -1,10 +1,8 @@
 /**
- * [S4 capture-endpoint RED→GREEN] endpoint contract — single source of truth for the
- * extension→desktop delivery URL.
+ * Capture endpoint contract — single source of truth for the extension→desktop delivery URL.
  *
- * Guards the exact defect QA rejected: the extension defaulted to a WRONG endpoint
- * (`127.0.1:8741/api/capture`) while the desktop server actually binds 127.0.0.1:7789 and
- * answers POST /capture. Both sides must agree, literally, forever.
+ * The extension and the desktop server must agree on the endpoint, literally: the extension
+ * default is the SAME literal the main process binds (127.0.0.1:7789 + POST /capture).
  *
  * Run: node --test tests/unit/main/capture-endpoint/contract.test.mjs
  */

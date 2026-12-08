@@ -1,8 +1,10 @@
-/* W85-F2: a settings.newTodoCategoryId pointing at a DELETED category used to make every `add`
- * throw CATEGORY_NOT_FOUND / AMBIGUOUS_MATCH — the whole add failed although the renderer tolerates
- * the same situation by falling back to "unset". The default path now degrades to categoryId 0 with
- * a stderr warning; an EXPLICIT --category argument still throws (the user asked for that category).
- * Run: node --test tests/unit/cli/add-default-category-stale-fallback.test.mjs */
+/**
+ * A settings.newTodoCategoryId that points at a deleted category never fails `add`:
+ * the default path degrades to categoryId 0 with a stderr warning, an EXPLICIT --category that does
+ * not resolve still throws.
+ * Isolated temp DB via TODO_DB_DIR; never touches real data.
+ * Run: node --test tests/unit/cli/add-default-category-stale-fallback.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'

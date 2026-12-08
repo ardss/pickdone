@@ -1,16 +1,23 @@
 /**
- * [win-bind RED] Geometry gate — pure predicate deciding whether a dragend release
- * happened OUTSIDE the current window (window-binding intent) or inside (plain
- * reorder semantics, unchanged behavior).
+ * Window-bind geometry gate — pure predicate deciding whether a dragend release happened
+ * OUTSIDE the current window (window-binding intent) or inside (plain reorder semantics).
  *
- * Contract (T8): isReleaseOutsideViewport(pt, win) compares event.screenX/Y against
- * window.screenX/outerWidth/outerHeight — one CSS-pixel space including multi-monitor
- * negative coordinates, no DIP/physical conversion.
+ * Rules:
+ *  1. isReleaseOutsideViewport(pt, win) compares event.screenX/Y against
+ *     window.screenX/outerWidth/outerHeight — one CSS-pixel space including multi-monitor negative
+ *     coordinates, no DIP/physical conversion.
+ *  2. Bounds are inclusive: all four edges and corners count as INSIDE; one pixel beyond an edge
+ *     is outside.
+ *  3. Non-finite or missing coordinates never claim outside (fail-closed: no accidental bind).
+ *  4. isCompletedDragRelease: move = accepted release, none = not accepted.
+ *     isRejectedDropRelease: none = the ambiguous case (rejected release OR Esc-cancel), anything
+ *     else false. The two predicates are mutually exclusive.
  *
+ * Pure functions; no window, DOM or store.
  * Run: node --test --test-force-exit tests/unit/renderer/win-bind/winbind-geometry.test.mjs
  */
 import '../../../setup.mjs'
-import { test } from '../../../pilot/runner-shim.mjs'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 const { isReleaseOutsideViewport, isCompletedDragRelease, isRejectedDropRelease } = await import('../../../../renderer/js/utils/winbindGeometry.js')

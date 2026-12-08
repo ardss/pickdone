@@ -1,3 +1,10 @@
+/**
+ * cli/check-environment-boundary.mjs: portable source must not carry deployment host information
+ * (user profiles, ssh targets, home paths, hostnames, install paths); process.env / loopback /
+ * sample-IP forms in the translation files stay allowed. Pins isScannedPath coverage (agent rules,
+ * workflows, ops; not test fixtures or vendor) and the PR-title convention check. No DB.
+ * Run: node --test tests/unit/cli/environment-boundary.test.mjs
+ */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { checkPrTitle, findLeaks, isScannedPath } from '../../../cli/check-environment-boundary.mjs'

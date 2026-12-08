@@ -1,5 +1,5 @@
 /**
- * Transport-encryption regression tests (2026-09-18): post-auth sync traffic is AES-256-GCM
+ * Transport encryption: post-auth sync traffic is AES-256-GCM
  * encrypted (cipher.js), session key = HKDF-SHA256(pairingSecret, per-connection salt from
  * `hello`). Real TCP loopback + REAL crypto — nothing here stubs the cipher.
  *

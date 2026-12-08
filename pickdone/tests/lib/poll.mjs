@@ -1,11 +1,10 @@
 /**
- * expect.poll-style predicate polling (2026-10-25, mainstream-alignment goal).
+ * expect.poll-style predicate polling.
  *
- * One shared polling primitive for every "wait until observable" case in the suite —
- * replaces the per-file hand-rolled `for (;;) { if (pred) break; sleep(ms) }` loops
- * (d9-drill-helpers.waitFor, the load-budget predicate polls, e2e boot waits). The
- * shape mirrors vitest's expect.poll / jest's wait-for-expect contract: a value-returning
- * (or throwing) probe, a budget, an interval, a label for the timeout message.
+ * One shared polling primitive for every "wait until observable" case in the suite — use it
+ * instead of a per-file hand-rolled `for (;;) { if (pred) break; sleep(ms) }` loop. The shape
+ * mirrors vitest's expect.poll / jest's wait-for-expect contract: a value-returning (or
+ * throwing) probe, a budget, an interval, a label for the timeout message.
  *
  * Semantics: `probe` is invoked immediately, then every `intervalMs` until it returns a
  * truthy value or the budget expires. A probe THROW counts as "not yet" (its message is

@@ -1,11 +1,11 @@
 /**
- * W84-F1 P2 calendar time-block caliber regressions:
- *   1. tbPool admission accepts a drift row (dayStart inside the visible week, todoTime on
- *      another day) — the old `todoTime === dayStart` equality diverged from buildTbBuckets'
- *      "todoTime's own day" caliber and the row was invisible on both sides for a whole week.
- *   2. Bucket hour + slot ts use calendar primitives (getHours/setHours), not ms division —
- *      on a 25h DST fall-back day (and 23h spring-forward day) the old arithmetic mis-slotted
- *      every post-transition hour by one.
+ * Calendar time-block caliber rules:
+ *   1. tbPool admits a drift row (dayStart inside the visible week, todoTime on another day):
+ *      admission follows the "is todoTime's own day in the grid?" caliber that buildTbBuckets
+ *      uses, so a row is never invisible on both sides. Unscheduled and all-day rows are kept.
+ *   2. Bucket hour + slot ts use calendar primitives (getHours/setHours), never ms division, so
+ *      slots stay on wall hours across a 25h DST fall-back day and a 23h spring-forward day.
+ *   3. tbBucketGet keys agree with the builder keys, and indexById is first-wins.
  * Run: node --test tests/unit/renderer/calendar-timeblock-slot-caliber.test.mjs
  */
 import { test } from 'node:test'
@@ -131,7 +131,7 @@ test('tbBucketGet key agrees with the builder keys (plain non-DST day parity)', 
   assert.equal(tbBucketGet(buckets, dayTs, 10).length, 0)
 })
 
-test('indexById first-wins parity is untouched by the caliber change', () => {
+test('indexById is first-wins', () => {
   const m = indexById([{ taskId: 'a', v: 1 }, { taskId: 'a', v: 2 }, { taskId: 'b', v: 3 }])
   assert.equal(m.get('a').v, 1)
   assert.equal(m.get('b').v, 3)

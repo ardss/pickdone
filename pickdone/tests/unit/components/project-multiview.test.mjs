@@ -1,8 +1,17 @@
-// pd20 P1 multi-view (2026-11-06) — ProjectBoard / ProjectTimeline / projectOpenTask.
-// Same doctrine as the other component contract tests: assert the USER-VISIBLE contract of
-// the component source and the pure logic (columns split / day grouping / persistence key),
-// never the code shape alone.
-// Run: node --test tests/unit/components/project-multiview.test.mjs
+/**
+ * Pins the user-visible contract of the project multi-view: ProjectBoard, ProjectTimeline and
+ * the shared open path (utils/projectOpenTask.js), as component source assertions plus pure logic
+ * mirrors (kept in lockstep with the computed blocks).
+ * - Board: live tasks split into active / done columns, deleted tasks are invisible; the board is
+ *   display + open only (no drag / drop write machinery); cards open through the shared project
+ *   open path.
+ * - Timeline: renders the op timeline (queryEpisodesByCategory) day-grouped; click opens; an empty
+ *   state exists.
+ * - The view switcher is user-selectable and persisted across restarts.
+ * - Handoff, board and timeline share one open path (single door, cache-miss retry); views never
+ *   call the store door directly.
+ * Run: node --test tests/unit/components/project-multiview.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

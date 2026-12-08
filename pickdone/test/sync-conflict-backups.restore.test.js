@@ -1,12 +1,15 @@
-/* sync-conflict-backups-tombstone-winner-no-rebackup (2026-09-26): when the CURRENT winner of a
- * conflict-backup restore was a TOMBSTONE (deleted row), ENTITY_CURRENT_ROW read it as null, no
- * reversible re-backup snapshot was minted, and the restore write silently erased the deletion
- * mark — contradicting the module's own C8 invariant ("snapshot the current winner BEFORE the
- * bulk write"). Now tombstone winners are snapshotted for category/setting (raw reads already
- * carry tombstones) and plan/filter (M3 tombstone-read fallback).
- * Real DB in fresh temp dirs (TODO_DB_DIR / TODO_USER_DATA_DIR) — never the real %APPDATA%.
- * NOTE: pickdone/test/ is NOT auto-discovered by tests/run-all.mjs; run directly:
- * node --test test/sync-conflict-backups.restore.test.js */
+/**
+ * Pins the conflict-backup restore invariant "snapshot the current winner BEFORE the bulk write"
+ * (src/main/sync-conflict-backups.js) for a TOMBSTONE winner: when the current winner of a restore is a
+ * deleted row, the restore mints a reversible re-backup that records the deletion mark, so the restore
+ * write never silently erases it.
+ * - category and setting: tombstone winners are snapshotted (raw reads already carry tombstones).
+ * - plan and filter: via the tombstone-read fallback (partial row, documented).
+ * - tomato: via the tomatoTombstones fallback (partial row, documented).
+ * Isolation: real DB in fresh temp dirs (TODO_DB_DIR / TODO_USER_DATA_DIR); never the real %APPDATA%.
+ * pickdone/test/ is discovered by tests/run.mjs as part of the unit suite; run directly:
+ * node --test test/sync-conflict-backups.restore.test.js
+ */
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -21,7 +24,6 @@ const db = require('../src/main/db.js')
 const backups = require('../src/main/sync-conflict-backups.js')
 db.init(fs.mkdtempSync(path.join(os.tmpdir(), 'scb-tomb-win-db-')))
 
-const call = (op, p) => db.call(op, p)
 const restoreOps = backups.ops(() => (op, p) => db.call(op, p))
 
 const rebackupKeys = originalKey => (db.call('listMetaKeys') || [])

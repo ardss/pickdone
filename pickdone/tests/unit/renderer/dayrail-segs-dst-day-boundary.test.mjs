@@ -1,12 +1,11 @@
 /**
- * [W85 F1] DayRail rail segment day boundary must be a real calendar day, not bare 1440*60000 ms.
+ * DayRail rail segment day boundary is a real calendar day, not bare 1440*60000 ms.
  *
- * On a DST fall-back day the local day is 25h long, so the old `dayStart + 86400000*1440/60000`
- * day end sat at wall 23:00: a record starting at e.g. 23:30 failed the `rstart >= dayEnd`
- * pre-filter and its focus block vanished from the rail entirely (skipped, not clamped).
- * The test synthesizes a local 25h day by running under a DST timezone and locating its
- * fall-back date, then asserts the late-evening record still renders, clamped at the real
- * day end (minute 1440).
+ * On a DST fall-back day the local day is 25h long, so a `dayStart + 86400000` day end sits at
+ * wall 23:00: a record starting at e.g. 23:30 fails the `rstart >= dayEnd` pre-filter and its
+ * focus block vanishes from the rail. The test synthesizes a local 25h day by running under a
+ * DST timezone and locating its fall-back date, then asserts the late-evening record still
+ * renders, clamped at the real day end (minute 1440).
  *
  * Run: node --test tests/unit/renderer/dayrail-segs-dst-day-boundary.test.mjs
  */
@@ -44,7 +43,7 @@ test('a DST fall-back day is 25h long in this test environment (sanity)', () => 
   assert.equal(dayStart(wall(fallbackBase, 23, 30)), fallbackBase, '23:30 wall time is still the same local day')
 })
 
-test('a record starting at 23:30 on the fall-back day still renders (previously vanished)', () => {
+test('a record starting at 23:30 on the fall-back day still renders', () => {
   // 25min focus ending 23:55, no rest: start 23:30 is after the fake bare-ms "midnight" (23:00)
   const rec = { tomatoId: 'x1', endTime: wall(fallbackBase, 23, 55), focusDuration: 25, restDuration: 0, succeed: true }
   const segs = buildRailSegs({ records: [rec], base: fallbackBase, axisPx: 0, railCollapsed: true, segY: noopSegY, colorOf, tipOf })

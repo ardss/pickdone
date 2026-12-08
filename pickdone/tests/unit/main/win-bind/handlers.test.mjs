@@ -1,7 +1,7 @@
-/** T7 slice-4 RED tests — the five win-bind:* IPC handlers (src/main/win-bind/index.js).
+/** The five win-bind:* IPC handlers (src/main/win-bind/index.js).
  *  Fake adapter + fake store injected through ctx.__winBindDeps; main-window gate and lock
- *  gate behavior follow handlers/tomato.js (assertMainWindow + isLocked throw). */
-import { test } from '../../../pilot/runner-shim.mjs'
+ *  gate behavior follow handlers/tomato.js (assertMainWindow + isLocked throw).
+ *  Run: node --test tests/unit/main/win-bind/handlers.test.mjs */
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
@@ -88,6 +88,7 @@ function fakeStore (over = {}) {
   }
 }
 
+import test from 'node:test'
 test('all five channels reject a non-main-window sender', async () => {
   const broadcasts = []
   const { ctx } = makeCtx({ adapter: fakeAdapter(), store: fakeStore(), broadcasts })

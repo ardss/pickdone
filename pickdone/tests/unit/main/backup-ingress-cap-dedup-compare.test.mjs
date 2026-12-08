@@ -1,10 +1,11 @@
-/** C2 + C7 (2026-10-02) — backup handler ingress cap + dedup twin compare.
+/** Backup handler ingress cap + dedup twin compare.
  *
- * C2: 'write-critical-state-backup' / 'run-auto-backup' accepted unbounded renderer JSON;
- * both now clamp at the handler door (>64MB → coded PAYLOAD_TOO_LARGE rejection).
- * C7: the dedup twin compare used a full readFileSync + whole-string equality on the main
- * thread; now a size short-circuit plus a chunked positional compare (twinMatches).
+ * 'write-critical-state-backup' / 'run-auto-backup' clamp unbounded renderer JSON at the handler
+ * door (>64MB → coded PAYLOAD_TOO_LARGE rejection). The dedup twin compare uses a size
+ * short-circuit plus a chunked positional compare (twinMatches) instead of a whole-file read.
  *
+ * Harness: electron stubbed via Module._load (backup.js → dbRecovery/i18n/backup-dirs →
+ * electron.app.getPath) with a temp userData dir.
  * Run: node --test tests/unit/main/backup-ingress-cap-dedup-compare.test.mjs
  */
 import { test } from 'node:test'
@@ -38,7 +39,7 @@ const ctx = {
   getMainWindow: () => ({ webContents: MAIN_WC, isDestroyed: () => false })
 }
 
-test('C2: assertIngressSize admits normal payloads and rejects >64MB with a coded error', () => {
+test('assertIngressSize admits normal payloads and rejects >64MB with a coded error', () => {
   assert.doesNotThrow(() => assertIngressSize('{"ok":1}', 'ch'), 'normal payload admitted')
   assert.doesNotThrow(() => assertIngressSize(null, 'ch'), 'non-string collapses to 0 bytes (other guards own typing)')
   const huge = 'a'.repeat(INGRESS_MAX_BYTES + 1)
@@ -51,14 +52,14 @@ test('C2: assertIngressSize admits normal payloads and rejects >64MB with a code
   }
 })
 
-test('C2: the write-critical-state-backup handler clamps at the door', () => {
+test('the write-critical-state-backup handler clamps at the door', () => {
   const handlers = backupHandlers(ctx)
   const huge = 'x'.repeat(INGRESS_MAX_BYTES + 1)
   assert.throws(() => handlers['write-critical-state-backup'](eMain, huge),
     err => err.code === 'PAYLOAD_TOO_LARGE')
 })
 
-test('C2: the run-auto-backup handler clamps with the coded rejection intact', () => {
+test('the run-auto-backup handler clamps with the coded rejection intact', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c2-backups-root-'))
   process.env.TODO_BACKUP_DIR = dir
   const handlers = backupHandlers(ctx)
@@ -70,7 +71,7 @@ test('C2: the run-auto-backup handler clamps with the coded rejection intact', (
   assert.equal(fs.readdirSync(dir).filter(f => /^(auto|evt)-/.test(f)).length, 0)
 })
 
-test('C7: twinMatches — equal content true; different length false WITHOUT reading the file', () => {
+test('twinMatches — equal content true; different length false WITHOUT reading the file', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c7-twin-'))
   const file = path.join(dir, 'twin.json')
   fs.writeFileSync(file, '{"a":1}')
@@ -82,7 +83,7 @@ test('C7: twinMatches — equal content true; different length false WITHOUT rea
   assert.equal(reads, 0, 'red before the fix: full readFileSync ran even when sizes differ')
 })
 
-test('C7: twinMatches — chunked positional compare (equal across the 1MB boundary, unequal later)', () => {
+test('twinMatches — chunked positional compare (equal across the 1MB boundary, unequal later)', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c7-twin-'))
   const file = path.join(dir, 'big.json')
   const payload = 'k'.repeat(2 * 1024 * 1024 + 7) + '!tail' // spans 3 chunks
@@ -95,7 +96,7 @@ test('C7: twinMatches — chunked positional compare (equal across the 1MB bound
   assert.equal(twinMatches(fs, path.join(dir, 'gone.json'), payload), false)
 })
 
-test('C7: the run-auto-backup dedup path still dedups identical content through twinMatches', () => {
+test('the run-auto-backup dedup path still dedups identical content through twinMatches', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'c7-backups-root-'))
   process.env.TODO_BACKUP_DIR = dir
   const handlers = backupHandlers(ctx)

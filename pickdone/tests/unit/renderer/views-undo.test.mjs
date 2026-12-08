@@ -1,14 +1,14 @@
 /**
- * [dw-wave6 domain-4] views & undo-state misc fixes — regression guards.
- *  F5  DayRail entry-card task candidates: dayStart/todoTime are ms-timestamps; comparing them
- *      against a 'YYYY-MM-DD' string was always false, so pure day-scheduled (no todoTime) tasks
- *      vanished from the entry-card dropdown.
- *  F1  RecycleBinView restore-to-today / pick-date restore: hard todoTime=day-00:00 (wiping a
- *      14:30 schedule) and never touching reminderTime — now via the shared crossDayMovePatch.
- *  F13 undo/redo parse guard: snapshots that PARSE but are shape-corrupt (`{}`) blew up in
- *      persistSnapshotDiffCore after the stack entry was already popped — the undo step was
- *      permanently lost. Now a single shared parseSnapshot (parse + shape) guard.
- * Run: node --test tests/unit/renderer/dw6-domain4-views-undo.test.mjs
+ * Views & undo-state rules:
+ *  - DayRail entry-card task candidates: dayStart/todoTime are ms-timestamps and are compared as
+ *    such — pure day-scheduled (no todoTime) tasks are candidates, and a timed task whose
+ *    todoTime falls on the selected day counts even with a stale dayStart
+ *  - RecycleBinView restore-to-today / pick-date restore goes via the shared crossDayMovePatch:
+ *    a 14:30 schedule + reminder keep their time-of-day (no hard todoTime=day-00:00 writes)
+ *  - undo/redo parse guard: snapshots that PARSE but are shape-corrupt (`{}`) are dropped as
+ *    corrupt by the shared parseSnapshot (parse + shape) guard — the step is disposed, no
+ *    restore/redopush; a well-formed snapshot still restores
+ * Run: node --test tests/unit/renderer/views-undo.test.mjs
  */
 import '../../setup.mjs'
 import { test } from 'node:test'
@@ -34,7 +34,7 @@ function loadTaskOptions () {
   return function () { return entryCandidates(this.$store.state.todo.todoList, this.selDayStart) }
 }
 
-test('F5 taskOptions: pure day-scheduled task (no todoTime) is a candidate — dayStart ts caliber', () => {
+test('taskOptions: pure day-scheduled task (no todoTime) is a candidate — dayStart ts caliber', () => {
   const taskOptions = loadTaskOptions()
   const day = +dayjs('2026-09-24').startOf('day')
   const ctx = {
@@ -50,7 +50,7 @@ test('F5 taskOptions: pure day-scheduled task (no todoTime) is a candidate — d
   assert.deepEqual(ids, ['pure', 'timed'], 'pure-day and timed tasks of the selected day are candidates, others are not')
 })
 
-test('F5 taskOptions: timed task whose todoTime falls on the selected day counts even with a stale dayStart', () => {
+test('taskOptions: timed task whose todoTime falls on the selected day counts even with a stale dayStart', () => {
   const taskOptions = loadTaskOptions()
   const day = +dayjs('2026-09-24').startOf('day')
   const ctx = {
@@ -64,7 +64,7 @@ test('F5 taskOptions: timed task whose todoTime falls on the selected day counts
 
 /* ---------- F1: RecycleBinView restore via the shared crossDayMovePatch ---------- */
 
-test('F1 restore-to-today: a 14:30 schedule + reminder keep their time-of-day on today (shared patch rules)', () => {
+test('restore-to-today: a 14:30 schedule + reminder keep their time-of-day on today (shared patch rules)', () => {
   const today = dayStart(Date.now())
   const oldDay = today - 5 * 86400000
   const t = {
@@ -82,7 +82,7 @@ test('F1 restore-to-today: a 14:30 schedule + reminder keep their time-of-day on
   assert.deepEqual(patch.reminderExtra, [today + 9 * 3600000, oldDay + 3 * 86400000 + 18 * 3600000])
 })
 
-test('F1 RecycleBinView wiring: crossDayMovePatch in, hard day-00:00 writes out', () => {
+test('RecycleBinView wiring: crossDayMovePatch in, hard day-00:00 writes out', () => {
   const src = read('renderer/js/views/RecycleBinView.vue')
   assert.match(src, /import \{ crossDayMovePatch \} from '\.\.\/utils\/crossDayMove\.js'/)
   assert.match(src, /crossDayMovePatch\(t, today, dayStart\)/, 'restore-to-today uses the shared builder')
@@ -114,7 +114,7 @@ function makeCtx ({ undoTop, redoTop }) {
   return { ctx, state, calls }
 }
 
-test('F13 undo: shape-corrupt snapshot ({}) is dropped as corrupt, step disposed, no restore/redopush', async () => {
+test('undo: shape-corrupt snapshot ({}) is dropped as corrupt, step disposed, no restore/redopush', async () => {
   const { ctx, calls } = makeCtx({ undoTop: '{}' })
   const r = await undoStep(ctx)
   assert.equal(r, false, 'corrupt step reports not-done')
@@ -124,21 +124,21 @@ test('F13 undo: shape-corrupt snapshot ({}) is dropped as corrupt, step disposed
   assert.ok(!calls.some(([m]) => m === 'persistSnapshotDiff'), 'no diff persisted off a corrupt snapshot')
 })
 
-test('F13 undo: syntactically valid but shape-corrupt {"_e":3} is dropped the same way', async () => {
+test('undo: syntactically valid but shape-corrupt {"_e":3} is dropped the same way', async () => {
   const { ctx, calls } = makeCtx({ undoTop: '{"_e":3}' })
   assert.equal(await undoStep(ctx), false)
   assert.ok(calls.some(([m]) => m === 'historyUndoPop'))
   assert.ok(!calls.some(([m]) => m === 'historyRestore'))
 })
 
-test('F13 undo: syntactically broken JSON still takes the same corrupt path (old behavior kept)', async () => {
+test('undo: syntactically broken JSON still takes the same corrupt path', async () => {
   const { ctx, calls } = makeCtx({ undoTop: '{"todoList":' })
   assert.equal(await undoStep(ctx), false)
   assert.ok(calls.some(([m]) => m === 'historyUndoPop'))
   assert.ok(!calls.some(([m]) => m === 'historyRestore'))
 })
 
-test('F13 undo: a well-formed snapshot still restores (guard does not over-drop)', async () => {
+test('undo: a well-formed snapshot still restores (guard does not over-drop)', async () => {
   const prev = { todoList: [{ taskId: 'a', taskContent: 'a', updateTime: 1 }], recycleList: [] }
   const { ctx, calls } = makeCtx({ undoTop: JSON.stringify(prev) })
   const r = await undoStep(ctx)
@@ -150,7 +150,7 @@ test('F13 undo: a well-formed snapshot still restores (guard does not over-drop)
   assert.ok(calls.some(([m]) => m === 'historyUndoPop'))
 })
 
-test('F13 redo: shape-corrupt snapshot dropped, no restore/push; redo of a good snapshot still works', async () => {
+test('redo: shape-corrupt snapshot dropped, no restore/push; redo of a good snapshot still works', async () => {
   const bad = makeCtx({ redoTop: '{}' })
   assert.equal(await redoStep(bad.ctx), false)
   assert.ok(bad.calls.some(([m]) => m === 'historyRedoPop'))

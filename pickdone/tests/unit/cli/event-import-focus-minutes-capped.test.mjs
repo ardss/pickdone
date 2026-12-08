@@ -1,10 +1,11 @@
-/* W85-F2: a near-all-day event (09:00-24:00 = 960 wall-clock minutes) maps to 720 focus minutes at
- * the x0.75 factor — above FOCUS_MAX_MINUTES (600, the DB-layer clamp). Before the fix that value
- * flowed into backfillRecord, which throws USAGE on over-cap durations, and importEvents then
- * ROLLED BACK the already-created task: the event landed permanently in `failed` and could never
- * be imported. The duration is now clamped at the source so the event imports with a capped ledger
- * row (truncation, not row-splitting — see the comment in cli/event-utils.cjs).
- * Run: node --test tests/unit/cli/event-import-focus-minutes-capped.test.mjs */
+/**
+ * eventFocusMinutes (cli/event-utils.cjs) never exceeds FOCUS_MAX_MINUTES (600): a near-all-day
+ * event maps to a capped focus row, so importEvents succeeds instead of rejecting the event into
+ * `failed` on an over-cap backfill (truncation, not row-splitting). Normal durations still round
+ * x0.75 to whole tomatoes.
+ * Isolated temp DB via TODO_DB_DIR; never touches real data.
+ * Run: node --test tests/unit/cli/event-import-focus-minutes-capped.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'

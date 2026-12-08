@@ -1,14 +1,11 @@
 /**
- * dw-wave6 F14+F15 — CLI `restore-backup` must read the REAL dump shape and the REAL backup dir.
- * F14 regression: validation read legacy top-level keys (todos/todoList/categories/meta) that no
- * real renderer dump carries — every real snapshot nests its segments under dump.backup.* as JSON
- * strings, so ANY parseable JSON printed "Snapshot OK" with null counts (confirmed by simulating
- * the summary expression in node: output was null for every input).
- * F15 regression: discovery only looked at the two hardcoded candidate dirs; snapshots actually
- * land in resolveBackupDir(settings.backupDir), so a user-chosen backup dir showed
- * "(no auto-*.json snapshots)" while the App had plenty.
- * Isolated temp DB via TODO_DB_DIR (unit-cli pattern); never touches real data.
- * Run: node --test tests/unit/cli/dw6-restore-backup-validate.test.mjs
+ * CLI `restore-backup` validates the REAL dump shape and discovers from the REAL backup dir:
+ *   - a renderer-shape dump (segments nested under dump.backup.* as JSON strings) validates with
+ *     real counts (todos = todoList + recycleList); non-dump JSON is rejected;
+ *   - a schemaV>1 segment is SNAPSHOT_FUTURE on the counted and the non-counted segments alike;
+ *   - discovery lists snapshots from the user-chosen settings.backupDir.
+ * Spawns the real CLI against an isolated temp DB.
+ * Run: node --test tests/unit/cli/restore-backup-validate.test.mjs
  */
 import { test } from 'node:test'
 import path from 'node:path'
@@ -48,7 +45,7 @@ function realDump ({ todos = 3, cats = 2, schemaV = 1 } = {}) {
   })
 }
 
-test('F14: a real renderer-shape dump validates with real counts (todos = todoList+recycleList)', () => {
+test('a real renderer-shape dump validates with real counts (todos = todoList+recycleList)', () => {
   const f = path.join(process.env.TODO_DB_DIR, 'real-dump.json')
   fs.writeFileSync(f, realDump({ todos: 3, cats: 2 }))
   const out = runCli(['restore-backup', f, '--json'])
@@ -58,7 +55,7 @@ test('F14: a real renderer-shape dump validates with real counts (todos = todoLi
   assert.equal(out.savedAt != null, true, 'savedAt falls back to todoState.todayTimestamp')
 })
 
-test('F14: non-dump JSON is rejected, not greeted with "Snapshot OK"', () => {
+test('non-dump JSON is rejected, not greeted with "Snapshot OK"', () => {
   const f = path.join(process.env.TODO_DB_DIR, 'garbage.json')
   fs.writeFileSync(f, JSON.stringify({ foo: 1, todos: 'not-an-array' }))
   const r = runCliFail(['restore-backup', f, '--json'])
@@ -66,7 +63,7 @@ test('F14: non-dump JSON is rejected, not greeted with "Snapshot OK"', () => {
   assert.match(r && r.message, /not a pickdone backup dump/)
 })
 
-test('F14: schemaV>1 segment is refused with SNAPSHOT_FUTURE (same guard as the restore side)', () => {
+test('schemaV>1 segment is refused with SNAPSHOT_FUTURE (same guard as the restore side)', () => {
   const f = path.join(process.env.TODO_DB_DIR, 'future-dump.json')
   fs.writeFileSync(f, realDump({ schemaV: 2 }))
   const r = runCliFail(['restore-backup', f, '--json'])
@@ -84,7 +81,7 @@ test('adversarial round: schemaV>1 on the NON-counted segments (filterState) is 
   assert.match(r && r.message, /filterState\.schemaV=9/)
 })
 
-test('F15: discovery lists snapshots from the user-chosen settings.backupDir', () => {
+test('discovery lists snapshots from the user-chosen settings.backupDir', () => {
   const userDir = isolatedTmpDir('dw6-user-backupdir-')
   try {
     fs.writeFileSync(path.join(userDir, 'auto-20260924-120000.json'), realDump({ todos: 1, cats: 0 }))

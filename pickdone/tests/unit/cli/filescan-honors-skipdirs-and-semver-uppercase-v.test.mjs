@@ -1,11 +1,8 @@
 /**
- * W89 F2 regression:
- *   1. [P3] lib-filescan accepted opts.skipDirs and never referenced it — the advertised knob is
- *      now honored (merged WITH the default pruning: extra dirs are added, defaults never re-admitted).
- *   2. [P3] lib-semver stripped only a lowercase v prefix — `V1.3.0` parsed as 0.0.0, so an update
- *      check against an uppercase-V tag wrongly reported up-to-date. Both cases now strip.
- *
- * Pure functions — no DB. No wXX naming, tiered under tests/unit/cli/.
+ * Pure-function contracts of two CLI helpers:
+ *   - lib-filescan listFiles honors opts.skipDirs (extra dirs are pruned; defaults are never
+ *     re-admitted) and its default path is unchanged;
+ *   - lib-semver strips both v and V prefixes: `V1.3.0` is not 0.0.0. No DB.
  * Run: node --test tests/unit/cli/filescan-honors-skipdirs-and-semver-uppercase-v.test.mjs
  */
 import { test } from 'node:test'

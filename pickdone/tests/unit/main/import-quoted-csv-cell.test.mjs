@@ -1,7 +1,7 @@
-/* W80 F7: import cell() used to .trim() every CSV field — including deliberately QUOTED ones,
-   so a TickTick export title like "  padded title  " was silently corrupted at import. The
-   parser now tracks which fields were double-quoted (RFC 4180) and cell() trims only
-   UNQUOTED fields; quoted content is preserved verbatim.
+/* Import cell() trims only UNQUOTED CSV fields: the parser tracks which fields were
+   double-quoted (RFC 4180) and quoted content is preserved verbatim — a TickTick export
+   title like "  padded title  " is not corrupted at import. parseCsv still splits RFC 4180
+   basics: quoted commas, CRLF rows, BOM.
    Run: node --test tests/unit/main/import-quoted-csv-cell.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

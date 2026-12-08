@@ -740,5 +740,5 @@ async function resolveForEdit (state, taskId) {
   return { notFound: true, taskId }
 }
 
-/** Test seams (unit-tested in tests/store-fixes-domain.test.mjs): pending-write requeue and the de-proxy round-trip */
+/** Test seams (unit-tested in tests/todo-helpers-deproxy-history-records-backfill.test.mjs): pending-write requeue and the de-proxy round-trip */
 export const _testInternals = { pendingUpserts: pendingUpserts(), safeUpsert, flushPendingUpserts, deproxyRows }

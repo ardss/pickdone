@@ -1,6 +1,6 @@
-/* pd20 P1-01 (project overview work-handoff) — queryEpisodesByCategory rollup op.
- * User-visible behavior asserted through the SAME doctrine as episode-ops.test.mjs
- * (real better-sqlite3, real v11 migration + static todos schema, ops called directly):
+/* queryEpisodesByCategory rollup op.
+ * User-visible behavior asserted with real better-sqlite3, real v11 migration + static todos
+ * schema, ops called directly:
  *   (a) rollup correctness across multiple tasks: per-task episodeCount, lastEpisodeAt,
  *       lastGoal/lastOutcome/lastNextAction parsed from the serialized note
  *       (goal:/outcome:/nextAction: round-trip — plain notes fall back to whole-note-as-goal);
@@ -9,8 +9,8 @@
  *   (c) tombstoned episodes and tombstoned task/source links are invisible (counts and the
  *       project-level recent list never see them);
  *   (d) the project-recent list is the last 8 live episodes across the category, startedAt desc;
- *   (e) the pd20-P1 timeline array carries EVERY live episode (capped only as a wire-shape
- *       bound at 300), the same rows the recent list is sliced from.
+ *   (e) the timeline array carries EVERY live episode (capped only as a wire-shape bound at
+ *       300), the same rows the recent list is sliced from.
  * Run: node --test tests/unit/main/episode-category-rollup.test.mjs
  */
 import { test } from 'node:test'

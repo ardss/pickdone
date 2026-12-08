@@ -1,8 +1,6 @@
-/* Domain regression coverage for the W34~W76 main-process hardening port (Lane 3 convergence,
- * docs/AI-CONVERGENCE-MASTER-PLAN.md §4.1). The fixes landed inside the existing domain modules
- * (db/migrations.js, db/bulk-ops.js, db/oplog.js, db-write-ops.cjs); their original wave-named
- * spec files were intentionally not copied over (anti-pattern 2), so the load-bearing contracts
- * are re-pinned here under domain names.
+/* Contract coverage for the main-process db/sync hardening rules. The rules live
+ * inside the existing domain modules (db/migrations.js, db/bulk-ops.js, db/oplog.js,
+ * db-write-ops.cjs); their load-bearing contracts are re-pinned here under domain names.
  * Run: node --test tests/unit/main/db-sync-hardening.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

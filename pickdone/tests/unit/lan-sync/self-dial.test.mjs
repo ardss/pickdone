@@ -1,21 +1,19 @@
 /**
- * Self-dial regression tests (2026-09-18 real-machine incident): two packaged beta.14
- * machines with MATCHING pairing secrets mutually logged "auth rejected by peer" while each
- * server's rejection log named the RECEIVER's OWN deviceId. Root cause: manual peer entries
- * whose host routes back to the node itself (multi-homed machines, stale DHCP IPs) make the
- * node dial ITSELF; its hello carries its own deviceId, and the server's self-guard
- * (transport.js `claimed === deviceId`) rejects — forever, with reconnect backoff.
+ * Self-dial guard: a node never dials ITSELF. Manual peer entries whose host routes back to the
+ * node itself (multi-homed machines, stale DHCP IPs) make the node's hello carry its own
+ * deviceId, which the server's self-guard (transport.js `claimed === deviceId`) rejects —
+ * without the guard this retries forever with a confusing "auth rejected by peer" and reconnect
+ * backoff.
  *
  * Covered:
  *   1. Baseline: two nodes, DIFFERENT deviceIds, PRE-PERSISTED shared secret (no fresh
  *      pairing), manual peers pointing at each other -> rounds authenticate and confirm.
- *   2. A manual peer entry whose host:port is the node's OWN server: the round must fail
- *      with a distinct 'self-connection' reason and the bogus peer entry must be REMOVED
- *      (no endless retry loop). Before the fix this retried forever with a generic
- *      'auth rejected by peer'.
- *   3. addPeer proactively refuses a peer whose host is one of the node's own
- *      non-loopback addresses (injectable via opts.ownHosts — the real-machine case of a
- *      second NIC IP landing in the manual peer list).
+ *   2. A manual peer entry whose host:port is the node's OWN server: the round fails with a
+ *      distinct 'self-connection' reason and the bogus peer entry is REMOVED (no endless retry
+ *      loop).
+ *   3. addPeer proactively refuses a peer whose host is one of the node's own non-loopback
+ *      addresses (injectable via opts.ownHosts — the case of a second NIC IP landing in the
+ *      manual peer list).
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

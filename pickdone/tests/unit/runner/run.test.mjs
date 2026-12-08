@@ -1,0 +1,138 @@
+/**
+ * What the test runner promises, checked against a small fixture tree in a temp folder.
+ * The runner under test is the real tests/run.mjs, started with --root pointing at the fixture.
+ */
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const RUNNER = fileURLToPath(new URL('../../run.mjs', import.meta.url))
+const results = []
+function fixture (files) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-fixture-'))
+  for (const [rel, body] of Object.entries(files)) {
+    const p = path.join(root, rel)
+    fs.mkdirSync(path.dirname(p), { recursive: true })
+    fs.writeFileSync(p, body)
+  }
+  results.push(root)
+  return root
+}
+test.after(() => { for (const r of results) fs.rmSync(r, { recursive: true, force: true }) })
+
+const PASS = `import test from 'node:test'; import assert from 'node:assert/strict'
+test('passes', () => { assert.equal(1 + 1, 2) })\n`
+const FAIL = `import test from 'node:test'; import assert from 'node:assert/strict'
+test('fails', () => { assert.equal(1, 2) })\n`
+
+function run (root, ...args) {
+  const r = spawnSync(process.execPath, [RUNNER, `--root=${root}`, ...args], { encoding: 'utf8' })
+  const summaryFile = path.join(root, 'tests', '.artifacts', 'test-summary.json')
+  const summary = fs.existsSync(summaryFile) ? JSON.parse(fs.readFileSync(summaryFile, 'utf8')) : null
+  return { code: r.status, out: r.stdout + r.stderr, summary }
+}
+
+test('a green run exits 0 and reports the files it ran', () => {
+  const root = fixture({ 'tests/unit/a.test.mjs': PASS, 'tests/unit/deep/b.test.mjs': PASS })
+  const r = run(root, '--suite=unit')
+  assert.equal(r.code, 0)
+  assert.equal(r.summary.files, 2)
+  assert.equal(r.summary.fail, 0)
+  assert.match(r.out, /all files passed/)
+})
+
+test('a failing test is a red run: nothing retries it away and the file is named', () => {
+  const root = fixture({ 'tests/unit/a.test.mjs': PASS, 'tests/unit/b.test.mjs': FAIL })
+  const r = run(root, '--suite=unit')
+  assert.equal(r.code, 1)
+  assert.equal(r.summary.fail, 1)
+  assert.equal(r.summary.pass, 1)
+  assert.deepEqual(r.summary.failedFiles, ['tests/unit/b.test.mjs'])
+})
+
+test('the data-directory variables reach a test exactly as the caller set them', () => {
+  const probe = `import test from 'node:test'; import assert from 'node:assert/strict'
+test('env', () => {
+  assert.equal(process.env.TODO_DB_DIR, undefined)
+  assert.equal(process.env.TODO_USER_DATA_DIR, 'sentinel-dir')
+})
+`
+  const root = fixture({ 'tests/unit/a.test.mjs': probe })
+  const env = { ...process.env, TODO_USER_DATA_DIR: 'sentinel-dir' }
+  delete env.TODO_DB_DIR
+  const r = spawnSync(process.execPath, [RUNNER, `--root=${root}`, '--suite=unit'], { encoding: 'utf8', env })
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+})
+
+test('the quarantine folder, fixtures and dot folders are not run', () => {
+  const root = fixture({
+    'tests/unit/a.test.mjs': PASS,
+    'tests/quarantine/b.test.mjs': FAIL,
+    'tests/unit/.hidden/c.test.mjs': FAIL,
+    'tests/unit/x/fixtures/data.json': '{}'
+  })
+  const r = run(root, '--suite=unit')
+  assert.equal(r.code, 0)
+  assert.equal(r.summary.files, 1)
+})
+
+test('a test file stored under a fixtures folder is an error, not a silent skip', () => {
+  const root = fixture({ 'tests/unit/a.test.mjs': PASS, 'tests/unit/x/fixtures/lost.test.mjs': PASS })
+  const r = run(root, '--suite=unit')
+  assert.equal(r.code, 1)
+  assert.match(r.out, /fixtures/)
+})
+
+test('a test file outside the suite folders is an error', () => {
+  const root = fixture({ 'tests/somewhere/a.test.mjs': PASS })
+  const r = run(root)
+  assert.equal(r.code, 1)
+  assert.match(r.out, /outside the suite folders/)
+})
+
+test('suites are selected by folder', () => {
+  const root = fixture({ 'tests/unit/a.test.mjs': PASS, 'tests/live/b.test.mjs': FAIL, 'tests/integration/c.test.mjs': FAIL, 'test/d.test.mjs': PASS })
+  const unit = run(root, '--suite=unit')
+  assert.equal(unit.code, 0)
+  assert.equal(unit.summary.files, 2)
+  assert.deepEqual(unit.summary.suites, ['unit'])
+  assert.equal(run(root, '--suite=live').summary.files, 1)
+  assert.equal(run(root).summary.files, 4)
+  assert.equal(run(root, '--suite=nope').code, 1)
+})
+
+test('a folder prefix narrows the run and an empty match is an error', () => {
+  const root = fixture({ 'tests/unit/cli/a.test.mjs': PASS, 'tests/unit/main/b.test.mjs': FAIL })
+  const r = run(root, '--suite=unit', '--dirs=tests/unit/cli')
+  assert.equal(r.code, 0)
+  assert.equal(r.summary.files, 1)
+  assert.equal(run(root, '--suite=unit', '--dirs=tests/unit/nothing').code, 1)
+})
+
+test('coverage is measured for product code only and written to the summary', () => {
+  const spec = `import test from 'node:test'; import { twice } from '../../src/math.js'
+test('twice', () => { if (twice(2) !== 4) throw new Error('bad') })
+test('fresh copy', async () => { const m = await import('../../src/math.js?again'); if (m.twice(3) !== 6) throw new Error('bad') })
+test('untouched', () => {})
+`
+  const root = fixture({
+    'tests/unit/a.test.mjs': spec,
+    'src/math.js': 'export function twice (n) { return n * 2 }\nexport function never () { return 1 }\n'
+  })
+  const r = run(root, '--suite=unit', '--coverage')
+  assert.equal(r.code, 0, r.out)
+  const math = r.summary.coverage.files.find(f => f.path === 'src/math.js')
+  assert.ok(math, 'the product file is in the coverage report: ' + JSON.stringify(r.summary.coverage))
+  assert.equal(r.summary.coverage.files.filter(f => f.path === 'src/math.js').length, 1)
+  assert.equal(math.functions, 50)
+  assert.ok(math.lines >= 50)
+})
+
+test('cleanup of leftover processes succeeds when there is nothing to stop', () => {
+  const r = spawnSync(process.execPath, [RUNNER, '--cleanup'], { encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+})

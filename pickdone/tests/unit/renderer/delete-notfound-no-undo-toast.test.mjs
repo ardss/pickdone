@@ -1,9 +1,7 @@
 /**
- * [W92 F2] deleteWithUndo honesty on a structured not-found: todo/deleteTodo RESOLVES with the
- * structured { notFound: true, taskId } object (truthy) when the task is already gone (a peer or
- * the CLI removed it first). The old unconditional .then success path showed a fake "deleted"
- * toast with an undo link whose click could only warn "restore failed".
- * Observable behavior: on a not-found resolution NO success undo toast fires and the call reports
+ * deleteWithUndo honesty on a structured not-found: todo/deleteTodo RESOLVES with the structured
+ * { notFound: true, taskId } object (truthy) when the task is already gone (a peer or the CLI
+ * removed it first). On a not-found resolution NO success undo toast fires and the call reports
  * false (like the not-deleted paths); on a real deletion the toast still fires and it reports true.
  * Run: node --test tests/unit/renderer/delete-notfound-no-undo-toast.test.mjs
  */
@@ -42,7 +40,7 @@ test('an already-gone task (notFound resolution) shows no success undo toast and
   assert.equal(successToasts.length, 0, 'no fake "deleted" undo toast for a write that never landed')
 })
 
-test('a landed delete keeps its success undo toast and reports true (unchanged behavior)', async () => {
+test('a landed delete keeps its success undo toast and reports true', async () => {
   const { vm, successToasts } = makeVm()
   const store = makeStore({ taskId: 't1', taskContent: 'real', delete: true })
   const res = await deleteWithUndo(vm, store, { taskId: 't1', taskContent: 'real' })

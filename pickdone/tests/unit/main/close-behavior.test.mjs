@@ -1,3 +1,13 @@
+/** Window close intent (src/main/close-behavior.js):
+ *  - isCloseToTray: a missing key (or an unreadable config) means tray-minimize; only an explicit
+ *    closeActionMinimize=false quits;
+ *  - the tray notice fires once, and only on the tray path;
+ *  - closeIntent: a quit already in flight closes the window for real; tray mode hides; exit mode
+ *    routes X through the user-quit chain.
+ * Also pins the wiring: windows.js preventDefaults BEFORE requestUserQuit and index.js passes the
+ * chain; the taskbar thumbar fallback does not borrow the tray QUIT label.
+ * Run: node --test tests/unit/main/close-behavior.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -37,7 +47,7 @@ test('closeIntent: exit mode routes X through the user-quit chain (F1)', () => {
   assert.equal(closeIntent({ quitByUser: false, closeToTray: false }), 'quit')
 })
 
-test('F1 wiring anchor: windows.js preventDefaults BEFORE requestUserQuit, and index.js passes the chain', () => {
+test('windows.js preventDefaults BEFORE requestUserQuit, and index.js passes the chain', () => {
   const winSrc = readFileSync(join(srcRoot, 'src', 'main', 'windows.js'), 'utf8')
   // Strip line comments before ordering assertions: a prose mention of requestUserQuit() in a
   // comment (the LIVE-VERIFIED note) must not fake an earlier call site (2026-10-22 anchor fix).
@@ -52,7 +62,7 @@ test('F1 wiring anchor: windows.js preventDefaults BEFORE requestUserQuit, and i
   assert.ok(/requestUserQuit:\s*quitFromTray/.test(idxSrc), 'index.js wires requestUserQuit to the guarded quitFromTray chain')
 })
 
-test('F2 regression anchor: taskbar thumbar fallback no longer borrows the tray QUIT label', () => {
+test('taskbar thumbar fallback no longer borrows the tray QUIT label', () => {
   const tbSrc = readFileSync(join(srcRoot, 'src', 'main', 'tomato-taskbar.js'), 'utf8')
   assert.ok(!tbSrc.includes("mt('trayQuit')"), 'thumbar tooltip must not reuse the tray-quit (app exit) vocabulary')
   assert.ok(tbSrc.includes('thumbarGiveUpFocus') && tbSrc.includes('thumbarGiveUpRest'), 'phase-aware give-up fallback in place')

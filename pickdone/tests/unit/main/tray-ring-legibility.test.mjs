@@ -1,14 +1,11 @@
 /**
- * Tray countdown ring legibility (owner report 2026-12-06: "the progress in the tray icon does
- * not follow the countdown properly").
+ * Tray countdown ring legibility: the tray icon follows the countdown.
  *
- * Two defects pinned here, both reproduced by drawing the frames of a focus:
- *  1. The minute digits were white strokes of 2 px with a 1 px halo stamped around every stroke
- *     pixel — half the stroke width — so on a light taskbar they read as outlined blobs.
- *     The outline is now the glyph mask dilated outwards: as thick as a stroke, and never
- *     written over a stroke.
- *  2. The ring redrew only when the remaining MINUTE changed: 26 frames for a 25-minute focus,
- *     the arc jumping a segment at a time. It now advances in 120th turns.
+ * Two rules pinned here, both checked by drawing the frames of a focus:
+ *  1. The minute digits are white strokes wrapped by an outline as thick as a stroke: the
+ *     outline is the glyph mask dilated outwards, never written over a stroke.
+ *  2. The ring advances in 120th turns, not only when the remaining MINUTE changes (a
+ *     25-minute focus no longer jumps a segment at a time).
  *
  * Run: node --test tests/unit/main/tray-ring-legibility.test.mjs
  */

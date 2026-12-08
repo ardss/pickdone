@@ -1,8 +1,7 @@
-/** W89 F3 fix 1 (P2): a corrupt (non-numeric) reminderLastSeenAt VALUE used to fall through
- *  parseInt||0 to lastSeen=0 with firstRun=false, so every historical reminder looked catchable
- *  through the J7 born-past arm and bombarded at once. reloadAll now validates the value like
- *  parseFiredEntries caliber: non-finite or <=0 → firstRun=true, lastSeen=0 (no catch-up), and
- *  only a REAL positive epoch-ms watermark drives catch-up.
+/** A corrupt reminderLastSeenAt watermark is a first run — no historical bombardment.
+ *  reloadAll validates the persisted value like parseFiredEntries does: non-finite or <=0 ->
+ *  firstRun=true, lastSeen=0 (no catch-up), so no historical reminder looks catchable. Only a
+ *  REAL positive epoch-ms watermark drives catch-up.
  *  Run: node --test tests/unit/main/scheduler-corrupt-watermark-firstrun.test.mjs
  */
 import { test } from 'node:test'
@@ -52,7 +51,7 @@ function makeDb (watermark) {
   }
 }
 
-test('W89 F3: a corrupt (non-numeric) watermark is a first run — no historical bombardment', () => {
+test('a corrupt (non-numeric) watermark is a first run — no historical bombardment', () => {
   const scheduler = loadScheduler()
   for (const corrupt of ['garbage', '', '12px', 'null', '0', '-5', 'NaN', 0, -1, Number.NaN]) {
     const db = makeDb(corrupt)
@@ -66,7 +65,7 @@ test('W89 F3: a corrupt (non-numeric) watermark is a first run — no historical
   scheduler._clearStateForTest()
 })
 
-test('W89 F3: a real positive watermark still drives the catch-up exactly once', () => {
+test('a real positive watermark still drives the catch-up exactly once', () => {
   const scheduler = loadScheduler()
   const db = makeDb(null)
   const past = db.past

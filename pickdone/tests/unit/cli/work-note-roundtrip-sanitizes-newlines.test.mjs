@@ -1,10 +1,8 @@
-/** W94 F4 regression: the work episode note round-trip must survive hostile multi-line
- *  values. noteFromFields used to serialize goal/outcome/nextAction with raw newlines, so
- *  an embedded "\noutcome: <fabricated>" line in ANY field injected a fake field key on
- *  read-back (parseNote anchors on the FIRST "outcome:"/"nextAction:" match). Same guard
- *  class as the subtask EMPTY_CONTENT fix: hostile content is neutralized at serialization.
- *  Behavioral: write-with-injected-newlines → parseNote reads the three fields intact —
- *  no source regex.
+/**
+ * cli/lib-work.cjs episode notes survive hostile multi-line values: noteFromFields neutralizes
+ * embedded newlines at serialization, so an injected "outcome:" line inside any field cannot
+ * spawn a fake field on parseNote read-back. Clean values round-trip unchanged; plain goal-only
+ * notes stay legible. Behavioural round-trip, no source regex.
  * Run: node --test tests/unit/cli/work-note-roundtrip-sanitizes-newlines.test.mjs
  */
 import { test } from 'node:test'

@@ -2,9 +2,6 @@
  * Domain: renderer/js/utils/repeat.js + repeatUndo.js — repeat expansion and the
  * complete/undo renewal-removal path.
  *
- * Merged from the former `d7-utils-fixes.test.mjs` (repeat half) and
- * `w27-repeat-id-sentinel-guard.test.mjs` (w27 P3 2026-11-01).
- *
  * Contracts locked here:
  *  - duplicate entries in repeatWeekDays/repeatMonthDays must not produce duplicate
  *    instances on the same day;
@@ -24,7 +21,7 @@ const require = createRequire(import.meta.url)
 const { expandRepeatDates } = await import('../../../renderer/js/utils/repeat.js')
 const { dayjs } = await import('../../../renderer/js/utils/core.js')
 
-// ------------------------- expansion (former d7-utils half) ---------------------------
+// --------------------------------- expansion ------------------------------------
 
 test('repeat: duplicate weekday/monthday entries in dirty settings produce no duplicate instances', () => {
   const base = +dayjs('2026-01-05T08:00') // a Monday
@@ -40,7 +37,7 @@ test('repeat: duplicate weekday/monthday entries in dirty settings produce no du
   assert.equal(new Set(monthDays).size, monthDays.length, 'all month instances are distinct days')
 })
 
-// --------------- sentinel guard (former w27-repeat-id-sentinel half) ------------------
+// --------------- sentinel guard ------------------
 
 let cleanupGlobals = () => {}
 let toggleCompleteWithUndo

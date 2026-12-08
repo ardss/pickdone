@@ -1,11 +1,14 @@
-/* round3-startup-perf-finding-1 (2026-09-26): the external-write watcher's settings watermark
- * (forwardTomatoCmd, src/main/index.js) used to compute max(updatedAt) via settingsRowsAll —
- * a full settings_rows scan with per-row JSON.parse on EVERY 500ms poll tick, forever. The
- * DB layer now exposes settingsRowsMaxUpdated: one MAX aggregate, identical value, zero
- * per-row JSON.parse.
- * Fresh temp DB via TODO_DB_DIR / TODO_USER_DATA_DIR — the real %APPDATA% is never touched.
- * NOTE: pickdone/test/ is NOT auto-discovered by tests/run-all.mjs; run directly:
- * node --test test/db-settings-max-updated.test.js */
+/**
+ * Pins settingsRowsMaxUpdated, the settings watermark used by the external-write watcher's
+ * 500ms poll (forwardTomatoCmd, src/main/index.js): one MAX aggregate with the same value as a full
+ * settings_rows scan, and zero per-row JSON.parse.
+ * - settingsRowsMaxUpdated === max over settingsRowsAll on an empty and on a populated table.
+ * - Tombstones count (deleted rows, same as the row loop).
+ * - The aggregate path performs zero per-row JSON.parse (counted inside db.call).
+ * Isolation: fresh temp DB via TODO_DB_DIR / TODO_USER_DATA_DIR; the real %APPDATA% is never touched.
+ * pickdone/test/ is discovered by tests/run.mjs as part of the unit suite; run directly:
+ * node --test test/db-settings-max-updated.test.js
+ */
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -43,7 +46,7 @@ test('settingsRowsMaxUpdated === max over settingsRowsAll (populated table)', ()
   assert.equal(max, rowsMax(), 'THE FIX: the aggregate equals the scanned max (same output)')
 })
 
-test('settingsRowsMaxUpdated includes tombstones (deleted rows count, same as the old loop)', () => {
+test('settingsRowsMaxUpdated includes tombstones (deleted rows count)', () => {
   db.call('settingsRowPut', { key: 'gone.field', value: 1 })
   const before = db.call('settingsRowsMaxUpdated')
   db.call('settingsRowDelete', { key: 'gone.field' })

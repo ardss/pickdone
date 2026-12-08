@@ -1,6 +1,10 @@
-/** plan_chips 行存储单元测试(2026-09-03 根修配套) — 直连 db 层,不拉起 Electron
- *  覆盖:原子 op 语义/字段校验/迁移 v3 幂等与容错/INSERT OR REPLACE id 冲突语义/prune
- *  运行:被 tests/run-all.mjs 自动发现(check:all 门禁项) */
+/**
+ * plan_chips row-storage unit tests - straight against the db layer, no Electron.
+ * Covers: atomic op semantics / field validation / migration v3 idempotence and fault tolerance /
+ * INSERT OR REPLACE same-id semantics / prune.
+ * Run: discovered automatically by tests/run.mjs (a check.mjs gate item); directly:
+ * node --test tests/unit/store/plan-chips.test.mjs
+ */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

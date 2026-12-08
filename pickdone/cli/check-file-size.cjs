@@ -1,62 +1,68 @@
 #!/usr/bin/env node
 /* eslint-env node */
 /**
- * 结构尺寸门禁（2026-09-12 门禁体系审计 G：结构尺寸是第 6 个防护维度，此前零覆盖——
- * 四个千行 SFC 与 cli/lib.js 1869 行都是在无门禁状态下长出来的）。
+ * Structure size gate — structural size is one of the protection dimensions.
  *
- * 棘轮制：
- *   - 每类文件有 warn/error 上限（见 LIMITS）。
- *   - 超限文件记入 structure-baseline.json（入库）——判红条件 = 行数 > max(硬上限, baseline)，
- *     即 grandfather 文件"涨一行即红"，只准降不准升。
- *   - --update-baseline 重新生成 baseline，但只接受新值 < 旧值（降档需显式提交 diff，升档必须手改 JSON）。
+ * Ratchet:
+ *   - Each class of files has warn/error limits (see LIMITS).
+ *   - Over-limit files are recorded in structure-baseline.json (committed) — red condition =
+ *     lines > max(hard limit, baseline), i.e. a grandfathered file goes red when it grows by a
+ *     single line; it may only shrink, never grow.
+ *   - --update-baseline regenerates the baseline but only accepts a new value < the old one
+ *     (down-tightening needs an explicit committed diff; raising it must be done by hand in the JSON).
  *
- * W21 (2026-10-30) 增补：
- *   1) 修辞合规检测（实锤 653a9000：两行注释压一行让 EditPanel.vue 801→800 擦线过门）。
- *      第二度量 netCodeChars = 剥掉注释/空白行后的净代码字符量（.vue 只取 script 段）。
- *      行数下降跨越/处于硬上限邻域但净代码字符量未同步下降 = 修辞合规，报红。
- *      比对对象是 git show HEAD:<file> 的同度量；无 git/文件不在 HEAD 时跳过（fixture 树）。
- *      baseline 旧条目（纯数字）无该字段时只做行数判定，--update-baseline 后渐进迁移为 {lines,net}。
+ * Net-code metric (rhetoric compliance):
+ *   A second metric, netCodeChars = code characters left after stripping comments/blank lines
+ *   (.vue: <script> section only). A line count that drops across or sits near the hard-limit
+ *   neighbourhood while the net code does not drop with it is cosmetic compliance — red.
+ *   Compared against the same metric of `git show HEAD:<file>`; skipped when there is no git or
+ *   the file is not in HEAD (fixture trees). Legacy baseline entries (plain numbers) have no net
+ *   field: line-count judgment only, migrated to {lines,net} on --update-baseline.
  *
- *      阈值与误报风险说明：判红条件 = 净字符降幅 < 行数降幅 × 旧均行宽 × 0.5。
- *      0.5 系数是刻意放宽的灰度：真实重构几乎总能把净字符降到位（拆走整段代码），
- *      而注释搬运/重排的净字符变化 ≈ 0。已知误报形态：把一行长代码「格式化成多行短行」
- *      反向操作（合并短行）且恰在 cap 邻域——此时行数大降净字符也可能不达标，会被误红；
- *      误报走 --update-baseline 或拆分消化，宁可误红不放行修辞擦线。
- *      CRLF 归一后再量，两侧同规则。
+ *   Threshold: red condition = net-char drop < line drop × old average line width × 0.5.
+ *   The 0.5 factor is a deliberately loose grey zone: a real refactor almost always brings the
+ *   net chars down (whole code blocks move out), while moving/reformatting comments changes net
+ *   chars by ≈ 0. Known false-positive shape: merging short lines into long ones (the reverse of
+ *   formatting one long line into several short ones) right at the cap neighbourhood — the line
+ *   count drops a lot, the net chars may not meet the bar, and the file goes red; absorb it by
+ *   splitting or by --update-baseline. A false red is preferred over letting cosmetic
+ *   compliance through. CRLF is normalized before measuring; same rule on both sides.
  *
- *   2) 渐进收紧（新文件严档）：无 baseline 且 HEAD 里不存在的文件（= 新文件）按
- *      error 600 / warn 400 判；存量（HEAD 已跟踪或 baseline 登记）维持各自旧 cap——
- *      不一次性压存量，避免爆出一批历史 error。无法读取 git（fixture 无 .git）时严档关闭，
- *      退回旧 cap（金标 fs 夹具依赖此退化路径）。
+ * Progressive tightening (strict tier for new files): a file with no baseline entry that does
+ * not exist in HEAD (= a new file) is judged at error 600 / warn 400; existing files (tracked in
+ * HEAD or registered in the baseline) keep their own caps — existing files are not squeezed all
+ * at once. When git cannot be read (fixture without .git) the strict tier is off and the plain
+ * caps apply (golden fs fixtures rely on this fallback).
  *
- *   3) commitments 段：structure-baseline.json 可登记限期拆分承诺
- *      { "<rel>": { "due": "YYYY-MM-DD", "note": "..." } }，超期（due < 今天）即红。
- *      note 缺失/过短同样红（承诺必须写明拆分方案）。
+ * commitments section: structure-baseline.json may register time-limited split commitments
+ * { "<rel>": { "due": "YYYY-MM-DD", "note": "..." } }; an expired one (due < today) is red.
+ * A missing or too-short note is red too (a commitment must state the split plan).
  *
- * 用法：
- *   node cli/check-file-size.cjs                # 全量扫描（check:all 层）
- *   node cli/check-file-size.cjs --staged       # 只查 git staged 的文件（pre-commit 层，秒级）
+ * Usage:
+ *   node cli/check-file-size.cjs                # full scan (check:all tier)
+ *   node cli/check-file-size.cjs --staged       # only git-staged files (pre-commit tier, seconds)
  *   node cli/check-file-size.cjs --update-baseline
  */
 const fs = require('fs')
 const path = require('path')
 
 const ROOT = process.env.GATE_ROOT || path.join(__dirname, '..') // GATE_ROOT: golden-fixture self-tests point the gate at a temp tree
-const BASELINE = process.env.GATE_BASELINE || path.join(__dirname, 'structure-baseline.json') // GATE_BASELINE (W22): commitments self-tests point the ratchet at a fixture baseline
+const BASELINE = process.env.GATE_BASELINE || path.join(__dirname, 'structure-baseline.json') // GATE_BASELINE: commitments self-tests point the ratchet at a fixture baseline
 
-// 新文件严档（W21）：无 baseline/grandfather 的新文件按这对判；存量文件用各自分级上限。
+// Strict tier for new files: a file with no baseline/grandfather entry is judged by this pair;
+// existing files use their own tiered limits.
 const NEW_FILE_LIMITS = { warn: 400, error: 600 }
 
-// w29 fix(2026-11-01): 豁免目录用段边界匹配。旧 `rel.startsWith('tests')` 是裸前缀——
-// `tests-utils.js`、`teststrap.js`、`scripts-v2/` 这类恰好共用前缀的路径会被整条豁免
-// （连 fallback 上限都吃不到）。只有「目录本身」或「目录/子路径」才豁免。
+// Exempt directories match on segment boundaries. A bare `rel.startsWith('tests')` would exempt
+// paths that merely share the prefix (`tests-utils.js`, `teststrap.js`, `scripts-v2/`) — only
+// "the directory itself" or "directory/sub-path" is exempt.
 const EXEMPT_DIRS = ['tests', 'scripts', 'browser-dev', 'mobile/android/app/build']
 function inExemptDir (rel) {
   return EXEMPT_DIRS.some(d => rel === d || rel.startsWith(d + '/'))
 }
 
-// 行数上限（warn, error），按目录/类型分级。error 才判红；warn 打印但不阻塞。
-// W21: 补 server/ 条目——此前 server/ 落在 fallback(1200) 盲区（sync-relay.mjs 620 行无人看管）。
+// Line limits (warn, error), tiered by directory/type. Only error is red; warn prints but does not block.
+// server/ needs its own entry — without one it falls into the fallback (1200) blind spot.
 const LIMITS = [
   { test: p => /^renderer\/js\/store\//.test(p), warn: 400, error: 700 },
   { test: p => /^renderer\/js\/utils\//.test(p), warn: 300, error: 500 },
@@ -74,23 +80,23 @@ function limitFor (rel) {
   return { warn: 800, error: 1200 }
 }
 
-// W66 F3 port (from archive/w76 57db0f0d): export the tier lookup so pin suites derive their
-// caps from THIS one implementation instead of hand-copying the numbers (a cap raised here used
-// to desynchronize the pins silently). main() is require.main-guarded at the bottom, so
-// requiring the gate as a module does not run the full-tree scan or process.exit() the host.
+// The tier lookup is exported so pin suites derive their caps from THIS one implementation
+// instead of hand-copying the numbers (a cap raised here must not desynchronize the pins).
+// main() is require.main-guarded at the bottom, so requiring the gate as a module does not run
+// the full-tree scan or process.exit() the host.
 module.exports = { LIMITS, NEW_FILE_LIMITS, limitFor }
 
 // shared walker (lib-filescan.cjs) — default skips (node_modules/dist/renderer-dist/dot-dirs)
-// and default exts (.js/.vue/.cjs/.mjs, no .d.ts) match this gate's former hand-rolled copy exactly
+// and default extensions (.js/.vue/.cjs/.mjs, no .d.ts)
 const { listFiles } = require('./lib-filescan.cjs')
 
-// ---- W21: net-code metrics -------------------------------------------------
+// ---- net-code metrics ----
 
 /** Heuristic comment stripper (structure measurement, not parsing): block comments and
  *  line comments blanked in place. ONE alternating scan — `/\*...\*\/` and `//...` compete
  *  left-to-right, so a `/*` that only appears inside a line comment ("locales/*.js") is
  *  consumed by the line-comment arm instead of opening a phantom block comment that would
- *  blank real code up to the next star-slash (this exact shape exists in renderer/js/i18n/index.js:9).
+ *  blank real code up to the next star-slash.
  *  Remaining heuristic false-positive surface: `//` or `/*` inside string/template literals is
  *  stripped as a comment — symmetric on both sides of the comparison, so the rhetorical
  *  ratchet tolerates the noise. */
@@ -167,10 +173,9 @@ function makeGit (root) {
     // Repo-root-relative prefix of ROOT (e.g. "pickdone/"). Derived from `--show-prefix` instead of
     // path.relative(cachedTop, ...) on purpose: on a mapped network drive git canonicalises
     // --show-toplevel to a UNC path (//host/share/...) that is not byte-comparable with the drive-letter
-    // ROOT, so path.relative() returned an absolute UNC string. Every baseline lookup and every
-    // limitFor() tier then missed, which silently DISABLED grandfathering and the rhetorical check
-    // (false green) — the exact opposite of the fail-closed intent. --show-prefix is purely textual
-    // and therefore root-representation agnostic.
+    // ROOT, so path.relative() returns an absolute UNC string and every baseline lookup and every
+    // limitFor() tier misses (grandfathering and the rhetorical check silently disabled — false
+    // green). --show-prefix is purely textual and therefore root-representation agnostic.
     prefix () {
       if (failed) return null
       try {
@@ -185,10 +190,10 @@ function makeGit (root) {
       return (p + String(rel).replace(/\\/g, '/')).replace(/\/{2,}/g, '/')
     },
     trackedSet () {
-      // W27 fix (2026-11-01): quotePath=false pin — without it git emits non-ASCII tracked
-      // paths as quoted octal escapes, so tracked.has(rel) missed every CJK-named file and the
-      // full-scan mode classified existing tracked files as NEW (strict 600 tier) → false reds.
-      // Same pin as the --staged calls above (line ~219) and lint-staged.mjs.
+      // quotePath=false pin — without it git emits non-ASCII tracked paths as quoted octal
+      // escapes, tracked.has(rel) misses every CJK-named file and the full-scan mode classifies
+      // existing tracked files as NEW (strict 600 tier, false reds). Same pin as the --staged
+      // calls in main() and in lint-staged.mjs.
       try { return new Set(git(['-c', 'core.quotePath=false', 'ls-files']).split('\n').filter(Boolean)) } catch { failed = true; return null }
     }
   }
@@ -205,15 +210,13 @@ function main () {
       if (inExemptDir(rel)) continue
       const { error } = limitFor(rel)
       const m = measure(fs.readFileSync(file, 'utf8'), file.endsWith('.vue'))
-      if (m.lines <= error) { delete files[rel]; continue } // 降到限内：棘轮条目退役
+      if (m.lines <= error) { delete files[rel]; continue } // within the limit: the ratchet entry retires
       const old = baseline.files[rel]
       if (old != null) {
         if (m.lines < old.lines) files[rel] = m
         else {
-          // W84 fix (2026-11-25): a legacy net:null entry used to be written back verbatim, so
-          // the minefield was operationally unremovable (--update-baseline never migrated it,
-          // contradicting the L144 comment "migrated on next --update-baseline"). Measure net
-          // now; the lines value keeps its ratchet (never rises).
+          // A legacy net:null entry gets its net measured here (a stored null would stay
+          // unremovable by --update-baseline); the lines value keeps its ratchet (never rises).
           files[rel] = old.net == null ? { lines: old.lines, net: m.net } : old
           console.log(`  (ratchet) ${rel}: baseline 保持 ${old.lines}（当前 ${m.lines} 涨行——先拆分再降档）`)
         }
@@ -222,9 +225,9 @@ function main () {
         console.log(`  (ratchet) ${rel}: 登记棘轮起点 ${m.lines}（net ${m.net}）`)
       }
     }
-    // w26: atomic persist (same pattern as check-coverage-ratchet.cjs writeBaseline) — a bare
-    // writeFileSync can tear under crash/power-cut, corrupting the ratchet baseline JSON and
-    // reding every later run of the gate (the gate is fail-closed on a corrupt baseline).
+    // Atomic persist: a bare writeFileSync can tear under crash/power-cut, corrupting the
+    // ratchet baseline JSON and reddening every later run (the gate is fail-closed on a corrupt
+    // baseline).
     const data = JSON.stringify({ files, commitments: baseline.commitments }, null, 2) + '\n'
     const tmp = `${BASELINE}.tmp-${process.pid}`
     const fd = fs.openSync(tmp, 'w')
@@ -243,15 +246,14 @@ function main () {
   let stagedAdded = null // --diff-filter=A names, for the new-file strict tier
   const g = makeGit(ROOT)
   if (args.includes('--staged')) {
-    // git executes hooks with GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE injected; with GIT_DIR set,
-    // `rev-parse --show-toplevel` resolves against the hook's cwd (relay/pickdone) instead of
-    // the real worktree root, so every joined path missed and the gate refused (caught live in
-    // the relay worktree, 2026-10-10). Strip the injected git env for BOTH calls: git then
-    // discovers the repo upward from cwd (pickdone → worktree .git), toplevel stays truthful.
+    // Git executes hooks with GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE injected; with GIT_DIR set,
+    // `rev-parse` resolves against the hook's cwd instead of the real worktree root. Strip the
+    // injected git env for BOTH calls: git then discovers the repo upward from cwd and the
+    // toplevel stays truthful.
     // Textual prefix of ROOT inside the repo (e.g. "pickdone/"). See makeGit().prefix() for why this
     // cannot be path.relative(ROOT, path.join(toplevel, ...)): on a mapped network drive the
-    // toplevel is a UNC path while ROOT is a drive-letter path, so the join/relative round-trip
-    // produced an absolute UNC string — every file then missed its baseline entry and its tier
+    // toplevel is a UNC path while ROOT is a drive-letter path, and the join/relative round-trip
+    // yields an absolute UNC string — every file then misses its baseline entry and its tier
     // limit (silent false green).
     const prefix = (g.prefix() || '')
     const toRootRel = f => {
@@ -259,15 +261,15 @@ function main () {
       if (!prefix) return s
       return s.startsWith(prefix) ? s.slice(prefix.length) : null
     }
-    // W16 fix(#2): ACMR — git mv 只产生 R 条目,ACM 漏掉改名文件(与 lint-staged.mjs 对齐)
-    // W17 fix(2026-10-28): quotePath=false — git 默认把非 ASCII 路径打成带引号八进制串,扩展名
-    // 正则(尾引号不匹配)会静默剔除,staged 扫描面塌缩回 0 假绿。pre-commit 的 `-c` 是单次性的,
-    // 不会传播到本子进程,必须自带。`-c` 与 lint-staged 的 -z 等价达成同一语义,选前者改动最小。
+    // ACMR: `git mv` yields only an R entry, so ACM would skip renamed files (aligned with
+    // lint-staged.mjs). quotePath=false: git prints non-ASCII paths as quoted octal escapes whose
+    // trailing quote fails the extension regex, silently collapsing the staged scan surface to 0
+    // (false green). pre-commit's `-c` applies to that one call and is not inherited here, so
+    // this call must carry its own. `-c` here and `-z` in lint-staged reach the same semantics.
     const out = g.git(['-c', 'core.quotePath=false', 'diff', '--cached', '--name-only', '--diff-filter=ACMR'])
-    // git prints paths relative to the REPO toplevel, which is NOT this dir (pickdone/ nests
-    // inside the repo root): resolving them against ROOT silently matched nothing and the
-    // staged gate checked ZERO files for its whole life (the 2026-10-10 ratchet-red-on-main
-    // root cause). Strip the textual prefix and refuse to fake-green on a mismatch.
+    // Git prints paths relative to the REPO toplevel, which is NOT this dir (pickdone/ nests
+    // inside the repo root): resolving them against ROOT matches nothing and the staged gate
+    // checks ZERO files. Strip the textual prefix and refuse to fake-green on a mismatch.
     const names = out.split('\n').filter(Boolean)
     stagedAdded = new Set(g.git(['-c', 'core.quotePath=false', 'diff', '--cached', '--name-only', '--diff-filter=A']).split('\n').filter(Boolean))
     // Match the full walker source extensions (exclude generated JSON lockfiles).
@@ -279,18 +281,18 @@ function main () {
       console.error('! [file-size] 以下 staged 源文件不在本项目 ROOT 内，按设计不参与本门禁:\n  ' + escaped.join('\n  '))
     }
     const rootNames = sourceNames.map(toRootRel).filter(v => v !== null)
-    // W21 fix(#2): a staged file that vanished from the worktree used to be SILENTLY dropped
-    // from the scan (.existsSync filter) — a shrink-to-fake-green hole. Name and red each one
-    // (same policy as check-boot-order.cjs' staged missing-file tripwire).
+    // A staged file that vanished from the worktree must NOT be silently dropped from the
+    // scan — that shrinks the scan surface to a fake-green. Name and red each one (same policy
+    // as check-boot-order.cjs' staged missing-file tripwire).
     const missing = rootNames.filter(f => !fs.existsSync(path.join(ROOT, f)))
     if (missing.length) {
       console.error('✗ [file-size] staged 文件在工作区已不存在——扫描面会静默塌缩，拒绝假绿:\n  ' + missing.join('\n  '))
       process.exit(1)
     }
     files = rootNames.map(f => path.join(ROOT, f))
-    // W21 fix(#2) regression guard (2026-10-30): an empty sourceNames is NORMAL (docs-only commit —
-    // the extension filter already removed them); red only when source files were staged but none
-    // resolved, which the per-file missing tripwire above has by then already named exactly.
+    // An empty sourceNames is NORMAL (docs-only commit — the extension filter already removed
+    // them); red only when source files were staged but none resolved, which the per-file
+    // missing tripwire above has by then already named exactly.
     if (!files.length && sourceNames.length && !escaped.length) {
       console.error('✗ [file-size] staged names resolved to zero existing files (toplevel mismatch) — refusing to pass blindly')
       process.exit(1)
@@ -313,32 +315,31 @@ function main () {
     const isNew = stagedAdded
       ? stagedAdded.has(topRel(rel) || rel) && !grandfather
       : (tracked ? !tracked.has(rel) && !grandfather : false) // ls-files ran with cwd=ROOT → paths are ROOT-relative
-    // 渐进收紧：只有「新文件」（HEAD 不存在 + 无 baseline）吃严档（取分级上限与严档中较严者）；
-    // 存量维持旧 cap 不回溯。
+    // Progressive tightening: only a "new file" (absent from HEAD + no baseline entry) gets the
+    // strict tier (the stricter of the tiered limit and the strict pair); existing files keep
+    // their old caps and are not retro-fitted.
     const capLine = grandfather
       ? Math.max(error, grandfather.lines)
       : (isNew ? Math.min(error, NEW_FILE_LIMITS.error) : error)
-    // 修辞合规检测范围：baseline 登记（grandfather）文件，或 --staged 面（小集合，可逐个
-    // git show）。全量模式对每个非 baseline 文件都 git show 会把 1454 个文件变成 1454 次
-    // 子进程调用——不做；全量模式由 baseline 集合 + 检出树增量覆盖。
+    // Rhetoric-compliance scope: baseline-registered (grandfather) files, or the --staged surface
+    // (small set, one `git show` per file is affordable). Full mode does not `git show` every
+    // non-baseline file (that would be one subprocess per file); full mode is covered by the
+    // baseline set plus the increment of the checked-out tree.
     const rhetoricsOn = grandfather != null || args.includes('--staged')
     let rhetoricRed = null
     if (rhetoricsOn && tracked) {
       const relTop = topRel(rel)
       const old = relTop ? headMetrics(relTop, file.endsWith('.vue'), g.git) : null
       if (old && old.net != null) {
-        // W84 fix (2026-11-25): legacy baseline entries carry net:null (loadBaseline mints them
-        // for old flat-schema numbers — structure-baseline.json's first cli/lib.js entry is one).
-        // The header (line ~18) promises "old entries do line-count judgment only", but the old
-        // code still ran the rhetoric math: old.net(null) coerced to 0 → `old.net - m.net` went
-        // NEGATIVE < required(0) → every line drop near the cap was an automatic false red.
-        // Honor the promise: no net metric → no rhetoric verdict (line-count judgment only).
+        // A legacy baseline entry carries net:null (loadBaseline mints it for old flat-schema
+        // numbers): no net metric → no rhetoric verdict (line-count judgment only). Running the
+        // math on a null net would coerce it to 0 and make every line drop near the cap red.
         const lineDrop = old.lines - m.lines
         const crossing = lineDrop > 0 && m.lines <= (isNew ? capLine : error) && old.lines > (isNew ? capLine : error)
         const nearCapShave = lineDrop >= 3 && m.lines > (isNew ? capLine : error) * 0.95
         if (crossing || nearCapShave) {
           const avg = old.lines ? old.net / old.lines : 0
-          const required = lineDrop * avg * 0.5 // 0.5 灰度系数见文件头注释（误报风险说明）
+          const required = lineDrop * avg * 0.5 // 0.5 grey-zone factor — see the header (false-positive note)
           if (old.net - m.net < required) {
             rhetoricRed = `行数 ${old.lines}→${m.lines} 但净代码字符 ${old.net}→${m.net}（降幅不足阈值 ${Math.round(required)}）——修辞合规：拆走真实代码，不是压注释/重排`
           }
@@ -354,9 +355,11 @@ function main () {
     }
   }
 
-  // commitments：限期拆分承诺，超期或无 note 即红（承诺不是永久豁免，是倒计时）。
-  // W22 fix(2026-10-30)：用本地日期拼 YYYY-MM-DD —— toISOString().slice(0,10) 是 UTC 日,
-  // UTC+8 的每天 0-8 点会把"今天"错算成昨天,让到期承诺晚 8 小时才熔断。
+  // commitments: time-limited split commitments — expired or without a note is red (a commitment
+  // is a countdown, not a permanent exemption).
+  // today is built from the LOCAL date as YYYY-MM-DD — toISOString().slice(0,10) is a UTC day,
+  // and in UTC+8 it would read "today" as yesterday between 00:00 and 08:00, delaying an expiry
+  // breaker by 8 hours.
   const _now = new Date()
   const today = `${_now.getFullYear()}-${String(_now.getMonth() + 1).padStart(2, '0')}-${String(_now.getDate()).padStart(2, '0')}`
   for (const [rel, c] of Object.entries(baseline.commitments)) {
@@ -379,6 +382,6 @@ function main () {
   console.log(`✓ 结构尺寸门禁通过（扫描 ${files.length} 个文件，warn ${warns.length}，error 0）`)
 }
 
-// W66 F3 port: only the direct CLI invocation runs the gate — a require() (limitFor export)
-// must not re-scan the tree or process.exit() out of the host process.
+// Only the direct CLI invocation runs the gate — a require() (limitFor export) must not
+// re-scan the tree or process.exit() out of the host process.
 if (require.main === module) main()

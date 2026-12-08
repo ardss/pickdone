@@ -1,19 +1,18 @@
 /**
- * pd20 feature promotion (2026-12-04) — dependency view (showDepsModule) and work episodes
- * (workEpisode) graduate from experimental to stable. Acceptance pins:
- *  - DEFAULTS: both flags default true in renderer DEFAULT_SETTINGS, with the shared manifest
- *    mirror in lockstep (CLI settingsEffective reports what the App runs with).
- *  - REACHABILITY: every entry point gates on the module switch alone — the today deps view
- *    (segment button + pane + persisted-mode restore), the project deps tab, the EditPanel
- *    predecessor section and work-episode block, and the project handoff render with
- *    developerMode false.
- *  - OPT-OUT: an explicit stored false survives the load()-shaped merge for both flags.
- *  - 2026-12-06: the Today (Lab) view was retired. Its settings key stays in the manifest with
- *    default false purely so stored blobs still validate; the sidebar no longer filters it and
- *    no locale copy or FeedbackModal experiment entry lingers.
- *  - COPY: the promoted settings rows carry no experimental wording in either locale, and the
- *    FeedbackModal no longer reports the promoted flags as experiments.
- * Run: node --test tests/unit/components/pd20-feature-promotion.test.mjs
+ * Pins that the dependency view (showDepsModule) and work episodes (workEpisode) are stable
+ * features, and that the retired Today (Lab) view stays retired.
+ * - DEFAULTS: both flags default to true in renderer DEFAULT_SETTINGS, with the shared manifest
+ *   mirror in lockstep (CLI settingsEffective reports what the App runs with).
+ * - REACHABILITY: every entry point gates on the module switch alone (no developerMode): the today
+ *   deps view (segment button + pane + persisted-mode restore), the project deps tab, the EditPanel
+ *   predecessor section and work-episode block, and the project handoff render.
+ * - OPT-OUT: an explicit stored false survives the load()-shaped merge for both flags.
+ * - TodayX: its settings key stays in the manifest with default false purely so stored blobs still
+ *   validate; the sidebar no longer filters it and no locale copy or FeedbackModal experiment entry
+ *   lingers.
+ * - COPY: the promoted settings rows carry no experimental wording in either locale, and
+ *   FeedbackModal no longer reports the promoted flags as experiments.
+ * Run: node --test tests/unit/components/feature-promotion.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

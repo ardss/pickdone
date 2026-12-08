@@ -1,12 +1,10 @@
 /**
- * Wave-4 reconciliation: direct unit coverage for small exported attachments.js helpers whose
- * function-level coverage regressed below the ratchet baseline when the F3 claimSlot/realpath
- * code landed (funcs 57.89% < 58%). No behavior change — these pin existing contracts:
+ * Direct unit coverage for the small exported attachments.js helpers. Pins existing contracts:
  *   - alias map: setAlias guards + durable roundtrip, deleteAlias, pruneMissingAliases
  *   - quota helpers: withinStorageQuota boundaries, dirTotalBytes/dirUsage on a real dir
  *   - noise/crash classifiers, claimSlot non-EEXIST propagation
- * Uses the same electron-stub Module._load pattern as f3-attachments-*.test.mjs so attachDir()
- * lands in a temp dir.
+ * Harness: the electron-stub Module._load pattern (see attachment-sanitize-claimslot-symlink-escape.test.mjs)
+ * so attachDir() lands in a temp dir.
  * Run: node --test tests/unit/main/attachments-micro-coverage.test.mjs
  */
 import { test } from 'node:test'

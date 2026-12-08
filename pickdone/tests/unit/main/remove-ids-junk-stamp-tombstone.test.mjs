@@ -1,10 +1,9 @@
-/** Regression: the three row-granular remove paths (tomato ledger, plan chips, work episodes)
- *  resolved their fallback stamps with `opts.deletedAt || now` — the sync channel's STRING "0"
- *  is truthy, passed through verbatim, and tombstone.js's positiveMs("0") then reduced it to
- *  null, so deletedAt AND updatedAt both bound NULL into the v5 migration's
- *  `deletedAt INTEGER NOT NULL` column: SQLITE_CONSTRAINT and the whole delete transaction
- *  rolled back. Parity with filterDelete (see filter-delete-tombstone-stamps.test.mjs): a
- *  tombstone stamp is a POSITIVE epoch-ms or it is absent — junk opts fall back to local now.
+/** The three row-granular remove paths (tomato ledger, plan chips, work episodes) accept only
+ *  a POSITIVE epoch-ms tombstone stamp; junk opts fall back to local now. A truthy but junk
+ *  value such as the sync channel's STRING "0" must never bind NULL into the NOT NULL
+ *  deletedAt/updatedAt columns (that would fail the constraint and roll back the whole delete
+ *  transaction). Valid peer stamps are preserved. Parity with filterDelete (see
+ *  filter-delete-tombstone-stamps.test.mjs).
  *
  *  Run: node --test tests/unit/main/remove-ids-junk-stamp-tombstone.test.mjs
  */

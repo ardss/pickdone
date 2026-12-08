@@ -1,9 +1,9 @@
 /**
- * Adapter-contract guard (P3a incident 2026-09-17): the lan-sync-bootstrap localStore adapter
- * missed `applyRow`, so engine.ingestSegment threw a TypeError on every pull and both devices
- * silently exchanged zero rows while rounds still reported success. The engine contract
- * (shared/sync-core/engine.mjs header) requires: getRowsSince/applyRow/getCursor/setCursor/
- * allRows/replaceAll. Assert the real adapter implements every required key.
+ * Adapter-contract guard: the lan-sync-bootstrap localStore adapter implements every key the
+ * engine requires — getRowsSince/applyRow/getCursor/setCursor/allRows/replaceAll (the list in the
+ * shared/sync-core/engine.mjs header). A missing key makes engine.ingestSegment throw on every
+ * pull, so both devices silently exchange zero rows while rounds still report success.
+ * A second test fails when the engine header contract list and this guard drift apart.
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

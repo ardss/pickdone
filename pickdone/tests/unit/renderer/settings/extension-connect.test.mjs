@@ -1,17 +1,20 @@
 /**
- * [extension-connect] The one-click button behavior — syncCrossPlatformMethods.
- * connectBrowserExtension() (renderer/js/components/settings/syncCrossPlatformMethods.js).
+ * The one-click extension connect button — connectBrowserExtension()
+ * (renderer/js/components/settings/syncCrossPlatformMethods.js).
  *
- * 2026-12-04 loopback-handshake redesign: connect() now returns a nonce-gated loopback
- * /connect?n=... URL that the renderer must open EXTERNALLY (window.todoAPI.openExternal).
+ * connect() returns a nonce-gated loopback /connect?n=... URL that the renderer must open
+ * EXTERNALLY (window.todoAPI.openExternal).
  *
  * Behavior under test (the method object is driven directly against a stubbed
  * window.extensionConnectAPI / window.todoAPI / $message — same seam as the capture-tab
  * tests; no DOM, no source-regex):
  *   - success: the loopback /connect?n= URL opens via openExternal + success toast;
- *   - bridge failure ({ok:false,error}): error toast with the failure message, nothing opened;
+ *   - bridge failure ({ok:false,error}): error toast localized from the machine code, nothing
+ *     opened (door_disabled/secret_missing -> connectErrDisabled, anything else ->
+ *     connectErrGeneric);
  *   - missing/unavailable bridge API: silent no-op (no toast spam when the host lacks the channel);
- *   - a connectUrl that never opens (openExternal unavailable/rejecting) surfaces an error toast;
+ *   - a response without a connectUrl, or a connectUrl that never opens (openExternal
+ *     unavailable/rejecting), surfaces the generic localized error instead of a fake success;
  *   - re-entrancy guard: a second click while busy is dropped.
  *
  * Run: node --test tests/unit/renderer/settings/extension-connect.test.mjs

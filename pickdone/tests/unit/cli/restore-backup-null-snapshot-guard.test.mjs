@@ -1,8 +1,8 @@
 /**
- * W86 F3 regression — cli/lib-restore-backup.cjs must answer a JSON `null` (or any non-object
- * scalar) snapshot with the structured SNAPSHOT_INVALID CliError, not a raw TypeError from
- * property access on the parsed value. Arrays stay legal (legacy flat-shape dumps).
- *
+ * cli/lib-restore-backup.cjs answers a JSON `null` (or any non-object scalar) snapshot with the
+ * structured SNAPSHOT_INVALID CliError, never a raw TypeError from property access on the parsed
+ * value. Arrays stay legal (legacy flat-shape dumps). Spawns the real CLI against a temp
+ * TODO_DB_DIR.
  * Run: node --test tests/unit/cli/restore-backup-null-snapshot-guard.test.mjs
  */
 import { test } from 'node:test'

@@ -1,16 +1,18 @@
-/* C11 (2026-09-26): during the quit flush window (up to 2s between will-quit entry and
- * flushNow's stopDbWatch) the external-DB-write poll was still live, and its forward closures
- * called dbm.call, could send a pending CLI command to an already-flushed renderer and delete
- * the consumed slot — the resulting write could land after dbm.close() and be silently dropped
- * (permanent command loss). The poll tick is now gated at its single entry point: once the
- * quit chain arms ext-watch-gate, every onChange tick is a no-op.
- * This file is plain Node (no electron launch, no real %APPDATA%): the gate decision is
- * exercised functionally; the wiring is pinned by source (the F-A5 convention — the entry
- * file cannot be require()d under plain node without executing the app bootstrap).
- * 2026-09-28: the external-write poll was extracted from index.js to external-db-watch.js
- * (pure move) — the onChange/stopDbWatch/debounce pins now read that file; index.js keeps
- * only the will-quit arm pin. Was orphaned in pickdone/test/ (undiscovered); registered in
- * tests/run-all.mjs since 2026-09-28. */
+/**
+ * Pins the quit gate of the external-DB-write poll (src/main/ext-watch-gate.js).
+ * During the quit flush window (between will-quit entry and flushNow's stopDbWatch) the poll must not
+ * run: its forward closures could send a pending CLI command to an already-flushed renderer, delete
+ * the consumed slot, and land a write after dbm.close() (permanent command loss). Once the quit chain
+ * arms the gate, every onChange tick is a no-op.
+ * - gate: ticks poll freely until will-quit arms the gate, then every tick is a no-op.
+ * - wiring: the watcher (src/main/external-db-watch.js) consults the gate at the single onChange entry,
+ *   before any readWatchMtime / dbm.call / send; index.js arms it at will-quit entry.
+ * - stopDbWatch clears the pending debounce kick, and the kick flush body is gate-checked.
+ * Plain node (no electron launch, no real %APPDATA%): the gate decision is exercised functionally;
+ * the wiring is pinned by source (the entry file cannot be require()d under plain node without executing
+ * the app bootstrap). Run directly.
+ * Run: node --test test/ext-watch-quit-gate.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -19,7 +21,7 @@ import { createRequire } from 'node:module'
 const require_ = createRequire(import.meta.url)
 const gate = require_('../src/main/ext-watch-gate.js')
 
-test('C11 gate: ticks poll freely until will-quit arms the gate, then every tick is a no-op', () => {
+test('gate: ticks poll freely until will-quit arms the gate, then every tick is a no-op', () => {
   gate.__reset()
   assert.equal(gate.canPoll(), true, 'normal operation: the poll runs')
   assert.equal(gate.isArmed(), false)
@@ -30,7 +32,7 @@ test('C11 gate: ticks poll freely until will-quit arms the gate, then every tick
   assert.equal(gate.canPoll(), true, 'reset restores polling (test hygiene)')
 })
 
-test('C11 wiring: the watcher consults the gate at the single onChange entry and index.js arms it at will-quit entry', () => {
+test('wiring: the watcher consults the gate at the single onChange entry and index.js arms it at will-quit entry', () => {
   const src = fs.readFileSync(new URL('../src/main/external-db-watch.js', import.meta.url), 'utf8')
   const onChangeIdx = src.indexOf('const onChange = () => {')
   assert.ok(onChangeIdx > 0, 'onChange found')
@@ -47,7 +49,7 @@ test('C11 wiring: the watcher consults the gate at the single onChange entry and
     'the gate is armed at will-quit entry, before the 500ms-2s flush window opens')
 })
 
-test('Round-3 (2026-09-26): stopDbWatch clears the pending debounce kick, and the kick flush body is gate-checked', () => {
+test('stopDbWatch clears the pending debounce kick, and the kick flush body is gate-checked', () => {
   const src = fs.readFileSync(new URL('../src/main/external-db-watch.js', import.meta.url), 'utf8')
   // (a) stopDbWatch must clearTimeout(debounce) BEFORE releasing the poll timers — a kick
   // scheduled within the 150ms debounce window must not fire against the closed DB handle.

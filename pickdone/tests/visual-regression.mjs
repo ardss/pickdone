@@ -1,7 +1,7 @@
 /**
  * Visual regression gate (SUPERSEDED — do not extend).
  * The npm scripts visual:baseline / visual:check no longer exist; the visual gate now runs via
- * scripts/visual-web.mjs (web-host variant, wired into check-all.js with --spawn). This file is
+ * scripts/visual-web.mjs (web-host variant, wired into cli/check.mjs with --spawn). This file is
  * kept only for reference; run `node scripts/visual-web.mjs` instead of anything below.
  *
  * Legacy behavior: drives the real app via CDP, screenshots every route x light/dark themes, and pixel-diffs against baselines.

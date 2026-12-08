@@ -1,9 +1,7 @@
 /**
- * Regression (W95 maintenance wave) — `tomato record fix --succeed` with a BARE flag used to
- * parse succeed=true and SKIP the whole B11 validation branch in cli/lib-focus.cjs
- * recordFix, exiting 0 with "✓ record fixed" while patching NOTHING. Mirror the bare-flag
- * fail-loud convention (lib-views.cjs): a bare flag is a missing value → USAGE error, the
- * record stays untouched; explicit succeed values keep working.
+ * `tomato record fix --succeed` with a BARE flag (parsed true) is a USAGE error and patches
+ * nothing; explicit values keep working (true flips, false keeps abandoned); garbage stays USAGE.
+ * Isolated temp DB via TODO_DB_DIR; never touches real data.
  * Run: node --test tests/unit/cli/focus-record-fix-bare-succeed-flag.test.mjs
  */
 import { test } from 'node:test'

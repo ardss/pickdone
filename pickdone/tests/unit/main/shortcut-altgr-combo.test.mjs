@@ -1,7 +1,7 @@
-/* W86-F3 regression — AltGr in-app shortcuts. Windows delivers AltGr as control+alt, and the
- * before-input-event builder could only emit ctrl/alt/shift/meta, so a saved 'altgr+x' entry
- * NEVER matched its keystroke. The builder now emits the altgr token for control+alt, and
- * canonCombo collapses the saved 'ctrl+alt+x' spelling to the same canonical form.
+/* AltGr in-app shortcuts match their keystroke. Windows delivers AltGr as control+alt, so
+ * the before-input-event builder emits the altgr token for control+alt, and canonCombo collapses
+ * a saved 'ctrl+alt+x' spelling to the same canonical form as 'altgr+x'. Plain ctrl and plain
+ * alt combos are untouched.
  * Run: node --test tests/unit/main/shortcut-altgr-combo.test.mjs
  */
 import { test } from 'node:test'

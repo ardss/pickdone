@@ -1,8 +1,7 @@
 /**
- * [W87 F1] habits/replaceAll must persist the TOMBSTONE-FILTERED arrays to LS, not the raw
- * restore blob's arrays. Before the fix the memory copy was filtered but `clean.habits` /
- * `clean.moments` carried the blob's raw arrays — and load() seeds from LS WITHOUT tombstone
- * filtering, so a habit deleted between the backup and the restore resurrected on next boot.
+ * habits/replaceAll persists the TOMBSTONE-FILTERED arrays to LS, not the raw restore blob's
+ * arrays. load() seeds from LS WITHOUT tombstone filtering, so persisting the raw arrays would
+ * resurrect a habit deleted between the backup and the restore on next boot.
  *
  * Run: node --test tests/unit/renderer/habits-replaceall-persists-filtered-arrays.test.mjs
  */

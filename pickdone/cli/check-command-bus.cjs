@@ -1,27 +1,26 @@
 #!/usr/bin/env node
 /**
- * Command-bus gate (Phase 1 of docs/refactor-command-bus.md) — proves the single write door:
+ * Command-bus gate — proves the single write door:
  *   (1) Zero renderer write-shaped dbCall/commitOp call sites: every op with a manifest row
  *       (src/main/command-manifest.js OP_TO_COMMAND) must be committed through the bus
  *       (window.commands.commit / commitBatch) — never via a literal op-keyed dbCall/commitOp.
  *       Reads are untouched and stay on dbCall.
  *   (2) Every manifest op exists in db.js OPS or the db-sync-ops dispatcher (no dead rows —
  *       a call would throw "unknown operation"); conversely every db.js OPS mutator-shaped
- *       name must be in WRITE_OPS (no uncaptured mutator — arch review 2026-09-22 rec #4).
+ *       name must be in WRITE_OPS (no uncaptured mutator).
  *   (3) Every renderer-whitelisted write op (handlers/todo.js ALLOWED_RENDERER_OPS ∩ db.js
  *       WRITE_OPS) has a manifest row — the door must cover the whole surface it replaces.
  *   (4) Manifest row hygiene: sync ∈ full|local|none, tombstone ∈ row|pointer|gc|null,
- *       capture ∈ oplog|none|gc (arch review 2026-09-22 rec #2).
- *   (5) Scanner tightening (arch review 2026-09-22 rec #4): double-quoted and template-literal
- *       op names are caught; dynamic-op writes (dbCall(var,… / commitOp(var,… / db-ish
- *       receiver .call(var,…) are flagged; .cjs/.mjs are walked under src/ + cli/; comments
- *       are stripped before scanning; the pinned literals became EXACT-LINE/SITE anchors
- *       (no more per-file amnesty zones); every exempt file carries a write-call-count
- *       RATCHET that only ever ratchets down.
+ *       capture ∈ oplog|none|gc.
+ *   (5) Scanner rules: double-quoted and template-literal op names are caught; dynamic-op
+ *       writes (dbCall(var,… / commitOp(var,… / db-ish receiver .call(var,…) are flagged;
+ *       .cjs/.mjs are walked under src/ + cli/; comments are stripped before scanning; pinned
+ *       literals are EXACT-LINE/SITE anchors (no per-file amnesty zones); every exempt file
+ *       carries a write-call-count RATCHET that only ever ratchets down.
  *   (6) The manifest localKeys mirror ≡ sync-apply's authoritative filters over a GENERATED
  *       key corpus (every prefix family × match/non-match shape), proving function
  *       equivalence — not memorized keys.
- * Run: node cli/check-command-bus.cjs        (wired into cli/check-all.js)
+ * Run: node cli/check-command-bus.cjs        (wired into cli/check.mjs)
  *      node cli/check-command-bus.cjs --selftest   (negative self-test, used by the unit suite)
  */
 const fs = require('fs')
@@ -35,10 +34,10 @@ const manifest = require(path.join(root, 'src/main/command-manifest'))
 // log-free; only the module load path pulls the logger in).
 const Module = require('module')
 const origLoad = Module._load
-// W31 fix (2026-11-01): install the stub ONLY when this gate runs as the main entry. The only
-// consumer of the stub is the sync-apply require inside the `require.main === module` block
-// below; installing it unconditionally leaked into every in-process `require()` of this gate
-// (three unit suites ran with a global electron-log stub they never asked for).
+// Install the electron-log stub ONLY when this gate runs as the main entry. Its only consumer
+// is the sync-apply require inside the `require.main === module` block below; installing it
+// unconditionally would leak into every in-process `require()` of this gate (an in-process
+// require() must not run with a global electron-log stub it never asked for).
 if (require.main === module) {
   Module._load = function (request, parent, isMain) {
     if (request === 'electron-log') {
@@ -53,9 +52,8 @@ let failed = 0
 const bad = m => { console.error('  ✗ ' + m); failed++ }
 const ok = m => console.log('  ✓ ' + m)
 
-// shared walker (lib-filescan.cjs): the old hand-rolled copy skipped NOTHING (node_modules/.git
-// would have been scanned) and bare statSync crashed on vanished entries — closed by the shared
-// defaults; ext set (.js/.vue/.cjs/.mjs) matches the shared default exactly
+// Shared walker (lib-filescan.cjs): uses the shared skip-list (node_modules/.git are skipped
+// and vanished entries do not throw); the extension set (.js/.vue/.cjs/.mjs) is the shared default.
 const { listFiles: walk } = require('./lib-filescan.cjs')
 
 /** Blank out comments (line + block) so planted doc examples never flag. String literals are
@@ -68,19 +66,17 @@ function stripComments (src) {
 }
 
 /** Op identifier class — same caliber as cli/check-ipc-op-coverage.cjs OP_ID and db.js's own
- *  OPS-key extraction ([A-Za-z_][A-Za-z0-9_]*). The write-site scanner previously captured
- *  [A-Za-z]+ only, so an op containing an underscore or digit (e.g. export_v2) was invisible
- *  here while the IPC gate saw it — a whole write surface could dodge the single-door proof. */
+ *  OPS-key extraction ([A-Za-z_][A-Za-z0-9_]*). It must admit underscores and digits so that an
+ *  op like export_v2 is seen here exactly as the IPC gate sees it. */
 const OP_ID_SRC = '[A-Za-z_][A-Za-z0-9_]*'
 const OP_ID = `(${OP_ID_SRC})`
 
-// ---- op-key extractors (W84 fix 2026-11-25) ----
-// The four op-extraction regexes below previously used [A-Za-z_]+ / [A-Za-z]+ — a DIGIT-BLIND
-// caliber: db.js op `projectV2Keys` was truncated to `projectV`, so a digit-bearing write op
-// escaped the mutator⊆WRITE_OPS cross-check (write direct-connect faked green) while the
-// truncated WRITE_OPS entry faked red as a dead entry. Same incident class already recorded in
-// cli/check-ipc-op-coverage.cjs. All four now share the digit-aware OP_ID_SRC caliber; the
-// extractors are exported so the regression suite can pin the behavior on fixture input.
+// ---- op-key extractors ----
+// The four op-extraction regexes below all share the digit-aware OP_ID_SRC caliber: an
+// alpha-only class truncates a digit-bearing op such as projectV2Keys to projectV, which lets a
+// write op escape the mutator⊆WRITE_OPS cross-check and reports the truncated WRITE_OPS entry
+// as a dead one. The extractors are exported so the unit suite can pin the behavior on fixture
+// input.
 /** db.js OPS object keys (`  name: …` / `  name,`) — exact two-space indent, per run(). */
 function extractOpsKeys (src) {
   return new Set([...src.matchAll(new RegExp(`^ {2}(${OP_ID_SRC})(?::|,)`, 'gm'))].map(m => m[1]))
@@ -155,17 +151,16 @@ function run () {
   const writeOps = Object.keys(manifest.OP_TO_COMMAND)
 
   // (1) zero renderer write-shaped dbCall/commitOp call sites.
-  //     EXACT-SITE ANCHORS (arch review 2026-09-22 rec #4): the historical per-(file,op) pins
-  //     were permanent amnesty zones — ANY other occurrence of the same op in the same file
-  //     passed. Each pin is now an exact-line anchor: only THAT literal line is tolerated,
-  //     everything else flags. Every call is still bus-routed: the main-side todo-db:call
-  //     handler routes every manifest write op through bus.commitOp regardless of channel.
+  //     EXACT-SITE ANCHORS: each pin tolerates only THAT literal line; any other occurrence
+  //     of the same op in the same file flags (no per-(file,op) amnesty zone). Every call is
+  //     still bus-routed: the main-side todo-db:call handler routes every manifest write op
+  //     through bus.commitOp regardless of channel.
   const SITE_ANCHORS = [
-    // d5-ui-fixes guard pins `dbCall('deleteMeta', 'repeatRule:' + rid)` (bare-key contract)
+    // the repeat.js guard calls `dbCall('deleteMeta', 'repeatRule:' + rid)` (bare-key contract)
     { file: 'renderer/js/utils/repeat.js', frags: ["dbCall('deleteMeta', 'repeatRule:' + rid)"] },
-    // f5-projectdocs-race guard executes the extracted persist() against a fake todoAPI only
+    // ProjectDocs.vue runs the extracted persist() against a fake todoAPI only
     { file: 'renderer/js/components/ProjectDocs.vue', frags: ["dbCall('setMeta', [key, JSON.stringify(this.docs)])"] },
-    // sync-coverage-2 (Y5) pins `dbCall('setMeta', [FLAG_KEY, todayStr])`
+    // leftovers.js pins `dbCall('setMeta', [FLAG_KEY, todayStr])`
     { file: 'renderer/js/utils/leftovers.js', frags: ["dbCall('setMeta', [FLAG_KEY, todayStr])"] }
   ]
   let sites = 0
@@ -182,8 +177,8 @@ function run () {
 
   // (1.5) renderer facade mirror (VERB_TO_OP in renderer/js/utils/commandBus.js) must equal
   // the manifest reverse index — drift would silently route a command to the wrong op.
-  // Phase 2: internal rows (internal: true — main-process/CLI-surface commands) have no facade
-  // row by design; the mirror covers renderer-reachable commands only.
+  // Internal rows (internal: true — main-process/CLI-surface commands) have no facade row by
+  // design; the mirror covers renderer-reachable commands only.
   const facadeSrc = fs.readFileSync(path.join(root, 'renderer/js/utils/commandBus.js'), 'utf8')
   const mirror = {}
   for (const m of facadeSrc.matchAll(/'([a-z]+\.[a-zA-Z]+)':\s*'([A-Za-z]+)'/g)) mirror[m[1]] = m[2]
@@ -196,9 +191,9 @@ function run () {
   }
   if (!failed) ok(`渲染端 facade VERB_TO_OP 与 manifest 反向索引一致（${Object.keys(expected).length} 条）`)
 
-  // (2) every manifest op exists in db.js OPS or the db-sync-ops dispatcher; and (rec #4)
-  // every db.js OPS mutator-shaped name is in WRITE_OPS (no uncaptured mutator), and every
-  // WRITE_OPS entry is real (no dead write-op row).
+  // (2) every manifest op exists in db.js OPS or the db-sync-ops dispatcher; every db.js OPS
+  // mutator-shaped name is in WRITE_OPS (no uncaptured mutator); and every WRITE_OPS entry is
+  // real (no dead write-op row).
   const dbSrc = fs.readFileSync(path.join(root, 'src/main/db.js'), 'utf8')
   const opsMatch = dbSrc.match(/\nconst OPS = \{([\s\S]*?)\n\}/)
   if (!opsMatch) { bad('db.js 中找不到 OPS 表'); return false }
@@ -209,9 +204,9 @@ function run () {
     if (!dbOps.has(row.op) && !syncOps.has(row.op)) bad(`manifest "${key}" 的 op "${row.op}" 在 db.js OPS / db-sync-ops 中不存在（死条目）`)
   }
   if (!failed) ok(`manifest ${Object.keys(manifest.COMMANDS).length} 个命令的 op 全部真实存在`)
-  // WRITE_OPS moved verbatim out of db.js into src/main/db-write-ops.cjs (structure-size
-  // ratchet, pure data). Load the real set instead of regex-scraping, but still pin db.js to
-  // importing it — a re-inlined divergent copy must not pass silently.
+  // WRITE_OPS lives in src/main/db-write-ops.cjs as pure data; db.js imports it. Load the real
+  // set from that file instead of regex-scraping, and pin db.js to importing it — a re-inlined
+  // divergent copy must not pass silently.
   const writeOpsSrcPath = path.join(root, 'src/main/db-write-ops.cjs')
   const writeOpsSrc = fs.readFileSync(writeOpsSrcPath, 'utf8')
   const writeOpsMatch = writeOpsSrc.match(/const WRITE_OPS = new Set\(\[([\s\S]*?)\]\)/)
@@ -251,59 +246,54 @@ function run () {
   }
   if (!failed) ok(`白名单 ∩ WRITE_OPS 的写 op 全部有 manifest 行`)
 
-  // (4) Phase-2/3 + arch review 2026-09-22 rec #1/#4 — ZERO write-shaped db.call outside the
-  //     twin-door convergence. sync-apply.js and lan-sync-bootstrap.js now route their writes
-  //     through the injected hookless bus (sync-apply busWrite → bus.commitOp preserveStamp),
-  //     so the EXEMPTION LEDGER shrank to the one surface that genuinely cannot route:
-  //     tomato-announce.js (its db surface is init()-injected and unit tests stub it — routing
-  //     here would bypass the injected contract). db.js/command-bus.js carry RATCHET 0 — they
-  //     are the engine and the door, and must keep ZERO literal write sites forever.
-  //     Each exempt file carries a write-call-count RATCHET that may only shrink.
+  // (4) ZERO write-shaped db.call outside the twin-door convergence. sync-apply.js and
+  //     lan-sync-bootstrap.js route their writes through the injected hookless bus (sync-apply
+  //     busWrite → bus.commitOp preserveStamp), so the EXEMPTION LEDGER holds only surfaces
+  //     that genuinely cannot route. db.js/command-bus.js carry RATCHET 0 — they are the engine
+  //     and the door, and must keep ZERO literal write sites forever. Each exempt file carries a
+  //     write-call-count RATCHET that may only shrink.
   const EXEMPT_FILES = {
     'src/main/db.js': { why: 'the engine itself — the bus and every op implementation dispatch here', ratchet: 0 },
     'src/main/command-bus.js': { why: 'the single write door — commit() is the only caller that maps commands to ops', ratchet: 0 },
     'src/main/tomato-announce.js': { why: 'sync ingress plumbing — announce meta row written through the init()-injected db surface (tests stub it; same ingress class as lan-sync-bootstrap was)', ratchet: 1 },
-    // Lane A (2026-11-07): cross-platform bridge ingress — the repo adapter routes peer rows
-    // onto the SAME db.call door the LAN sync-apply ingress uses; the injected contract is
-    // what the contract tests stub (routing through the module bus would bypass it).
+    // Cross-platform bridge ingress: the repo adapter routes peer rows onto the SAME db.call
+    // door the LAN sync-apply ingress uses; the injected contract is what the contract tests
+    // stub (routing through the module bus would bypass it).
     'src/main/cross-platform/desktop-repo.js': { why: 'bridge sync ingress over the init()-injected db surface (peer rows in, same ingress class as sync-apply)', ratchet: 8 },
     // Machine-local bridge state (pairing secret/nonce/revocations/devices + enabled flags)
     // persisted via getMeta/setMeta on the injected surface; machine-local by contract
     // (isMachineLocalMetaKey covers 'crossplatform.*'), never user data.
-    // Ratchet 4 reflects the merged state incl. ed71f9a4's device registry (integration
-    // resolution 2026-11-07 — the lane ratchet is authoritative for the merged tree).
     'src/main/cross-platform/bridge-bootstrap.js': { why: 'machine-local bridge trust-root persistence over the injected db surface', ratchet: 4 }
   }
   const writeUniverse = new Set([...dbWriteOps, ...writeOps])
-  // Exact-line anchors for the two import-engine bus-facade literals (h7-1 guard pins them
-  // byte-for-byte; the engine's local `db` is a bus facade: commitOp → bus.commit). Anchors
-  // follow the D3 move of the engine from cli/import.js to src/main/import/index.js.
+  // Exact-line anchors for the two import-engine bus-facade literals (the engine's local `db`
+  // is a bus facade: commitOp → bus.commit).
   const PINNED_P2 = [
     { file: 'src/main/import/index.js', frags: ["db.call('upsertMany', rows)"] },
     { file: 'src/main/import/index.js', frags: ["db.call('upsertCategory', {"] },
-    // S3/S6 watermark test surface: makeWatermarkStoresForDb wires the settings store over an
+    // Watermark test surface: makeWatermarkStoresForDb wires the settings store over an
     // INJECTED db handle so unit tests can drive corrupt-read/degraded-persist scenarios
     // against a fresh table — same injected-contract class as tomato-announce (routing it
-    // through the module bus would bypass the injected contract the tests stub).
-    // W30 size split: the helper moved to lan-sync/watermark-store.js (the host passes its
-    // bus-anchored dbCall seam; the module never sees the raw handle).
+    // through the module bus would bypass the injected contract the tests stub). The helper
+    // lives in lan-sync/watermark-store.js; the host passes its bus-anchored dbCall seam and
+    // the module never sees the raw handle.
     { file: 'src/main/lan-sync/watermark-store.js', frags: ["dbCall('settingsRowPut', { key: k, value })"] }
   ]
-  // Exact-line anchors for the DYNAMIC wholesale-dispatch surfaces (rec #4): these closures
-  // pass the op through variable — mixed read/write injected surfaces that cannot route
-  // wholesale through the manifest (reads would throw USAGE). Each is pinned to its exact line.
+  // Exact-line anchors for the DYNAMIC wholesale-dispatch surfaces: these closures pass the op
+  // through a variable — mixed read/write injected surfaces that cannot route wholesale through
+  // the manifest (reads would throw USAGE). Each is pinned to its exact line.
   const DYNAMIC_ANCHORS = [
     { file: 'src/main/lan-sync-bootstrap.js', frags: ["require('./sync-conflict-backups').ops(() => (op, p) => state.db.call(op, p))"] },
     { file: 'src/main/lan-sync-bootstrap.js', frags: ['dbCall: (op, p) => state.db.call(op, p)'] },
     { file: 'src/main/lan-sync-bootstrap.js', frags: ["makeWatermarkStoresForDb: (db) => require('./lan-sync/watermark-store').makeWatermarkStoresForDb({ dbCall: (op, p) => db.call(op, p)"] },
     { file: 'src/main/sync-apply-flush.js', frags: ['createBus((op, p) => state.db.call(op, p))'] },
     { file: 'src/main/sync-apply-hydrate.js', frags: ['new Map((state.db.call(op, {}) || [])'] },
-    // f4 category-tombstone filter cascade: the writer param defaults to the bus; callers pass
+    // Category-tombstone filter cascade: the writer param defaults to the bus; callers pass
     // busWrite (sync-apply) or the direct fallback (UI restore path) — one whole-surface dispatch
     { file: 'src/main/db-category-ops.js', frags: ['const w = write || ((op, p) => db.call(op, p))'] },
-    // PD20 VS Code extension read door (capture-endpoint/index.js readDoorQuery): the ONE
-    // wholesale READ dispatch — linkSource writes go through bus.commit only; this line can
-    // never carry a write op (read-only op set, see handlers.linkSource + read-door.test.mjs)
+    // VS Code extension read door (capture-endpoint/index.js readDoorQuery): the ONE wholesale
+    // READ dispatch — linkSource writes go through bus.commit only; this line can never carry a
+    // write op (read-only op set, see handlers.linkSource + read-door.test.mjs)
     { file: 'src/main/capture-endpoint/index.js', frags: ['return db.call(op, arg)'] }
   ]
   let p2sites = 0
@@ -330,7 +320,7 @@ function run () {
       }
     }
   }
-  // Per-exempt-file write-call-count RATCHET (rec #4): the count may only go DOWN.
+  // Per-exempt-file write-call-count RATCHET: the count may only go DOWN.
   for (const [rel, cfg] of Object.entries(EXEMPT_FILES)) {
     const src = fs.readFileSync(path.join(root, rel), 'utf8')
     const count = scanWriteSites(src, writeUniverse).length
@@ -352,8 +342,8 @@ function checkRows (report) {
     if (!/^[a-z]+\.[a-zA-Z]+$/.test(key) || key !== row.entity + '.' + row.verb) badRow(`manifest 行键与 entity/verb 不一致: ${key}`)
     if (!['full', 'local', 'none'].includes(row.sync)) badRow(`manifest "${key}" sync 非法: ${row.sync}`)
     if (!TOMBSTONES.has(row.tombstone)) badRow(`manifest "${key}" tombstone 非法: ${row.tombstone}`)
-    // Arch review 2026-09-22 rec #2: capture ∈ oplog(default)|none|gc — declares whether the
-    // commit mints oplog rows. 'none' must stay rare and deliberate (today: todo.commitBatch).
+    // capture ∈ oplog(default)|none|gc — declares whether the commit mints oplog rows. 'none'
+    // must stay rare and deliberate (today: todo.commitBatch).
     if (!CAPTURES.has(row.capture == null ? 'oplog' : row.capture)) badRow(`manifest "${key}" capture 非法: ${row.capture}`)
     if (row.capture === 'none' && row.sync === 'full' && key !== 'todo.commitBatch') {
       badRow(`manifest "${key}" capture:'none' 需要在 gate 里逐条确认（当前仅 todo.commitBatch 是 sync-ack echo 路径）`)
@@ -363,13 +353,12 @@ function checkRows (report) {
 }
 
 /**
- * D6 P2 (2026-09-21) gate assertion, arch review 2026-09-22 rec #4 upgrade: the manifest's
- * localKeys mirror and sync-apply's authoritative machine-local filters must classify an
- * enumerated key corpus IDENTICALLY. The corpus is GENERATED from the filter families
- * themselves — every prefix family appears in a matching shape (<prefix><tag>) AND a
- * non-matching shape (prefix broken, or exact key suffixed/prefixed), plus deliberate
- * user-data negative controls. That proves the two functions agree on the SHAPES (function
- * equivalence), not on 28 memorized strings.
+ * The manifest's localKeys mirror and sync-apply's authoritative machine-local filters must
+ * classify an enumerated key corpus IDENTICALLY. The corpus is GENERATED from the filter
+ * families themselves — every prefix family appears in a matching shape (<prefix><tag>) AND a
+ * non-matching shape (prefix broken, or exact key suffixed/prefixed), plus deliberate user-data
+ * negative controls. That proves the two functions agree on the SHAPES (function equivalence),
+ * not on a list of memorized strings.
  */
 function buildMirrorKeyCorpus () {
   const keys = new Set()
@@ -414,10 +403,9 @@ function checkLocalKeyMirror (report, syncApplyMod) {
 }
 
 /**
- * Arch review 2026-09-22 rec #3 gate assertion: the future-stamp clamp window is ONE shared
- * constant (src/main/stamp-clamp.js), imported by BOTH doors — command-bus.js (local write
- * door) and sync-apply.js (remote ingress clampSkew). Source-level assertions catch a revert
- * to a hand-rolled literal.
+ * The future-stamp clamp window is ONE shared constant (src/main/stamp-clamp.js), imported by
+ * BOTH doors — command-bus.js (local write door) and sync-apply.js (remote ingress clampSkew).
+ * Source-level assertions catch a revert to a hand-rolled literal.
  */
 /**
  * Numeric-literal run: one number token (decimal, exponent, or hex) optionally joined to more
@@ -472,8 +460,8 @@ function checkSharedStampClamp (report) {
   const clampSrc = fs.readFileSync(path.join(root, 'src/main/stamp-clamp.js'), 'utf8')
   const clampMs = parseStampClampMs(clampSrc)
   if (clampMs === null || !Number.isFinite(clampMs) || clampMs <= 0) { report('stamp-clamp.js 中找不到共享常量 STAMP_CLAMP_MS'); return false }
-  // Forbidden windows: the shared constant itself, plus the historical 5-minute variant when
-  // it is an integer (the pre-unification command-bus door used half the sync window).
+  // Forbidden windows: the shared constant itself, plus half of it when that is an integer
+  // (the two doors must not split the window between them).
   const windows = new Set([clampMs])
   if (clampMs % 2 === 0) windows.add(clampMs / 2)
   for (const rel of ['src/main/command-bus.js', 'src/main/sync-apply.js']) {
@@ -491,11 +479,11 @@ function checkSharedStampClamp (report) {
 }
 
 /**
- * F-A1 CLI-surface assertion: the CLI's settings deny door (cli/lib-settings.cjs) must DERIVE
- * its predicate from the shared machine-local-keys module — the same module sync-apply.js and
- * the manifest consume. A hand-copied literal there let `settings set enableSecurityLock false`
- * through and hot-synced it into a running App (checkLocalKeyMirror above only anchors the two
- * main-process ends, not the CLI). Source-level anchors catch a revert to a hand-written list.
+ * CLI-surface assertion: the CLI's settings deny door (cli/lib-settings.cjs) must DERIVE its
+ * predicate from the shared machine-local-keys module — the same module sync-apply.js and the
+ * manifest consume. A hand-written list there could let a machine-local setting through and
+ * hot-sync it into a running App (checkLocalKeyMirror above only anchors the two main-process
+ * ends, not the CLI). Source-level anchors catch a hand-written list.
  */
 function checkCliSettingsDeny (report) {
   let ok = true
@@ -539,8 +527,8 @@ if (require.main === module) {
     const p2 = scanWriteCallSites("db.call('upsert', t); dbm.call?.('setMeta', kv); state.db.call('purgeRecycleBin'); x.settingsRowPut && db.call('settingsRowPut', r); db.call('getMeta', k); db.call('queryTodos', q); db.call(\"deleteMeta\", k);", universe)
     if (!(p2.includes('upsert') && p2.includes('setMeta') && p2.includes('purgeRecycleBin') && p2.includes('settingsRowPut') && p2.includes('deleteMeta'))) { console.error('  ✗ selftest: P2 planted writes not caught: ' + p2.join(',')); stFailed++ }
     if (p2.length !== 5) { console.error('  ✗ selftest: P2 scanner flagged non-writes: ' + p2.join(',')); stFailed++ }
-    // w26: op identifier caliber — underscore/digit ops (e.g. export_v2) must be captured whole,
-    // not truncated to the alpha prefix (which would dodge the writeUniverse membership check).
+    // Op identifier caliber: underscore/digit ops (e.g. export_v2) must be captured whole,
+    // never truncated to the alpha prefix (which would dodge the writeUniverse membership check).
     const undiverse = new Set(['export_v2', 'sync_pull'])
     const uOps = scanWriteCallSites("db.call('export_v2', r); dbCall('sync_pull', q); db.call('getMeta', k);", undiverse)
     if (!(uOps.includes('export_v2') && uOps.includes('sync_pull')) || uOps.length !== 2) { console.error('  ✗ selftest: underscore/digit op writes not caught whole: ' + uOps.join(',')); stFailed++ }
@@ -565,7 +553,7 @@ if (require.main === module) {
   }
   const pass = run()
   checkRows(m => { console.error('  ✗ ' + m); failed++ })
-  // D6 P2 (2026-09-21): manifest localKeys mirror ≡ sync-apply authoritative filters.
+  // manifest localKeys mirror ≡ sync-apply authoritative filters.
   try {
     const syncApplyMod = require(path.join(root, 'src/main/sync-apply'))
     if (!checkLocalKeyMirror(m => { console.error('  ✗ ' + m); failed++ }, syncApplyMod)) failed++
@@ -574,10 +562,10 @@ if (require.main === module) {
     console.error('  ✗ 无法加载 sync-apply 以比对 localKeys 镜像:', e && e.message)
     failed++
   }
-  // Arch review 2026-09-22 rec #3: ONE shared future-stamp clamp constant, imported by both doors.
+  // ONE shared future-stamp clamp constant, imported by both doors.
   if (!checkSharedStampClamp(m => { console.error('  ✗ ' + m); failed++ })) failed++
   else console.log('  ✓ 未来戳钳制窗口为共享常量（command-bus.js 与 sync-apply.js 均引入 stamp-clamp.js）')
-  // F-A1: the CLI settings deny door derives from the shared machine-local predicate.
+  // The CLI settings deny door derives from the shared machine-local predicate.
   if (!checkCliSettingsDeny(m => { console.error('  ✗ ' + m); failed++ })) failed++
   else console.log('  ✓ CLI settings 拒绝集从共享 machine-local-keys 谓词派生（无手写副本）')
   console.log(failed === 0 && pass ? '[check-command-bus] PASS' : '[check-command-bus] FAIL')

@@ -1,13 +1,11 @@
 /**
- * round3-ux-perf-finding-3: the four danger operations in SettingsDataTab (restoreFromBackup,
- * restoreFromAutoBackup, purgeSeed, purgeRecycle) must follow the same busy-flag re-entry
- * contract importFromCsv/writeBackupNow already follow: an early-return busy check, a flag
- * reset when the pipeline settles, and a matching :disabled binding on the button — otherwise
- * a second confirmed click while the first pipeline awaited IPC ran a second concurrent
- * restore/purge through commitCommand with interleaved _rt/refreshFromDb dispatches.
- *
- * Source-contract style, matching the sibling harness dw2-settings-data-tab-fixes.test.mjs
- * (no component-mount harness exists for this SFC in the node test setup).
+ * Pins the busy-flag re-entry contract of the four danger operations in SettingsDataTab
+ * (restoreFromBackup, restoreFromAutoBackup, purgeSeed, purgeRecycle), the same one
+ * importFromCsv / writeBackupNow follow: an early-return busy check, a flag reset when the pipeline
+ * settles, and a matching :disabled binding on the button. Without it a second confirmed click while
+ * the first pipeline awaits IPC runs a second concurrent restore / purge with interleaved dispatches.
+ * Source-contract style (no component-mount harness exists for this SFC in the node test setup),
+ * matching settings-restore-backup-locale-contracts.test.mjs.
  * Run: node --test tests/unit/components/settings-data-tab-reentry-guard.test.mjs
  */
 import '../../setup.mjs'

@@ -1,8 +1,8 @@
 /**
- * SearchView.clearQ raises the w33 echo flag before assigning qText: the store is committed to
- * '' synchronously, so the qText watcher must skip its redundant 180ms same-value setSearch
+ * SearchView.clearQ raises the echo flag before assigning qText: the store is committed to
+ * '' synchronously, so the qText watcher skips its redundant 180ms same-value setSearch
  * re-commit (the whole purpose of the echo guard; the q watcher's external-echo path already
- * uses the same flag).
+ * uses the same flag). clearQ still clears any pending debounce timer.
  *
  * Run: node --test tests/unit/renderer/searchview-clearq-echo-guard.test.mjs
  */

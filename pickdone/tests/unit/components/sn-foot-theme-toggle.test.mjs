@@ -1,16 +1,12 @@
 /**
- * Sidebar foot theme quick-toggle (2026-11-20 user request: "左下角同步/回收站/设置那一排再加一个
- * 切换深浅色的图标").
- *
- * Covers four layers so the feature cannot silently rot:
- *  1. resolved-theme contract (light / dark / system + live OS scheme);
- *  2. click semantics — one click lands on the OPPOSITE EXPLICIT mode through settings/update
- *     (a raw commit would skip main.js's data-theme re-apply and the persistence path);
- *  3. wiring — moon icon, both foot variants, and the repo's two structural contracts
- *     (no <style scoped>; every template identifier declared on the component — the reason this
- *     is helpers + component declarations instead of a mixin);
- *  4. both locales carry the labels.
- *
+ * Sidebar foot theme quick-toggle: covers four layers so the feature cannot silently rot.
+ * 1. resolved-theme contract (light / dark / system + live OS scheme).
+ * 2. click semantics: one click lands on the OPPOSITE EXPLICIT mode through settings/update (a
+ *    raw commit would skip main.js's data-theme re-apply and the persistence path).
+ * 3. wiring: moon icon, both foot variants, and the repo's two structural contracts (no
+ *    <style scoped>; every template identifier declared on the component, which is why this is
+ *    helpers + component declarations instead of a mixin).
+ * 4. both locales carry the labels.
  * Run: node --test tests/unit/components/sn-foot-theme-toggle.test.mjs
  */
 import { test } from 'node:test'

@@ -1,14 +1,16 @@
-/* round3-stability-9 (2026-09-26): oplogEntriesFor runs real SQL for planMoveTask/
- * planDeleteTask/planDeleteTaskDay OUTSIDE appendOplog's try/catch — a throw there rejected
- * the caller's invoke for an ALREADY-COMMITTED write. call() now wraps the whole capture in
- * try/catch (log-and-drop), matching appendOplog's declared contract ("oplog append failed,
- * write itself is unaffected"). The delta row was lost either way; only the caller-visible
- * outcome changes from error-on-committed-write to success+warn. Happy path identical.
- * Repro: poisoned getters on the params object — the write op destructures each property once
- * (succeeds), the capture SELECT then re-reads params.taskId (second access) and throws.
- * Fresh temp DB via TODO_DB_DIR / TODO_USER_DATA_DIR — the real %APPDATA% is never touched.
- * NOTE: pickdone/test/ is NOT auto-discovered by tests/run-all.mjs; run directly:
- * node --test test/db-oplog-capture-fail.test.js */
+/**
+ * Pins that an oplog capture failure never rejects an already-committed write.
+ * oplogEntriesFor runs real SQL for planMoveTask / planDeleteTask / planDeleteTaskDay; a throw there
+ * must not surface to the caller as an error for a write that already committed. call() wraps the
+ * whole capture in try/catch (log-and-drop), matching appendOplog's declared contract ("oplog append
+ * failed, write itself is unaffected"). The delta row is lost either way; the caller-visible outcome is
+ * success + warn, and the happy path is identical.
+ * Repro: poisoned getters on the params object (the write op destructures each property once; the
+ * capture SELECT re-reads params.taskId and throws).
+ * Isolation: fresh temp DB via TODO_DB_DIR / TODO_USER_DATA_DIR; the real %APPDATA% is never touched.
+ * pickdone/test/ is discovered by tests/run.mjs as part of the unit suite; run directly:
+ * node --test test/db-oplog-capture-fail.test.js
+ */
 'use strict'
 const test = require('node:test')
 const assert = require('node:assert/strict')
@@ -37,13 +39,13 @@ function onceThenBoom (value) {
   }
 }
 
-test('happy path identical: planMoveTask with a real chip commits and captures normally', () => {
+test('happy path: planMoveTask with a real chip commits and captures normally', () => {
   db.call('planAddMany', [{ id: 'c1', taskId: 'T1', day: '2026-09-25', mm: '09:00', sort: 1 }])
   const r = db.call('planMoveTask', { taskId: 'T1', fromDay: '2026-09-25', toDay: '2026-09-26' })
   assert.ok(r > 0, 'precondition: the chip moved')
 })
 
-test('THE FIX: a capture-time throw no longer rejects the already-committed write', () => {
+test('a capture-time throw no longer rejects the already-committed write', () => {
   db.call('planAddMany', [{ id: 'c2', taskId: 'T2', day: '2026-09-25', mm: '09:00', sort: 1 }])
   // Every property throws on its SECOND read: the write op destructures once (write commits),
   // oplogEntriesFor's capture SELECT re-reads params.taskId -> boom. Pre-fix this threw out of

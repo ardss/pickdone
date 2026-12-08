@@ -1,15 +1,15 @@
 /**
- * Status-payload CONTRACT test — the systematic answer to the 2026-10-09 discovered[] loss.
+ * Status-payload contract: no hop of the status relay drops a field silently.
  *
  * The LAN-sync status travels a 3-hop relay: node.getStatus() -> lan-sync-bootstrap
  * getStatusPayload() (field-by-field reassembly) -> renderer (SettingsSyncTab) + CLI (lib-sync).
- * Every hop used to be free to drop fields silently: the node had `discovered`, the payload
- * never carried it, and nothing failed until a USER noticed the UI had no auto-discovery.
+ * Every hop is free to drop fields silently (a node field the payload never carries fails
+ * nowhere until a USER notices the UI has no auto-discovery).
  *
  * This test pins the hand-off in BOTH directions:
  *  1. the node really provides the fields the payload reassembles (functional, real node);
  *  2. every field the renderer/CLI actually READ is provided by the payload (source scan) —
- *     a new `status.<field>` read in the UI without a payload provider now fails here, at CI,
+ *     a new `status.<field>` read in the UI without a payload provider fails here, at CI,
  *     not in front of a user.
  */
 import { test } from 'node:test'

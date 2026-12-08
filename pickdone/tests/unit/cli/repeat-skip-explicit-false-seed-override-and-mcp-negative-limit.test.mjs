@@ -1,14 +1,10 @@
 /**
- * W91 F2 regression: repeat skip-flag explicit-false seed override + MCP negative limit USAGE.
- *   1. [P3] lib-repeat.cjs buildRepeatRule: the bare truthy check only implemented the ENABLE
- *      half. With repeatDefaultSettings seeding skipWeekends:true, `--skip-weekends=false`
- *      (eq form → boolean false) could never disable it, and the space form 'false' was truthy
- *      and ENABLED the flag. Explicit-false forms must write false; absent keeps the seed;
- *      bare/true keeps writing true. Same contract for --skip-holidays → skipStatutoryHolidays.
- *   2. [P3] mcp-server.mjs listTasks/searchTasks: a negative limit passed the Number.isFinite
- *      gate and reached db.js, which threw a plain INTERNAL-class Error. It must be rejected
- *      with a structured USAGE CliError (tool-level isError text the model can correct from).
- *
+ *   1. lib-repeat.cjs buildRepeatRule: explicit-false forms of --skip-weekends / --skip-holidays
+ *      (eq-form boolean false or the space-form words) override a seeded true; absent keeps the
+ *      seed; bare/true writes true.
+ *   2. mcp-server.mjs listTasks/searchTasks: a negative limit is a structured USAGE CliError, never
+ *      a plain INTERNAL-class error from db.js; a non-negative limit flows through.
+ * Isolated temp DB via TODO_DB_DIR; never touches real data. (TODO_DB_DIR is pinned before the first lib require.)
  * Run: node --test tests/unit/cli/repeat-skip-explicit-false-seed-override-and-mcp-negative-limit.test.mjs
  */
 import { test } from 'node:test'
@@ -29,7 +25,7 @@ db.init(process.env.TODO_DB_DIR)
 /* ---------- fix 1: repeat skip flags ---------- */
 function seedSkipDefault (over) {
   // B9-P3: the rule is seeded from the synced repeatDefaultSettings doc (settings blob
-  // db.settingsState — same seam as cli-fixes-subtasks-repeat-ledger.test.mjs). Simulate a
+  // db.settingsState — same seam as subtask-completion-gate-repeat-renewal-ledger.test.mjs). Simulate a
   // user default with both skip flags ON, the state where the old truthy check could not disable.
   const doc = (() => { try { return JSON.parse(db.call('getMeta', 'db.settingsState') || 'null') || {} } catch { return {} } })()
   doc.repeatDefaultSettings = { skipWeekends: true, skipStatutoryHolidays: true, ...(over || {}) }

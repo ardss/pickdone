@@ -1,8 +1,7 @@
-/* Purge GC-marker regression (2026-09-18): purgeRecycleBin/purgeSeedTodos used to log a single
- * ('todo','*gc*') oplog pointer. On peers that pointer hydrated into a GHOST tombstone with
- * taskId '*gc*', and the actually purged rows had no individual tombstones — so snapshots and
- * merge could resurrect them. Now the purge ops return the purged ids and the oplog expands
- * them into per-id tombstone pointers; '*gc*' ids are rejected defensively at hydration.
+/* Purge ops log per-id tombstones, never a GC marker:
+ * purgeRecycleBin/purgeSeedTodos return the purged ids and the oplog expands them into one
+ * tombstone pointer per id, so snapshots and merge cannot resurrect a purged row. A '*gc*'
+ * pointer is rejected defensively at hydration: it never becomes a row and never applies.
  * Run: node --test tests/unit/main/purge-oplog-tombstones.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'

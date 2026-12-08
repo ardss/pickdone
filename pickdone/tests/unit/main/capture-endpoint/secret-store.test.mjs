@@ -1,8 +1,8 @@
 /**
- * [S4 capture-endpoint RED→GREEN] secret at rest — the '_captureEndpointSecret' meta row is
- * encrypted with Electron safeStorage (OS keyring) before it touches meta, and decrypted on
- * read. Without a usable keyring (early boot / Linux without one) the value falls back to
- * plaintext and the settings tab can detect that ('enc1:' prefix absent).
+ * Secret at rest — the '_captureEndpointSecret' meta row is encrypted with Electron safeStorage
+ * (OS keyring) before it touches meta, and decrypted on read. Without a usable keyring (early
+ * boot / Linux without one) the value falls back to plaintext and the settings tab can detect
+ * that ('enc1:' prefix absent); a plaintext row is migrated once a keyring works.
  *
  * Pure helpers, no electron import — safeStorage is injected (stubbed in both shapes).
  *

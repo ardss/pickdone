@@ -1,9 +1,10 @@
-/* W85-F2: the CLI --at validators accepted out-of-range clock times ('24:30', '99:70') because the
- * pattern only checked digit counts. dayjs hour()/minute() setters then OVERFLOWED (hour(24) rolls
- * into the next day), so a backfill meant for one day silently landed ±days away with a matching
- * wrong dateKey. Both write paths (backfillRecord, recordFix) now use the strict 00:00-23:59 form
- * (lib-tomato.cjs precedent) and reject out-of-range values as USAGE.
- * Run: node --test tests/unit/cli/at-time-range-strict.test.mjs */
+/**
+ * The CLI --at validators accept only a strict 00:00-23:59 clock time. Out-of-range values
+ * ('24:30', '99:70', '12:60') are USAGE errors on both write paths (backfillRecord, recordFix) and
+ * write nothing, so a backfill never lands on a neighbouring day.
+ * Isolated temp DB via TODO_DB_DIR; never touches real data.
+ * Run: node --test tests/unit/cli/at-time-range-strict.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'

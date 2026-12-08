@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-// FAIL-CLOSED ledger isolation (billing-hardening).
+// FAIL-CLOSED ledger isolation.
 //
 // A tampered / corrupted / torn (power-loss partial write) ledger.jsonl must
 // put the billing store and service into an explicit READ-ONLY unhealthy

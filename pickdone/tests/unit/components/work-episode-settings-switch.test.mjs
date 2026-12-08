@@ -1,15 +1,15 @@
 /**
- * pd20 work-episode graduation (2026-12-03) + promotion (2026-12-04) — the work-continuity switch
- * is a first-class feature. Pins:
- *  - SettingsModal.vue renders a labelled el-switch bound to the plain boolean `workEpisode`
- *    (label sWork + tip sWorkTip, i18n'd in BOTH locales). The settings-modal lane pins the row
- *    position separately: OUTSIDE the developer-mode block, under the Features section heading.
- *  - The key LEFT the shared manifest's blobOnly family: it is a typed boolean (CLI
- *    `settings set workEpisode true|false`), with the manifest default mirror in lockstep.
- *  - DEFAULT_SETTINGS.workEpisode is true (promoted; an explicit stored false keeps it off).
- *  - Both consumers gate on `workEpisode === true` alone (EditPanel section, ProjectView
- *    handoff) — no developerMode requirement since the promotion.
- *  - Legacy {enabled:boolean} blobs collapse: load()-shaped merge + sanitizeSettingsPatch.
+ * Pins that the work-continuity switch (workEpisode) is a first-class feature switch.
+ * - SettingsModal.vue renders exactly one labelled el-switch bound to the plain boolean workEpisode
+ *   (label sWork + tip sWorkTip, i18n'd in BOTH locales), outside the developer-mode block, under
+ *   the Features section heading; it writes through settings/update.
+ * - The key is a typed boolean in the shared manifest (CLI `settings set workEpisode true|false`),
+ *   not blobOnly, with the manifest default mirror in lockstep.
+ * - DEFAULT_SETTINGS.workEpisode is true; an explicit stored false keeps it off.
+ * - Both consumers (EditPanel section, ProjectView handoff) gate on `workEpisode === true` alone,
+ *   with no developerMode requirement.
+ * - Legacy {enabled:boolean} blobs collapse to the plain boolean on every inbound boundary
+ *   (load()-shaped merge + sanitizeSettingsPatch).
  * Run: node --test tests/unit/components/work-episode-settings-switch.test.mjs
  */
 import { test } from 'node:test'
@@ -33,7 +33,7 @@ test('SettingsModal: a single labelled work-episode switch writes through settin
   assert.equal(tpl.split('st.workEpisode === true').length - 1, 1, 'exactly one workEpisode switch row')
 })
 
-test('SettingsModal: the promoted switch lives in the visible Features section, outside developer mode (2026-12-04 regroup)', () => {
+test('SettingsModal: the promoted switch lives in the visible Features section, outside developer mode', () => {
   const tpl = read('renderer/js/components/SettingsModal.vue')
   const devBlock = tpl.indexOf('v-show="st.developerMode === true"')
   const row = tpl.indexOf('st.workEpisode === true')
@@ -53,7 +53,7 @@ test('i18n: sWork label + tip exist in both locales (no experimental wording on 
     'the promoted row must no longer advertise itself as experimental')
 })
 
-test('schema: default is ON (plain boolean, promoted 2026-12-04)', async () => {
+test('schema: default is ON (plain boolean)', async () => {
   const { DEFAULT_SETTINGS } = await import('../../../renderer/js/store/settings-schema.js')
   assert.equal(DEFAULT_SETTINGS.workEpisode, true,
     'workEpisode must be a plain boolean defaulting to true after the promotion')

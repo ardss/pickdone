@@ -1,15 +1,15 @@
-/** Sweeper unit tests (2026-10-09): sweepStaleTmpDirs must only delete test temp dirs that
- *  are provably orphaned — family prefix + mtime older than 12h + DEAD owning pid. The
- *  double-guard is the contract under test: a fresh mtime OR a live pid always survives.
- *  Live pid = this test's own process.pid (provably running); dead pid = a bogus number.
- *
- *  W22 fix (2026-10-30): the fixtures used to live directly in the SHARED os.tmpdir() and
- *  the sweep ran over the whole tmpdir — two concurrent lanes of this same file then
- *  deleted each other's stale fixtures and the setup assertion went false-red. Now every
- *  run builds its fixtures inside a private mkdtemp root with a NON-family name (so other
- *  lanes' full-tmpdir sweeps ignore the root itself) and sweeps ONLY that root via the new
- *  optional rootDir parameter (default behavior unchanged: os.tmpdir()).
- *  Run: node --test tests/unit/tmp-dir-sweeper.test.mjs */
+/**
+ * Sweeper unit tests (tests/lib/tmp-dir.mjs): sweepStaleTmpDirs deletes only test temp dirs that are
+ * provably orphaned: family prefix + mtime older than 12h + DEAD owning pid. The double-guard is the
+ * contract under test: a fresh mtime OR a live pid always survives.
+ * - The sweeper never touches dirs outside the test prefix family; the default sweep scope stays the
+ *   shared os.tmpdir() (rootDir is optional).
+ * - isolatedTmpDir encodes the owning pid for the sweeper and registers exit cleanup.
+ * Isolation: every run builds its fixtures inside a private mkdtemp root with a NON-family name and
+ * sweeps ONLY that root via rootDir, so concurrent runs of this file never delete each other's fixtures.
+ * Live pid = this test's own process.pid; dead pid = a bogus number.
+ * Run: node --test tests/unit/tmp-dir-sweeper.test.mjs
+ */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

@@ -1,11 +1,9 @@
 /**
- * [W85 F1] TaskAccountModal ledger skips records without a usable endTime.
- *
- * The records computed used to pass rows with a missing/NaN endTime straight into the
- * `b.endTime - a.endTime` DESC sort (NaN comparisons → undefined order) and rendered them as
- * "Invalid Date" rows. They are now filtered out with the same `!endTs` caliber as metrics.js /
- * chartModels.js. The .vue script block is evaluated with the loadSFC harness family.
- *
+ * Pins that the TaskAccountModal ledger skips records without a usable endTime: rows with a
+ * missing / NaN endTime are filtered out with the same `!endTs` caliber as metrics.js / chartModels.js,
+ * so the endTime DESC sort never sees NaN comparisons and no "Invalid Date" row is rendered; valid
+ * rows are untouched.
+ * The .vue script block is evaluated with the loadSFC harness (imports stripped, dependencies injected).
  * Run: node --test tests/unit/components/task-account-modal-invalid-endtime-rows.test.mjs
  */
 import '../../setup.mjs'

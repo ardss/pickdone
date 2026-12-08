@@ -32,7 +32,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// fileURLToPath, not new URL(...).pathname — see tests/unit/cli/d19-dom2-cli.test.mjs
+// fileURLToPath, not new URL(...).pathname — see tests/unit/cli/cli-app-parity-category-project-docs-reminder-backfill-settings-guards.test.mjs
 // (a UNC worktree turned the old form into K:\K\... and broke every spawned CLI process).
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const CLI = path.join(APP_ROOT, 'cli', 'pickdone.js')

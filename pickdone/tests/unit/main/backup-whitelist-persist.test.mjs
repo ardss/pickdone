@@ -1,9 +1,10 @@
-/** ES4 (2026-10-02) whitelist persist error propagation:
- *  - saveAllowedBackupDirs used to swallow every write error, and 'pick-backup-dir' returned the
- *    picked path as success unconditionally — the renderer showed "location updated" while the
- *    picked directory silently unregistered itself on the next launch (resolveBackupDir falls
- *    back to the default root for unregistered dirs).
- *  Red before the fix: the persist-failure case returned the path instead of throwing.
+/** Backup directory whitelist persist error propagation:
+ *  - saveAllowedBackupDirs returns a structured result; a write failure is reported, not swallowed;
+ *  - 'pick-backup-dir' propagates a whitelist persist failure instead of returning the picked
+ *    path as success (an unregistered dir would fall back to the default root on next launch
+ *    while the renderer showed "location updated");
+ *  - load survives a corrupt whitelist file with a warning.
+ * Harness: electron stubbed via Module._load; the dialog result is swapped per test.
  * Run: node --test tests/unit/main/backup-whitelist-persist.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -53,7 +54,7 @@ function resetWhitelist () {
   try { fs.rmSync(path.join(TMP, 'allowed-backup-dirs.json'), { force: true }) } catch {}
 }
 
-test('ES4: pick-backup-dir propagates a whitelist persist failure instead of reporting success', async () => {
+test('pick-backup-dir propagates a whitelist persist failure instead of reporting success', async () => {
   resetWhitelist()
   const picked = path.join(TMP, 'picked-dir')
   DIALOG_SPY = { canceled: false, filePaths: [picked] }
@@ -91,7 +92,7 @@ test('ES4: pick-backup-dir propagates a whitelist persist failure instead of rep
   }
 })
 
-test('ES4: pick-backup-dir happy path persists the whitelist and returns the path', async () => {
+test('pick-backup-dir happy path persists the whitelist and returns the path', async () => {
   resetWhitelist()
   const picked = path.join(TMP, 'picked-ok')
   fs.mkdirSync(picked, { recursive: true })
@@ -105,7 +106,7 @@ test('ES4: pick-backup-dir happy path persists the whitelist and returns the pat
   assert.ok(allowedBackupDirs.has(path.resolve(picked)), 'next session reloads the registration')
 })
 
-test('ES4: saveAllowedBackupDirs returns a structured result; load survives a corrupt file with a warning', () => {
+test('saveAllowedBackupDirs returns a structured result; load survives a corrupt file with a warning', () => {
   resetWhitelist()
   allowedBackupDirs.add(path.join(TMP, 'x'))
   const origWrite = fs.writeFileSync

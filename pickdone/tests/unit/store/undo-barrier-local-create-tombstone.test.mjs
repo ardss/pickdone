@@ -1,11 +1,10 @@
 /**
- * [W92 F1] Per-row tombstone gate across a history barrier: the whole-step epoch boolean made an
- * undo that crosses a preserveHistory reload barrier (stale epoch-0 baseline) skip the soft-delete
- * tombstone for a task the user created locally AFTER the reload — historyRestore hid the row in
- * memory only, and the next broadcast reload (or restart) resurrected it and re-synced it to peers.
- * Observable behavior: undoing to a stale-epoch snapshot must tombstone ids absent from the newest
- * barrier snapshot's id set (provably local, not peer-created) while peer-delivered ids stay
- * protected (Round-5 P0 intent).
+ * Per-row tombstone gate across a history barrier: an undo that crosses a preserveHistory
+ * reload barrier (stale-epoch baseline) must still soft-delete - tombstone - a task the user created
+ * locally AFTER the reload (its id is absent from the newest barrier snapshot's id set, so it is
+ * provably local). Without the tombstone the row is only hidden in memory and the next broadcast
+ * reload or restart resurrects it and re-syncs it to peers. Peer-delivered ids stay protected.
+ * persistSnapshotDiffCore without barrierIds keeps the plain allowDeletes gate (call-shape compatible).
  * Run: node --test tests/unit/store/undo-barrier-local-create-tombstone.test.mjs
  */
 import '../../setup.mjs'
@@ -79,7 +78,7 @@ test('undo across a barrier still tombstones a locally created task (stale basel
   assert.equal(s.todoList.some(t => t.taskId === 'C'), false, 'C is durably gone, not just hidden in memory')
 })
 
-test('undo across a barrier still skips peer-delivered ids (Round-5 P0 protection intact)', async () => {
+test('undo across a barrier still skips peer-delivered ids (peer protection intact)', async () => {
   const A1 = { taskId: 'A', taskContent: 'a v1', updateTime: 1000, version: 1, delete: false }
   const s = makeState([JSON.parse(JSON.stringify(A1))])
   historyPush(s, snapOf(s))

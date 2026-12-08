@@ -1,13 +1,14 @@
-/** T7 slice-1 RED tests — pure matching engine (src/main/win-bind/pure/match.js).
- *  Contract (task ask): normProcName / isDesktopWindow / isBindableWindow / decideIdentify /
- *  resolveBinding as frozen six-field WindowRef semantics. These start RED (module absent),
- *  go green, then move to tests/unit/main/win-bind/ with re-pointed imports. */
-import { test } from '../../../pilot/runner-shim.mjs'
+/** Pure matching engine (src/main/win-bind/pure/match.js).
+ *  Contract: normProcName / isDesktopWindow / isBindableWindow / decideIdentify /
+ *  resolveBinding as frozen six-field WindowRef semantics; the resolveBinding ladder
+ *  (HWND fastpath, pid, pid+title, process-unique, process-title, AMBIGUOUS / NOT_FOUND).
+ *  Run: node --test tests/unit/main/win-bind/pure-match.test.mjs */
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const M = require('../../../../src/main/win-bind/pure/match.js')
 
+import test from 'node:test'
 test('normProcName: lowercase + strip trailing .exe (idempotent both sides)', () => {
   assert.equal(M.normProcName('NotePad.EXE'), 'notepad')
   assert.equal(M.normProcName('notepad.exe'), 'notepad')

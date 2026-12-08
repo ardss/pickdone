@@ -1,9 +1,8 @@
-/* W79 F2: the float's destroy+delayed-reopen rebuild paths (handshake failure AND
- * render-process-gone) had NO quit guard — a crash/handshake failure right before quit
- * commitment scheduled reopen() into teardown: a fresh BrowserWindow mid-quit against a
- * closing DB, plus reopen() clearing dockedToTray / the user-closed marker (trampling
- * persisted UI state). Both paths now share scheduleFloatReopen, which checks the quit probe
- * (threaded from index.js via setQuitProbe) at ARM time and again when the timer FIRES.
+/* The float's destroy+delayed-reopen rebuild paths (handshake failure AND
+ * render-process-gone) honor the quit probe: both paths share scheduleFloatReopen, which
+ * checks the quit probe (threaded from index.js via setQuitProbe) at ARM time and again when
+ * the timer FIRES. A quit in flight means destroy only — no fresh BrowserWindow mid-quit against
+ * a closing DB, and no reopen() clearing dockedToTray / the user-closed marker.
  * Run: node --test tests/unit/main/tomato-float-rebuild-quit-guard.test.mjs
  */
 import { test } from 'node:test'
@@ -59,7 +58,7 @@ function makeStubWin () {
   return win
 }
 
-test('W79 F2: no quit in flight → rebuild tail unchanged (destroy + delayed reopen)', async () => {
+test('no quit in flight → rebuild tail unchanged (destroy + delayed reopen)', async () => {
   tomatoFloat.setQuitProbe(() => false)
   const win = makeStubWin()
   tomatoFloat.__forceWin(win)
@@ -78,7 +77,7 @@ test('W79 F2: no quit in flight → rebuild tail unchanged (destroy + delayed re
   }
 })
 
-test('W79 F2 RED: quit in flight at ARM time → destroy only, no reopen scheduled', async () => {
+test('quit in flight at ARM time → destroy only, no reopen scheduled', async () => {
   tomatoFloat.setQuitProbe(() => true)
   const win = makeStubWin()
   tomatoFloat.__forceWin(win)
@@ -97,7 +96,7 @@ test('W79 F2 RED: quit in flight at ARM time → destroy only, no reopen schedul
   }
 })
 
-test('W79 F2 RED: quit CONFIRMED during the rebuild delay → fire-time re-check drops the reopen', async () => {
+test('quit CONFIRMED during the rebuild delay → fire-time re-check drops the reopen', async () => {
   let quitting = false
   tomatoFloat.setQuitProbe(() => quitting)
   const win = makeStubWin()
@@ -117,7 +116,7 @@ test('W79 F2 RED: quit CONFIRMED during the rebuild delay → fire-time re-check
   }
 })
 
-test('W79 F2: the handshake-failure rebuild path honors the quit probe (destroy only, budget untouched)', async () => {
+test('the handshake-failure rebuild path honors the quit probe (destroy only, budget untouched)', async () => {
   tomatoFloat.crashRebuild.reset()
   tomatoFloat.setQuitProbe(() => true)
   const win = makeStubWin()

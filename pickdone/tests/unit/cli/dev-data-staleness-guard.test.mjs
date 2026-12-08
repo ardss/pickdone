@@ -1,9 +1,8 @@
-/** W94 F4 regression: `.dev-data` must carry the SAME staleness guard as every other
- *  sweep family in cli/env-clean.js. It used to be pushed as a cleanup target
- *  UNCONDITIONALLY, and cleanEnv rmSync's targets recursive — a LIVE dev App's data dir
- *  was deleted mid-session. Now: a recently modified (in-use) .dev-data is skipped; only
- *  one quiet for longer than the 12h STALE_MS window is collected.
- *  Behavioral: exercises collectTargets against a real temp appRoot (utimes sets mtime).
+/**
+ * cli/env-clean.js gives `.dev-data` the same staleness guard as every other sweep family:
+ * a recently modified (in-use) .dev-data is never a cleanup target; only one quiet for longer than
+ * the 12h STALE_MS window is collected; a missing .dev-data contributes no target.
+ * Exercises collectTargets against a real temp appRoot (utimes sets mtime).
  * Run: node --test tests/unit/cli/dev-data-staleness-guard.test.mjs
  */
 import { test } from 'node:test'

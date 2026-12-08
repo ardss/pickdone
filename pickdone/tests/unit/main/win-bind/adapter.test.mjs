@@ -1,8 +1,8 @@
-/** T7 slice-3 RED tests — resident-PowerShell window adapter (src/main/win-bind/adapter.js).
+/** Resident-PowerShell window adapter (src/main/win-bind/adapter.js).
  *  Line protocol, lifecycle (error/exit listeners, respawn cap, per-query timeout, dispose) and
  *  response shaping are tested against an injected fake spawn; live PS probing is guarded on
- *  win32 in a separate file. */
-import { test } from '../../../pilot/runner-shim.mjs'
+ *  win32 in a separate file.
+ *  Run: node --test tests/unit/main/win-bind/adapter.test.mjs */
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
@@ -49,6 +49,7 @@ function harness ({ reply } = {}) {
 
 const quietLog = { warn: () => {}, error: () => {}, info: () => {} }
 
+import test from 'node:test'
 test('probeUnderCursor: request carries auto-incremented id + op, response shaped with normalized processName', async () => {
   const h = harness({
     reply: req => req.op === 'probe'
@@ -139,7 +140,7 @@ test('per-query timeout rejects, kills the wedged child, and the next call respa
   a.dispose()
 })
 
-test('respawnUsed resets on a successful round trip: transient deaths must not permanently cap the adapter (P2-1)', async () => {
+test('respawnUsed resets on a successful round trip: transient deaths must not permanently cap the adapter', async () => {
   // Two wedged children burn the budget (timeout→kill, respawnUsed 1,2); child #3 then answers
   // real queries (healthy round trips); an EXTERNAL kill of #3 would land at 3 = maxRespawn —
   // pre-fix every later query was refused forever ('respawn cap exceeded'). Post-fix the healthy
@@ -195,7 +196,7 @@ test('unexpected child exit rejects in-flight queries; next use respawns and ans
   a.dispose()
 })
 
-test("spawn 'error' (ENOENT-class) rejects instead of crashing (D13 C4 lesson)", async () => {
+test("spawn 'error' (ENOENT-class) rejects instead of crashing", async () => {
   const h = harness()
   const a = createWinAdapter({ spawn: h.spawnFn, timeoutMs: 200, log: quietLog })
   process.nextTick(() => h.spawned[0].emit('error', Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' })))

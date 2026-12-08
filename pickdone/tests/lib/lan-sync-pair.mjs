@@ -1,8 +1,6 @@
-/* lan-sync-pair — shared harness for REAL two-instance LAN sync journeys (2026-11-05).
- * Verbatim move from tests/integration/lan-sync-journey.test.mjs (structure ratchet, same
- * doctrine as the sync-apply splits): the CDP client + one full app Instance + boot/pair
- * helpers, so a second journey (pd20 episode handoff sync) can drive the same production
- * doors without duplicating 300 lines. No behavior change to the original journey. */
+/* lan-sync-pair — shared harness for REAL two-instance LAN sync journeys: the CDP client +
+ * one full app Instance + boot/pair helpers, so every journey drives the same production
+ * doors without duplicating them. */
 import { spawn, execSync } from 'node:child_process'
 import net from 'node:net'
 import os from 'node:os'
@@ -129,7 +127,7 @@ class Instance {
   spawnProc () {
     this.exitCode = undefined // a boot retry re-spawns the same Instance object
     // linux CI (ubuntu-latest) has no user namespaces / GPU: electron needs --no-sandbox and
-    // --disable-gpu or it dies with code=null before the CDP port ever opens (PR #160 evidence)
+    // --disable-gpu or it dies with code=null before the CDP port ever opens
     const linuxFlags = process.platform === 'linux' ? ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'] : []
     const env = {
       ...process.env,
@@ -140,8 +138,8 @@ class Instance {
       TODO_SYNC_PORT: String(this.syncPort),
     }
     // Agent/IDE hosts (DSH/VSCode) export ELECTRON_RUN_AS_NODE=1 — electron.exe then boots as
-    // plain Node and require('electron') resolves to the npm path-string shim (same crash shape
-    // e2e-exit-close.test.mjs strips for; journey-driver.mjs line-145 precedent).
+    // plain Node and require('electron') resolves to the npm path-string shim. It must be
+    // stripped from the child env.
     delete env.ELECTRON_RUN_AS_NODE
     this.proc = spawn(ELECTRON_BIN, ['.', ...linuxFlags, '--remote-debugging-port=' + this.cdpPort], {
       cwd: PICKDONE_ROOT,
@@ -157,10 +155,9 @@ class Instance {
     // Poll in bounded slices so a process that DIES during boot is detected
     // immediately (with its exit code) instead of burning the whole budget on
     // 'fetch failed' against an endpoint that will never exist.
-    // J4 deadline renewal (2026-10-09): the budget is recomputed when a lock-loss
-    // relaunch is first detected — the old single deadline computed before the loop was
-    // shared between the original boot and the successor, so a slow relaunch could red
-    // purely on spent wall-clock. One renewal per spawned process (exitCode is set once).
+    // The budget is recomputed when a lock-loss relaunch is first detected: one deadline
+    // shared between the original boot and the successor would red a slow relaunch purely on
+    // spent wall-clock. One renewal per spawned process (exitCode is set once).
     let deadline = Date.now() + bootTimeoutMs
     let renewals = 0
     for (;;) {
@@ -169,16 +166,15 @@ class Instance {
         break
       } catch (e) {
         if (this.exitCode === 0) {
-          // D22: a CLEAN exit during boot is the documented bounded lock-loss relaunch
+          // A CLEAN exit during boot is the documented bounded lock-loss relaunch
           // (multi-instance.js: a same-dir lock request denied right after a hard kill
           // relaunches the app with a pre-lock delay; the successor INHERITS this CDP
           // port). Keep polling — the successor's endpoint lands on the same port. A
           // non-zero exit stays a real crash and throws below.
-          // 2026-10-20: under the full gate the successor's pre-lock delay + electron boot
-          // routinely exceeded one renewal window (observed 82s+ on a busy box) — allow a
-          // second renewal before declaring the successor missing. 2026-10-21: a third
-          // renewal — the full-corpus unit gate still hit 1 miss/run on a saturated box
-          // (solo the suite is 4/4 green, so this is pure wall-clock, not logic).
+          // Up to three renewals: under full-gate load the successor's pre-lock delay +
+          // electron boot can exceed one renewal window (observed 82s+ on a busy box), and
+          // even two can miss once per run on a saturated box — this is pure wall-clock,
+          // not logic.
           if (renewals < 3) { renewals++; deadline = Date.now() + bootTimeoutMs }
           if (Date.now() > deadline) {
             throw new Error(`[${this.name}] electron exited code=0 (lock-loss relaunch) and no successor CDP came up on port ${this.cdpPort}`)
@@ -304,8 +300,8 @@ class Instance {
     this.cdp = null
     if (!this.proc || !this.pid) return
     // Windows: tree-kill UNCONDITIONALLY. exitCode set only proves the MAIN pid exited —
-    // renderer/GPU children can outlive it (2026-10-24: two orphans survived a mid-J4 main
-    // death because the exitCode guard skipped the kill). POSIX keeps graceful→SIGKILL.
+    // renderer/GPU children can outlive it, so no exitCode guard may skip the kill. POSIX
+    // keeps graceful→SIGKILL.
     if (process.platform === 'win32') {
       try {
         const { execSync } = await import('node:child_process')
@@ -323,7 +319,7 @@ class Instance {
 }
 
 // ---------------------------------------------------------------------------
-// Shared suite state: one pair drives J1..J4 sequentially.
+// Shared suite state: one pair drives the journeys sequentially.
 // ---------------------------------------------------------------------------
 export function makePairDirs () {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lan-sync-journey-'))

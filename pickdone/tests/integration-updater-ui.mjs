@@ -1,5 +1,5 @@
 /**
- * Updater UI 链路活体验证（已入 check:all ③活体池,见 cli/check-all.js;真更新下载依赖真实 GitHub Release,该段除外——dev 降级/守卫分支可离线门禁）
+ * Updater UI 链路活体验证（已入 check.mjs ③活体池,见 cli/check.mjs;真更新下载依赖真实 GitHub Release,该段除外——dev 降级/守卫分支可离线门禁）
  * 覆盖:UI store 镜像 updater:event → 齿轮红点 badge 渲染;dev 环境降级(active:false);
  *       autoDownloadUpdates 默认值;downloadUpdate 非 available 态守卫返回 false。
  * 运行:node tests/integration-updater-ui.mjs
@@ -24,9 +24,9 @@ const send = (method, params = {}) => new Promise((resolve, reject) => {
   const mid = ++id
   pending.set(mid, { resolve, reject })
   ws.send(JSON.stringify({ id: mid, method, params }))
-  // 2026-09-23: 10s was fine standalone but this stage runs in check:all's 3-lane live pool —
+  // 2026-09-23: 10s was fine standalone but this stage runs in check.mjs's 3-lane live pool —
   // three Electron instances + the unit wall compete for CPU and a cold Runtime.evaluate can
-  // legitimately exceed 10s (the retry-once wrapper in check-all papers over it at best). 30s
+  // legitimately exceed 10s (a rerun would paper over it at best). 30s
   // covers the contended case without slowing the uncontended one.
   setTimeout(() => { if (pending.has(mid)) { pending.delete(mid); reject(new Error('cdp timeout ' + method)) } }, 30000)
 })

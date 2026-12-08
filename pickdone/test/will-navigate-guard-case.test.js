@@ -1,10 +1,10 @@
 'use strict'
-// Static shape regression for sec-quickadd-scheme-guard-case-drift (P3 hardening):
-// the will-navigate same-origin guards in quick-add.js and tomato-float.js must use the
-// case-insensitive /^app:\/\/app\//i prefix, matching windows.js, so the security property
-// does not depend on Chromium canonicalization if a future deep-link/loadURL path ever
-// passes a non-canonicalized (mixed-case) URL string. No behavioral repro path exists
-// today — all three windows receive canonical URLs — so this is a source-shape test.
+// Static shape pin: the will-navigate same-origin guards in quick-add.js and tomato-float.js use the
+// case-insensitive /^app:\/\/app\//i prefix, matching windows.js, so the security property does not
+// depend on Chromium canonicalization if a future deep-link / loadURL path ever passes a
+// non-canonicalized (mixed-case) URL string. All three windows receive canonical URLs today, so
+// this is a source-shape test.
+// Run: node --test test/will-navigate-guard-case.test.js
 const { test } = require('node:test')
 const assert = require('node:assert')
 const fs = require('node:fs')

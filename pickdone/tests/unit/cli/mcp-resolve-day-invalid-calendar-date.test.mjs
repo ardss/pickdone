@@ -1,10 +1,8 @@
 /**
- * Regression (W95 maintenance wave) — cli/mcp-server.mjs resolveDay validates calendar
- * validity. The bare YYYY-MM-DD SHAPE check alone let impossible dates through:
- * pickdone_tomato_list {date:"2026-02-30"} silently returned an EMPTY ledger (the day never
- * existed) while the tomato backfill surface caught the same input via lib-focus's strict
- * parse — asymmetric across the two tools. Both MCP tools now fail loud with a USAGE-class
- * error on a non-existent calendar date, and real dates keep working.
+ * cli/mcp-server.mjs resolveDay validates calendar validity, not just the YYYY-MM-DD shape: a
+ * non-existent date (2026-02-30, month 13, non-leap Feb 29) is a USAGE-class error on both
+ * pickdone_tomato_list and pickdone_tomato_backfill - never a silent empty ledger. Real dates keep
+ * working. Runs in-process (handleMessage) on an isolated TODO_DB_DIR with MCP_ALLOW_WRITES=1.
  * Run: node --test tests/unit/cli/mcp-resolve-day-invalid-calendar-date.test.mjs
  */
 import test from 'node:test'

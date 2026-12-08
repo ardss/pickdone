@@ -1,8 +1,9 @@
-// W88 F3 (P3) — sanitizeExportFileName: emptiness must be re-checked AFTER the .xlsx strip.
+// sanitizeExportFileName: emptiness is re-checked AFTER the .xlsx strip.
 //
-// A bare '.xlsx' input passed the pre-strip emptiness guard (basename '.xlsx' is not ''/'.'/'..'),
-// then the extension strip left '', and the forced suffix produced the hidden dotfile '.xlsx'
-// as the save-dialog defaultPath.
+// A bare '.xlsx' input passes the pre-strip emptiness guard (basename '.xlsx' is not
+// ''/'.'/'..'); the extension strip must then fall back to the default name instead of
+// producing the hidden dotfile '.xlsx' as the save-dialog defaultPath. Mixed-case strip
+// emptiness falls back too.
 //
 // Run: node --test tests/unit/main/export-xlsx-bare-extension-fallback.test.mjs
 import { test } from 'node:test'

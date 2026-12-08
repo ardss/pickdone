@@ -1,11 +1,16 @@
 'use strict'
 
 /**
- * S7 #224 — release identity audit core tests.
- * RED-FIRST doctrine: every surface drift that historically shipped
- * (fix/ops-displayname Apps-list-stale-version; latest.yml lagging package.json;
- * UA self-reporting an old build) is encoded here as a deliberately
- * inconsistent fixture that the audit MUST flag as a red.
+ * Release identity audit core tests (scripts/release-identity-audit-lib.cjs).
+ * Every surface drift that can ship is encoded as a deliberately inconsistent fixture that the audit
+ * MUST flag red: registry DisplayName / DisplayVersion lagging package.json, latest.yml lagging
+ * package.json or naming artifacts wrongly, exe FileVersion stale, UA self-reporting an old build.
+ * - An all-consistent fixture is green across all five surfaces.
+ * - Each drift class is red on its own surface; a correct registry DisplayName compensates a stale
+ *   win32 DisplayVersion.
+ * - Missing latest.yml / registry entry is red only when the mode requires it.
+ * - normVersion, parseLatestYml and versionFromUa parse the real shapes.
+ * Run: node --test tests/unit/release-identity-audit.test.mjs
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -43,7 +48,7 @@ test('all-consistent fixture is green across all five surfaces', () => {
   assert.equal(res.checks.filter((c) => !c.ok).length, 0)
 })
 
-test('RED: registry DisplayVersion lags package version (ops-displayname incident class)', () => {
+test('RED: registry DisplayVersion lags package version', () => {
   fails({ ...GREEN, registryEntries: [{ ...GREEN.registryEntries[0], displayName: 'PickDone 0.4.0-beta.24', displayVersion: '0.4.0-beta.24' }] }, 'registry:')
 })
 

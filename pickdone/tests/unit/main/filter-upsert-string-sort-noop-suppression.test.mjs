@@ -1,9 +1,8 @@
-/** W90 F3 (P3) regression: filterUpsert's no-op suppression compared the raw caller sort
- *  (`(f.sort || 0)`) against the stored numeric column while the write path persisted the same
- *  raw value — a string-sort caller ("5") never equaled the numeric 5 it had itself written,
- *  so every identical re-save re-aged the LWW stamp and minted a phantom oplog delta. The
- *  suppression must normalize sort once at entry and use that number in BOTH the compare and
- *  the write.
+/** filterUpsert no-op suppression with a string-sort caller: the suppression must normalize
+ *  sort once at entry and use that number in BOTH the compare and the write — a string-sort
+ *  caller ("5") equals the numeric 5 it has itself written, so an identical re-save is a
+ *  no-op (no LWW re-age, no phantom oplog delta) while a REAL sort change still writes the
+ *  new numeric sort. The INSERT paths persist the normalized numeric sort too.
  *
  *  Run: node --test tests/unit/main/filter-upsert-string-sort-noop-suppression.test.mjs
  */

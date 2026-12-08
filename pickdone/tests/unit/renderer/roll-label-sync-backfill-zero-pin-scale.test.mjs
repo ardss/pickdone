@@ -1,21 +1,19 @@
 /**
- * W89 F1 — quick-add backfill zero guard, NL-date roll label sync, calendar
- * timeblock return anchor, timeline dedup key, and pin-sort scale.
+ * Quick-add backfill zero guard, NL-date roll label sync, calendar timeblock return anchor,
+ * timeline dedup key, and pin-sort scale.
  *
  *   [1] taskMenu manual backfill prompt rejects "0" (inputPattern [1-9]\d{0,2}) so the
- *       backfill Math.max(1, ·) clamp can no longer book a 1-minute phantom focus; the
+ *       backfill Math.max(1, ·) clamp cannot book a 1-minute phantom focus; the
  *       >600 over-cap warning path stays intact.
  *   [2] nlDate English branch: after the one-day corrective roll the chip label follows
  *       the rolled date for ALL relative day words (yesterday→today, weekend→tomorrow
- *       when Saturday's own time rolls to Sunday) — W41-F1 previously covered only 'today'.
+ *       when Saturday's own time rolls to Sunday); no-roll cases keep their original labels.
  *   [3] CalendarView.setView: leaving timeblock rebuilds the grid at the cursor month
- *       (cursorTs) instead of always today — the destroyed-instance branch made the
- *       `this.cal ? ... : 0` fallback collapse to 0 on every timeblock round-trip.
- *   [4] chartModels.buildTimelineRows dedup: W89 triage RE-CONTRACTED back to the shipped key
- *       (tomatoId included) — the W25 doctrine makes same-minute salted double backfills LEGITIMATE
- *       ledger rows, so same-shape duplicates both count; the shape-only key would have hidden them.
+ *       (cursorTs) instead of always today; a zero cursor falls back to undefined (today default).
+ *   [4] chartModels.buildTimelineRows dedup keeps the shipped key (tomatoId included): same-minute
+ *       salted double backfills are LEGITIMATE ledger rows, so same-shape duplicates both count.
  *   [5] main.js pin/unpin sentinels sit inside the shared reorderScale extremes
- *       (±9999) so TodoItem._writeSort's whole-table rewrite no longer normalizes the
+ *       (±9999) so TodoItem._writeSort's whole-table rewrite never normalizes the
  *       pinned row away from the scale.
  *
  * Run: node --test tests/unit/renderer/roll-label-sync-backfill-zero-pin-scale.test.mjs
@@ -59,21 +57,21 @@ function capturePrompt (value) {
   })
 }
 
-test('[1a] the backfill prompt pattern rejects "0" — no phantom 1-minute focus', async () => {
+test('the backfill prompt pattern rejects "0" — no phantom 1-minute focus', async () => {
   const { promptOpts } = await capturePrompt('0')
   assert.ok(promptOpts && promptOpts.inputPattern instanceof RegExp, 'prompt carries an inputPattern')
   assert.equal(promptOpts.inputPattern.test('0'), false, '"0" is rejected at the prompt')
   assert.equal(promptOpts.inputPattern.test('00'), false, 'padded zero is rejected too')
 })
 
-test('[1b] the pattern still accepts every legal duration (1..999)', async () => {
+test('the pattern still accepts every legal duration (1..999)', async () => {
   const { promptOpts } = await capturePrompt('25')
   for (const v of ['1', '9', '25', '600', '999']) {
     assert.equal(promptOpts.inputPattern.test(v), true, `"${v}" still accepted`)
   }
 })
 
-test('[1c] the >600 over-cap path still warns instead of backfilling', async () => {
+test('the >600 over-cap path still warns instead of backfilling', async () => {
   let warn = 0
   let committed = 0
   const vm2 = {
@@ -93,7 +91,7 @@ test('[1c] the >600 over-cap path still warns instead of backfilling', async () 
 
 /* ---------- [2] nlDate roll label sync for yesterday/weekend ---------- */
 
-test('[2a] "yesterday 3pm" that rolls lands today and the label follows (was "yesterday 15:00" on today)', async () => {
+test('"yesterday 3pm" that rolls lands today and the label follows the rolled day', async () => {
   const { parseNaturalDate } = await importMod('renderer/js/utils/nlDate.js')
   const { dayjs } = await importMod('renderer/js/utils/core.js')
   const base = dayjs('2026-05-02T16:00:00') // Saturday
@@ -102,7 +100,7 @@ test('[2a] "yesterday 3pm" that rolls lands today and the label follows (was "ye
   assert.equal(r.label, 'today 15:00', 'chip label follows the rolled date')
 })
 
-test('[2b] "weekend 3pm" on Saturday evening rolls to Sunday and reads tomorrow', async () => {
+test('"weekend 3pm" on Saturday evening rolls to Sunday and reads tomorrow', async () => {
   const { parseNaturalDate } = await importMod('renderer/js/utils/nlDate.js')
   const { dayjs } = await importMod('renderer/js/utils/core.js')
   const base = dayjs('2026-05-02T16:00:00') // Saturday, 3pm already past
@@ -111,7 +109,7 @@ test('[2b] "weekend 3pm" on Saturday evening rolls to Sunday and reads tomorrow'
   assert.equal(r.label, 'tomorrow 15:00', 'label matches the landed day (Sunday = tomorrow)')
 })
 
-test('[2c] no-roll cases keep their original labels (regression guard)', async () => {
+test('no-roll cases keep their original labels', async () => {
   const { parseNaturalDate } = await importMod('renderer/js/utils/nlDate.js')
   const { dayjs } = await importMod('renderer/js/utils/core.js')
   const fri = dayjs('2026-05-01T10:00:00')
@@ -159,7 +157,7 @@ function calVm () {
   return { vm, calls }
 }
 
-test('[3a] leaving timeblock rebuilds the grid at the cursor month, not today', () => {
+test('leaving timeblock rebuilds the grid at the cursor month, not today', () => {
   const { setView } = loadSetView()
   const { vm, calls } = calVm()
   setView.call(vm, 'dayGridMonth')
@@ -167,7 +165,7 @@ test('[3a] leaving timeblock rebuilds the grid at the cursor month, not today', 
   assert.equal(vm.view, 'dayGridMonth')
 })
 
-test('[3b] a zero cursor falls back to undefined (today default), not 0', () => {
+test('a zero cursor falls back to undefined (today default), not 0', () => {
   const { setView } = loadSetView()
   const { vm, calls } = calVm()
   vm.cursorTs = 0
@@ -175,7 +173,7 @@ test('[3b] a zero cursor falls back to undefined (today default), not 0', () => 
   assert.deepEqual(calls.rendered, [undefined], 'renderCalendar(+cursorTs || undefined)')
 })
 
-test('[3c] entering timeblock still destroys the instance without a rebuild', () => {
+test('entering timeblock still destroys the instance without a rebuild', () => {
   const { setView } = loadSetView()
   const { vm, calls } = calVm()
   vm.view = 'dayGridMonth'
@@ -186,7 +184,7 @@ test('[3c] entering timeblock still destroys the instance without a rebuild', ()
   assert.deepEqual(calls.rendered, [], 'no renderCalendar call on entry')
 })
 
-test('[3d] an intact instance still uses changeView (no rebuild) — regression guard', () => {
+test('an intact instance still uses changeView (no rebuild)', () => {
   const { setView } = loadSetView()
   const { vm, calls } = calVm()
   vm.view = 'dayGridMonth'
@@ -198,7 +196,7 @@ test('[3d] an intact instance still uses changeView (no rebuild) — regression 
 
 /* ---------- [4] buildTimelineRows dedup key ---------- */
 
-test('[4a] two records with the same window/shape but different tomatoId BOTH count (W25: salted double backfill is legitimate)', async () => {
+test('two records with the same window/shape but different tomatoId BOTH count (salted double backfill is legitimate)', async () => {
   const { buildTimelineRows } = await importMod('renderer/js/views/statistics/chartModels.js')
   const { dayjs } = await importMod('renderer/js/utils/core.js')
   const now = +dayjs('2026-06-05T12:00:00')
@@ -214,7 +212,7 @@ test('[4a] two records with the same window/shape but different tomatoId BOTH co
   assert.equal(day.minutes, 50, 'both windows counted')
 })
 
-test('[4b] genuinely distinct sessions keep their own units', async () => {
+test('genuinely distinct sessions keep their own units', async () => {
   const { buildTimelineRows } = await importMod('renderer/js/views/statistics/chartModels.js')
   const { dayjs } = await importMod('renderer/js/utils/core.js')
   const now = +dayjs('2026-06-05T12:00:00')
@@ -276,7 +274,7 @@ function pinCtx () {
   return { dispatched, fire: action => handler(action) }
 }
 
-test('[5a] pin writes taskSort 9999 — exactly the reorderScale top extreme', async () => {
+test('pin writes taskSort 9999 — exactly the reorderScale top extreme', async () => {
   const { reorderScale } = await importMod('shared/sort-core.mjs')
   const { dispatched, fire } = pinCtx()
   fire('pinEvent')
@@ -287,7 +285,7 @@ test('[5a] pin writes taskSort 9999 — exactly the reorderScale top extreme', a
   assert.equal(call.payload.patch.taskSort, reorderScale(1)[0], 'equals the scale index-0 value for any n')
 })
 
-test('[5b] unpin writes taskSort -9999 — exactly the reorderScale bottom extreme', async () => {
+test('unpin writes taskSort -9999 — exactly the reorderScale bottom extreme', async () => {
   const { dispatched, fire } = pinCtx()
   fire('unpinEvent')
   await new Promise(r => setTimeout(r, 0))
@@ -296,7 +294,7 @@ test('[5b] unpin writes taskSort -9999 — exactly the reorderScale bottom extre
   assert.equal(call.payload.patch.taskSort, -9999, 'unpin sentinel = -9999 (scale bottom)')
 })
 
-test('[5c] sentinels never leave the ±9999 scale again', async () => {
+test('sentinels never leave the ±9999 scale', async () => {
   const { reorderScale } = await importMod('shared/sort-core.mjs')
   const { dispatched, fire } = pinCtx()
   fire('pinEvent'); fire('unpinEvent')

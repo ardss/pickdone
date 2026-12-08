@@ -1,8 +1,8 @@
 /**
- * smoke:interact gate wrapper - fixes the false-green gate caused by "SKIP = exit 0":
- * running ui-interactions.mjs directly in check:all SKIPs with exit 0 when no debug-port instance exists, making the defense useless.
- * This wrapper: runs directly if an instance already exists (TODO_CDP/9333); otherwise it spawns an isolated instance itself (separate userData + a random free port,
- * same pattern as integration-ui), kills it when done, and passes the exit code through.
+ * smoke:interact gate wrapper. Running ui-interactions.mjs directly SKIPs with exit 0 when no
+ * debug-port instance exists, which reads as a false green. This wrapper always produces a real
+ * verdict: it spawns its own isolated instance (separate userData + a random free port), kills
+ * it when done, and passes the exit code through.
  */
 import { spawn, execSync } from 'node:child_process'
 import net from 'node:net'
@@ -11,9 +11,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// w26 fix: URL#pathname is percent-encoded — a repo path with spaces / non-ASCII chars produced
-// a decoded-nowhere cwd (spawn ENOENT) and, with no 'error' handler on the spawns, the promise
-// never settled and the gate burned its full 10min watchdog. fileURLToPath decodes properly.
+// URL#pathname is percent-encoded — a repo path with spaces / non-ASCII chars yields a
+// decoded-nowhere cwd (spawn ENOENT). fileURLToPath decodes properly.
 const appCwd = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const ELECTRON = process.platform === 'win32'
   ? path.join(appCwd, 'node_modules', 'electron', 'dist', 'electron.exe')
@@ -24,8 +23,8 @@ async function cdpAlive (url) {
 }
 
 async function pickFreePort () {
-  // Bind-then-release: the old probe-then-bind raced between probe and Electron's actual listen,
-  // two parallel instances could pick the same port and both "succeeded"
+  // Bind-then-release: probe-then-bind races between the probe and Electron's actual listen,
+  // so two parallel instances could pick the same port and both "succeed"
   for (let i = 0; i < 12; i++) {
     const p = await new Promise((res, rej) => {
       const srv = net.createServer()
@@ -46,7 +45,7 @@ const run = () => new Promise(res => {
     stdio: 'inherit'
   })
   child.on('exit', code => res(code ?? 1))
-  // w26: ENOENT etc. must settle the promise — without a listener node THROWS on 'error'
+  // ENOENT etc. must settle the promise — without a listener node THROWS on 'error'
   // (unhandled) and the 10min watchdog is the only thing that ever ends the gate.
   child.on('error', () => res(1))
 })
@@ -54,16 +53,17 @@ const run = () => new Promise(res => {
 let CDP = process.env.TODO_CDP || 'http://127.0.0.1:9333'
 let child = null
 let tmpDir = null
-// exit 钩子兜底:任何早退路径(实例25s未就绪/用例超时/异常)都必须杀掉隔离实例+清临时目录,
-// 否则孤儿 Electron 持续占 CPU/DB 锁并污染下一轮门禁(2026-09-05 二轮审查 P1)
+// exit-hook backstop: every early-exit path (instance not ready in 60s / case timeout / throw)
+// must kill the isolated instance and remove the temp dir, otherwise an orphan Electron holds
+// CPU/DB locks and pollutes the next gate run.
 function reapIsolated () {
   if (child && process.platform === 'win32') { try { execSync(`taskkill /PID ${child.pid} /T /F`, { stdio: 'ignore' }) } catch {} }
   if (tmpDir) { try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 3 }) } catch {} }
 }
 process.on('exit', reapIsolated)
-// Isolated-instance-by-default (2026-09-01): reusing a live 9333 instance reads/writes the developer's REAL
-// database and inherits arbitrary UI state (open EditPanel swallowed every real click once; keyboard-e2e
-// even persisted its sample task into the dev DB). Reuse is now opt-in via TODO_ALLOW_REUSE=1.
+// Isolated instance by default: reusing a live 9333 instance reads/writes the developer's REAL
+// database and inherits arbitrary UI state (open panels swallow real clicks; scripts may persist
+// sample data into the dev DB). Reuse is opt-in via TODO_ALLOW_REUSE=1 only.
 const ALLOW_REUSE = process.env.TODO_ALLOW_REUSE === '1'
 if (ALLOW_REUSE && await cdpAlive(CDP)) {
   console.log('[gate] reusing the existing debug instance ' + CDP + ' (TODO_ALLOW_REUSE=1; writes may land in the real DB)')
@@ -73,15 +73,17 @@ if (ALLOW_REUSE && await cdpAlive(CDP)) {
   CDP = `http://127.0.0.1:${port}`
   console.log('[gate] spawning an isolated instance ' + CDP)
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-smoke-'))
-  // 按脚本名+pid 分文件:check:all 并行跑多个活体门禁时,共享单 log 会交错成乱码(2026-09-06 并行化配套)
+  // One log file per script name + pid: the full check runs several live gates in parallel and
+  // a shared single log would interleave them
   fs.mkdirSync(appCwd + '/tests/.artifacts', { recursive: true })
   const logFile = appCwd + '/tests/.artifacts/smoke-' + path.basename(SCRIPT).replace(/\W+/g, '-') + '-' + process.pid + '.log'
-  // Anti-throttle flags (2026-09-26 check:all red): the shared tomato tick (1s setInterval) drives the
-  // [5.5] pomodoro smoke assertions. A test window that loses focus or gets fully covered by a parallel
-  // gate stage is throttled by Chromium (hidden pages: 1Hz -> 1 wake/minute under intensive throttling),
-  // turning a 1s contract into a multi-minute latency lottery under pool saturation. These flags apply
-  // ONLY to this spawned, disposable test instance - the packaged app keeps default (power-friendly)
-  // throttling for real users; test caps then measure app latency, not scheduler visibility.
+  // Anti-throttle flags: the shared tomato tick (1s setInterval) drives the pomodoro smoke
+  // assertions. A test window that loses focus or gets fully covered by a parallel gate stage
+  // is throttled by Chromium (hidden pages: 1Hz -> 1 wake/minute under intensive throttling),
+  // turning a 1s contract into a multi-minute latency lottery under pool saturation. These flags
+  // apply ONLY to this spawned, disposable test instance - the packaged app keeps default
+  // (power-friendly) throttling for real users; test caps then measure app latency, not
+  // scheduler visibility.
   child = spawn(ELECTRON, ['.', '--no-focus', '--remote-debugging-port=' + port,
     '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
     ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], {
@@ -89,16 +91,16 @@ if (ALLOW_REUSE && await cdpAlive(CDP)) {
     // TODO_CDP must ride along: the spawned instance listens on the RANDOM debug port picked
     // above, but the gate script (cssom-integrity / ui-coverage) resolves its CDP target from
     // TODO_CDP with its own fixed default — without this it waits on the default port forever
-    // and the lane dies as "app not ready within retry budget" even though the app booted fine.
+    // and fails as "app not ready within retry budget" even though the app booted fine.
     env: { ...process.env, TODO_USER_DATA_DIR: tmpDir, TODO_CDP: CDP },
     stdio: ['ignore', fs.openSync(logFile, 'a'), fs.openSync(logFile, 'a')]
   })
   let childExit = null
   child.once('exit', (code, signal) => { childExit = { code, signal } })
-  // w26: a spawn failure (bad ELECTRON path / ENOENT) emits 'error', not 'exit' — record it for
-  // the readiness diagnostics below instead of crashing with an unhandled 'error' event.
+  // A spawn failure (bad ELECTRON path / ENOENT) emits 'error', not 'exit' — record it for the
+  // readiness diagnostics below instead of crashing with an unhandled 'error' event.
   child.once('error', err => { childExit = { code: null, signal: null, error: err.message } })
-  // Wait for the instance to be ready (up to 60s:CI runner 冷启动 Electron 可超 25s,2026-09-06 公开 CI 实锤)
+  // Wait for the instance to be ready (up to 60s: a cold Electron boot on a CI runner can exceed 25s)
   let up = false
   for (let i = 0; i < 60; i++) { if (await cdpAlive(CDP)) { up = true; break } await new Promise(r => setTimeout(r, 1000)) }
   if (!up) {
@@ -110,8 +112,9 @@ if (ALLOW_REUSE && await cdpAlive(CDP)) {
   await new Promise(r => setTimeout(r, 2000)) // wait for the renderer to boot
 }
 
-// run() 自身看门狗:check:all 的 15 分钟阶段超时在 win32 shell:true 下只杀得掉中间 shell,
-// 杀不到本脚本 spawn 的 Electron——wrapper 必须自带超时自裁(10 分钟=最长用例链的充足余量)
+// run()'s own watchdog: the full check's stage timeout only kills the intermediate shell, not
+// the Electron this script spawned — the wrapper must time itself out (10 minutes = ample
+// margin over the longest case chain).
 const code = await Promise.race([
   run(),
   new Promise(res => setTimeout(() => { console.error('FAIL: gate exceeded 10min watchdog — reaping isolated instance'); res(1) }, 10 * 60 * 1000))

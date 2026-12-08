@@ -1,11 +1,9 @@
-/** Regression: planRemoveIds and tomatoRemoveByIds built their fallback tombstone stamps as
- *  { deletedAt: positiveMs(...) ?? now, updatedAt: positiveMs(...) ?? null } — a NULL
- *  updatedAt tombstone age, which hydrates as 0 (epoch) and reads epoch-oldest under LWW
- *  replay, so a freshly deleted row could lose last-writer-wins against genuinely older
- *  peer stamps. filterDelete (filters.js) already defaults updatedAt to the RESOLVED
- *  deletedAt; both remove paths are aligned here (explicit stamps still pass VERBATIM —
- *  D20-B12 doctrine untouched).
- * Run: node --test tests/unit/main/remove-fallback-updated-at-defaults-to-deleted-at.test.mjs */
+/** planRemoveIds and tomatoRemoveByIds build a fallback tombstone as
+ *  { deletedAt, updatedAt: deletedAt } — never a NULL updatedAt. A NULL tombstone updatedAt
+ *  hydrates as 0 (epoch) and reads epoch-oldest under LWW replay, so a freshly deleted row
+ *  could lose last-writer-wins against genuinely older peer stamps. This is the same default
+ *  filterDelete (filters.js) applies; explicit stamps still pass VERBATIM.
+ *  Run: node --test tests/unit/main/remove-fallback-updated-at-defaults-to-deleted-at.test.mjs */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import os from 'node:os'
@@ -65,7 +63,7 @@ for (const c of cases) {
     assert.equal(row.updatedAt, 1234567890, 'junk updatedAt defaults to the resolved deletedAt')
   })
 
-  test(c.name + ': explicit valid updatedAt still passes VERBATIM (D20-B12 doctrine intact)', () => {
+  test(c.name + ': explicit valid updatedAt still passes VERBATIM', () => {
     const db = makeDb()
     c.seed(db, 'a3')
     c.fn(db, ['a3'], { deletedAt: 1000, updatedAt: 2000 })

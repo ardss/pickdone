@@ -1,21 +1,21 @@
 #!/usr/bin/env node
 /* eslint-env node */
 /**
- * 源码契约门禁（2026-11-21 单测池瘦身）：跑 `tests/**\/*.contracts.mjs`——从单测池里迁出的纯源码
- * 锚点断言（读一个源文件、正则断言某段代码还在）。
+ * Source contract gate: runs `tests/**\/*.contracts.mjs` — pure source-anchor assertions (read a
+ * source file, assert by regex that a piece of code is still there).
  *
- * 为什么不在单测池里跑：这些用例零运行时行为，却按「一文件一进程」被 `node --test` 拉起，还要
- * 各自引导一遍 setup.mjs。它们本质是静态门禁，单进程一次跑完即可；迁出后单测池少 16 个文件 / 72
- * 个用例，提交门禁的受影响池也跟着小一圈。
+ * Why they are not in the unit pool: these cases have zero runtime behaviour but, under the test
+ * runner's one-file-one-process rule, each would be launched as its own `node --test` process and
+ * bootstrap the setup file. They are static gates by nature and run in a single process here.
  *
- * 契约文件的写法没有任何改动：文件名 `*.test.mjs` → `*.contracts.mjs`（run-all 只发现 `.test.mjs`，
- * 自动退出单测池），`import { test } from 'node:test'` → `from '#contracts'`（package.json imports
- * 映射到 cli/lib/source-contract-harness.mjs）。
+ * Contract files keep their shape: the name is `*.contracts.mjs` (the test runner only discovers
+ * `.test.mjs`, so they never enter the unit pool) and they import `test` from '#contracts' (the
+ * package.json import maps to cli/lib/source-contract-harness.mjs).
  *
- * 用法：
- *   node cli/check-source-contracts.cjs           # 全量（check-all 静态段）
- *   node cli/check-source-contracts.cjs --list    # 只列文件与用例数
- *   node cli/check-source-contracts.cjs --dirs=renderer,components   # 只跑部分目录（排障用）
+ * Usage:
+ *   node cli/check-source-contracts.cjs           # full run (static stage of cli/check.mjs)
+ *   node cli/check-source-contracts.cjs --list    # list files and case counts only
+ *   node cli/check-source-contracts.cjs --dirs=renderer,components   # only some dirs (debugging)
  */
 const fs = require('fs')
 const path = require('path')
@@ -28,8 +28,8 @@ const LIST = process.argv.includes('--list')
 const dirsArg = (/^--dirs=(.+)$/.exec(process.argv.find(a => a.startsWith('--dirs=')) || '') || [])[1]
 const only = dirsArg ? dirsArg.split(',').map(s => s.trim()).filter(Boolean) : null
 
-/** Recursive walk for the contract suffix only (the shared walker filters by extension list and
- *  would need tests/**\/*.mjs → it already covers .mjs; using it keeps one traversal implementation). */
+/** Recursive walk for the contract suffix only; keeps one traversal implementation (skips
+ *  node_modules and dot-directories). */
 function walk (dir, out = []) {
   let entries
   try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return out }
@@ -46,8 +46,8 @@ function walk (dir, out = []) {
 function rel (p) { return path.relative(ROOT, p).replace(/\\/g, '/') }
 
 async function main () {
-  // tests/ is the canonical pool; the sibling test/ dir is discovered by run-all too (flat specs),
-  // so contracts living there must not be silently skipped by this gate.
+  // The test runner discovers the sibling test/ dir too (flat specs), so contracts living
+  // there must not be silently skipped by this gate.
   const all = [...walk(path.join(ROOT, 'tests')), ...walk(path.join(ROOT, 'test'))]
   const files = only
     ? all.filter(f => only.some(d => rel(f).startsWith(`tests/unit/${d}/`)))
@@ -71,7 +71,8 @@ async function main () {
     }
     const batch = takeCases()
     if (!batch.length) {
-      // 改名后忘了把断言带过来 / 文件被清空：静默零用例=门禁假绿，必须红。
+      // A renamed file whose assertions were left behind, or an emptied file: silently zero
+      // cases = a fake-green gate, must be red.
       failures.push({ shown, name: '<empty>', err: new Error('registered no cases') })
       continue
     }

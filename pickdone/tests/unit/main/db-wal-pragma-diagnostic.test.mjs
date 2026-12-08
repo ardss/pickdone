@@ -5,11 +5,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 
-// enc-pragma-wal-diagnostic-not-shipped (P3): applyConnPragmas wrapped journal_mode/busy_timeout
-// in bare try/catch — WAL non-application was silent. Fix reads both pragmas back and log.errors
-// when WAL is not active. This file MUST inject its stubs into require.cache BEFORE requiring
-// db.js (loadDriver memoizes the vendor driver into a module-level var and db.js binds its logger
-// at module load), so it runs in its own node --test process.
+// applyConnPragmas reads journal_mode/busy_timeout back and log.errors when WAL is not active
+// (WAL non-application must never be silent). This file MUST inject its stubs into
+// require.cache BEFORE requiring db.js (loadDriver memoizes the vendor driver into a
+// module-level var and db.js binds its logger at module load), so it runs in its own
+// node --test process.
 
 const require = createRequire(import.meta.url)
 

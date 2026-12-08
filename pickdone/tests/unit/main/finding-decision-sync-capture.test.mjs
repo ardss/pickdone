@@ -1,12 +1,11 @@
-/* W87 F3 — finding/decision delta capture: manifest declares finding.put/removeIds and
- * decision.put/removeIds sync:'full' and db/oplog.js carries their capture cases, but the ops
- * were missing from WRITE_OPS — db.call only runs the appendOplog bridge for ops in WRITE_OPS,
- * so finding/decision edits never minted delta pointers and never propagated to paired devices
- * via increments. Asserted behavior (real better-sqlite3 + real db.call, pd20-episode-sync
- * harness doctrine):
- *   T1  a local findingPut captures a row-granular ('finding', id) oplog pointer; the same for
+/* Finding/decision delta capture: finding.put/removeIds and decision.put/removeIds are
+ * sync:'full' and db/oplog.js carries their capture cases; the ops are write ops, so db.call
+ * runs the appendOplog bridge for them and finding/decision edits mint delta pointers and
+ * propagate to paired devices via increments. Asserted behavior (real better-sqlite3 + real
+ * db.call):
+ *   1.  a local findingPut captures a row-granular ('finding', id) oplog pointer; the same for
  *       decisionPut / ('decision', id)
- *   T2  removes are result-aware: the ids ACTUALLY tombstoned emit pointers, a ghost id and a
+ *   2.  removes are result-aware: the ids ACTUALLY tombstoned emit pointers, a ghost id and a
  *       re-delete of a dead id emit none
  * Run: node --test tests/unit/main/finding-decision-sync-capture.test.mjs
  */

@@ -1,17 +1,13 @@
 /**
- * W78-F2: ProjectDocs live autosave must ride the command bus.
- *
- * Before the fix the debounced autosave called window.todoAPI.dbCall('setMeta', ...)
- * directly, while the categoryProjectMeta.js family (backup/clear/restore) routes the
- * same projectDocs: key through commit('meta', 'put', ...) — two write channels for one
- * key family, so bus stamping / the mirror pipeline never saw live edits.
- *
- * Behavioral assertion: persist() calls the injected commit helper with
- * ('meta', 'put', ['projectDocs:<id>', JSON.stringify(docs)]) and stamps the honest
- * saved/saved-failed states off the resulting promise — the same contract the restore
- * path already honors. A null-returning commit must not break the save stamp
- * (the `|| Promise.resolve()` degraded-host tolerance).
- *
+ * Pins that ProjectDocs live autosave rides the command bus: the projectDocs: key family has
+ * one write channel (commit('meta', 'put', ...)), the same one backup / clear / restore
+ * (categoryProjectMeta.js) use, so bus stamping and the mirror pipeline see live edits.
+ * Behavioural assertion: persist() is extracted from the SFC and calls the injected commit helper with
+ * ('meta', 'put', ['projectDocs:<id>', JSON.stringify(docs)]), stamping the honest saved /
+ * save-failed states off the resulting promise.
+ * - A rejected commit flips the save-failed state instead of stamping saved.
+ * - A null-returning commit still resolves (degraded-host tolerance).
+ * - A synchronously throwing commit is caught into the save-failed state.
  * Run: node --test tests/unit/components/project-docs-bus-writes.test.mjs
  */
 import { test } from 'node:test'

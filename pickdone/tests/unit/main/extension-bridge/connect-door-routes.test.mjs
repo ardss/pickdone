@@ -1,15 +1,13 @@
 /**
  * [extension-connect] The one-click /connect surfaces on the capture door
- * (capture-endpoint/server.js) — 2026-12-04 loopback-handshake redesign.
+ * (capture-endpoint/server.js).
  *
- * Pins the THREE routes against the REAL HTTP server (pure-Node driver):
- *   GET  /connect          → the self-contained handshake HTML (no auth, works even when the
+ *   GET  /connect          -> the self-contained handshake HTML (no auth, works even when the
  *                            door is disabled so it can EXPLAIN the disabled state; leaks no
  *                            key, no endpoint, no rows; embeds the FIXED extension id only)
- *   GET  /connect/status   → { enabled, port, lastAuthAt } — lastAuthAt advances the moment
- *                            ANY request passes the key handshake (423-locked still counts:
+ *   GET  /connect/status   -> { enabled, port, lastAuthAt } — lastAuthAt advances the moment
  *                            the client proved key possession)
- *   GET  /connect/token    → the endpoint+key payload, gated by (1) Sec-Fetch-Site
+ *   GET  /connect/token    -> the endpoint+key payload, gated by (1) Sec-Fetch-Site
  *                            none|same-origin, (2) a single-use short-TTL nonce minted by
  *                            the handle (mintConnectNonce) and echoed in
  *                            X-PickDone-Connect-Nonce, (3) the kill switch. Answered

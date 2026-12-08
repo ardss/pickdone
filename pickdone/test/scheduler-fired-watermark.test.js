@@ -1,12 +1,11 @@
 /**
- * R3-stability (2026-09-26): firedReminders LRU eviction must never drop an UNPERSISTED watermark.
- * markFired's all-unwritten fallback (2000-entry burst inside the 60s persist debounce) used to
- * delete the oldest entry with its watermark still unwritten — it re-fired after a restart.
- * Now: flushFiredNow runs BEFORE the eviction; if the flush failed (persist-retry path, detected
- * via the written flags), the eviction is skipped entirely and the map exceeds FIRED_MAX by one
- * entry until the next successful flush.
- * Isolation: TODO_DB_DIR + TODO_USER_DATA_DIR on fresh temp dirs; electron / electron-log stubbed
- * via Module._load; db.js / command-bus.js pre-planted in the require cache (no real DB touched).
+ * Pins that firedReminders LRU eviction never drops an UNPERSISTED watermark (a dropped one would
+ * re-fire after a restart).
+ * - All-unwritten eviction (a burst inside the 60s persist debounce) persists the victim watermark
+ *   BEFORE deleting it; the bound still holds.
+ * - Written-first eviction is unchanged (oldest WRITTEN entry goes, no flush needed).
+ * Isolation: TODO_DB_DIR + TODO_USER_DATA_DIR on fresh temp dirs; electron / electron-log stubbed via
+ * Module._load; db.js / command-bus.js pre-planted in the require cache (no real DB touched).
  * Run: node --test test/scheduler-fired-watermark.test.js
  */
 const test = require('node:test')
@@ -21,7 +20,7 @@ process.env.TODO_USER_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sched-wm
 const Module = require('module')
 const origLoad = Module._load
 Module._load = function (request, parent, isMain) {
-  if (request === 'electron') return { Notification: function () {} }
+  if (request === 'electron') return { Notification () {} }
   if (request === 'electron-log') return { info () {}, warn () {}, error () {} }
   return origLoad.call(this, request, parent, isMain)
 }
@@ -68,7 +67,7 @@ test('all-unwritten eviction persists the victim watermark BEFORE deleting it, b
   assert.ok(scheduler._fired.size <= FIRED_MAX, 'map stays within the bound after a successful flush, got ' + scheduler._fired.size)
 })
 
-test('when the flush fails the bound STILL holds (C9: oldest unwritten evicted, potential re-fire logged)', () => {
+test('when the flush fails the bound STILL holds (oldest unwritten evicted, potential re-fire logged)', () => {
   scheduler._clearStateForTest()
   commits.length = 0
   commitShouldFail = true // persist-retry path: flushFiredNow swallows, written flags stay false

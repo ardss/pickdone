@@ -1,7 +1,7 @@
 /**
- * Segment-push chunking tests (2026-09-18): a first-sync backlog used to travel as ONE
- * `segments` JSON line; b64 inflation of the AES-GCM frame pushed it past the transport's
- * 32MB wire cap, the receiver destroyed the socket, and the round retried forever.
+ * Segment-push chunking: a first-sync backlog never travels as ONE `segments` JSON line (b64
+ * inflation of the AES-GCM frame would push it past the transport's 32MB wire cap, the receiver
+ * would destroy the socket and the round would retry forever).
  *
  * Covered:
  *   1. packSegmentChunks unit: budget respected, order preserved, always a final chunk

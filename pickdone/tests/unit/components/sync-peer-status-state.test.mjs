@@ -1,8 +1,16 @@
 /**
- * 2026-10-10 work-package C (device/conflict visibility) — peerStatusInfo state mapping.
- * The Device Center must read the structured getStatus() fields (peerState, nextDialAt),
- * never fake state by regexing lastError. Pure block is eval'd from sync-tab-helpers.js
- * between the [component-fixes] markers, same harness as device-center-sync-tab.test.mjs.
+ * Pins that the Device Center derives peer card state from the structured getStatus() fields
+ * (peerState, nextDialAt) and never fakes state by regexing lastError.
+ * - peerStatusInfo: one branch per backend state; the hibernating retryInSec derives from nextDialAt
+ *   (main-owned epoch); the error state renders errorPrefix with the real lastError window; a
+ *   legacy main (no peerState) keeps the regex + fresh-error fallbacks only.
+ * - peerDotClass: structured terminal / failure states are red regardless of the 5-min window.
+ * - SFC wiring (SettingsSyncTab.vue + syncDisplayMethods.js): card dot, status line and unpair
+ *   gating go through the structured mapper.
+ * - Flush quarantine stays read-only (no resolve / retry / apply action).
+ * - The state keys exist in both locales.
+ * Pure block eval'd from sync-tab-helpers.js between the [component-fixes] markers, same harness as
+ * device-center-sync-tab.test.mjs.
  * Run: node --test tests/unit/components/sync-peer-status-state.test.mjs
  */
 import { test } from 'node:test'

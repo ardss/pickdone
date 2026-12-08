@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 /* eslint-env node */
 /**
- * Boot-order gate (D10 aftermath, 2026-09-27) — deterministic static scan of
- * pickdone/src/main top-level scope only (function bodies skipped).
+ * Boot-order gate — deterministic static scan of pickdone/src/main top-level
+ * scope only (function bodies skipped).
  *
- * Catches the two boot TDZ crash shapes shipped by the D10 main-process extraction
- * that no live gate caught (8 live gates went red as a symptom, not a cause):
+ * Catches the two top-level TDZ crash shapes that break main-process boot:
  *   (1) use-before-declaration of a top-level let/const: identifier read or
  *       assigned on a line ABOVE its own declaration line in the same module
  *       (assignment counts — `x = foo()` above `let x` is the classic shape).
@@ -28,9 +27,9 @@ const acorn = require('acorn')
 const ROOT = process.env.GATE_ROOT || path.join(__dirname, '..') // GATE_ROOT: golden-fixture self-tests point the gate at a temp tree
 const TARGET = path.join(ROOT, 'src', 'main')
 
-// shared walker (lib-filescan.cjs): skip-list now includes renderer-dist like the other gates
-// (a no-op under src/main today, but the drift was the bug); exts stay .js/.cjs/.mjs (no .vue —
-// acorn parses raw script, vue SFCs are not part of the main boot graph)
+// Shared walker (lib-filescan.cjs) with the same skip-list as the other gates (it includes
+// renderer-dist; a no-op under src/main). Extensions are .js/.cjs/.mjs only — no .vue: acorn
+// parses raw script and vue SFCs are not part of the main boot graph.
 const { listFiles } = require('./lib-filescan.cjs')
 
 function parse (code) {
@@ -78,10 +77,9 @@ function collectUses (node, parent, skipIds, out) {
 
 function declaratorIds (decl) {
   const ids = []
-  // W18 fix: bind ONLY pattern bindings. The old generic walker recursed into every
-  // child key of a destructuring Property, so `{ a: b }` also registered the KEY 'a'
-  // as a phantom binding (and a require-below-first-use false red for a name that is
-  // not bound at all). Same walkNames shape as check-esm-graph.cjs:103.
+  // Bind ONLY pattern bindings. A generic walk of every child key of a destructuring
+  // Property would also register the KEY of `{ a: b }` as a phantom binding and raise a
+  // require-below-first-use false red for a name that is not bound at all.
   const walk = n => {
     if (!n || typeof n.type !== 'string') return
     if (n.type === 'Identifier') { ids.push(n); return }
@@ -177,28 +175,28 @@ function main () {
   let files
   if (args.includes('--staged')) {
     const { execFileSync } = require('child_process')
-    // W18 fix: git runs hooks with GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE injected; with GIT_DIR
-    // set, `rev-parse --show-toplevel` resolves against the hook's cwd instead of the real
-    // worktree root, so every joined path missed. Strip the injected git env for BOTH calls
-    // (mirrors check-file-size.cjs:92-97).
+    // Git runs hooks with GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE injected; with GIT_DIR set,
+    // `rev-parse` resolves against the hook's cwd instead of the real worktree root. The
+    // injected git env must be stripped for BOTH calls (same rule as check-file-size.cjs).
     const gitEnv = () => {
       const e = { ...process.env }
       delete e.GIT_DIR; delete e.GIT_WORK_TREE; delete e.GIT_INDEX_FILE
       return e
     }
     const gitOpts = { cwd: ROOT, encoding: 'utf8', env: gitEnv() }
-    // W16 fix(#2): ACMR — git mv 只产生 R 条目,ACM 漏掉改名文件(与 lint-staged.mjs 对齐)
-    // W17 fix(2026-10-28): quotePath=false — 非 ASCII 文件名默认被打成带引号八进制串,被扩展名
-    // 正则静默剔除 → 熔断守卫失效、门禁扫 0 假绿(pre-commit 的 `-c` 单次性不传播到本子进程)。
+    // ACMR: `git mv` yields only an R entry, so ACM would skip renamed files (aligned with
+    // lint-staged.mjs). quotePath=false: non-ASCII file names are otherwise printed as quoted
+    // octal escapes, silently dropped by the extension regex, and the gate scans 0 files green.
+    // `-c` applies to this call only and is not inherited by the child process.
     const out = execFileSync('git', ['-c', 'core.quotePath=false', 'diff', '--cached', '--name-only', '--diff-filter=ACMR'], gitOpts)
-    // git prints paths relative to the REPO toplevel, which is NOT this dir (pickdone/ nests
-    // inside the repo root): the raw toplevel-relative paths never matched the src/main regex
-    // and --staged scanned ZERO files for its whole life while exiting green. Strip the textual
-    // prefix git reports for ROOT (`--show-prefix`) and refuse to fake-green on a mismatch.
+    // Git prints paths relative to the REPO toplevel, which is NOT this dir (pickdone/ nests
+    // inside the repo root), so the raw toplevel-relative paths never match the src/main regex.
+    // Strip the textual prefix git reports for ROOT (`--show-prefix`); a path that does not
+    // carry the prefix is dropped rather than matched loosely.
     // Deliberately NOT path.relative(top, ...): on a mapped network drive --show-toplevel comes
     // back as a UNC path (//host/share/...) that is not byte-comparable with the drive-letter
-    // ROOT, so the relative() round-trip yielded an absolute UNC string and every staged src/main
-    // file fell out of the scan surface (false red here, silent skip in check-file-size.cjs).
+    // ROOT, and the relative() round-trip yields an absolute UNC string that drops every staged
+    // src/main file from the scan surface.
     const prefix = execFileSync('git', ['rev-parse', '--show-prefix'], gitOpts).trim().replace(/\\/g, '/')
     const toRootRel = f => {
       const s = String(f).replace(/\\/g, '/')
@@ -218,13 +216,12 @@ function main () {
       process.exit(1)
     }
     if (!stagedMain.length) {
-      // 假绿防线: toplevel 里确实 staged 了 src/main 的 js,但映射到 ROOT 后一个都没匹配上
-      // (路径归一化/前缀剥离失效) — 扫描面塌缩,拒绝静默放行 (与 check-file-size.cjs 同款)。
-      // W83 F4 (2026-11-25): this breaker regex was `/[\\/]src[\\/]main[\\/]/` while the primary
-      // filter above anchors `^src[\\/]main[\\/]` (ROOT-relative paths). Under a repo-TOP root
-      // (`--show-prefix` empty, paths already pickdone/-stripped... actually plain `src/main/...`)
-      // a staged main file never carried a LEADING separator, so the breaker could never fire —
-      // the fake-green tripwire was dead wire exactly where it is needed. Anchor like the filter.
+      // Fake-green tripwire (same policy as check-file-size.cjs): src/main js files ARE staged
+      // in the toplevel but none matched after mapping to ROOT (path normalization or prefix
+      // stripping failed) — the scan surface collapsed, so refuse to pass silently. The
+      // breaker regex accepts a LEADING separator OR a string start, because the filter above
+      // anchors on ROOT-relative paths (`^src[\\/]main[\\/]`); anchoring it only on a leading
+      // separator would make it unreachable under a repo-top root.
       const anyMainStaged = names.some(f => /\.(?:js|cjs|mjs)$/.test(f) && /(?:^|[\\/])src[\\/]main[\\/]/.test(f))
       if (anyMainStaged) {
         console.error('✗ boot-order --staged: 存在 staged 的 src/main js 文件但扫描清单为空（路径归一化失效），拒绝假绿')
@@ -233,12 +230,12 @@ function main () {
     }
     files = stagedMain.map(f => path.join(ROOT, f))
   } else {
-    // W71 F3 port (from archive/w76 61ac1fb8): default mode must not ignore the shared walker's
-    // readdir errors — a vanished/unreadable src/main would collapse the scan to a green
-    // "scanned 0 files" pass (lib-filescan swallows the readdir failure silently). Fail closed
-    // like the --staged missing-file breaker above: readdirErrors > 0 or a missing TARGET dir
-    // with zero files is a broken scan surface, never fake-green. A readable but genuinely
-    // EMPTY dir stays green (GATE_ROOT fixture trees legitimately scan nothing).
+    // Default mode must not ignore the shared walker's readdir errors — a vanished/unreadable
+    // src/main would collapse the scan to a green "scanned 0 files" pass (lib-filescan reports
+    // the readdir failures instead of throwing). Fail closed like the --staged missing-file
+    // breaker above: readdirErrors > 0, or a missing TARGET dir with zero files, is a broken
+    // scan surface and never passes. A readable but genuinely EMPTY dir stays green (GATE_ROOT
+    // fixture trees legitimately scan nothing).
     const readdirErrors = []
     files = listFiles(TARGET, { errors: readdirErrors })
     const surfaceBroken = readdirErrors.length > 0 || !fs.existsSync(TARGET)
