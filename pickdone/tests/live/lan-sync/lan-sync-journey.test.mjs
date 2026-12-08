@@ -31,7 +31,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 // Harness (trace/until/freePort/Cdp/Instance) moved VERBATIM to tests/lib/lan-sync-pair.mjs (2026-11-05, shared with the pd20 episode journey)
-import { trace, until, freePort, spawnAvailable, Instance, makePairDirs } from '../lib/lan-sync-pair.mjs'
+import { trace, until, freePort, spawnAvailable, Instance, makePairDirs } from '../../lib/lan-sync-pair.mjs'
 
 const { root: scratchRoot, dirA, dirB } = makePairDirs()
 

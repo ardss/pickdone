@@ -49,13 +49,25 @@ test('C4: pushing the AGGREGATE past the cap closes the offending socket, not th
   const savedCap = 64 * 1024 * 1024
   __setLineBufferBudget(64 * 1024)
   const closed = []
+  const drip = 'x'.repeat(40 * 1024)
+  let firstReceivedBytes = 0
+  let resolveFirstReceived
+  const firstReceived = new Promise(resolve => { resolveFirstReceived = resolve })
   const server = createLanServer({
     port: 0,
     host: '127.0.0.1',
     deviceId: SERVER_DEVICE,
     pairingSecret: SECRET,
     getHandler: () => () => {},
-    onPeer: (peer, socket) => { socket.on('close', () => closed.push(peer.deviceId)) }
+    onPeer: (peer, socket) => {
+      if (peer.deviceId === 'device-a') {
+        socket.on('data', chunk => {
+          firstReceivedBytes += chunk.length
+          if (firstReceivedBytes >= drip.length) resolveFirstReceived()
+        })
+      }
+      socket.on('close', () => closed.push(peer.deviceId))
+    }
   })
   let first = null
   let second = null
@@ -64,9 +76,11 @@ test('C4: pushing the AGGREGATE past the cap closes the offending socket, not th
     first = await authClient(port, 'device-a')
     second = await authClient(port, 'device-b')
     // Each drip is unterminated (no '\n'), so the bytes stay buffered in the reader.
-    const drip = 'x'.repeat(40 * 1024)
+    // Wait until the server has actually buffered device-a's 40KB before device-b writes, so TCP
+    // packet ordering cannot flip which socket crosses the 64KB aggregate cap.
     first.send({ type: 'ping' })
     first._socket.write(drip)
+    await firstReceived
     second._socket.write(drip)
     // Give the second reader's feed a tick to trip the aggregate gate.
     // 10s window (was 2s): this waits FOR an event (close), so a wider window only adds

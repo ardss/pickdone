@@ -8,7 +8,7 @@ const FIELD = /^ {2}([A-Za-z_]+): (.*)$/
 
 /** Split "file:line:column" into its parts; Windows paths keep their drive and separators. */
 export function splitLocation (rawLocation) {
-  const location = String(rawLocation || '').trim().replace(/^['"]|['"]$/g, '')
+  const location = String(rawLocation || '').trim().replace(/^['"]|['"]$/g, '').replace(/\\\\/g, '\\')
   const m = /^(.*?):(\d+):(\d+)$/.exec(location || '')
   return m ? { file: m[1], line: Number(m[2]), column: Number(m[3]) } : { file: location || '', line: 0, column: 0 }
 }
@@ -16,8 +16,9 @@ export function splitLocation (rawLocation) {
 /**
  * Reads the counts and the failing tests out of the TAP reports node writes for a test run.
  * Only top-level results are read: a failing subtest fails its file's top-level test too.
- * The text holds one report per file, each introduced by a "# file: <path>" line; the counts
- * of the reports add up, and a failure without a location is attributed to its file.
+ * The text holds one report per file (introduced by "# file: <path>") or per shared-process
+ * batch ("# batch: <label>"); the counts add up, and a failure without a location is attributed
+ * to its file (or its test name when a file failed at import time).
  * @returns {{ total: {tests,passed,failed,cancelled,skipped,todo}, failed: {name,file,line,error}[] }}
  */
 export function parseTap (text) {
@@ -29,6 +30,7 @@ export function parseTap (text) {
     const line = lines[i]
     let m
     if (line.startsWith('# file: ')) { file = line.slice(8).trim(); continue }
+    if (line.startsWith('# batch: ')) { file = ''; continue }
     if ((m = COUNT.exec(line))) {
       total[COUNTS[m[1]]] += Number(m[2])
       continue
@@ -50,7 +52,7 @@ export function parseTap (text) {
     }
     if (block[0] === '|-') block.shift() // YAML block scalar marker, not part of the message
     item.error = block.join('\n').trim()
-    if (!item.file) item.file = file || item.name
+    if (!item.file) item.file = file || item.name.replace(/\\\\/g, '\\')
     failed.push(item)
   }
   return { total, failed }

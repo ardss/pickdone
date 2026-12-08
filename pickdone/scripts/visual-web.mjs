@@ -152,8 +152,11 @@ if (SPAWN) {
   // the streak completes quickly once the first fetch lands; true death still goes red (90s of
   // consecutive failures inside a 30min stage budget).
   let upStreak = 0
+  let exitedEarly = false
   for (let t = 0; t < 90000 && upStreak < 3; t += 500) {
+    if (viteChild.exitCode !== null) { exitedEarly = true; break }
     await new Promise(r => setTimeout(r, 500))
+    if (viteChild.exitCode !== null) { exitedEarly = true; break }
     let ok = false
     try { ok = (await fetch(BASE, { signal: AbortSignal.timeout(5000) })).ok } catch { /* retry */ }
     upStreak = ok ? upStreak + 1 : 0
@@ -161,7 +164,9 @@ if (SPAWN) {
   const up = upStreak >= 3
   try { fs.closeSync(viteLog) } catch { /* already closed */ }
   if (!up) {
-    console.error('✗ visual-web --spawn: 90s 内 port '+PORT+' 宿主未就绪(vite 启动失败?日志: tests/.artifacts/visual-web/vite-spawn.log)')
+    const tail = (() => { try { return fs.readFileSync(viteLogPath, 'utf8').trim().split(/\r?\n/).slice(-8).join('\n') } catch { return '' } })()
+    console.error(`✗ visual-web --spawn: ${exitedEarly ? `vite exited early (code ${viteChild.exitCode})` : `90s 内 port ${PORT} 宿主未就绪`}(日志: tests/.artifacts/visual-web/vite-spawn.log)`)
+    if (tail) console.error(tail)
     killVite()
     process.exit(2)
   }

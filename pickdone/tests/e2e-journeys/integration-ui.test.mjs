@@ -37,13 +37,18 @@ const ELECTRON = require('electron') // the npm-installed electron module resolv
 let PORT = 0 // a free port is picked dynamically at startApp (avoids an orphan instance from the previous round holding the port)
 let CDP = ''
 const sleep = ms => new Promise(r => setTimeout(r, ms))
+const raceTimeout = (promise, ms, onTimeout) => {
+  let timer
+  const t = new Promise(resolve => { timer = setTimeout(() => resolve(onTimeout()), ms) })
+  return Promise.race([promise, t]).finally(() => clearTimeout(timer))
+}
 
 let child = null
 let ws = null
 let id = 0
 const pending = new Map()
 let tmpDir = null
-const appCwd = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+const appCwd = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 let lastSeen = '(no CDP targets observed)'
 // Network-share cold starts can exceed the local 20s budget due to IO and
@@ -77,10 +82,11 @@ const send = (method, params = {}) => new Promise(res => {
   const i = ++id; pending.set(i, res); ws.send(JSON.stringify({ id: i, method, params }))
 })
 const evalJson = async expression => {
-  const r = await Promise.race([
+  const r = await raceTimeout(
     send('Runtime.evaluate', { expression: `(async () => JSON.stringify(await (${expression})))()`, returnByValue: true, awaitPromise: true }),
-    sleep(12000).then(() => null)
-  ])
+    12000,
+    () => null
+  )
   if (r === null) throw new Error('integration test: Runtime.evaluate timed out after 12s (page wedged or WS disconnected)')
   const value = r.result?.result?.value
   if (typeof value !== 'string') throw new Error('CDP Runtime.evaluate returned no JSON value: ' + JSON.stringify(r.result?.exceptionDetails || r.error || r.result || null).slice(0, 500))
@@ -155,8 +161,8 @@ async function stopApp () {
   if (ws) {
     try {
       const exited = new Promise(r => { if (child) child.on('exit', r); else r() })
-      await Promise.race([send('Browser.close'), sleep(4000).then(() => 'timeout')])
-      graceful = await Promise.race([exited.then(() => true), sleep(4000).then(() => false)])
+      await raceTimeout(send('Browser.close'), 4000, () => 'timeout')
+      graceful = await raceTimeout(exited.then(() => true), 4000, () => false)
     } catch {}
   }
   try { ws.close() } catch {}

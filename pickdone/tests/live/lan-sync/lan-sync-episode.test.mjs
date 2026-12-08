@@ -19,7 +19,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { sleep, trace, until, freePort, spawnAvailable, Instance } from '../lib/lan-sync-pair.mjs'
+import { sleep, trace, until, freePort, spawnAvailable, Instance } from '../../lib/lan-sync-pair.mjs'
 
 const scratchRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lan-sync-episode-'))
 const dirA = path.join(scratchRoot, 'instance-a')

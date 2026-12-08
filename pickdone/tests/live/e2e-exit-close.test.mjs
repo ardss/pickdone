@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
-const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
+const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 let electronBin = null
 let electronMissing = null
@@ -76,7 +76,7 @@ async function ensureRendererDist () {
   if (existsSync(join(appRoot, 'renderer-dist', 'index.html'))) return
   // Same fallback as app-dev.mjs: the app:// runtime only serves the built dist.
   const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
-  const { status } = spawnSync(npm, ['run', 'build:renderer'], { cwd: appRoot, stdio: 'inherit' })
+  const { status } = spawnSync(npm, ['run', 'build:renderer'], { cwd: appRoot, stdio: 'inherit', shell: process.platform === 'win32' })
   if (status !== 0) throw new Error('build:renderer failed with status ' + status)
 }
 

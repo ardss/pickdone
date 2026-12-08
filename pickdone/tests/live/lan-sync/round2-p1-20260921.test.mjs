@@ -99,7 +99,17 @@ test('F2: UDP fallback discovery stores the sender address (rinfo.address) as th
   // Both instances live in THIS process on ONE host — the per-source upsert floor (500ms flood
   // guard aimed at distinct machines) would drop one announcement per sweep and flip the drill
   // red on timing alone. Opt out via the a52a658e seam (production keeps 500ms).
+  // Also pin a dedicated ephemeral UDP port + 200ms broadcast cadence so parallel Electron/live
+  // tests (or a running desktop instance) holding 58471 cannot steal or drop packets.
+  const dgram = require('node:dgram')
+  const udpPort = await new Promise((resolve, reject) => {
+    const s = dgram.createSocket('udp4')
+    s.once('error', reject)
+    s.bind(0, () => { const p = s.address().port; s.close(() => resolve(p)) })
+  })
   process.env.LAN_SYNC_UDP_UPSERT_MIN_INTERVAL_MS = '0'
+  process.env.LAN_SYNC_UDP_FALLBACK_PORT = String(udpPort)
+  process.env.LAN_SYNC_UDP_FALLBACK_INTERVAL_MS = '200'
   // Force the UDP fallback path (bonjour-service would otherwise take over) by making the
   // optional require fail for THIS require of discovery.js.
   const Module = require('module')
@@ -130,6 +140,8 @@ test('F2: UDP fallback discovery stores the sender address (rinfo.address) as th
     assert.ok(locals.has(peer.host), 'sender address is one of this machine’s own IPs')
   } finally {
     Module._load = origLoad
+    delete process.env.LAN_SYNC_UDP_FALLBACK_PORT
+    delete process.env.LAN_SYNC_UDP_FALLBACK_INTERVAL_MS
     try { if (A) A.stop() } catch { /* noop */ }
     try { if (B) B.stop() } catch { /* noop */ }
   }

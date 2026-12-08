@@ -87,11 +87,17 @@ test('a test file stored under a fixtures folder is an error, not a silent skip'
   assert.match(r.out, /fixtures/)
 })
 
-test('a test file outside the suite folders is an error', () => {
-  const root = fixture({ 'tests/somewhere/a.test.mjs': PASS })
-  const r = run(root)
-  assert.equal(r.code, 1)
-  assert.match(r.out, /outside the suite folders/)
+test('a test file outside the suite folders is an error (including tests/ root)', () => {
+  const nested = fixture({ 'tests/somewhere/a.test.mjs': PASS })
+  const r1 = run(nested)
+  assert.equal(r1.code, 1)
+  assert.match(r1.out, /outside the suite folders/)
+
+  const atRoot = fixture({ 'tests/stray.test.mjs': PASS })
+  const r2 = run(atRoot)
+  assert.equal(r2.code, 1)
+  assert.match(r2.out, /outside the suite folders/)
+  assert.match(r2.out, /tests\/stray\.test\.mjs/)
 })
 
 test('suites are selected by folder', () => {
@@ -167,6 +173,75 @@ test('the unit suite has a budget of its own', () => {
   const r = spawnSync(process.execPath, [RUNNER, `--root=${root}`, '--suite=unit'], { encoding: 'utf8', env })
   assert.equal(r.status, 1)
   assert.match(r.stdout + r.stderr, /suite took .*s, over its budget/)
+})
+
+test('a unit file that binds sockets or starts worker threads is refused before anything runs', () => {
+  const tcp = `import test from 'node:test'; import net from 'node:net'
+test('tcp', () => { void net })
+`
+  const worker = `import test from 'node:test'; import { Worker } from 'node:worker_threads'
+test('worker', () => { void Worker })
+`
+  const root = fixture({ 'tests/unit/a.test.mjs': PASS, 'tests/unit/net.test.mjs': tcp, 'tests/unit/worker.test.mjs': worker })
+  const r = run(root, '--suite=unit')
+  assert.equal(r.code, 1)
+  assert.match(r.out, /tests\/unit\/net\.test\.mjs.*sockets/)
+  assert.match(r.out, /tests\/unit\/worker\.test\.mjs.*worker threads/)
+  assert.equal(r.summary, null)
+})
+
+test('pure unit files batch into shared processes with full coverage and exact failure attribution', () => {
+  const specA = `import test from 'node:test'; import assert from 'node:assert/strict'; import { twice } from '../../src/math.js'
+test('twice', () => { assert.equal(twice(2), 4) })
+`
+  const specB = `import test from 'node:test'; import assert from 'node:assert/strict'; import { thrice } from '../../src/math.js'
+test('thrice', () => { assert.equal(thrice(2), 6) })
+`
+  const root = fixture({
+    'tests/unit/a.test.mjs': specA,
+    'tests/unit/b.test.mjs': specB,
+    'tests/unit/c.test.mjs': PASS,
+    'src/math.js': 'export function twice (n) { return n * 2 }\nexport function thrice (n) { return n * 3 }\n'
+  })
+  const r = run(root, '--suite=unit', '--coverage')
+  assert.equal(r.code, 0, r.out)
+  assert.equal(r.summary.files, 3)
+  assert.equal(r.summary.pass, 3)
+  assert.equal(r.summary.batches.pure, 3)
+  const math = r.summary.coverage.files.find(f => f.path === 'src/math.js')
+  assert.ok(math, 'batched coverage includes product file')
+  assert.equal(math.functions, 100)
+})
+
+test('the suite budget is enforced under CI=true as well (no silent bypass)', () => {
+  const root = fixture({ 'tests/unit/a.test.mjs': PASS })
+  const env = { ...process.env, CI: 'true', TEST_SUITE_BUDGET_S: '0.001' }
+  const r = spawnSync(process.execPath, [RUNNER, `--root=${root}`, '--suite=unit'], { encoding: 'utf8', env })
+  assert.equal(r.status, 1)
+  assert.match(r.stdout + r.stderr, /suite took .*s, over its budget/)
+})
+
+test('Electron-booting live files are serialized by default without blocking normal live files', () => {
+  const makeElectronSpec = (name, logPath) => `import test from 'node:test'; import fs from 'node:fs'
+void '../lib/runtime.mjs'
+test('${name}', async () => {
+  fs.appendFileSync(${JSON.stringify(logPath)}, '${name}:start\\n')
+  await new Promise(r => setTimeout(r, 250))
+  fs.appendFileSync(${JSON.stringify(logPath)}, '${name}:end\\n')
+})
+`
+  const root = fixture({ 'tests/live/normal.test.mjs': PASS })
+  const logPath = path.join(root, 'electron-order.log')
+  fs.writeFileSync(path.join(root, 'tests/live/e1.test.mjs'), makeElectronSpec('e1', logPath))
+  fs.writeFileSync(path.join(root, 'tests/live/e2.test.mjs'), makeElectronSpec('e2', logPath))
+  const r = run(root, '--suite=live')
+  assert.equal(r.code, 0, r.out)
+  assert.match(r.out, /\(electron=2, cap=1\)/)
+  const events = fs.readFileSync(logPath, 'utf8').trim().split(/\r?\n/)
+  assert.equal(events.length, 4)
+  // First Electron file must finish (:end) before the second starts (:start).
+  assert.ok(events[0].endsWith(':start') && events[1].endsWith(':end') && events[0].split(':')[0] === events[1].split(':')[0],
+    'Electron files overlapped: ' + JSON.stringify(events))
 })
 
 test('cleanup of leftover processes succeeds when there is nothing to stop', () => {

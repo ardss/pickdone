@@ -31,6 +31,11 @@ try {
 } catch { /* no debug port */ }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
+const raceTimeout = (promise, ms, onTimeout) => {
+  let timer
+  const t = new Promise(resolve => { timer = setTimeout(() => resolve(onTimeout()), ms) })
+  return Promise.race([promise, t]).finally(() => clearTimeout(timer))
+}
 
 // [signal-integrity 2026-10-25] positive-execution evidence: inside the shared pool the
 // instance is GUARANTEED booted and data-isolated by the lane itself — a whole-group skip
@@ -56,10 +61,11 @@ const send = (method, params = {}) => new Promise(res => {
   const i = ++id; pending.set(i, res); ws.send(JSON.stringify({ id: i, method, params }))
 })
 const evalJson = async expression => {
-  const r = await Promise.race([
+  const r = await raceTimeout(
     send('Runtime.evaluate', { expression: `(async () => JSON.stringify(await (${expression})))()`, returnByValue: true, awaitPromise: true }),
-    sleep(10000).then(() => null)
-  ])
+    10000,
+    () => null
+  )
   return r ? JSON.parse(r.result?.result?.value ?? 'null') : null
 }
 

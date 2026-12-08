@@ -42,7 +42,7 @@ const syncApply = require('../../../src/main/sync-apply.js')
 const { createLanSyncNode } = require('../../../src/main/lan-sync/index.js')
 const { createEngine } = require('../../../shared/sync-core/engine.mjs')
 
-const emit = obj => process.stdout.write(JSON.stringify(obj) + '\n')
+const emit = obj => process.stdout.write('\n' + JSON.stringify(obj) + '\n')
 
 let state = null
 let node = null
@@ -154,4 +154,5 @@ rl.on('line', async line => {
     emit({ id, error: String(e && e.message) })
   }
 })
+emit({ ready: true })
 process.on('disconnect', () => process.exit(0))

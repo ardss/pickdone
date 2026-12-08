@@ -1,6 +1,6 @@
 /**
  * IPC contract test for the self-hosted relay sync channels (syncRelay:*, src/main/sync/relay-ipc.js).
- * Mirrors the channel-discipline part of tests/unit/cross-platform/bridge-settings.test.mjs
+ * Mirrors the channel-discipline part of tests/live/cross-platform/bridge-settings.test.mjs
  * (sender gating + param forwarding) for the NEW prefix; the crossplatform:* eight-channel
  * assertion over there stays untouched — this prefix has its own contract.
  *

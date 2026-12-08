@@ -27,7 +27,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { registerChild, unregisterChild } from './lib/child-registry.mjs'
-import { pickFreePort } from './lib/runtime.mjs' // the one multi-range bind-then-release implementation
+import { pickFreePort, raceTimeout } from './lib/runtime.mjs' // the one multi-range bind-then-release implementation
 import { fileURLToPath } from 'node:url'
 
 // fileURLToPath (not `new URL().pathname`): pathname is percent-encoded — a checkout path with
@@ -173,10 +173,11 @@ async function resetSharedPage () {
   // The per-call timeout is clamped to the remaining reset deadline (≤20s, ≥1s floor). The 20s
   // per-call ceiling is required: under burst load a CDP round-trip to a LIVE page can stall
   // past 8s, and a shorter ceiling reds a healthy page as "timeout Runtime.enable".
-  const sendT = (method, params = {}) => Promise.race([
+  const sendT = (method, params = {}) => raceTimeout(
     send(method, params),
-    sleep(budgetLeft()).then(() => { throw new Error('timeout ' + method) })
-  ])
+    budgetLeft(),
+    () => { throw new Error('timeout ' + method) }
+  )
   try {
     await sendT('Runtime.enable'); await sendT('Page.enable')
     await sendT('Emulation.clearDeviceMetricsOverride').catch(() => {}) // a prior target's viewport override must not leak in

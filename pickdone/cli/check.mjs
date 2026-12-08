@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
 
 const app = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
-const has = name => args.includes(name)
+const has = name => args.includes(`--${name}`) || args.includes(name)
 const LANES = Math.max(1, Math.min(3, os.availableParallelism?.() || 1))
 
 const eslint = ['node', ['node_modules/eslint/bin/eslint.js', 'renderer/js', 'cli', 'src', 'tests', 'test', 'shared', '--quiet', '--cache']]
@@ -53,16 +53,18 @@ const STATIC = [
   ['eslint', ...eslint, null, 10],
   ['typecheck', ...tsc, null, 10]
 ]
-// tests/run.mjs enforces its own per-file and per-suite budgets locally (5 min for unit); the
-// stage minutes below are the hard ceiling for CI and coverage runs so nothing drifts back to
-// an hour silently.
-const UNIT = [['unit tests', ...node('tests/run.mjs'), null, 15, ['--suite=unit', '--coverage']]]
+// tests/run.mjs enforces its own per-file and per-suite budgets (both locally and on CI); the
+// stage minutes below are the hard ceiling so nothing can ever drift back to an hour silently.
+const UNIT = [['unit tests', ...node('tests/run.mjs'), null, 12, ['--suite=unit', '--coverage']]]
+// Ordered fast-fail first and executed with lanes=1: tests/run.mjs already saturates 8 lanes,
+// and every other stage boots Electron/Chrome. Running them concurrently oversubscribes CI VMs
+// with 9+ Electron processes at once and turns 1-minute stages into 30-minute flakes.
 const LIVE = [
-  ['live and integration tests', ...node('tests/run.mjs'), null, 25, ['--suite=live,integration']],
-  ['UI integration', ...node('tests/e2e-journeys/integration-ui.test.mjs'), null, 10],
-  ['updater flow', ...node('tests/integration-updater-ui.mjs'), null, 10],
-  ['UI interaction pool', ...node('tests/run-interactions-shared.mjs'), null, 30],
-  ['CLI smoke', ...node('cli/cli-smoke.js'), null, 10]
+  ['CLI smoke', ...node('cli/cli-smoke.js'), null, 5],
+  ['updater flow', ...node('tests/integration-updater-ui.mjs'), null, 6],
+  ['UI integration', ...node('tests/e2e-journeys/integration-ui.test.mjs'), null, 8],
+  ['live and integration tests', ...node('tests/run.mjs'), null, 18, ['--suite=live,integration']],
+  ['UI interaction pool', ...node('tests/run-interactions-shared.mjs'), null, 18]
 ]
 const VISUAL = [['web visual regression', ...node('scripts/visual-web.mjs'), null, 15, ['--spawn', '--port=6175']]]
 const A11Y = [['accessibility', ...node('cli/a11y-scan.js'), null, 10]]
@@ -73,7 +75,15 @@ function runStage ([name, cmd, argv, extraEnv, minutes, extraArgs = []]) {
     const env = { ...process.env, ...(extraEnv || {}) }
     delete env.ELECTRON_RUN_AS_NODE
     let child
-    try { child = spawn(cmd, [...argv, ...extraArgs], { cwd: app, env, stdio: 'inherit' }) } catch (e) { return resolve({ name, code: 1, ms: 0, note: e.message }) }
+    const bin = cmd === 'node' ? process.execPath : cmd
+    try {
+      child = spawn(bin, [...argv, ...extraArgs], {
+        cwd: app,
+        env,
+        stdio: 'inherit',
+        shell: process.platform === 'win32' && bin === 'npm'
+      })
+    } catch (e) { return resolve({ name, code: 1, ms: 0, note: e.message }) }
     const killer = setTimeout(() => {
       console.error(`\n[check] ${name}: over its ${minutes} minute budget, stopping it`)
       if (process.platform === 'win32') spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
@@ -103,7 +113,7 @@ const results = []
 if (!has('fast')) await runGroup(BUILD, 1, results)
 await runGroup(STATIC, LANES, results)
 await runGroup(UNIT, 1, results)
-if (!has('fast') && !has('skip-live') && process.env.CHECK_ALL_SKIP_LIVE !== '1') await runGroup(LIVE, LANES, results)
+if (!has('fast') && !has('skip-live') && process.env.CHECK_ALL_SKIP_LIVE !== '1') await runGroup(LIVE, 1, results)
 if (!has('fast') && !has('skip-live') && process.env.CI !== 'true') await runGroup(VISUAL, 1, results)
 if (has('a11y')) await runGroup(A11Y, 1, results)
 

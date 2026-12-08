@@ -38,6 +38,20 @@ export function launch () {
   const pending = new Map()
   let buf = ''
   let nextId = 1
+  let exitedReason = null
+  let resolveReady
+  const ready = new Promise(resolve => { resolveReady = resolve })
+  const failAll = reason => {
+    exitedReason = reason
+    resolveReady(reason)
+    for (const [id, entry] of pending) {
+      clearTimeout(entry.timer)
+      pending.delete(id)
+      entry.resolve({ error: reason })
+    }
+  }
+  child.on('error', e => failAll(`side spawn error: ${e.message}`))
+  child.on('exit', (code, sig) => failAll(`side exited before reply (code=${code}, sig=${sig})`))
   child.stdout.on('data', chunk => {
     buf += chunk.toString()
     for (;;) {
@@ -47,21 +61,39 @@ export function launch () {
       if (!line.trim()) continue
       try {
         const msg = JSON.parse(line)
-        const resolve = pending.get(msg.id)
-        if (resolve) { pending.delete(msg.id); resolve(msg) }
-      } catch { /* ignore */ }
+        if (msg.ready) { resolveReady(null); continue }
+        const entry = pending.get(msg.id)
+        if (entry) { clearTimeout(entry.timer); pending.delete(msg.id); entry.resolve(msg) }
+      } catch { /* ignore non-JSON log lines */ }
     }
   })
-  const send = msg => new Promise(resolve => {
-    const id = 'm' + nextId++
-    pending.set(id, resolve)
-    child.stdin.write(JSON.stringify({ id, ...msg }) + '\n')
-    // [load-budget 2026-10-25] 15s was an idle-machine number: under a full gate (dozens of
-    // concurrent test processes) a single IPC roundtrip+sync round can legitimately take
-    // ~10s. The response shape is unchanged — a real hang still resolves via waitFor's
-    // predicate deadline, this only stops the CPU-starved-but-healthy case from false-red.
-    setTimeout(() => { if (pending.has(id)) { pending.delete(id); resolve({ error: 'side timeout' }) } }, 45000)
-  })
+  const send = async msg => {
+    const readyErr = await Promise.race([
+      ready,
+      new Promise(resolve => { const t = setTimeout(() => resolve('side ready timeout'), 30000); t.unref?.() })
+    ])
+    if (readyErr) return { error: readyErr }
+    if (exitedReason) return { error: exitedReason }
+    return new Promise(resolve => {
+      const id = 'm' + nextId++
+      // [load-budget 2026-10-25] 15s was an idle-machine number: under a full gate (dozens of
+      // concurrent test processes) a single IPC roundtrip+sync round can legitimately take
+      // ~10s. The response shape is unchanged — a real hang still resolves via waitFor's
+      // predicate deadline, this only stops the CPU-starved-but-healthy case from false-red.
+      const timer = setTimeout(() => {
+        if (pending.has(id)) { pending.delete(id); resolve({ error: 'side timeout' }) }
+      }, 45000)
+      timer.unref?.()
+      pending.set(id, { resolve, timer })
+      try {
+        child.stdin.write(JSON.stringify({ id, ...msg }) + '\n')
+      } catch (e) {
+        clearTimeout(timer)
+        pending.delete(id)
+        resolve({ error: `side stdin write failed: ${e.message}` })
+      }
+    })
+  }
   const kill = () => { try { child.kill('SIGKILL') } catch {} }
   return { child, send, kill }
 }
@@ -69,11 +101,16 @@ export function launch () {
 /** Fresh "machine": its own tmp data dir, its own process. Reusable across restarts via absDir. */
 export async function startSide (deviceId, absDir = fs.mkdtempSync(path.join(os.tmpdir(), 'd9-'))) {
   const side = launch()
-  const r = await side.send({ do: 'start', dir: absDir, deviceId })
-  assert.ok(!r.error, 'side start failed: ' + (r.error || ''))
-  const p = await side.send({ do: 'port' })
-  assert.ok(!p.error, 'side port failed: ' + (p.error || ''))
-  return { ...side, port: p.port, deviceId, absDir }
+  try {
+    const r = await side.send({ do: 'start', dir: absDir, deviceId })
+    assert.ok(!r.error, 'side start failed: ' + (r.error || ''))
+    const p = await side.send({ do: 'port' })
+    assert.ok(!p.error, 'side port failed: ' + (p.error || ''))
+    return { ...side, port: p.port, deviceId, absDir }
+  } catch (e) {
+    side.kill()
+    throw e
+  }
 }
 
 /** Bounded converge loop: rounds on `driver` until `pred` (a getAll read on `reader`) holds.

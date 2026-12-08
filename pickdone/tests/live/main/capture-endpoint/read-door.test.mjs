@@ -8,7 +8,7 @@
  *
  * Run: node --test tests/unit/main/capture-endpoint/read-door.test.mjs
  */
-import { test, after } from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 
@@ -20,7 +20,7 @@ const keyHeaders = { 'x-pickdone-key': KEY }
 
 function request (port, method, path, headers = {}, body = null) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path, headers }, res => {
+    const req = http.request({ host: '127.0.0.1', port, method, path, headers, agent: false }, res => {
       let buf = ''
       res.on('data', c => { buf += c })
       res.on('end', () => resolve({ status: res.statusCode, body: buf }))
@@ -31,16 +31,16 @@ function request (port, method, path, headers = {}, body = null) {
   })
 }
 
-function startServer (opts = {}) {
+function startServer (t, opts = {}) {
   const srv = startCaptureServer({
-    port: opts.port,
+    port: opts.port ?? 0,
     isEnabled: () => opts.enabled !== false,
     getSecret: () => KEY,
     query: opts.query || (() => null),
     linkSource: opts.linkSource || null,
     ingest: () => ({ ok: true, status: 201, taskId: 'cap-x' })
   })
-  after(() => srv.close())
+  t.after(() => srv.close())
   return srv
 }
 
@@ -52,8 +52,8 @@ const stubQuery = (op, arg) => {
   return null
 }
 
-test('GET /tasks: 401 without the key, 200 with it; rows are trimmed to the public shape', async () => {
-  const srv = startServer({ port: 7811, query: stubQuery })
+test('GET /tasks: 401 without the key, 200 with it; rows are trimmed to the public shape', async t => {
+  const srv = startServer(t, { query: stubQuery })
   await srv.ready
   const denied = await request(srv.actualPort, 'GET', '/tasks')
   assert.equal(denied.status, 401)
@@ -66,8 +66,8 @@ test('GET /tasks: 401 without the key, 200 with it; rows are trimmed to the publ
   assert.equal(rows[0].complete, false)
 })
 
-test('GET /projects filters deleted rows; /sources and /episodes forward taskId', async () => {
-  const srv = startServer({ port: 7812, query: stubQuery })
+test('GET /projects filters deleted rows; /sources and /episodes forward taskId', async t => {
+  const srv = startServer(t, { query: stubQuery })
   await srv.ready
   const projects = JSON.parse((await request(srv.actualPort, 'GET', '/projects', keyHeaders)).body)
   assert.deepEqual(projects, [{ categoryId: 3, name: 'Work', color: '', kind: 'category' }])
@@ -77,8 +77,8 @@ test('GET /projects filters deleted rows; /sources and /episodes forward taskId'
   assert.equal(eps[0].summary, 'read the page')
 })
 
-test('GET /handoff returns the real buildHandoff markdown (episodes + sources + [L0])', async () => {
-  const srv = startServer({ port: 7813, query: stubQuery })
+test('GET /handoff returns the real buildHandoff markdown (episodes + sources + [L0])', async t => {
+  const srv = startServer(t, { query: stubQuery })
   await srv.ready
   const h = await request(srv.actualPort, 'GET', '/handoff?taskId=t1', keyHeaders)
   assert.equal(h.status, 200)
@@ -90,21 +90,21 @@ test('GET /handoff returns the real buildHandoff markdown (episodes + sources + 
   assert.equal(missing.status, 400)
 })
 
-test('kill switch: a disabled endpoint answers 503 to the read door too', async () => {
-  const srv = startServer({ port: 7814, query: stubQuery, enabled: false })
+test('kill switch: a disabled endpoint answers 503 to the read door too', async t => {
+  const srv = startServer(t, { query: stubQuery, enabled: false })
   await srv.ready
   assert.equal((await request(srv.actualPort, 'GET', '/tasks', keyHeaders)).status, 503)
 })
 
-test('OPTIONS preflight is answered for read paths without touching the db', async () => {
-  const srv = startServer({ port: 7815, query: stubQuery, enabled: false })
+test('OPTIONS preflight is answered for read paths without touching the db', async t => {
+  const srv = startServer(t, { query: stubQuery, enabled: false })
   await srv.ready
   const pre = await request(srv.actualPort, 'OPTIONS', '/tasks', { origin: 'vscode-webview://x' })
   assert.equal(pre.status, 204)
 })
 
-test('unknown GET path → 404 (the read door adds no catch-all read)', async () => {
-  const srv = startServer({ port: 7816, query: stubQuery })
+test('unknown GET path → 404 (the read door adds no catch-all read)', async t => {
+  const srv = startServer(t, { query: stubQuery })
   await srv.ready
   assert.equal((await request(srv.actualPort, 'GET', '/everything', keyHeaders)).status, 404)
 })

@@ -32,6 +32,18 @@ process.on('exit', cleanupTempUserData)
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms))
 
+/** Race a promise against a timer and always clear the timer on settlement so the event loop
+ *  never lingers waiting for an unused 20s-60s timeout after tests finish. */
+export function raceTimeout (promise, ms, onTimeout) {
+  let timer
+  const timeout = new Promise((resolve, reject) => {
+    timer = setTimeout(() => {
+      try { resolve(onTimeout()) } catch (e) { reject(e) }
+    }, ms)
+  })
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
+}
+
 /** Bind-then-release probe for a free debug port.
  *  The candidate pool spans several disjoint ranges: WinNAT reserved ranges shift across
  *  reboots and can swallow a whole contiguous block (every bind refused → 'no free debug port
@@ -169,8 +181,8 @@ export async function stopApp (ctx) {
       // listener would pile up one never-removed listener per call. When the child has already
       // exited (exitCode !== null) the listener would never fire, so resolve immediately.
       const exited = new Promise(r => { if (ctx.child && ctx.child.exitCode === null) ctx.child.once('exit', r); else r() })
-      await Promise.race([ctx._send('Browser.close'), sleep(4000).then(() => 'timeout')])
-      graceful = await Promise.race([exited.then(() => true), sleep(4000).then(() => false)])
+      await raceTimeout(ctx._send('Browser.close'), 4000, () => 'timeout')
+      graceful = await raceTimeout(exited.then(() => true), 4000, () => false)
     } catch {}
   }
   try { ctx._ws && ctx._ws.close() } catch {}
@@ -217,10 +229,11 @@ export async function connectCdp (ctx, tries = 40) {
         // unbounded sendRaw parks the boot sequence forever (outside any caller budget).
         // Race each call against a 20s ceiling — a timeout rejects NAMED so the caller's
         // catch (or the probe loop below) degrades to its own wait logic.
-        const sendRawT = (method, params = {}) => Promise.race([
+        const sendRawT = (method, params = {}) => raceTimeout(
           sendRaw(method, params),
-          sleep(20000).then(() => { throw new Error('timeout ' + method) })
-        ])
+          20000,
+          () => { throw new Error('timeout ' + method) }
+        )
         ws.onmessage = e => {
           const m = JSON.parse(e.data)
           if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id) }
@@ -264,10 +277,11 @@ export async function send (ctx, method, params = {}) { return ctx._send(method,
  *  seeds chain multiple one-second-class sleeps inside one expression and legitimately need
  *  well over ten seconds under a full gate. A truly wedged page still times out at the budget. */
 export async function evalJson (ctx, expression) {
-  const r = await Promise.race([
+  const r = await raceTimeout(
     ctx._send('Runtime.evaluate', { expression: `(async () => JSON.stringify(await (${expression})))()`, returnByValue: true, awaitPromise: true }),
-    sleep(60000).then(() => null)
-  ])
+    60000,
+    () => null
+  )
   if (r === null) throw new Error('Runtime.evaluate timed out after 60s (page wedged or WS disconnected)')
   const raw = r.result?.result?.value
   if (raw !== undefined && raw !== null && typeof raw !== 'string') {
@@ -292,10 +306,11 @@ export async function waitBoot (ctx, { tries = 40, shellOnly = false } = {}) {
         while (Date.now() < settleDl) {
           await sleep(300)
           try {
-            const probe = await Promise.race([
+            const probe = await raceTimeout(
               (await fetch(ctx.cdp + '/json/list', { signal: AbortSignal.timeout(1500) })).json(),
-              sleep(1200).then(() => null)
-            ])
+              1200,
+              () => null
+            )
             if (probe && probe.some(t => t.type === 'page')) break
           } catch { /* still settling — keep polling */ }
         }

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { $elOf } from '../renderer/js/utils/el.js'
+import { $elOf } from '../../../renderer/js/utils/el.js'
 
 // Class contract: any component ref resolving to a host Element must go through
 // $elOf — it returns the element itself for element nodes, the parent element for

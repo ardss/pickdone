@@ -9,7 +9,7 @@
  */
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnApp, stopApp, connectCdp, evalJson, send, sleep } from '../../lib/runtime.mjs'
+import { spawnApp, stopApp, connectCdp, evalJson, send, sleep } from '../lib/runtime.mjs'
 
 let ctx
 
@@ -73,7 +73,7 @@ test('$confirm box fully inside viewport and buttons hit-testable (regression: l
   const r = await evalJson(ctx, `(async () => {
     const vm = window.appUI
     if (!vm || !vm.$confirm) return { err: 'no appUI' }
-    const p = vm.$confirm('门禁测试可见性', 'gate', { confirmButtonText: 'A', cancelButtonText: 'B', type: 'info' })
+    const p = vm.$confirm('visibility gate test', 'gate', { confirmButtonText: 'A', cancelButtonText: 'B', type: 'info' })
     await new Promise(res => setTimeout(res, 500))
     const box = document.querySelector('.el-message-box')
     if (!box) return { err: 'no box' }

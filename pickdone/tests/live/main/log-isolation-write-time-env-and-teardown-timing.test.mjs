@@ -81,7 +81,7 @@ test('log-isolation: with the env set at require time the redirect resolves at f
 /* ---------- 2: drill-side self-isolation ---------- */
 
 test('drill side sets TODO_DB_DIR before its first production require (source anchor)', () => {
-  const src = readRoot('tests/unit/lan-sync/d9-drill-side.mjs')
+  const src = readRoot('tests/live/lan-sync/d9-drill-side.mjs')
   const envSet = src.indexOf('process.env.TODO_DB_DIR =')
   const firstProdRequire = src.indexOf("require('../../../src/main/db.js')")
   assert.ok(envSet !== -1, 'drill-side must assign a per-process TODO_DB_DIR at its head')

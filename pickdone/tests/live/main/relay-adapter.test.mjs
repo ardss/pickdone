@@ -21,7 +21,11 @@ function memSettings () {
 async function withRelay (t) {
   const relay = createRelay(memoryStore())
   const server = await startRelayServer(relay, { port: 0 })
-  t.after(() => new Promise(r => server.close(r)))
+  t.after(() => {
+    server.closeIdleConnections?.()
+    server.closeAllConnections?.()
+    return new Promise(r => server.close(r))
+  })
   return { relay, baseUrl: `http://127.0.0.1:${server.address().port}`, server }
 }
 

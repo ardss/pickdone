@@ -10,7 +10,7 @@
  *
  * Run: node --test tests/unit/main/capture-endpoint/server-cors.test.mjs
  */
-import { test, after } from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 
@@ -18,7 +18,7 @@ import { startCaptureServer } from '../../../../src/main/capture-endpoint/server
 
 function request (port, method, path, headers = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path, headers }, res => {
+    const req = http.request({ host: '127.0.0.1', port, method, path, headers, agent: false }, res => {
       let body = ''
       res.on('data', c => { body += c })
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }))
@@ -28,9 +28,9 @@ function request (port, method, path, headers = {}) {
   })
 }
 
-test('CORS: every response carries Access-Control-Allow-Origin: *', async () => {
+test('CORS: every response carries Access-Control-Allow-Origin: *', async t => {
   const srv = startCaptureServer({ port: 0, isEnabled: () => true, getSecret: () => 'k'.repeat(48) })
-  after(() => srv.close())
+  t.after(() => srv.close())
   await srv.ready
   const denied = await request(srv.actualPort, 'POST', '/capture', { 'content-type': 'application/json' })
   assert.equal(denied.status, 401)
@@ -43,9 +43,9 @@ test('CORS: every response carries Access-Control-Allow-Origin: *', async () => 
   assert.equal(ok.headers['access-control-allow-origin'], '*')
 })
 
-test('CORS: OPTIONS preflight → 204 with allow-origin/methods/headers, no db touch', async () => {
-  const srv = startCaptureServer({ port: 7791, isEnabled: () => true, getSecret: () => 'k'.repeat(48) })
-  after(() => srv.close())
+test('CORS: OPTIONS preflight → 204 with allow-origin/methods/headers, no db touch', async t => {
+  const srv = startCaptureServer({ port: 0, isEnabled: () => true, getSecret: () => 'k'.repeat(48) })
+  t.after(() => srv.close())
   await srv.ready
   const pre = await request(srv.actualPort, 'OPTIONS', '/capture', {
     'origin': 'chrome-extension://abcdef',
@@ -58,9 +58,9 @@ test('CORS: OPTIONS preflight → 204 with allow-origin/methods/headers, no db t
   assert.match(pre.headers['access-control-allow-headers'], /x-pickdone-key/i)
 })
 
-test('CORS: preflight happens BEFORE auth/kill-switch (no key required, disabled still 204)', async () => {
-  const srv = startCaptureServer({ port: 7793, isEnabled: () => false, getSecret: () => null })
-  after(() => srv.close())
+test('CORS: preflight happens BEFORE auth/kill-switch (no key required, disabled still 204)', async t => {
+  const srv = startCaptureServer({ port: 0, isEnabled: () => false, getSecret: () => null })
+  t.after(() => srv.close())
   await srv.ready
   const pre = await request(srv.actualPort, 'OPTIONS', '/capture')
   assert.equal(pre.status, 204)

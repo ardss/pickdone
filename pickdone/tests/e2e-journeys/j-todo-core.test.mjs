@@ -103,11 +103,17 @@ const pending = new Map()
 const send = (method, params = {}) => new Promise(res => {
   const i = ++id; pending.set(i, res); ws.send(JSON.stringify({ id: i, method, params }))
 })
+const raceTimeout = (promise, ms, onTimeout) => {
+  let timer
+  const t = new Promise(resolve => { timer = setTimeout(() => resolve(onTimeout()), ms) })
+  return Promise.race([promise, t]).finally(() => clearTimeout(timer))
+}
 const evalJson = async expression => {
-  const r = await Promise.race([
+  const r = await raceTimeout(
     send('Runtime.evaluate', { expression: `(async () => JSON.stringify(await (${expression})))()`, returnByValue: true, awaitPromise: true }),
-    sleep(10000).then(() => null)
-  ])
+    10000,
+    () => null
+  )
   return r ? JSON.parse(r.result?.result?.value ?? 'null') : null
 }
 // Await-style eval. 2026-10-26 (W12 Fix 3): this used to be a byte-for-byte duplicate of the
@@ -116,10 +122,11 @@ const evalJson = async expression => {
 // the cleanup-verification doctrine was inconsistent between sibling journey files). Now it
 // surfaces exceptionDetails like j-habit's evalAwait does.
 const evalAwait = async expression => {
-  const r = await Promise.race([
+  const r = await raceTimeout(
     send('Runtime.evaluate', { expression: `(${expression})`, returnByValue: true, awaitPromise: true }),
-    sleep(10000).then(() => null)
-  ])
+    10000,
+    () => null
+  )
   if (!r) return null
   if (r.exceptionDetails) throw new Error('page eval failed: ' + ((r.exceptionDetails.exception?.description || r.exceptionDetails.text) + '').slice(0, 300))
   return r.result?.result?.value ?? null

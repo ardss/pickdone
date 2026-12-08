@@ -38,7 +38,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const PICKDONE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+const PICKDONE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 
 // ---------------------------------------------------------------------------
 // Worker source: one sync node per process. Speaks newline-delimited JSON on
