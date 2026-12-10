@@ -11,8 +11,8 @@
  * Pure module tests; no store bootstrap or window.
  * Run: node --test tests/unit/renderer/repeat-settings-key-whitelist.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'

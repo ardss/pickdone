@@ -14,7 +14,7 @@
 // any Date use gives the whole file a fall-back-capable calendar regardless of the host zone.
 process.env.TZ = 'America/New_York'
 
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 const { buildRailSegs } = await import('../../../renderer/js/components/day-rail/segs.js')
 const { dayStart, dayShift } = await import('../../../renderer/js/utils/todayBounds.js')

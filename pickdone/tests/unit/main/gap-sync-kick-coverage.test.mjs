@@ -7,7 +7,7 @@
  *   - a full import:pick-preview + import:run flow kicks kickSyncRound('csv-import').
  * Real temp DB via db.init (TODO_DB_DIR), never touches real data.
  * Run: node --test tests/unit/main/gap-sync-kick-coverage.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

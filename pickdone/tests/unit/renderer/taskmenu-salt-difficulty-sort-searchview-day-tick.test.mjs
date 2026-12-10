@@ -9,7 +9,7 @@
  *     `tick` counter bumped by a day-flip watch and read via `void this.tick` (source shape).
  * Run: node --test tests/unit/renderer/taskmenu-salt-difficulty-sort-searchview-day-tick.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

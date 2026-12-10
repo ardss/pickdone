@@ -5,8 +5,8 @@
  * false (like the not-deleted paths); on a real deletion the toast still fires and it reports true.
  * Run: node --test tests/unit/renderer/delete-notfound-no-undo-toast.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { deleteWithUndo } from '../../../renderer/js/utils/confirm.js'
 

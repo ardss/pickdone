@@ -10,7 +10,7 @@
  * Harness: electron stubbed via Module._load so the attachment dir is a temp dir.
  * Run: node --test tests/unit/main/attachment-delete-file-drops-decoded-alias.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

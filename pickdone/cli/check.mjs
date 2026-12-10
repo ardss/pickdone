@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 /**
- * The one full check: everything a change must pass before it reaches main.
+ * The one full gate — `npm run ci`. Everything a change must pass before it reaches main.
  *
- *   node cli/check.mjs            build, static checks, unit tests, live stages, visual
- *   node cli/check.mjs --fast     static checks and unit tests only
+ *   npm run ci           build, static checks, unit tests, integration suite, desktop E2E, visual
+ *   npm run ci:fast      static checks and unit tests only
  *   node cli/check.mjs --skip-live   everything except the stages that boot Electron or Chrome
- *   node cli/check.mjs --a11y     also run the accessibility scan on a live app
+ *
+ * The daily surface is exactly three commands: `npm test` (Vitest unit + integration),
+ * `npm run test:e2e` (Playwright Electron desktop journeys) and `npm run ci` (all of it).
  *
  * Every stage runs once. A red stage is a red check; nothing is retried. Stage output streams
  * to the console and the run ends with one line per stage and a non-zero exit on any red.
@@ -21,11 +23,12 @@ const args = process.argv.slice(2)
 const has = name => args.includes(`--${name}`) || args.includes(name)
 const LANES = Math.max(1, Math.min(3, os.availableParallelism?.() || 1))
 
-const eslint = ['node', ['node_modules/eslint/bin/eslint.js', 'renderer/js', 'cli', 'src', 'tests', 'test', 'shared', '--quiet', '--cache']]
+const eslint = ['node', ['node_modules/eslint/bin/eslint.js', 'renderer/js', 'cli', 'src', 'tests', 'scripts', 'server', 'shared', '--ext', '.js,.vue,.cjs,.mjs', '--quiet', '--cache']]
 const tsc = ['node', ['node_modules/vue-tsc/bin/vue-tsc.js', '--noEmit', '--incremental']]
 const node = script => ['node', [script]]
+const npmRun = script => ['npm', ['run', script]]
 
-/** [name, command, env or null, timeout in minutes] */
+/** [name, command, argv, env or null, timeout in minutes, extraArgs] */
 const BUILD = [['renderer build', 'npm', ['run', 'build:renderer'], null, 10]]
 const STATIC = [
   ['environment boundary', ...node('cli/check-environment-boundary.mjs'), null, 3],
@@ -37,8 +40,6 @@ const STATIC = [
   ['design tokens', ...node('cli/check-tokens.js'), null, 3],
   ['css freeze', ...node('cli/check-css-freeze.mjs'), null, 3],
   ['cache stamps', ...node('cli/check-cache-stamp.js'), null, 3],
-  ['source contracts', ...node('cli/check-source-contracts.cjs'), null, 3],
-  ['i18n copy (cli)', ...node('cli/check-i18n.js'), null, 5],
   ['i18n (app)', ...node('renderer/js/i18n/check-i18n.mjs'), null, 5],
   ['media language', ...node('cli/check-media-lang.js'), null, 3],
   ['hover contrast', ...node('cli/check-hover-contrast.cjs'), { HOVER_CONTRAST_SELFTEST: '1' }, 3],
@@ -53,21 +54,15 @@ const STATIC = [
   ['eslint', ...eslint, null, 10],
   ['typecheck', ...tsc, null, 10]
 ]
-// tests/run.mjs enforces its own per-file and per-suite budgets (both locally and on CI); the
-// stage minutes below are the hard ceiling so nothing can ever drift back to an hour silently.
-const UNIT = [['unit tests', ...node('tests/run.mjs'), null, 12, ['--suite=unit', '--coverage']]]
-// Ordered fast-fail first and executed with lanes=1: tests/run.mjs already saturates 8 lanes,
-// and every other stage boots Electron/Chrome. Running them concurrently oversubscribes CI VMs
-// with 9+ Electron processes at once and turns 1-minute stages into 30-minute flakes.
+// `npm test` is the Vitest unit + integration pair (forks pool, one process per file).
+const UNIT = [['vitest unit + integration', ...npmRun('test'), null, 30]]
+// Boot-the-app stages, ordered fast-fail first and executed with lanes=1: nothing here may
+// oversubscribe CI VMs with 9+ Electron processes at once.
 const LIVE = [
   ['CLI smoke', ...node('cli/cli-smoke.js'), null, 5],
-  ['updater flow', ...node('tests/integration-updater-ui.mjs'), null, 6],
-  ['UI integration', ...node('tests/e2e-journeys/integration-ui.test.mjs'), null, 8],
-  ['live and integration tests', ...node('tests/run.mjs'), null, 18, ['--suite=live,integration']],
-  ['UI interaction pool', ...node('tests/run-interactions-shared.mjs'), null, 18]
+  ['desktop E2E', ...npmRun('test:e2e'), null, 20]
 ]
 const VISUAL = [['web visual regression', ...node('scripts/visual-web.mjs'), null, 15, ['--spawn', '--port=6175']]]
-const A11Y = [['accessibility', ...node('cli/a11y-scan.js'), null, 10]]
 
 function runStage ([name, cmd, argv, extraEnv, minutes, extraArgs = []]) {
   return new Promise(resolve => {
@@ -115,7 +110,6 @@ await runGroup(STATIC, LANES, results)
 await runGroup(UNIT, 1, results)
 if (!has('fast') && !has('skip-live') && process.env.CHECK_ALL_SKIP_LIVE !== '1') await runGroup(LIVE, 1, results)
 if (!has('fast') && !has('skip-live') && process.env.CI !== 'true') await runGroup(VISUAL, 1, results)
-if (has('a11y')) await runGroup(A11Y, 1, results)
 
 const red = results.filter(r => r.code !== 0)
 console.log('\n[check] summary')

@@ -8,7 +8,7 @@
  * Real better-sqlite3 via db.init on a fresh temp dir.
  * Run: node --test tests/unit/main/sync-putrow-stale-echo-snapshot-age.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

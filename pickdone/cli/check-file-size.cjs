@@ -39,7 +39,7 @@
  * A missing or too-short note is red too (a commitment must state the split plan).
  *
  * Usage:
- *   node cli/check-file-size.cjs                # full scan (check:all tier)
+ *   node cli/check-file-size.cjs                # full scan (ci tier)
  *   node cli/check-file-size.cjs --staged       # only git-staged files (pre-commit tier, seconds)
  *   node cli/check-file-size.cjs --update-baseline
  */

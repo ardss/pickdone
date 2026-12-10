@@ -9,7 +9,7 @@
  *  4. tomatoMigrateFromMeta steady state: a partial-migration marker + a blob whose every
  *     row already lives in the table clears the marker AND the blob, returning 0.
  * Run: node --test tests/unit/main/att-transfer-announce-migrate-contracts.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

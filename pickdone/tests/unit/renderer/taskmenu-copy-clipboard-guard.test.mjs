@@ -7,7 +7,7 @@
  *
  * Run: node --test tests/unit/renderer/taskmenu-copy-clipboard-guard.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 // ---- env mocks (must exist before any renderer module is imported; same recipe as

@@ -7,7 +7,7 @@
  * Unparseable dates are still filtered on load for CLI parity.
  * Run: node --test tests/unit/store/milestones-tolerant-load-and-save.test.mjs
  */
-import { test, beforeEach, after } from 'node:test'
+import { test, beforeEach, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 
 const meta = new Map()
@@ -23,7 +23,7 @@ beforeEach(async () => {
   meta.clear()
   mod = await import('../../../renderer/js/utils/milestones.js')
 })
-after(() => { console.error = origError })
+afterAll(() => { console.error = origError })
 
 test('loadMilestones coerces numeric-string dates to numbers (tolerant parse)', async () => {
   meta.set('projectMilestones:p1', JSON.stringify([

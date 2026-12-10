@@ -9,8 +9,8 @@
  * The manual cross-window verification steps are in the comment at the end of the file.
  * Run: node --test tests/unit/store/habits-persist-aux-window-relay.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const { default: habitsStore, isAuxWindow } = await import('../../../renderer/js/store/habits.js')

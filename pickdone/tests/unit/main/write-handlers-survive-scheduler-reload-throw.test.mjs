@@ -5,7 +5,7 @@
  * replay a landed write. Pinned on the todo write door, the commands:commit door,
  * purge-recycle-bin and purge-seed-todos.
  * Run: node --test tests/unit/main/write-handlers-survive-scheduler-reload-throw.test.mjs */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

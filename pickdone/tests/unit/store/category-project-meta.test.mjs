@@ -6,8 +6,8 @@
  * with the docs surface. window.todoAPI.dbCall is a stub over an in-memory meta map.
  * Run: node --test tests/unit/store/category-project-meta.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const MOD = '../../../renderer/js/store/helpers/categoryProjectMeta.js'

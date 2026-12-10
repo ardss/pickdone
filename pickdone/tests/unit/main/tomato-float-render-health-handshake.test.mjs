@@ -13,7 +13,7 @@
  *      are actually off-screen on every display (floatBoundsVisible).
  * Run: node --test tests/unit/main/tomato-float-render-health-handshake.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

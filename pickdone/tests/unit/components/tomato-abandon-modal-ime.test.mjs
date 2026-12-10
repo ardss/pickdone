@@ -14,7 +14,7 @@
  *
  * Run: node --test tests/unit/components/tomato-abandon-modal-ime.test.mjs
  */
-import { test, before, after } from 'node:test'
+import { test, beforeAll, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -40,7 +40,7 @@ function loadComponent () {
   return factory({}, focusedMinutesText) // a11y mixin not needed for the guard behavior
 }
 
-before(() => {
+beforeAll(() => {
   const { JSDOM } = require('jsdom')
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
   const w = dom.window
@@ -61,7 +61,7 @@ before(() => {
   }
 })
 
-after(() => { cleanupGlobals() })
+afterAll(() => { cleanupGlobals() })
 
 function mount () {
   const Vue = require('vue')

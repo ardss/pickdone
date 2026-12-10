@@ -10,7 +10,7 @@
  * Harness: electron stubbed via Module._load; the shell.openPath result is swapped per test.
  * Run: node --test tests/unit/main/attachment-open-file-reports-openpath-error.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

@@ -8,7 +8,7 @@ import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const M = require('../../../../src/main/win-bind/pure/match.js')
 
-import test from 'node:test'
+import { test } from 'vitest'
 test('normProcName: lowercase + strip trailing .exe (idempotent both sides)', () => {
   assert.equal(M.normProcName('NotePad.EXE'), 'notepad')
   assert.equal(M.normProcName('notepad.exe'), 'notepad')

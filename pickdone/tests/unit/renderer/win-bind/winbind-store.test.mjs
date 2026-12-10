@@ -22,13 +22,13 @@
  * applied against the module's own mutations) and a stubbed window.todoAPI.
  * Run: node --test --test-force-exit tests/unit/renderer/win-bind/winbind-store.test.mjs
  */
-import '../../../setup.mjs'
-import { test } from 'node:test'
+import '../../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const mod = (await import('../../../../renderer/js/store/winbind.js')).default
 
-/* The node-test VueI18n shim (tests/setup.mjs) merges shard files as FLAT keys but looks them
+/* The node-test VueI18n shim (tests/support/shims.mjs) merges shard files as FLAT keys but looks them
  * up by dot-splitting a NESTED tree — flat shard keys (every statsJ.* string) fall back to the
  * raw key. Pre-existing shim limitation. Repoint i18n.global.t at the real flat lexicon so the
  * toast-copy assertions below exercise the ACTUAL zh copy. Same module instance the store uses. */

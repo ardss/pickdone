@@ -5,8 +5,8 @@
  * edge-flipped onto another day, while a live task still dispatches the cross-day / month move.
  * Run: node --test tests/unit/renderer/calendar-options-completed-drag-guard.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 // getLocale() reads window.localStorage — pin the zh surface (same shim as calendar-options-callbacks)

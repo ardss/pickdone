@@ -5,7 +5,7 @@
  * Isolation: no electron required - fake commit/dispatch context, mockable window.todoAPI.dbCall.
  * Run: node --test tests/unit/store/synctodos-retry-keeps-snapshot-version.test.mjs
  */
-import { test, beforeEach } from 'node:test'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 const calls = []

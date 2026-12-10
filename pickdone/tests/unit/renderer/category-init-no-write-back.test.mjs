@@ -9,8 +9,8 @@
  *  3. a failed commit is forgotten so the next persist retries it (SQLite must converge with LS).
  * Run: node --test tests/unit/renderer/category-init-no-write-back.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const cat = (id, name, extra = {}) => ({

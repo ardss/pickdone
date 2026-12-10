@@ -17,7 +17,7 @@
  * is legal and must not flag.
  *
  * Usage:
- *   node cli/check-boot-order.cjs           # full scan of src/main (check:all tier)
+ *   node cli/check-boot-order.cjs           # full scan of src/main (ci tier)
  *   node cli/check-boot-order.cjs --staged  # only git-staged src/main files (pre-commit tier)
  */
 const fs = require('fs')

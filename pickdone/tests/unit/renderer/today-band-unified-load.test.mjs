@@ -12,7 +12,7 @@
  * The .vue <script> block is evaluated with the loadSFC harness family.
  * Run: node --test tests/unit/renderer/today-band-unified-load.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

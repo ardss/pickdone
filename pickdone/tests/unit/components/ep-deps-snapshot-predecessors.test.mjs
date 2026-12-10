@@ -8,8 +8,8 @@
  * A shape gate asserts e.predecessors is not whitelisted out of the snapshot contract.
  * Run: node --test tests/unit/components/ep-deps-snapshot-predecessors.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 if (!globalThis.document) {

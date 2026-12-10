@@ -21,7 +21,7 @@
  *     before the node is torn down (pending entries are not lost on quit).
  * Real temp DB via TODO_DB_DIR, never touches real data.
  * Run: node --test tests/unit/main/main-process-sync-and-durability-contracts.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

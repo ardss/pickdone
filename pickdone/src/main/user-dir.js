@@ -12,7 +12,7 @@
  *                        userData root, which also contains todos.db at its top level
  * Priority: TODO_DB_DIR > TODO_USER_DATA_DIR > boot redirect (data-location.cjs) > platform
  * default. Neither var set means the real user database — scripts that spawn the App MUST fail
- * fast instead (see e2e-walkthrough.js / ui-smoke.js).
+ * fast instead (see tests/e2e/fixtures/electron.mjs).
  *
  * B#1 split-brain fix: after a data-location migration the App boots into the boot-redirect dir,
  * but this default branch used to compute the platform default directly — the CLI then opened a

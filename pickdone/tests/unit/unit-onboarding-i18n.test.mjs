@@ -1,8 +1,8 @@
 /** Real tests of the onboarding English-mode seed category names - verifies renameSeedCats renames the Chinese defaults to i18n English in English mode.
  *  Run: npm test */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import '../setup.mjs'
+import '../support/shims.mjs'
 
 /** Simulates renameSeedCats's core logic (a standalone function for tests, no Vue component needed) */
 function renameSeedCatsPure (state, t) {

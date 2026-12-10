@@ -13,8 +13,8 @@
  *  6. app-root.vue: the pd:backup-degraded listener is a named handler removed in beforeUnmount.
  * Run: node --test tests/unit/renderer/quickadd-pending-draft-rules.test.mjs
  */
-import '../../setup.mjs'
-import { test, before, after } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeAll, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -55,7 +55,7 @@ function shimQuickAdd (Comp) {
   return Comp
 }
 
-before(() => {
+beforeAll(() => {
   const { JSDOM } = require('jsdom')
   const g = globalThis
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
@@ -82,7 +82,7 @@ before(() => {
   }
 })
 
-after(() => { cleanupGlobals() })
+afterAll(() => { cleanupGlobals() })
 
 async function mountQuickAdd (dispatchStub, props = {}) {
   const nlDate = await import('../../../renderer/js/utils/nlDate.js')

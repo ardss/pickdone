@@ -5,7 +5,7 @@
  * pruneArchives' /^\d+$/ filter still matches and pid-suffixed archives participate in pruning.
  * Run: node --test tests/unit/main/audit-rotate-unique-target.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

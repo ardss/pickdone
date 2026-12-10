@@ -10,7 +10,7 @@
  *     bus commit) instead of deleting rows with ids=[] and orphaning attachment files.
  * Real temp DB (TODO_DB_DIR), electron/scheduler/audit stubbed.
  * Run: node --test tests/unit/main/todo-ipc-commit-and-purge-gates.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

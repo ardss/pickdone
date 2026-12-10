@@ -26,7 +26,7 @@ function findAppRoot () {
  *  (auto snapshots the old parent-of-userData derivation wrote next to the source tree) is
  *  OPT-IN via --all: unlike the other targets it is not pure residue — a user may have moved
  *  real backups there, so bulk-deleting it must never happen on a bare clean. */
-// TEST_TMP_FAMILY is a hand-synced manifest of tests/lib/tmp-dir.mjs's FAMILY_FALLBACK (that
+// TEST_TMP_FAMILY is a hand-synced manifest of tests/support/tmp-dir.mjs's FAMILY_FALLBACK (that
 // registry is ESM and extracts prefixes from the tests/ sources; this file is CJS and cannot
 // require it — keep the two in step when a prefix family lands there).
 // ① It must list every prefix actually produced under os.tmpdir(); a drifted list silently
@@ -39,7 +39,7 @@ const TEST_TMP_FAMILY = /^(?:todo-|todo-cov-|jrelay-|cov-ratchet-test-|ratchet-t
 // `.tmp-` is part of the family for the legacy os.tmpdir() root sweep; repo-tree
 // `.tmp-<family>-<rand>` fixture orphans are collected by the dedicated repo-tree sweep below
 // (git-ignored namespace, no real source file starts with it).
-// TESTS_TMP_ROOT mirrors tests/lib/tmp-dir.mjs TESTS_TMP_ROOT: suite temp dirs live under
+// TESTS_TMP_ROOT mirrors tests/support/tmp-dir.mjs TESTS_TMP_ROOT: suite temp dirs live under
 // os.tmpdir()/pickdone-tests/ — everything in there is suite-owned by construction, so the
 // family filter does not apply under it (stale + dead-pid guards still do). Legacy root-level
 // family dirs keep the prefix filter.
@@ -52,9 +52,12 @@ const STALE_MS = 12 * 60 * 60 * 1000
 // to test verdicts, not regenerable residue.
 const ARTIFACTS_PROTECTED = new Set(['visual-web'])
 
-function collectTargets ({ all = false, appRoot }) {
+// scanRoots overrides the two machine-global temp roots (tests pass private dirs so a run never
+//  reads, or deletes, whatever other suites left in the real temp dir); defaults are production.
+function collectTargets ({ all = false, appRoot, scanRoots = {} }) {
   const targets = []
-  const tmp = os.tmpdir()
+  const tmp = scanRoots.tmp || os.tmpdir()
+  const testsTmpRoot = scanRoots.testsTmp || TESTS_TMP_ROOT
   const consider = (dir, entry, scoped, label) => {
     if (!scoped && !TEST_TMP_FAMILY.test(entry)) return
     const pidM = entry.match(/pid(\d+)/)
@@ -68,8 +71,8 @@ function collectTargets ({ all = false, appRoot }) {
   // The namespaced pickdone-tests/ base first (scoped: every entry is suite-owned), then the
   // legacy os.tmpdir() root with the prefix-family filter.
   try {
-    for (const e of fs.readdirSync(TESTS_TMP_ROOT, { withFileTypes: true })) {
-      if (e.isDirectory()) consider(TESTS_TMP_ROOT, e.name, true, '测试临时 userData(pickdone-tests)')
+    for (const e of fs.readdirSync(testsTmpRoot, { withFileTypes: true })) {
+      if (e.isDirectory()) consider(testsTmpRoot, e.name, true, '测试临时 userData(pickdone-tests)')
     }
   } catch { /* base dir not created yet */ }
   // Only DIRECTORIES are cleanup targets: withFileTypes + the directory filter keeps a stale
@@ -155,8 +158,8 @@ function fmt (n) {
  *  from a temp dir holding tens of thousands of stale family dirs would blow up consumers'
  *  stdio buffers (ERR_CHILD_PROCESS_STDIO_MAXBUFFER). */
 const MAX_LIST = 500
-function cleanEnv ({ all = false, dry = false, appRoot }) {
-  const collected = collectTargets({ all, appRoot })
+function cleanEnv ({ all = false, dry = false, appRoot, scanRoots }) {
+  const collected = collectTargets({ all, appRoot, scanRoots })
   const list = []
   let failedCount = 0
   let total = 0

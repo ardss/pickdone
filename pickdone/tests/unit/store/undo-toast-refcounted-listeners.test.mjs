@@ -4,7 +4,7 @@
  * and a still-open toast keeps them alive while others close.
  * Run: node --test tests/unit/store/undo-toast-refcounted-listeners.test.mjs
  */
-import { test, beforeEach } from 'node:test'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 const realSetTimeout = globalThis.setTimeout

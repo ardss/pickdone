@@ -8,8 +8,8 @@
  *  - a landed completion keeps its success announce.
  * Run: node --test tests/unit/renderer/complete-notfound-no-success-announce.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { toggleCompleteWithUndo } from '../../../renderer/js/utils/completeAction.js'
 

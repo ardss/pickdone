@@ -26,7 +26,7 @@ const seed = over => Object.assign({
   taskContent: 'x', categoryId: null, complete: false, deleted: false
 }, over)
 
-import test from 'node:test'
+import { test } from 'vitest'
 test('upsert keeps B1 MAX guard — a LOWER focusMinutes never lands', () => {
   const t = seed({ estimate: 30 })
   db.call('upsert', t)

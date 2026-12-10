@@ -8,7 +8,7 @@
  * 58477; instance B is pinned to 39071, a DIFFERENT default candidate. A's fan-out includes
  * 39071 and B discovers A.
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import os from 'node:os'

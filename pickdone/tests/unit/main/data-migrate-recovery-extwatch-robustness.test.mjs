@@ -10,7 +10,7 @@
  *   - sweepEmptyCriticalBackups: keep newest 5 critical-state-backup.empty-*.json; mounted in sweepPendingDeletes
  * Run: node --test tests/unit/main/data-migrate-recovery-extwatch-robustness.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

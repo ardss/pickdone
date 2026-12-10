@@ -7,8 +7,8 @@
  * the safeUpsert contract (a failed task upsert stays queued and the quit-flush replays it).
  * Run: node --test tests/unit/store/todo-store-actions-write-and-purge.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 import todoMod, { _testInternals } from '../../../renderer/js/store/todo.js'

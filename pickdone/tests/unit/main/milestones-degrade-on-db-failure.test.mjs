@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 /* renderer/js/utils/milestones.js failure branches, behavior-level:
  * corrupt persisted JSON degrades to an empty list, a failed setMeta surfaces as

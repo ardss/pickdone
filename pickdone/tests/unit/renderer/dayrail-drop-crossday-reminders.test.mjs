@@ -4,8 +4,8 @@
  * unscheduled task gets dayStart + todoTime without invented reminders.
  * Run: node --test tests/unit/renderer/dayrail-drop-crossday-reminders.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'

@@ -14,8 +14,8 @@
  *   6. settings restore() pushes main-consumed key diffs through the updateSettings IPC channel.
  * Run: node --test tests/unit/store/snow-gain-dedup-and-quit-flush-replay.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))

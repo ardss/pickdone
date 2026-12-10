@@ -1,27 +1,19 @@
-/* scheduler fired-reminder persist: retry exhaustion re-arms a delayed re-flush.
- * flushFiredNow retries the watermark persist (30s backoff, max 3); on exhaustion a single 120s
- * safety re-flush is armed (self-perpetuating while failing, bounded to one unref'd timer). The
- * chain never stops dead: a reminder fires once per instance, so after the last markFired of a
- * burst the pending watermark would sit unwritten in memory only, and a crash inside that
- * window would re-fire all of them after restart. A successful persist resets the retry budget.
- * Injection: command-bus.commit (the persist write door) is patched on the shared module cache
- * to throw; setTimeout is spied at the global to observe the re-arm cadence. No Run line. */
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { createRequire } from 'module'
+import { createRequire } from 'node:module'
 
 const require_ = createRequire(import.meta.url)
 const scheduler = require_('../../../src/main/scheduler.js')
 const commandBus = require_('../../../src/main/command-bus.js')
-
 const origCommit = commandBus.commit
 const origSetTimeout = global.setTimeout
+
 function spySetTimeout () {
   const calls = [] // [delay, ...]
   global.setTimeout = (cb, ms) => { calls.push(ms); return origSetTimeout(() => {}, 10_000) } // never actually fire
   return { calls, restore () { global.setTimeout = origSetTimeout } }
 }
 
-import test from 'node:test'
 test('persist failures arm 30s retries, then a 120s safety re-flush after exhaustion (never nothing)', () => {
   scheduler._clearStateForTest()
   commandBus.commit = () => { throw new Error('w30 injected persist failure') }

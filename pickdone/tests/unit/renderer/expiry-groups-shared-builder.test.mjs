@@ -11,8 +11,8 @@
  *     buildExpiryGroups (source anchors).
  * Run: node --test tests/unit/renderer/expiry-groups-shared-builder.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 import { fileURLToPath } from 'node:url'

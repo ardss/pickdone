@@ -11,7 +11,7 @@
  *
  * Run: node --test tests/unit/main/updater-state-machine.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'

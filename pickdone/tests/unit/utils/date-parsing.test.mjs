@@ -14,8 +14,8 @@
  *    when the combined datetime is in the past; implicit dates keep a single corrective roll.
  * Run: node --test tests/unit/utils/date-parsing.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const { parseNaturalDate } = await import('../../../renderer/js/utils/nlDate.js')

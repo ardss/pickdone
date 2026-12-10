@@ -7,8 +7,8 @@
  *   - getById channel failure -> the local verdict stands, an IPC fault never costs a ledger entry.
  * Run: node --test tests/unit/store/complete-focus-verifies-task-exists.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 import tomato from '../../../renderer/js/store/tomato.js'

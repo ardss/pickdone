@@ -11,8 +11,8 @@
  * [4] PANEL_FIELD_KEYS is not exported (dead export).
  * Run: node --test tests/unit/renderer/category-legacy-rewrite-catch-and-tomato-countdown.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

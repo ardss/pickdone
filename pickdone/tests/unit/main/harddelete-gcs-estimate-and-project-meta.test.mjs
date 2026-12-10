@@ -5,8 +5,8 @@
  *  assignment would be orphaned and fanned out to peers. purgeRecycleBin / purgeSeedTodos follow
  *  the same lifecycle rule for the project-assignment keys.
  * Run: node --test tests/unit/main/harddelete-gcs-estimate-and-project-meta.test.mjs */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

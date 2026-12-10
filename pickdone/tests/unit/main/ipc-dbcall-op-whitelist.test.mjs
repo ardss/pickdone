@@ -1,14 +1,14 @@
 // IPC dbCall op whitelist: only whitelisted db ops pass the renderer-facing dbCall door;
 // dangerous non-whitelisted ops (hardDelete etc.) and fabricated op names throw.
 // Run: node --test tests/unit/main/ipc-dbcall-op-whitelist.test.mjs
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import '../../setup.mjs'
+import '../../support/shims.mjs'
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
 import { createRequire } from 'module'
-import { anchorPath } from '../../lib/source-anchors.mjs'
+import { anchorPath } from '../../support/source-anchors.mjs'
 const require_ = createRequire(import.meta.url)
 
 function tmpDir () { return fs.mkdtempSync(path.join(os.tmpdir(), 'todo-ipc-')) }

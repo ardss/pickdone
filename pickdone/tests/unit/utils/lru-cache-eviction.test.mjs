@@ -11,8 +11,8 @@
  * after eviction; only the eviction victim changes (and re-queried keys stay cached).
  * Run: node --test tests/unit/utils/lru-cache-eviction.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 // Wrap the pinyin-pro UMD global BEFORE importing core.js — core.js captures the function

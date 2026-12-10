@@ -49,7 +49,7 @@ function harness ({ reply } = {}) {
 
 const quietLog = { warn: () => {}, error: () => {}, info: () => {} }
 
-import test from 'node:test'
+import { test } from 'vitest'
 test('probeUnderCursor: request carries auto-incremented id + op, response shaped with normalized processName', async () => {
   const h = harness({
     reply: req => req.op === 'probe'

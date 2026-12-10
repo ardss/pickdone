@@ -12,8 +12,8 @@
  *
  * Run: node --test tests/unit/dates/milestone-date-shared-core.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

@@ -5,7 +5,7 @@
  * difference post-commit, so its attachment files never orphan. A failed unlink in that sweep is
  * warn-only.
  * Run: node --test tests/unit/main/purge-recycle-bin-collect-commit-race-files.test.mjs */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

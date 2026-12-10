@@ -10,8 +10,8 @@
  * refusal, the DEFAULT_SETTINGS whitelist, and the main-consumed diff riding the update action).
  * Run: node --test tests/unit/store/settings-trust-boundaries.test.mjs
  */
-import '../../setup.mjs'
-import { test, beforeEach, afterEach } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeEach, afterEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 import settings, { mainConsumedSettingsDiff } from '../../../renderer/js/store/settings.js'
@@ -19,7 +19,7 @@ import {
   DEFAULT_SETTINGS, SETTINGS_SCHEMA_V, MAIN_CONSUMED_SETTINGS,
 } from '../../../renderer/js/store/settings-schema.js'
 import { mirrorToDb, consumeUnflushed } from '../../../renderer/js/utils/dbMirror.js'
-import { trackPendingTimers } from '../../lib/timers.mjs'
+import { trackPendingTimers } from '../../support/timers.mjs'
 
 const stubs = { dbCalls: [], ipc: {}, getSettingsResult: undefined }
 function installBridge () {

@@ -18,8 +18,11 @@
  * Shared DOM / Vue stubs are installed at the top before the modules are imported.
  * Run: node --test tests/unit/components/editpanel-behavior.test.mjs
  */
-import '../../setup.mjs'
-import { test, mock } from 'node:test'
+import '../../support/shims.mjs'
+import { test, vi, afterEach } from 'vitest'
+
+// fake timers never leak from one test into the next
+afterEach(() => vi.useRealTimers())
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -153,8 +156,7 @@ const clickUndo = msg => {
 }
 
 test('disk-delete: deletion fires only after the toast closes; hover past the old 5.5s deadline still undoes losslessly', async () => {
-  const t = mock.timers
-  t.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     let deleted = 0
     const { msg, listeners, vm } = toastHost()
@@ -164,16 +166,16 @@ test('disk-delete: deletion fires only after the toast closes; hover past the ol
       () => { undone = true },
       { onDismiss: () => { if (!undone) deleted++ } })
     // user hovers the toast (timer paused) for a long time — past the old 5.5s disk deadline
-    t.tick(2000)
+    vi.advanceTimersByTime(2000)
     listeners.mouseenter()
-    t.tick(10_000)
+    vi.advanceTimersByTime(10_000)
     // clicks 撤销 while still hovering, then leaves
     clickUndo(msg)
     assert.equal(undone, true, 'undo callback ran')
     listeners.mouseleave()
-    t.tick(5_000) // toast finally expires — onDismiss fires but the undone flag guards the disk
+    vi.advanceTimersByTime(5_000) // toast finally expires — onDismiss fires but the undone flag guards the disk
     assert.equal(deleted, 0, 'hover >5.5s then undo must NOT lose the file (old bug: fixed 5.5s setTimeout already deleted it)')
-  } finally { t.reset() }
+  } finally { vi.useRealTimers() }
 })
 
 test('disk-delete: without undo, onDismiss fires exactly once under REAL Element Plus close semantics', async () => {
@@ -181,8 +183,7 @@ test('disk-delete: without undo, onDismiss fires exactly once under REAL Element
   // channel (patched close → unregister, then EP teardown → props.onClose → unregister again)
   // passed vacuously. This host replicates EP: close() → patched unregister → origClose →
   // props.onClose (see element-plus.full.min.js: onClose&&d.component.exposed.onClose()).
-  const t = mock.timers
-  t.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     let dismissed = 0
     let onCloseCb = null
@@ -192,9 +193,9 @@ test('disk-delete: without undo, onDismiss fires exactly once under REAL Element
     }
     const vm = { $message (opts) { msg.opts = opts; onCloseCb = opts.onClose; return msg } }
     CONFIRM.removeWithUndo(vm, () => {}, () => {}, { onDismiss: () => { dismissed++ } })
-    t.tick(5_000) // owned timer fires: arm() → msg.close() → unregister + EP onClose
+    vi.advanceTimersByTime(5_000) // owned timer fires: arm() → msg.close() → unregister + EP onClose
     assert.equal(dismissed, 1, 'deletion happens after the toast closes (not on a parallel fixed timer)')
-    t.tick(60_000)
+    vi.advanceTimersByTime(60_000)
     assert.equal(dismissed, 1, 'never twice — even though the close path converges from two channels')
     // explicit ✕ close on a second toast: patched close + EP onClose both fire
     dismissed = 0
@@ -203,7 +204,7 @@ test('disk-delete: without undo, onDismiss fires exactly once under REAL Element
     CONFIRM.removeWithUndo(vm2, () => {}, () => {}, { onDismiss: () => { dismissed++ } })
     msg.close()
     assert.equal(dismissed, 1, '✕ close (patched close + EP onClose) still fires onDismiss exactly once')
-  } finally { t.reset() }
+  } finally { vi.useRealTimers() }
 })
 
 /* P1-4: refocusRow locator — Vue3 channel + data attribute */

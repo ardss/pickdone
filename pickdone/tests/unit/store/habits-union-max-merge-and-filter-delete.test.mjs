@@ -9,8 +9,8 @@
  *      (the save() discipline); a failed refetch keeps the local removal and resolves.
  * Run: node --test tests/unit/store/habits-union-max-merge-and-filter-delete.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 import habits, { unionMaxRecords } from '../../../renderer/js/store/habits.js'

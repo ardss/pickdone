@@ -9,12 +9,12 @@
  *   4. aux-window detection is centralized in utils/auxWindow.js (isAuxWindow).
  * Run: node --test tests/unit/store/render-consistency.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import '../../setup.mjs' // window.dayjs / localStorage shims (must precede renderer imports)
+import '../../support/shims.mjs' // window.dayjs / localStorage shims (must precede renderer imports)
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')

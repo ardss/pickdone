@@ -15,8 +15,8 @@
  *
  * Run: node --test tests/unit/renderer/habit-revive-tombstone-prune.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 /* Stand up the store-module globals the same way w10-habitview-undo-force does */

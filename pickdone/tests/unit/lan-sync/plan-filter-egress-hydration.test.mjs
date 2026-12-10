@@ -10,7 +10,7 @@
  * Real sqlite rows through db.init on TODO_USER_DATA_DIR/TODO_DB_DIR temp dirs — the real
  * %APPDATA% is never touched.
  * Run: node --test tests/unit/lan-sync/plan-filter-egress-hydration.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

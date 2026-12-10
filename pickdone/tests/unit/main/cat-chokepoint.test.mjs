@@ -10,11 +10,11 @@
  *      functional test would need an app shell, so the guard itself is pinned).
  * Isolation: TODO_DB_DIR is an isolated temp dir.
  * Run: node --test tests/unit/main/cat-chokepoint.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'module'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-cat-chokepoint-')
 const require_ = createRequire(import.meta.url)

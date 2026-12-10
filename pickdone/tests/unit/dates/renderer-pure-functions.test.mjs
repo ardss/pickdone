@@ -3,8 +3,8 @@
  *   nlDate (natural-language dates) / buckets (three-view bucketing) / repeat (repeat expansion) / search (pinyin fuzzy search) / core (utilities)
  * Run: npm test (node --test, zero third-party test dependencies)
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 import { parseNaturalDate } from '../../../renderer/js/utils/nlDate.js'

@@ -12,8 +12,8 @@
  * discipline, and undo/redo round-tripping an edit through the whole-table snapshots.
  * Run: node --test tests/unit/store/todo-write-actions.test.mjs
  */
-import '../../setup.mjs'
-import { test, beforeEach, afterEach } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeEach, afterEach } from 'vitest'
 import assert from 'node:assert/strict'
 import todo, { _testInternals } from '../../../renderer/js/store/todo.js'
 import { snapshotString } from '../../../renderer/js/store/helpers/snapshotString.js'

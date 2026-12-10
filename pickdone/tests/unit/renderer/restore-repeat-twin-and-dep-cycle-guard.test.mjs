@@ -13,8 +13,8 @@
  *
  * Run: node --test tests/unit/renderer/restore-repeat-twin-and-dep-cycle-guard.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const todo = (await import('../../../renderer/js/store/todo.js')).default

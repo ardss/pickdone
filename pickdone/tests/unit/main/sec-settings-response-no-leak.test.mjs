@@ -6,7 +6,7 @@
 // question back to the calling window. Fix: both write handlers return a sanitized copy.
 // Without the fix the returned-object assertions below fail.
 // Run: node --test tests/unit/main/sec-settings-response-no-leak.test.mjs
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert'
 import fs from 'node:fs'
 import os from 'node:os'

@@ -13,7 +13,7 @@
  * shared `state.failOn` list.
  * Run: node --test tests/unit/lan-sync/client-round-aborts-on-failed-send.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { Module, createRequire } from 'node:module'
 import { EventEmitter } from 'node:events'

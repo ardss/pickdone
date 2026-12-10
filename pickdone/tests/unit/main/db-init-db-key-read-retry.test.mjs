@@ -8,7 +8,7 @@
  * classifies as transient (retry once, then a dedicated dialog WITHOUT the reset-data button).
  * Run: node --test tests/unit/main/db-init-db-key-read-retry.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

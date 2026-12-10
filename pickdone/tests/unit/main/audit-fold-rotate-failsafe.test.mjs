@@ -11,7 +11,7 @@
  *     .corrupt- siblings (bounded), keeping the freshest.
  * Run: node --test tests/unit/main/audit-fold-rotate-failsafe.test.mjs
  */
-import { test, beforeEach, afterEach } from 'node:test'
+import { test, beforeEach, afterEach, onTestFinished } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -64,7 +64,7 @@ test('non-Electron without isolation env refuses the real %APPDATA% audit dir (f
   const saved = { db: process.env.TODO_DB_DIR, udd: process.env.TODO_USER_DATA_DIR }
   delete process.env.TODO_DB_DIR
   delete process.env.TODO_USER_DATA_DIR
-  t.after(() => { if (saved.db != null) process.env.TODO_DB_DIR = saved.db; if (saved.udd != null) process.env.TODO_USER_DATA_DIR = saved.udd })
+  onTestFinished(() => { if (saved.db != null) process.env.TODO_DB_DIR = saved.db; if (saved.udd != null) process.env.TODO_USER_DATA_DIR = saved.udd })
 
   appAudit.resetForTests() // resolver back to the DEFAULT (userDataDir) chain — no injection
   assert.equal(appAudit.auditFile(), null, 'refused resolver hands out no path')

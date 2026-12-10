@@ -7,17 +7,17 @@
  *   - overview today.total/done include dayStart=0 tasks whose todoTime is today;
  *   - events with estimate>20 import with a clamped count and a progress note;
  *   - dirty blob keys are stripped on the next settingsSet write-back; legit keys survive.
- * Imports tests/setup.mjs. Isolated temp DB via TODO_DB_DIR; never touches real data. rawSql writes row shapes through the vendor driver.
+ * Imports tests/support/shims.mjs. Isolated temp DB via TODO_DB_DIR; never touches real data. rawSql writes row shapes through the vendor driver.
  * Run: node --test tests/unit/cli/cli-consistency-sort-direction-manifest-overview-today.test.mjs
  */
-import '../../setup.mjs'
+import '../../support/shims.mjs'
 import path from 'node:path'
 import fs from 'node:fs'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 import { fileURLToPath } from 'node:url'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-daily-0924-cli-')
 const here = path.dirname(fileURLToPath(import.meta.url))

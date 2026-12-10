@@ -10,11 +10,11 @@
  * - Parent-driven completion with the cascade on: undo reverts parent AND cascade exactly.
  * - Undoing an un-complete restores completion + checked children exactly.
  * - With the cascade setting off, undo still restores the exact pre-toggle values.
- * Harness: jsdom globals + window.Vue are installed in before() and removed in after().
+ * Harness: jsdom globals + window.Vue are installed in beforeAll() and removed in afterAll().
  * Run: node --test tests/unit/components/complete-undo-restores-pre-toggle-snapshot.test.mjs
  */
-import '../../setup.mjs'
-import { test, before, after } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeAll, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
@@ -22,7 +22,7 @@ const require = createRequire(import.meta.url)
 let cleanupGlobals = () => {}
 let toggleCompleteWithUndo
 
-before(async () => {
+beforeAll(async () => {
   const { JSDOM } = require('jsdom')
   const g = globalThis
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
@@ -41,7 +41,7 @@ before(async () => {
   }
   ;({ toggleCompleteWithUndo } = await import('../../../renderer/js/utils/completeAction.js'))
 })
-after(() => { cleanupGlobals() })
+afterAll(() => { cleanupGlobals() })
 
 /** Store stub whose toggleComplete mirrors the REAL action semantics (completion flip +
  *  completedAt + isCompleteWithSubtasks cascade) with in-place row mutation (upsertLocal shape). */

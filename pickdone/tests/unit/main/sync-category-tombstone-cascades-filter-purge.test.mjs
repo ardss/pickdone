@@ -6,7 +6,7 @@
  * while the peer has purged it. Surviving categories are untouched; re-landing the same
  * tombstone is idempotent; a ghost tombstone (category never existed locally) still applies.
  * Run: node --test tests/unit/main/sync-category-tombstone-cascades-filter-purge.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

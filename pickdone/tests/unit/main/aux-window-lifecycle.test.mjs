@@ -12,7 +12,10 @@
  * Harness: electron stubbed before requiring tomato-float.js (no GUI in unit env).
  * Run: node --test tests/unit/main/aux-window-lifecycle.test.mjs
  */
-import { test } from 'node:test'
+import { test, vi, afterEach } from 'vitest'
+
+// fake timers never leak from one test into the next
+afterEach(() => vi.useRealTimers())
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { EventEmitter } from 'node:events'
@@ -79,7 +82,7 @@ const { attachLoadGuard } = require_('../../../src/main/aux-load-guard.js')
 // marker lifecycle below exercises the REAL persistence path (no mirrors/stubs).
 db.init(fs.mkdtempSync(path.join(os.tmpdir(), 'dw3-float-marker-')))
 
-test.afterEach(() => {
+afterEach(() => {
   // stop the 40ms hit poll / timers leak: tear every living window down ('closed' stops poll+drag)
   for (const w of created.splice(0)) { try { if (!w.destroyed) w.destroy() } catch { /* gone */ } }
 })
@@ -140,15 +143,15 @@ test('hide() persists the close marker; show()/undock() clear it — every bypas
 /* ---------- [F16/refactor] aux-load-guard ---------- */
 
 test('load failure retries with linear backoff, then reloads', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const win = new FakeBrowserWindow({})
   let retries = 0
   attachLoadGuard(win, { url: 'app://app/x#/r1', routeMark: 'r1', tag: 'T', retries: 3, backoffMs: 100, onRetry: () => { retries++ } })
   win.webContents.emit('did-fail-load', {}, -3, 'ERR', 'app://app/x#/r1', true)
   assert.equal(retries, 1, 'onRetry fired for attempt 1')
-  t.mock.timers.tick(50)
+  vi.advanceTimersByTime(50)
   assert.equal(win.webContents.loadRetriesLog.length, 0, 'no reload before backoff elapses')
-  t.mock.timers.tick(50)
+  vi.advanceTimersByTime(50)
   assert.equal(win.webContents.loadRetriesLog.length, 1, 'reload fires after 1×100ms')
   assert.ok(win.webContents.loadRetriesLog[0].endsWith('r1'))
   assert.equal(win.destroyed, false)
@@ -165,14 +168,14 @@ test('subframe failures and foreign-route URLs never trigger the guard', () => {
 })
 
 test('retries exhausted → onExhausted + destroy (window gives way to lazy rebuild)', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const win = new FakeBrowserWindow({})
   let exhausted = 0
   attachLoadGuard(win, { url: 'app://x#/r3', routeMark: 'r3', tag: 'T', retries: 2, backoffMs: 1, onExhausted: () => { exhausted++ } })
   win.webContents.emit('did-fail-load', {}, -3, 'ERR', 'app://x#/r3', true)
-  t.mock.timers.tick(10)
+  vi.advanceTimersByTime(10)
   win.webContents.emit('did-fail-load', {}, -3, 'ERR', 'app://x#/r3', true)
-  t.mock.timers.tick(10)
+  vi.advanceTimersByTime(10)
   assert.equal(exhausted, 0, 'still within budget after 2 failures')
   win.webContents.emit('did-fail-load', {}, -3, 'ERR', 'app://x#/r3', true)
   assert.equal(exhausted, 1, 'onExhausted called exactly once')
@@ -180,12 +183,12 @@ test('retries exhausted → onExhausted + destroy (window gives way to lazy rebu
 })
 
 test('did-finish-load resets the retry budget (flaky load recovers without destroy)', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const win = new FakeBrowserWindow({})
   attachLoadGuard(win, { url: 'app://x#/r4', routeMark: 'r4', tag: 'T', retries: 2, backoffMs: 1 })
-  for (let i = 0; i < 2; i++) { win.webContents.emit('did-fail-load', {}, -3, 'ERR', 'app://x#/r4', true); t.mock.timers.tick(10) }
+  for (let i = 0; i < 2; i++) { win.webContents.emit('did-fail-load', {}, -3, 'ERR', 'app://x#/r4', true); vi.advanceTimersByTime(10) }
   win.webContents.emit('did-finish-load')
   win.webContents.emit('did-fail-load', {}, -3, 'ERR', 'app://x#/r4', true)
-  t.mock.timers.tick(10)
+  vi.advanceTimersByTime(10)
   assert.equal(win.destroyed, false, 'budget reset by a successful load — no destroy')
 })

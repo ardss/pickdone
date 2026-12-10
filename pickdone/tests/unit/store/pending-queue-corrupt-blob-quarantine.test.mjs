@@ -8,8 +8,8 @@
  * rotted quarantine file keeps its bytes (quarantine-of-quarantine).
  * Run: node --test tests/unit/store/pending-queue-corrupt-blob-quarantine.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const LS = globalThis.localStorage

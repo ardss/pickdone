@@ -20,8 +20,8 @@
  * editpanel-structure-split and tomato-bar suites.
  * Run: node --test tests/unit/renderer/editpanel-dirty-reflag-remote-fingerprint-and-view-dedupe.test.mjs
  */
-import '../../setup.mjs'
-import { test, before, after } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeAll, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -55,7 +55,7 @@ function loadScript (sfcPath, deps) {
   return new Function('deps', prelude + '\n' + code)(deps)
 }
 
-before(() => {
+beforeAll(() => {
   const { JSDOM } = require('jsdom')
   const g = globalThis
   const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'http://localhost/' })
@@ -77,7 +77,7 @@ before(() => {
   }
 })
 
-after(() => { cleanupGlobals() })
+afterAll(() => { cleanupGlobals() })
 
 const tick = (ms = 20) => new Promise(r => setTimeout(r, ms))
 

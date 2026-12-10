@@ -6,8 +6,8 @@
  *       silently (loud degradation, not fail-silent).
  * Run: node --test tests/unit/store/durability-writes-loud-failures.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const LS = globalThis.localStorage

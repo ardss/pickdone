@@ -5,8 +5,8 @@
  * branch.
  * Run: node --test tests/unit/store/core-utils-and-inbox-sorting.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 import {
@@ -14,7 +14,7 @@ import {
   formatDayLabel, dateBadgeColor, loadLocalUser, genTomatoId, cssVar
 } from '../../../renderer/js/utils/core.js'
 import { setEstimate, getEstimate } from '../../../renderer/js/utils/tomatoEstimate.js'
-import { todayMidnightMs } from '../../lib/clock.mjs'
+import { todayMidnightMs } from '../../support/clock.mjs'
 
 test('core: allSubsDone / subsCompleteTarget cascade matrix', () => {
   assert.equal(allSubsDone([]), false, 'an empty subtask list does not count as all done')

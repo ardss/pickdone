@@ -14,7 +14,7 @@
  *
  * Run: node --test tests/unit/lan-sync/apply-row-error-fails-round-not-noop.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

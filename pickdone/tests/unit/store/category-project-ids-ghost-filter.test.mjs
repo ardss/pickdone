@@ -9,7 +9,7 @@
  * unmarked/recovered in-app.
  * Run: node --test tests/unit/store/category-project-ids-ghost-filter.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const LS = {}

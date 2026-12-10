@@ -81,7 +81,7 @@ export function buildCalendarOptions (self, initialDateTs) {
       self.todayInView = !t.isBefore(dayjs(info.view.currentStart).startOf('day')) &&
                          t.valueOf() < +info.view.currentEnd
       // Reactive cursor: rangeText is a computed, but cal.getDate() is non-reactive — once computed, it's cached forever,
-      // freezing the title after paging (a real regression, caught by the corrupted ui-smoke). Title/month panel are both driven from here.
+      // freezing the title after paging (a real regression caught by UI smoke testing). Title/month panel are both driven from here.
       const d = dayjs(info.view.currentDate || info.view.currentStart)
       self.cursorTs = dayStart(d)
       self.selMonthTs = +d.startOf('month')

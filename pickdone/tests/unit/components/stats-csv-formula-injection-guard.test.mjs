@@ -10,7 +10,7 @@
  * the i18n guard degrade to a lookup stub.
  * Run: node --test tests/unit/components/stats-csv-formula-injection-guard.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

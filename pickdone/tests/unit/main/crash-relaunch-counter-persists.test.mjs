@@ -6,7 +6,7 @@
  *  quit-guards-and-meta-gc-pure-helpers.test.mjs; here we pin the marker-file round-trip + the
  *  simulated relaunch cycle reaching 'give-up'.
  * Run: node --test tests/unit/main/crash-relaunch-counter-persists.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

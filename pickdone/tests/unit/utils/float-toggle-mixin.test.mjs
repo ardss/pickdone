@@ -9,8 +9,8 @@
  * still refreshes instead of throwing. Also pins the exported ping key.
  * Run: node --test tests/unit/utils/float-toggle-mixin.test.mjs
  */
-import '../../setup.mjs'
-import { test, after } from 'node:test'
+import '../../support/shims.mjs'
+import { test, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import mixin, { FLOAT_VIS_PING_KEY } from '../../../renderer/js/utils/floatToggleMixin.js'
 
@@ -20,7 +20,7 @@ function installWindowStub (todoAPI) {
   globalThis.window.removeEventListener = (type) => { listeners.delete(type) }
   globalThis.window.todoAPI = todoAPI
 }
-after(() => {
+afterAll(() => {
   delete globalThis.window.addEventListener
   delete globalThis.window.removeEventListener
   delete globalThis.window.todoAPI

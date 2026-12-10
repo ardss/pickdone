@@ -6,7 +6,7 @@
  * Harness: electron / electron-updater stubs stay installed for the whole file (updater.getStatus()
  *  reads require('electron').app at CALL time).
  * Run: node --test tests/unit/main/updater-manual-download-state-ownership.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import os from 'node:os'

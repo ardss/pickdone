@@ -8,8 +8,8 @@
  * adding the stage elements to a jsdom document, the way the real views render them.
  * Run: node --test tests/unit/utils/onboarding-tours.test.mjs
  */
-import '../../setup.mjs'
-import { test, before, after } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeAll, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
@@ -21,7 +21,7 @@ const tick = (ms = 25) => new Promise(r => setTimeout(r, ms))
 let cleanupGlobals = () => {}
 let mod = null
 
-before(async () => {
+beforeAll(async () => {
   const { JSDOM } = require('jsdom')
   const g = globalThis
   const prev = { localStorage: g.localStorage, dayjs: g.window && g.window.dayjs, pinyinPro: g.window && g.window.pinyinPro, VueI18n: g.window && g.window.VueI18n }
@@ -44,7 +44,7 @@ before(async () => {
   mod = await import('../../../renderer/js/utils/onboardingTours.js')
 })
 
-after(() => { cleanupGlobals() })
+afterAll(() => { cleanupGlobals() })
 
 function clearTourLs () {
   globalThis.localStorage.removeItem(LS_KEY)
@@ -206,7 +206,7 @@ test('cleanupJourneySeed recycles only the untouched seed task; adopted or compl
   assert.equal(mod.cleanupJourneySeed(), false)
 })
 
-test('the full journey walks every stage via the rendered elements and recycles the unadopted seed at the exit', async () => {
+test('the full journey walks every stage via the rendered elements and recycles the unadopted seed at the exit', { timeout: 60000 }, async () => {
   clearTourLs()
   app('<input class="qa-input" />')
   const d = installDriver()
@@ -261,7 +261,7 @@ test('the full journey walks every stage via the rendered elements and recycles 
     delete globalThis.window.appUI
     clearTourLs()
   }
-}, { timeout: 60000 })
+})
 
 test('runJourney refuses to start without the driver library or the quick-add box', async () => {
   clearTourLs()

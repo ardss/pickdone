@@ -1,4 +1,4 @@
-import test from 'node:test'
+import { test, onTestFinished } from 'vitest'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -36,7 +36,7 @@ function kit (t, { dataDir = null } = {}) {
   }
   const ent = (accountId) => computeEntitlements({ store, accountId, now: () => now })
   const advance = ms => { now += ms }
-  t.after(() => store.close())
+  onTestFinished(() => store.close())
   return { store, provider, settle, buy, ent, advance, setNow: ms => { now = ms }, getNow: () => now }
 }
 
@@ -170,7 +170,7 @@ test('ledger: appends are rejected for zero/negative/float amounts at the entry 
 
 test('store file mode: state + ledger survive restart; tampered boot is FAIL-CLOSED (read-only, evidence untouched)', t => {
   const dir = mkdtempSync(join(tmpdir(), 'pd-billing-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
   const buy = () => {
     const s = createBillingStore({ dataDir: dir, now: () => T0 })
     const provider = createSandboxProvider({ webhookSecret: 'whsec-file-0123456789abcd', now: () => T0 })

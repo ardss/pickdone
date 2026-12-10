@@ -4,8 +4,8 @@
  *  projectMilestones: key — the renderer bridge has no listMetaKeys, so
  *  rootState.category.list is the equivalent enumeration).
  *  Run: node --test tests/unit/renderer/milestone-scrub-on-purge.test.mjs */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const dbCalls = []

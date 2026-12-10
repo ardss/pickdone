@@ -10,10 +10,10 @@
  * The ack tests drive lib-channels.cjs with a fake bus (no db).
  * Run: node --test tests/unit/cli/tomato-ack-seq-exact-readonly-open-events-future-date.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-cli-d11-')
 const require_ = createRequire(import.meta.url)

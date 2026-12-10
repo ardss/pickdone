@@ -8,14 +8,14 @@
  * Isolated temp DB via TODO_DB_DIR; never touches real data. The shim is loaded in a vm context.
  * Run: node --test tests/unit/cli/subtask-completion-gate-repeat-renewal-ledger.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import path from 'node:path'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
-import { ANCHORS, REPO_ROOT } from '../../lib/source-anchors.mjs'
+import { ANCHORS, REPO_ROOT } from '../../support/source-anchors.mjs'
 import vm from 'node:vm'
 import { createRequire } from 'module'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-cli-fixes-')
 const require_ = createRequire(import.meta.url)

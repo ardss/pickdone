@@ -12,7 +12,7 @@
  *  [4] quick-add toggle hides only when the window is visible AND focused (source shape).
  * Run: node --test tests/unit/main/enc-clone-table-bookkeeping-tmp-prune-fired-quickadd-guards.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

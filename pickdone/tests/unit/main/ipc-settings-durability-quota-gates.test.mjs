@@ -17,7 +17,7 @@
  *   9. tomatoAppendMany never leaks an explicit updatedAt into the extra JSON blob.
  * Isolation: temp dir via TODO_USER_DATA_DIR / TODO_DB_DIR only.
  * Run: node --test tests/unit/main/ipc-settings-durability-quota-gates.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

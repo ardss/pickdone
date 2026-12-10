@@ -8,7 +8,7 @@
  * Isolated temp DB via TODO_DB_DIR; never touches real data. The clock/random surfaces in the msMint test are pinned locally and restored.
  * Run: node --test tests/unit/cli/ms-mint-failclosed-negative-estimate-fulldate.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 
@@ -68,7 +68,7 @@ test('msMint still mints freely when there is no collision', () => {
 })
 
 /* ---------- 3: importEvents reports under-minimum estimate clamps ---------- */
-process.env.TODO_DB_DIR = (await import('../../lib/tmp-dir.mjs')).isolatedTmpDir('todo-cli-w83f2-')
+process.env.TODO_DB_DIR = (await import('../../support/tmp-dir.mjs')).isolatedTmpDir('todo-cli-w83f2-')
 const db = require_('../../../src/main/db.js')
 const lib = require_('../../../cli/lib.js')
 db.init(process.env.TODO_DB_DIR)

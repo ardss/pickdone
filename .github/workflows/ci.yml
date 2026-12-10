@@ -106,9 +106,9 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
-            xvfb-run -a npm run check:all
+            xvfb-run -a npm run ci
           else
-            npm run check:all
+            npm run ci
           fi
 
       - name: Dependency audit (production dependencies)

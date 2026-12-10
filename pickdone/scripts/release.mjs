@@ -7,7 +7,7 @@
  *   2. CHANGELOG [Unreleased] 段非空 → 自动改名 [X.Y.Z] - 今天(空段=红:没东西可发就别发)
  *      若目标版本段落已存在=红(防重复发版);package.json version 自动写入 X.Y.Z
  *   3. npm run bump(缓存戳)
- *   4. npm run check:all 本机全绿(数量随池内条目演进,以脚本输出汇总为准;含本机视觉第④组——CI 跑不了的那道护航就在这一步)
+ *   4. npm run ci 本机全绿(数量随池内条目演进,以脚本输出汇总为准;含本机视觉第④组——CI 跑不了的那道护航就在这一步)
  *   5. create release/vX.Y.Z branch → commit → push branch → create PR (NO direct main push/tag)
  *   6. after reviewed PR merges into main: npm run release:tag X.Y.Z → Draft workflow; then finalize
  * 配套: scripts/release-finalize.mjs(构建成功后的人工三查也代码化)
@@ -76,7 +76,7 @@ say('[Unreleased] 非空,待归版')
     say(`package.json version -> ${version}`)
   }
   // lock 版本同步(P1-4h tag-match 门比对 package.json 与 package-lock.json 两处——只写 pkg 会让
-  // 发版自身的 check:all 红在自己脚下:2026-10-29 beta.21 三连红实锤,旧账「bump skipped lockfile」)
+  // 发版自身的 全量门禁红在自己脚下:2026-10-29 beta.21 三连红实锤,旧账「bump skipped lockfile」)
   const pLock = path.join(ROOT, 'package-lock.json')
   const lockRaw = fs.readFileSync(pLock, 'utf8')
   const lock = JSON.parse(lockRaw)
@@ -115,16 +115,16 @@ say('[Unreleased] 非空,待归版')
 // 4. 缓存戳 + 全量门禁(视觉第④组只在本机跑,CI 跑不了——这就是为什么 tag 前必须本机过)
 say('npm run bump …')
 npm(['run', 'bump'], { stdio: 'inherit' })
-say('npm run check:all(数量随池内条目演进,以脚本输出汇总为准;约 4-8 分钟;中止=Ctrl+C)…')
+say('npm run ci(数量随池内条目演进,以脚本输出汇总为准;约 4-8 分钟;中止=Ctrl+C)…')
 try {
-  npm(['run', 'check:all'], { stdio: 'inherit' })
+  npm(['run', 'ci'], { stdio: 'inherit' })
 } catch {
   // Best-effort rewind of exactly the files this script modified before the gate ran (version bump,
-  // cache stamps, changelog section renames) so a red check:all doesn't leave a dirty tree or renamed
+  // cache stamps, changelog section renames) so a red full-gate run doesn't leave a dirty tree or renamed
   // [X.Y.Z] sections that block the re-run ("CHANGELOG 已存在 [X.Y.Z] 段"). Errors are swallowed on
   // purpose: the gate failure itself is what must be reported.
   try { sh(['git', 'checkout', '--', 'package.json', 'package-lock.json', 'renderer/index.html', 'browser-dev/index.html', '../CHANGELOG.md', '../CHANGELOG.zh.md']) } catch { /* best-effort */ }
-  die('check:all 未全绿——修完再跑 npm run release(不会推任何东西)')
+  die('全量门禁未全绿——修完再跑 npm run release(不会推任何东西)')
 }
 
 // 5. 提交到隔离的 release 分支，以现有 PR/CI/分支保护完成评审。禁止直推 main/tag。

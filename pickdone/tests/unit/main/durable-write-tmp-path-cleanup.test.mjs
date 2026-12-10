@@ -4,7 +4,7 @@
  * (never a separately minted one). A mid-write failure leaves the target unchanged and returns
  * ok:false.
  * Run: node --test tests/unit/main/durable-write-tmp-path-cleanup.test.mjs */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

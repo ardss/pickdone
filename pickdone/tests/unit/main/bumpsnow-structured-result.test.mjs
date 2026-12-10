@@ -1,6 +1,6 @@
 /* bumpSnow structured result (src/main/db.js) — changes=0 must name the reason
    ('missing' vs 'deleted') instead of a bare false that callers silently drop. */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

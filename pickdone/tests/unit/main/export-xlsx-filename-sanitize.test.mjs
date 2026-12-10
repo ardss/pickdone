@@ -23,7 +23,7 @@ process.on('exit', () => { Module._load = origLoad })
 const require = createRequire(import.meta.url)
 const { sanitizeExportFileName } = require('../../../src/main/export-xlsx.js')
 
-import test from 'node:test'
+import { test } from 'vitest'
 test('sanitizeExportFileName: path traversal is reduced to the basename', () => {
   assert.equal(sanitizeExportFileName('..\\..\\evil'), 'evil.xlsx')
   assert.equal(sanitizeExportFileName('../../evil'), 'evil.xlsx')

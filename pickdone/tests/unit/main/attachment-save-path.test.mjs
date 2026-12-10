@@ -25,7 +25,7 @@ const { saveAttachment, attachmentPath, attachDir } = require('../../../src/main
 
 const b64 = buf => Buffer.from(buf).toString('base64')
 
-import test from 'node:test'
+import { test } from 'vitest'
 test('saveAttachment happy path: durable write, path-form url, size reported', async () => {
   const png = Buffer.from('\x89PNG\r\n\x1a\nfake-png-bytes')
   const r = await saveAttachment({ taskId: 'w29t1', name: '截图 一.png', dataBase64: b64(png) })

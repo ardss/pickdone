@@ -38,7 +38,7 @@ const startedAt = Date.now()
 
 // ---- stage 1: disjoint authoring
 for (let i = 1; i <= 10; i++) await client.commit(`${nodeId}-e${i}`, { title: `${nodeId} initial ${i}` })
-let r = await client.round()
+const r = await client.round()
 console.log(JSON.stringify({ node: nodeId, stage: 1, pushed: r.pushed, conflicts: conflicts() }))
 
 // ---- stage 2: sequential cross-device edits (pull first => causal, no conflicts)

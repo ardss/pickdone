@@ -7,7 +7,7 @@
 //   - the flag flip itself is a machine-local op and is not recorded.
 // Isolation: real db.init on a fresh temp dir (TODO_DB_DIR) — never the real profile.
 // Run: node --test tests/unit/main/db-revisions.test.mjs
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

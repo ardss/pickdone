@@ -7,7 +7,7 @@
  *     pre-window) and logs at wait start.
  * Run: node --test tests/unit/main/multi-instance-stale-lockfile.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

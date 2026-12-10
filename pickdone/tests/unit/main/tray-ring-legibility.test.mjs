@@ -9,7 +9,7 @@
  *
  * Run: node --test tests/unit/main/tray-ring-legibility.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import Module from 'node:module'
 import { createRequire } from 'node:module'

@@ -3,7 +3,7 @@
  * apply of the same pointer reads the STALE local row; conflict-copy dedupe therefore also scans
  * the pendingWrites buffer (commitSyncBatch defers the flush), not only committed rows.
  * Run: node --test tests/unit/lan-sync/conflict-copy-dedupe-scans-pending-writes.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

@@ -9,8 +9,8 @@
  * TodoItem's <script> is loaded with the extract+strip SFC loader.
  * Run: node --test tests/unit/components/todoitem-title-strips-tag-tokens.test.mjs
  */
-import '../../setup.mjs'
-import { test, before, after } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeAll, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -38,7 +38,7 @@ function loadScript (sfcPath, deps) {
   return new Function('deps', prelude + '\n' + code)(deps)
 }
 
-before(async () => {
+beforeAll(async () => {
   const { JSDOM } = require('jsdom')
   const g = globalThis
   const prev = g.window || {}
@@ -65,7 +65,7 @@ before(async () => {
   }
 })
 
-after(() => { cleanupGlobals() })
+afterAll(() => { cleanupGlobals() })
 
 async function mountItem (taskContent, query = '') {
   const search = await import('../../../renderer/js/utils/search.js')

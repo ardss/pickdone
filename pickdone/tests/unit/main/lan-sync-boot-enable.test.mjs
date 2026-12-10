@@ -8,7 +8,10 @@
  * warn-only.
  * Run: node --test tests/unit/main/lan-sync-boot-enable.test.mjs
  */
-import { test, afterEach } from 'node:test'
+import { test, afterEach, vi } from 'vitest'
+
+// fake timers never leak from one test into the next
+afterEach(() => vi.useRealTimers())
 import assert from 'node:assert/strict'
 import { Module, createRequire } from 'node:module'
 
@@ -60,19 +63,19 @@ test('the ladder constants match the documented 3x5s fast arm and 60s late arm',
 })
 
 test('a clean startSync succeeds on the first attempt with no retries', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const log = makeLogger()
   let starts = 0
   bootEnableWithRetry({ startSync: async () => { starts++ }, log, emitSyncEvent: () => {} })
   await flush()
   assert.equal(starts, 1)
   assert.deepEqual(log.lines.error, [], 'no error for a clean boot')
-  t.mock.timers.tick(120000) // nothing was scheduled
+  vi.advanceTimersByTime(120000) // nothing was scheduled
   assert.equal(starts, 1)
 })
 
 test('a non-transient failure skips the fast arm and goes straight to the late arm', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const log = makeLogger()
   const attempts = []
   bootEnableWithRetry({
@@ -84,7 +87,7 @@ test('a non-transient failure skips the fast arm and goes straight to the late a
   assert.equal(attempts.length, 1, 'no 5s retry after a permanent error')
   assert.ok(log.lines.error[0].includes('startup enable failed'), 'the failure is logged')
   // late arm at 60s (two flushes: the late arm chains several microtask hops after the timer)
-  t.mock.timers.tick(60000)
+  vi.advanceTimersByTime(60000)
   await flush()
   await flush()
   assert.equal(attempts.length, 2, 'the late arm ran exactly once')
@@ -95,7 +98,7 @@ test('a non-transient failure skips the fast arm and goes straight to the late a
 })
 
 test('transient failures burn the fast arm (3 tries) before the late arm', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const log = makeLogger()
   const attempts = []
   bootEnableWithRetry({
@@ -105,21 +108,21 @@ test('transient failures burn the fast arm (3 tries) before the late arm', async
   })
   await flush()
   assert.equal(attempts.length, 1)
-  t.mock.timers.tick(5000)
+  vi.advanceTimersByTime(5000)
   await flush()
   assert.equal(attempts.length, 2)
-  t.mock.timers.tick(5000)
+  vi.advanceTimersByTime(5000)
   await flush()
   assert.equal(attempts.length, 3, 'the third try is the last of the fast arm')
   assert.ok(log.lines.warn.some(l => l.includes('attempt 1/3')), 'each retry is logged')
-  t.mock.timers.tick(60000)
+  vi.advanceTimersByTime(60000)
   await flush()
   await flush()
   assert.equal(attempts.length, 4, 'one late retry after the storm window')
 })
 
 test('a late-arm success clears the degradation without any notification', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const log = makeLogger()
   const attempts = []
   let stormOver = false
@@ -134,15 +137,15 @@ test('a late-arm success clears the degradation without any notification', async
   })
   await flush()
   assert.equal(attempts.length, 1)
-  t.mock.timers.tick(60000) // fires attempt 1's retry sleep; attempt 2 arms its own sleep
+  vi.advanceTimersByTime(60000) // fires attempt 1's retry sleep; attempt 2 arms its own sleep
   await flush()
-  t.mock.timers.tick(60000) // fires attempt 2's retry sleep; attempt 3 burns out and arms the late retry
+  vi.advanceTimersByTime(60000) // fires attempt 2's retry sleep; attempt 3 burns out and arms the late retry
   await flush()
   await flush()
   assert.equal(attempts.length, 3, 'the fast arm burned out; the late arm is armed but not fired')
   assert.deepEqual(events, [], 'no degraded event while the late arm is still pending')
   stormOver = true // the storm window passed: the late attempt finds the port free
-  t.mock.timers.tick(60000) // fires the 60s late arm
+  vi.advanceTimersByTime(60000) // fires the 60s late arm
   await flush()
   await flush()
   await flush() // the success log rides one microtask hop behind the late-arm call

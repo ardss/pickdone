@@ -61,7 +61,7 @@ const deps2 = { ...deps, scheduler: { reloadAll: () => { reloadCalls2++ } } }
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const bumpWal = () => { fs.writeFileSync(WAL, 'x' + Date.now() + Math.random()); const t = new Date(Date.now() + 50); fs.utimesSync(WAL, t, t) }
 
-import test from 'node:test'
+import { test } from 'vitest'
 test('restart after stop re-arms the poll seams and reloads exactly once per change tick', async () => {
   const watcher = createExternalDbWatch(deps)
   watcher.watchDbForExternalWrites()

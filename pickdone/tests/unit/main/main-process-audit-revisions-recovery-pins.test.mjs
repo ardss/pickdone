@@ -8,7 +8,7 @@
 //   - db-sync-schema rowPut honors an explicit updatedAt like rowPutMany does;
 //   - source pins: windows.js retry timer cleared on 'closed'; scheduler evict-path flush
 //     coalesced behind the pending persist timer.
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync, mkdtempSync, mkdirSync, existsSync, readFileSync as rf } from 'node:fs'
 import { tmpdir } from 'node:os'

@@ -4,7 +4,7 @@
  * order. Settled entries are reaped so the map stays bounded. No electron required.
  * Run: node --test tests/unit/store/chipsync-eviction-keeps-chains-serialized.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 globalThis.dayjs = ts => ({ format: () => String(ts), valueOf: () => ts })

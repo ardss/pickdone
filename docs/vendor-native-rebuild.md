@@ -20,12 +20,12 @@ vendored (not a registry dependency), and it carries a native ABI contract with 
 1. Check upstream releases + the Electron ABI note: the prebuilds are N-API (stable
    across Electron majors), so an Electron upgrade usually needs NOTHING here — verify
    by running the unit suite, which loads the driver through the same `loadDriver()`
-   path (`node --test tests/unit/main/` — any ABI break fails at require time).
+   path (`npx vitest run tests/unit/main/` — any ABI break fails at require time).
 2. To bump versions: replace the vendored dir from the upstream release artifact
    (keep `prebuilds/` complete — all 8 targets, or the packaging step silently ships a
    driver other platforms cannot load).
 3. After any vendor change, run on EVERY platform you can reach before tagging:
-   - `npm run check:all` (unit suite includes driver-load + encryption ATTACH paths)
+   - `npm run ci` (unit suite includes driver-load + encryption ATTACH paths)
    - the real-device SSH drill (see docs/lan-sync-live-drill.md) exercises the CLI on
      a second machine — the CLI resolves the vendor copy through its own relative
      require, which is exactly the path that breaks first.

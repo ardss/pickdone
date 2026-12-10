@@ -10,7 +10,7 @@
  *    import / restore)
  * Run: node --test tests/unit/renderer/settings-data-tab-import-export-rules.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import fs from 'node:fs'

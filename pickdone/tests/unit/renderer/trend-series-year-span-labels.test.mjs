@@ -8,7 +8,7 @@
  * MM/DD form.
  * Run: node --test tests/unit/renderer/trend-series-year-span-labels.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'

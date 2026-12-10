@@ -12,7 +12,7 @@
  *
  * Run: node --test tests/unit/main/updater-preinstall-sync-safety-settle.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import os from 'node:os'

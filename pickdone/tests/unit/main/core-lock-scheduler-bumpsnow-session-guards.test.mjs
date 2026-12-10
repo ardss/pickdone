@@ -12,7 +12,7 @@
  *      (tmt_a_<startedAt>_<salt>) so one focus cannot land as two abandon rows.
  * Run: node --test tests/unit/main/core-lock-scheduler-bumpsnow-session-guards.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

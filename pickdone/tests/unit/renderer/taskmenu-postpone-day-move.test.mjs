@@ -9,8 +9,8 @@
  *
  * Run: node --test tests/unit/renderer/taskmenu-postpone-day-move.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { buildTaskMenu } from '../../../renderer/js/utils/taskMenu.js'
 import { today0 } from '../../../renderer/js/utils/todayBounds.js'

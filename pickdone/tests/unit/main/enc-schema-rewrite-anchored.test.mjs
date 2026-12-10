@@ -5,7 +5,7 @@
  * corruption on the next DDL edit). Both directions are pinned against the REAL SCHEMA constant.
  * Run: node --test tests/unit/main/enc-schema-rewrite-anchored.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import path from 'node:path'

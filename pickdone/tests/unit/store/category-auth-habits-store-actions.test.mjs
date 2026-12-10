@@ -4,8 +4,8 @@
  * normalization, toggleCheck).
  * Run: node --test tests/unit/store/category-auth-habits-store-actions.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 import category, { collectCascadeIds, COLOR_PALETTE } from '../../../renderer/js/store/category.js'

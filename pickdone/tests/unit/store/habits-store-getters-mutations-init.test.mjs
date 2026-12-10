@@ -4,8 +4,8 @@
  * path (a DB-mirror error sentinel leaves both sides untouched).
  * Run: node --test tests/unit/store/habits-store-getters-mutations-init.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 import habits from '../../../renderer/js/store/habits.js'

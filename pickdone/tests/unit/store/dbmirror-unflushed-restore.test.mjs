@@ -9,8 +9,8 @@
  * test hook.
  * Run: node --test tests/unit/store/dbmirror-unflushed-restore.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const MOD = '../../../renderer/js/utils/dbMirror.js'

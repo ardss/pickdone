@@ -1,7 +1,7 @@
 // SecurityLock verifyLockPassword rate limit + sender check tests
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import '../../setup.mjs'
+import '../../support/shims.mjs'
 
 
 test('lockFailCount: after 5 consecutive failures it trips for 60s; every verify returns false meanwhile', () => {

@@ -9,7 +9,7 @@
  * source wiring of the call sites.
  * Run: node --test tests/unit/store/category-update-action-returns-persist-result.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

@@ -1,6 +1,6 @@
 // Run the project's existing ESLint on staged source changes only.
 // Shell-free Git and Node calls work when this repository is opened via UNC.
-// Full-tree lint remains part of check:all; pre-commit checks only this commit.
+// Full-tree lint remains part of `npm run ci`; pre-commit checks only this commit.
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -18,19 +18,17 @@ const root = process.env.GATE_ROOT ? resolve(process.env.GATE_ROOT) : join(dirna
 // core.quotePath=false is pinned: without it git emits non-ASCII paths as quoted octal
 // escapes ("\346\226\207..."), startsWith('pickdone/') and the scope regex match nothing while
 // real staged source exists, and every CJK-named file lands on the inScopeUnselected tripwire
-// below (same pin as in check-i18n.js / check-boot-order.cjs / the pre-commit hook).
-// The scope is the eslint-covered source roots — shared|scripts|server|browser-dev|test carry
-// real .js/.mjs/.cjs source that eslint applies to and must not be skipped.
-// CONSTRAINT: cli/check.mjs keeps its own eslint argument list — it must cover the SAME roots
-// as LINT_SCOPE; widen the two together.
+// below (same pin as in check-boot-order.cjs / the pre-commit hook).
+// The scope is the eslint-covered source roots — shared|scripts|server carry
+// real .js/.mjs/.cjs source that eslint applies to and must not be skipped
+// (browser-dev is in .eslintrc ignorePatterns, so it is not listed).
+// CONSTRAINT: package.json "lint" and cli/check.mjs keep their own eslint argument
+// lists — they must cover the SAME roots as LINT_SCOPE; widen the three together.
 const staged = execFileSync('git', [
   '-c', 'core.quotePath=false',
   'diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z'
 ], { cwd: root, env: gitEnv() }).toString('utf8').split('\0').filter(Boolean)
-// `test/` is part of the scope: the test runner pulls the flat sibling dir pickdone/test/ into
-// the unit pool, so specs there must be visible to pre-commit ESLint (cli/check.mjs keeps its
-// own eslint argument list — see the constraint above).
-const LINT_SCOPE = /^(?:renderer\/js|cli|src|tests|test|shared|scripts|server|browser-dev)\//
+const LINT_SCOPE = /^(?:renderer\/js|cli|src|tests|shared|scripts|server)\//
 const selected = staged
   .filter(name => name.startsWith('pickdone/'))
   .map(name => name.slice('pickdone/'.length))
@@ -43,7 +41,7 @@ if (selected.length === 0) {
   // loudly (same policy as the check-file-size --staged zero-file breaker).
   const inScopeUnselected = staged.filter(name =>
     // tripwire scope mirrors LINT_SCOPE exactly (keep the two alternations in sync)
-    /^(?:pickdone\/)?(?:renderer\/js|cli|src|tests|test|shared|scripts|server|browser-dev)\//.test(name) &&
+    /^(?:pickdone\/)?(?:renderer\/js|cli|src|tests|shared|scripts|server)\//.test(name) &&
     /\.(?:js|cjs|mjs|vue)$/.test(name))
   if (inScopeUnselected.length > 0) {
     console.error(`✗ [pre-commit] ESLint breaker: ${inScopeUnselected.length} staged in-scope source file(s) exist but 0 survived prefix/scope normalization (path normalization failure) — refusing fake green`)

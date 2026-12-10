@@ -14,8 +14,8 @@
  * node:test force-exit the file mid-load under load.
  * Run: node --test tests/unit/components/onboarding-tour-and-task-row-guards.test.mjs
  */
-import '../../setup.mjs' // node-env shims (dayjs / i18n lexicon / localStorage)
-import { test } from 'node:test'
+import '../../support/shims.mjs' // node-env shims (dayjs / i18n lexicon / localStorage)
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

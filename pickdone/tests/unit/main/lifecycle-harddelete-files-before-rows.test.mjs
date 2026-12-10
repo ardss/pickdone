@@ -5,7 +5,7 @@
  * Harness: real temp DB (TODO_DB_DIR), command bus stubbed with a commitOp that throws,
  * electron stubbed through Module._load.
  * Run: node --test tests/unit/main/lifecycle-harddelete-files-before-rows.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

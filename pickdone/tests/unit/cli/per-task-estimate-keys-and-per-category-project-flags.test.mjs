@@ -10,9 +10,9 @@
  * Run: node --test tests/unit/cli/per-task-estimate-keys-and-per-category-project-flags.test.mjs
  */
 import { createRequire } from 'module'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-x2x3-')
 const require_ = createRequire(import.meta.url)

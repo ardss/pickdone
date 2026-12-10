@@ -8,7 +8,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 process.env.TODO_DB_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'todo-core-'))

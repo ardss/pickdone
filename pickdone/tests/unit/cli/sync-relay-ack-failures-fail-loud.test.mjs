@@ -7,7 +7,7 @@
  * Runs on a fake lib with scripted acks.
  * Run: node --test tests/unit/cli/sync-relay-ack-failures-fail-loud.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

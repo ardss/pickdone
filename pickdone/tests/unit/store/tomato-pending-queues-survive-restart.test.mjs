@@ -8,8 +8,8 @@
  *   3. a corrupt queue blob is not fatal: it hydrates to an empty queue (the ledger itself lives in SQLite).
  * Run: node --test tests/unit/store/tomato-pending-queues-survive-restart.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const LEDGER_KEY = 'tomatoPendingLedger'

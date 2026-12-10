@@ -14,8 +14,8 @@
  * defaults) and that ui/openEdit routes through the shared builder.
  * Run: node --test tests/unit/components/editpanel-own-save-echo-hydrate-contracts.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

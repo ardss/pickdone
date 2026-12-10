@@ -15,7 +15,7 @@
  * wall clock is pinned to a fixed NOW.
  * Run: node --test tests/unit/components/stats-chart-models.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 

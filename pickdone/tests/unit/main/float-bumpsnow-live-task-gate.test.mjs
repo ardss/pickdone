@@ -3,7 +3,7 @@
    otherwise a trapped float window could inflate focusMinutes on any taskId indefinitely.
    Harness: electron-native modules stubbed before requiring the handler chain.
    Run: node --test tests/unit/main/float-bumpsnow-live-task-gate.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

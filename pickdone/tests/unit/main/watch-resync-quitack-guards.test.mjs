@@ -8,10 +8,10 @@
  *  (The CLI tomato stale-receipt guard lives in tests/unit/cli/tomato-stale-receipt-guards.test.mjs.)
  * Run: node --test tests/unit/main/watch-resync-quitack-guards.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { readAnchor } from '../../lib/source-anchors.mjs'
+import { readAnchor } from '../../support/source-anchors.mjs'
 
 const require_ = createRequire(import.meta.url)
 

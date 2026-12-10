@@ -6,7 +6,7 @@
  * Mirrors the harness pattern of purge-actions-resolve-success-and-failure.test.mjs. No electron required.
  * Run: node --test tests/unit/store/purge-all-scrubs-milestones-and-detaches-focus.test.mjs
  */
-import { test, beforeEach } from 'node:test'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 const startOfDayTs = ts => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime() }

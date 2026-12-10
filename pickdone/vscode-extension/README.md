@@ -47,5 +47,5 @@ npm test
 npm run pack
 ```
 
-- `npm test` runs the Node unit test suite (`tests/lib.test.mjs`).
+-  runs the Vitest unit + integration suite.
 - `npm run pack` runs `scripts/pack-check.mjs`, validating `package.json`, command parity between `package.json` and `extension.js`, README command coverage, and JS syntax, then invokes `vsce package --no-dependencies` if `vsce` is installed (producing `pickdone-vscode-0.3.0.vsix`, installable via `code --install-extension pickdone-vscode-0.3.0.vsix`).

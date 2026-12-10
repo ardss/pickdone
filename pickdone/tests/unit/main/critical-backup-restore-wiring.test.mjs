@@ -8,7 +8,7 @@
  * degradable segments to their user-facing surfaces.
  * Run: node --test tests/unit/main/critical-backup-restore-wiring.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { Module, createRequire } from 'node:module'
 

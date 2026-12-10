@@ -11,7 +11,7 @@
  * core.js reads UMD globals off `window` at load; a minimal window is provided before importing.
  * Run: node --test tests/unit/components/editpanel-spellcheck-guard-batch-upload-ownership.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 import path from 'node:path'

@@ -4,14 +4,14 @@
  *     manifest-exposed with the right type (drift gate against the renderer store);
  *   - numeric settings carry per-key min/max mirrored from the UI controls (SETTINGS_MANIFEST.ranges);
  *     keys without a range entry keep the generic >=0 gate.
- * Imports tests/setup.mjs (window/localStorage/i18n shims for store/settings.js). Isolated temp DB via TODO_DB_DIR; never touches real data.
+ * Imports tests/support/shims.mjs (window/localStorage/i18n shims for store/settings.js). Isolated temp DB via TODO_DB_DIR; never touches real data.
  * Run: node --test tests/unit/cli/settings-manifest-covers-defaults-and-numeric-ranges.test.mjs
  */
-import '../../setup.mjs' // window/localStorage/i18n shims — the gate test imports the renderer's store/settings.js
-import { test } from 'node:test'
+import '../../support/shims.mjs' // window/localStorage/i18n shims — the gate test imports the renderer's store/settings.js
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-dw-settings-')
 const require_ = createRequire(import.meta.url)

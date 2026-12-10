@@ -16,11 +16,11 @@
  * node:test's root harness can otherwise cancel not-yet-finished tests.
  * Run: node --test tests/unit/store/pending-queue-chips-and-view-consistency.test.mjs
  */
-import '../../setup.mjs'
-import { test, beforeEach } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 import { buildViews } from '../../../renderer/js/store/helpers/todoComputeViews.js'
-import { todayMidnightMs } from '../../lib/clock.mjs'
+import { todayMidnightMs } from '../../support/clock.mjs'
 
 const LS = globalThis.localStorage
 const drain = () => new Promise(r => setTimeout(r, 30))

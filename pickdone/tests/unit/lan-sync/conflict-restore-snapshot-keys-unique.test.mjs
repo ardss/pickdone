@@ -2,8 +2,8 @@
  *  restores for the same originalKey within the same millisecond keep TWO distinct winner
  *  snapshots (a time-only suffix would collide and silently overwrite the first snapshot).
  * Run: node --test tests/unit/lan-sync/conflict-restore-snapshot-keys-unique.test.mjs */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

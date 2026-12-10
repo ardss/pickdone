@@ -9,7 +9,7 @@
  * object, so the patch reaches it). Temp dirs only — the real profile is never touched.
  * Run: node --test tests/unit/main/backup-dirs-migration-safety.test.mjs
  */
-import { test, beforeEach, afterEach } from 'node:test'
+import { test, beforeEach, afterEach } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

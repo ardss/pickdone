@@ -8,8 +8,8 @@
  *  - completeFocus retry does not double-bump todayTomatoCount (idempotent per startedAt)
  * Run: node --test tests/unit/renderer/store-estimate-history-habits-queue-contracts.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 if (!globalThis.window.location) globalThis.window.location = { hash: '' }

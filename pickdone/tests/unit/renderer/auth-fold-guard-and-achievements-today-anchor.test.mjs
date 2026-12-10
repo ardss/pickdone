@@ -8,8 +8,8 @@
  *    current behavior.
  * Run: node --test tests/unit/renderer/auth-fold-guard-and-achievements-today-anchor.test.mjs
  */
-import '../../setup.mjs'
-import { test, beforeEach } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 const auth = (await import('../../../renderer/js/store/auth.js')).default

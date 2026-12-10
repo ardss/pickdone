@@ -6,8 +6,8 @@
  * the settings date-range resolver. Fresh module instances per scenario via ESM query strings.
  * Run: node --test tests/unit/store/todo-pending-upserts-queue.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const MOD = '../../../renderer/js/store/helpers/todoPendingUpserts.js'

@@ -6,7 +6,7 @@
 // emptiness falls back too.
 //
 // Run: node --test tests/unit/main/export-xlsx-bare-extension-fallback.test.mjs
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { Module } from 'node:module'

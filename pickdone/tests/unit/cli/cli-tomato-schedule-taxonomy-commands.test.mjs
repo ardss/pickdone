@@ -4,7 +4,7 @@
  *   - cli/lib-taxonomy.cjs: category / tag
  * Run: node --test tests/unit/cli/cli-tomato-schedule-taxonomy-commands.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)

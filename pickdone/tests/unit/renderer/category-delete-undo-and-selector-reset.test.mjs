@@ -8,8 +8,8 @@
  *    at a folder's CHILD category are reset, and undo restores the pre-reset selector values
  * Run: node --test tests/unit/renderer/category-delete-undo-and-selector-reset.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 if (!globalThis.window.location) globalThis.window.location = { hash: '' }

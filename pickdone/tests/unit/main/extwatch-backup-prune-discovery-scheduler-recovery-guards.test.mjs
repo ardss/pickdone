@@ -15,7 +15,7 @@
  *   7. security-lock.jsStr: JSON-stringified copy is </script>-safe inside the inline script.
  * Run: node --test tests/unit/main/extwatch-backup-prune-discovery-scheduler-recovery-guards.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

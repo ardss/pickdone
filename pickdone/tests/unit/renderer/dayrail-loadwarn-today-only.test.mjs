@@ -9,7 +9,7 @@
  * Source contract + evaluated-computed behavior (extracted-source harness).
  * Run: node --test tests/unit/renderer/dayrail-loadwarn-today-only.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -54,16 +54,16 @@ const inject = {
   today0: () => +dayjs().startOf('day'),
   dayShift: (ts, d) => ts + d * 86400000,
   crossDayMovePatch: (t, d) => ({ dayStart: d, todoTime: d }),
-  roleButtonActivate: () => () => {},
-  // structure-size ratchet: DayRail.vue delegates to day-rail/* modules
-  migratePlansShape: m => m, collectUsedPlanIds: () => new Set(),
-  bucketPlansByHour: () => ({}), applyDropToPlans: () => [],
-  collectPruneKeepKeys: () => new Set(), prunePlansInPlace: () => false,
-  V1_CSS: "", buildRailSegs: () => [], watchRailWidth: () => () => {},
-  minToDate: () => null, dateToMin: () => 0, hhmmToMin: () => 0,
-  railMinuteFromRect: () => 0, entryCardTimestamps: (d, b) => ({ startTs: b, endTs: b }),
-  buildEditDraft: () => ({}), buildCreateDraft: () => ({}),
-  buildCreatedRecord: () => ({}), entryCandidates: () => []
+  roleButtonActivate: () => () => {},
+  // structure-size ratchet: DayRail.vue delegates to day-rail/* modules
+  migratePlansShape: m => m, collectUsedPlanIds: () => new Set(),
+  bucketPlansByHour: () => ({}), applyDropToPlans: () => [],
+  collectPruneKeepKeys: () => new Set(), prunePlansInPlace: () => false,
+  V1_CSS: "", buildRailSegs: () => [], watchRailWidth: () => () => {},
+  minToDate: () => null, dateToMin: () => 0, hhmmToMin: () => 0,
+  railMinuteFromRect: () => 0, entryCardTimestamps: (d, b) => ({ startTs: b, endTs: b }),
+  buildEditDraft: () => ({}), buildCreateDraft: () => ({}),
+  buildCreatedRecord: () => ({}), entryCandidates: () => []
 }
 
 test('source contract: DayRail loadWarn never pulls expiredUncompleted into the load', () => {

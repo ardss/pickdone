@@ -36,10 +36,10 @@ const SELFTEST = !!process.env.SCHEMA_MANIFEST_SELFTEST
 
 // db-rows is pure (no db handle, no electron) — loadable under plain node
 
-// db schema + facade read through the shared anchor-set registry (tests/lib/source-anchors.mjs,
+// db schema + facade read through the shared anchor-set registry (tests/support/source-anchors.mjs,
 // dbSchemaFamily): CJS requires the ESM lib (Node 22 require(esm), no top-level await) so the
 // gate and the test suites share ONE split-aware read instead of hand-rolled concatenations.
-const { readAnchorSet } = require(path.join(ROOT, 'tests', 'lib', 'source-anchors.mjs'))
+const { readAnchorSet } = require(path.join(ROOT, 'tests', 'support', 'source-anchors.mjs'))
 const { todoToRow } = require(path.join(ROOT, 'src', 'main', 'db-rows'))
 
 /** Parse the todos column list out of db.js's SCHEMA template literal */

@@ -13,7 +13,7 @@
  * 9. selectPrunes never evicts real snapshots from the recent-N tier on a same-second dup burst
  *    (a -dup<n> collision name parses as ts=0, never shadowing a real snapshot).
  * Run: node --test tests/unit/main/sync-storage-hardening-contracts.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

@@ -6,7 +6,7 @@
  * and markCascade stamps deletedAt on newly created tombstones so the expiry engages.
  * Run: node --test tests/unit/store/category-tombstone-expiry.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const LS = {}

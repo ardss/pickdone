@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* eslint-env node */
 /**
- * Data-hygiene linter — READ-ONLY diagnostic gate. NOT part of check:all: it lints the
+ * Data-hygiene linter — READ-ONLY diagnostic gate. NOT part of npm run ci: it lints the
  * CONFIGURED database (TODO_DB_DIR > TODO_USER_DATA_DIR > platform default), and a real user DB with
  * historical junk would trip it, so it is a standalone tool: `node cli/check-data-hygiene.cjs`.
  * The linter itself never writes: it only calls read ops on the db module (the same idempotent

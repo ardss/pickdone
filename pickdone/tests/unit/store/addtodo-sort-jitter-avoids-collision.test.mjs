@@ -6,7 +6,7 @@
  * would be the complete answer; this pins the mitigation. No electron required.
  * Run: node --test tests/unit/store/addtodo-sort-jitter-avoids-collision.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const startOfDayTs = ts => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime() }

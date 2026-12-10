@@ -11,8 +11,8 @@
  *
  * Run: node --test tests/unit/renderer/calendar-tbdrop-chip-undo-sync.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -31,7 +31,7 @@ const { crossDayMovePatch, crossDayRevertPatch } = await import('../../../render
 const { localDayKey } = await import('../../../shared/date-key.mjs')
 const { enqueueChipSync } = await import('../../../renderer/js/store/helpers/planChips.js')
 const { tbSlotTs } = await import('../../../renderer/js/utils/calendarBuckets.js')
-const { pollUntil } = await import('../../lib/poll.mjs')
+const { pollUntil } = await import('../../support/poll.mjs')
 const { today0, dayStart, dayShift } = await import('../../../renderer/js/utils/todayBounds.js')
 
 function loadCalendar (deps) {

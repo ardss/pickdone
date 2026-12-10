@@ -7,7 +7,7 @@
  *  - the SHA is never hardcoded in source — it comes from build-time injection
  *    (vite define / env) or a live git description.
  * Run: node --test tests/unit/main/about-build-fingerprint.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

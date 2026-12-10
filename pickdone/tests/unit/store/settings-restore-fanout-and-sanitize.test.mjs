@@ -9,8 +9,8 @@
  *   4. sanitizeSettingsPatch drops non-array junk on ARRAY-default fields (foldedTodoList).
  * Run: node --test tests/unit/store/settings-restore-fanout-and-sanitize.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'

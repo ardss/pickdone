@@ -7,7 +7,7 @@
  * Harness: shortcuts.js loaded with electron stubbed.
  * Run: node --test tests/unit/main/shortcut-rebind-keeps-foreign-listeners.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { createRequire } from 'module'

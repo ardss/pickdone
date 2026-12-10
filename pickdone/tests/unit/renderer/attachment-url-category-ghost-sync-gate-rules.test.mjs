@@ -12,7 +12,7 @@
  *      syncEvent) and snapshot-schema-too-new (round-error) map to i18n keys in SettingsSyncTab.
  * Run: node --test tests/unit/renderer/attachment-url-category-ghost-sync-gate-rules.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'
@@ -20,7 +20,7 @@ import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import '../../setup.mjs'
+import '../../support/shims.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
 const read = p => readFileSync(path.join(ROOT, p), 'utf8')

@@ -20,8 +20,8 @@
  *  - i18n parity for every new key in BOTH zh and en shards
  * Run: node --test tests/unit/renderer/edit-cleanup-shortcuts-search-view-rules.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

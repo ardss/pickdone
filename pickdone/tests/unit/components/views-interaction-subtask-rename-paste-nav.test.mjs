@@ -13,8 +13,8 @@
  * a deps bag.
  * Run: node --test tests/unit/components/views-interaction-subtask-rename-paste-nav.test.mjs
  */
-import '../../setup.mjs'
-import { test, before, after } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeAll, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -45,7 +45,7 @@ function loadScript (sfcPath, deps) {
   return new Function('deps', prelude + '\n' + code)(deps)
 }
 
-before(() => {
+beforeAll(() => {
   const { JSDOM } = require('jsdom')
   const g = globalThis
   // carry over the setup.mjs shims (window.dayjs / pinyinPro / VueI18n) into the jsdom window
@@ -71,7 +71,7 @@ before(() => {
   }
 })
 
-after(() => { cleanupGlobals() })
+afterAll(() => { cleanupGlobals() })
 
 function mount (Comp, storeStub) {
   const Vue = require('vue')

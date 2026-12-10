@@ -11,7 +11,7 @@
  * The component options are loaded by evaluating the SFC <script> block.
  * Run: node --test tests/unit/components/abandon-rename-esc-ime-guard.test.mjs
  */
-import { test, before, after } from 'node:test'
+import { test, beforeAll, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -38,7 +38,7 @@ function loadComponent () {
   return factory({}, focusedMinutesText)
 }
 
-before(() => {
+beforeAll(() => {
   const { JSDOM } = require('jsdom')
   const dom = new JSDOM('<!doctype html><html><body></body></body></html>'.replace('</body></body>', '</body>'), { url: 'http://localhost/' })
   const w = dom.window
@@ -59,7 +59,7 @@ before(() => {
   }
 })
 
-after(() => { cleanupGlobals() })
+afterAll(() => { cleanupGlobals() })
 
 function mount () {
   const Vue = require('vue')

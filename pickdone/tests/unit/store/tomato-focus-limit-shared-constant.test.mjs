@@ -6,11 +6,11 @@
  * constants unchanged.
  * Run: node --test tests/unit/store/tomato-focus-limit-shared-constant.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import '../../setup.mjs'
+import '../../support/shims.mjs'
 import { FOCUS_MAX_MINUTES, FOCUS_INPUT_MAX_MINUTES, REST_MAX_MINUTES } from '../../../shared/limits.mjs'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')

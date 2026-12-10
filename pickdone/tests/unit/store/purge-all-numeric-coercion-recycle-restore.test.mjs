@@ -13,7 +13,7 @@
  * Isolation: pure-function extraction pattern, no electron required.
  * Run: node --test tests/unit/store/purge-all-numeric-coercion-recycle-restore.test.mjs
  */
-import { test, beforeEach } from 'node:test'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 // ---- env mocks (must exist before any renderer module is imported) ----

@@ -247,7 +247,7 @@ step('deploy: packaged app + CLI wrapper staged on the remote device', () => {
   // W27 fix (2026-11-01): these staging files used FIXED names at os.tmpdir() root — two
   // concurrent relay runs clobbered each other's scp payloads, and a crashed run leaked the
   // files forever. Stage inside a per-pid mkdtemp dir (unique + dir-level cleanup, and the
-  // `jrelay-` prefix joins tests/lib/tmp-dir.mjs' sweep family so a SIGKILL orphan is reclaimed).
+  // `jrelay-` prefix joins tests/support/tmp-dir.mjs' sweep family so a SIGKILL orphan is reclaimed).
   const tmpStage = fs.mkdtempSync(path.join(os.tmpdir(), 'jrelay-stage-pid' + process.pid + '-'))
   const tmpEnv = path.join(tmpStage, 'jrelay-env.cmd')
   const tmpCli = path.join(tmpStage, 'jrelay-cli.cmd')

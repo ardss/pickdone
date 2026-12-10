@@ -29,7 +29,7 @@ process.env.TODO_DB_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'domain1-fix-'))
 const sha = buf => createHash('sha256').update(buf).digest('hex')
 
 /* ---------- F-A1: shared machine-local settings-key predicate ---------- */
-import test from 'node:test'
+import { test } from 'vitest'
 test('shared predicate: machine-level config keys are machine-local, user keys are not', async () => {
   const shared = await import('../../../shared/machine-local-keys.mjs')
   for (const k of ['enableSecurityLock', 'shortcutKeySettings', 'runWhenComputerStart',
@@ -45,8 +45,8 @@ test('shared predicate: machine-level config keys are machine-local, user keys a
   }
 })
 
-test('single source: sync-apply and command-manifest use the SAME shared function', async () => {
-  const shared = await import('../../../shared/machine-local-keys.mjs')
+test('single source: sync-apply and command-manifest use the SAME shared function', () => {
+  const shared = require_('../../../shared/machine-local-keys.mjs')
   const manifest = require_('../../../src/main/command-manifest.js')
   const syncApply = require_('../../../src/main/sync-apply.js')
   assert.equal(manifest.isMachineLocalSettingKey, shared.isMachineLocalSettingKey)

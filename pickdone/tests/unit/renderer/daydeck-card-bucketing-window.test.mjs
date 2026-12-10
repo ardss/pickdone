@@ -15,8 +15,8 @@
  * Pure logic lives in utils/dayWindow.js; the wiring is locked with source anchors.
  * Run: node --test tests/unit/renderer/daydeck-card-bucketing-window.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

@@ -5,8 +5,8 @@
  * Stays valid as a behavioural pin even if the logic moves into a shared layer.
  * Run: npm test
  */
-import '../../setup.mjs'
-import test from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

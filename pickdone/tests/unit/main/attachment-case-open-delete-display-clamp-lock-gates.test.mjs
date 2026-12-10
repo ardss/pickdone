@@ -11,7 +11,7 @@
  *     gateless read channel); the lock-screen window itself keeps its read.
  * Run: node --test tests/unit/main/attachment-case-open-delete-display-clamp-lock-gates.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

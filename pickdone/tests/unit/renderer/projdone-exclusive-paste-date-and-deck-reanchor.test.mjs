@@ -10,8 +10,8 @@
  *     of the fronted day across a window change re-anchors the card onto the store selection.
  * Run: node --test tests/unit/renderer/projdone-exclusive-paste-date-and-deck-reanchor.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 import { fileURLToPath } from 'node:url'

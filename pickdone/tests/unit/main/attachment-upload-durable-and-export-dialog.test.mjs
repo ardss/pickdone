@@ -10,7 +10,7 @@
  * Harness: electron stubbed via Module._load; the save dialog records which overload was used.
  * Run: node --test tests/unit/main/attachment-upload-durable-and-export-dialog.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

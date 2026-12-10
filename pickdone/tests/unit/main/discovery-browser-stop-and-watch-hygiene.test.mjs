@@ -8,7 +8,7 @@
  *     re-arm once the file is readable again.
  * Run: node --test tests/unit/main/discovery-browser-stop-and-watch-hygiene.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 

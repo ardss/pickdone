@@ -4,7 +4,7 @@
  * {ok:false,error} and never surfaces as an unhandled rejection. An unsafe scheme still throws
  * and the security lock still blocks the channel.
  * Run: node --test tests/unit/main/open-external-url-awaited.test.mjs */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

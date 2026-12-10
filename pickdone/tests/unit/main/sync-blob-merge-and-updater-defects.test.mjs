@@ -12,7 +12,7 @@
  *   - updater watchdog arms on EVERY entry into 'downloading' (zero-progress hang caught);
  *   - manual download settles on watchdog/error so the next click can re-download.
  * Run: node --test tests/unit/main/sync-blob-merge-and-updater-defects.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import os from 'node:os'

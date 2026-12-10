@@ -7,7 +7,7 @@
  * tree, so the harness keeps working when the component grows new imports.
  * Run: node --test tests/unit/components/epattachments-open-file-error-surfaced.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

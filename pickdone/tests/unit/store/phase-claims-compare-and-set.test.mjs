@@ -10,8 +10,8 @@
  *       completion; a mid-completion failure releases via the owner token).
  * Run: node --test tests/unit/store/phase-claims-compare-and-set.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

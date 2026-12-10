@@ -15,8 +15,8 @@
  *     midnight); effectiveDay prefers dayOverride even when todoDate points elsewhere.
  * Run: node --test tests/unit/renderer/store-undo-restamp-habits-tombstone-schema-guards.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 if (!globalThis.window.location) globalThis.window.location = { hash: '' }

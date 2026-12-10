@@ -4,8 +4,8 @@
  * mixed/unknown kind behavior (empty or unknown kinds keep the full conservative reload).
  * Run: node --test tests/unit/renderer/external-reload-kind-routing.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 if (!globalThis.window.location) globalThis.window.location = { hash: '' }

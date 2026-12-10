@@ -9,7 +9,7 @@
  *   - db-sync-schema.js migrateV6 also migrates the bare legacy 'habitsState' blob key.
  *  Isolation: TODO_DB_DIR is a fresh temp dir per test; the audit dir resolver points there too.
  *  Run: node --test tests/unit/main/main-data-safety-contracts.test.mjs */
-import { test, beforeEach, afterEach } from 'node:test'
+import { test, beforeEach, afterEach } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

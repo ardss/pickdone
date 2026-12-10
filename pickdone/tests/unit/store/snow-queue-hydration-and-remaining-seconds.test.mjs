@@ -12,13 +12,13 @@
  *      remainingSecOfState and do not inline a hand-written countdown formula.
  * Run: node --test tests/unit/store/snow-queue-hydration-and-remaining-seconds.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { readAnchorSet } from '../../lib/source-anchors.mjs'
+import { readAnchorSet } from '../../support/source-anchors.mjs'
 
 const LEDGER_KEY = 'tomatoPendingLedger'
 const SNOW_KEY = 'tomatoPendingSnow'

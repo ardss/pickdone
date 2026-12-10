@@ -11,7 +11,7 @@
  *      BEFORE any copy, listing the conflicts (fail-closed). A plain migration still succeeds.
  * Run: node --test tests/unit/main/lock-reset-marker-and-symlink-migrate.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'
@@ -195,9 +195,9 @@ test('FILE symlink inside files/ fails the migration BEFORE any copy, listing th
   fs.writeFileSync(externalFile, 'linked attachment')
   try {
     fs.symlinkSync(externalFile, path.join(src, 'files', 'linked.txt'), 'file')
-  } catch (e) {
+  } catch {
     // Windows without admin/developer mode: creating a file symlink fails — environment limitation
-    return t.skip('file symlink creation not permitted in this environment: ' + (e.code || e.message))
+    return t.skip()
   }
   const target = path.join(root, 'target')
   await withHome(root, async () => {
@@ -223,7 +223,7 @@ test('DIRECTORY symlink inside files/ is recreated as a junction; the linked tre
   } catch (e) {
     junctionOk = false
   }
-  if (!junctionOk) return test.skip('directory symlink creation not permitted in this environment')
+  if (!junctionOk) return t.skip()
   const target = path.join(root, 'target')
   await withHome(root, async () => {
     dl._resetRelocationGatesForTests() // sticky until-relaunch gates: reset per case in one process
@@ -247,8 +247,8 @@ test('DANGLING file symlink is also refused (fail-closed)', async (t) => {
   const src = makeSourceDataDir(root)
   try {
     fs.symlinkSync(path.join(root, 'ghost-target.bin'), path.join(src, 'files', 'dangling.bin'), 'file')
-  } catch (e) {
-    return t.skip('file symlink creation not permitted in this environment: ' + (e.code || e.message))
+  } catch {
+    return t.skip()
   }
   const target = path.join(root, 'target')
   await withHome(root, async () => {

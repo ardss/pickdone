@@ -11,8 +11,8 @@
  *    in the SAME write; unlinking clears the name and a dead target resolves to ""
  * Run: node --test tests/unit/renderer/tomato-habits-store-hotpaths.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 /* ---------- stub bridge (installed BEFORE the store imports, like d5-store-fixes) ---------- */

@@ -1,4 +1,3 @@
-/* global process, Buffer */
 /**
  * PickDone Sync v2 — Opaque Protocol Relay (spec §3/§12-§21/§26-§28, Step 12).
  *

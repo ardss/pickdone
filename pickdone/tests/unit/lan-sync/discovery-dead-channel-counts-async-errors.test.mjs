@@ -5,7 +5,7 @@
  * Without this a dead NIC / dead post-bind socket keeps the channel "healthy" forever.
  * Run: node --test tests/unit/lan-sync/discovery-dead-channel-counts-async-errors.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

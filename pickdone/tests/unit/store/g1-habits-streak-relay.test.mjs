@@ -7,8 +7,8 @@
  *      ping), plus a one-time residual delivery of a leftover SYNC_KEY at registration.
  * Run: node --test tests/unit/store/g1-habits-streak-relay.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const LS = {}

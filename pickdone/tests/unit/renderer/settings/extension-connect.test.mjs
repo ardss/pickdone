@@ -19,8 +19,8 @@
  *
  * Run: node --test tests/unit/renderer/settings/extension-connect.test.mjs
  */
-import '../../../setup.mjs'
-import { test } from 'node:test'
+import '../../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'

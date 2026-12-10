@@ -14,7 +14,10 @@
  * Harness: main-process modules loaded with Module._load stubs (loadWithStubs).
  * Run: node --test tests/unit/main/main-process-window-scheduler-guards.test.mjs
  */
-import { test, mock } from 'node:test'
+import { test, vi, afterEach } from 'vitest'
+
+// fake timers never leak from one test into the next
+afterEach(() => vi.useRealTimers())
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -170,12 +173,11 @@ test('a fast second summon keeps its full ignoreBlur latch (the stale expiry tim
     './aux-load-guard': { attachLoadGuard () {} }
   })
   const blur = () => wins[wins.length - 1].emit('blur')
-  const t = mock.timers
-  t.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     qa.toggle() // t=0: summon #1 → latch #1 armed (T1 due at t=1000)
     assert.equal(qa.isVisible(), true)
-    t.tick(100)
+    vi.advanceTimersByTime(100)
     blur() // in-flight show/focus blur → swallowed by latch #1 (window stays visible)
     assert.equal(qa.isVisible(), true, 'latch #1 swallows the summon blur without hiding')
     qa.toggle() // t=100: visible → collapse (normal shortcut path)
@@ -185,15 +187,15 @@ test('a fast second summon keeps its full ignoreBlur latch (the stale expiry tim
     // t=1050: pre-fix the stale T1 fired at t=1000, dropped the latch early → this in-flight
     // blur self-hid the window and the user's typed input was lost. Post-fix the latch holds
     // (latch #2 runs to t=1100).
-    t.tick(950)
+    vi.advanceTimersByTime(950)
     blur()
     assert.equal(qa.isVisible(), true, 'red before the fix: the stale T1 killed latch #2 early and the blur self-hid the window')
     // latch #2 expires on schedule (t=1100) → the NEXT blur is a real one and must hide
-    t.tick(300)
+    vi.advanceTimersByTime(300)
     blur()
     assert.equal(qa.isVisible(), false, 'after the latch window expires a real blur still hides the window')
   } finally {
-    t.reset()
+    vi.useRealTimers()
     if (wins[wins.length - 1]) { wins[wins.length - 1]._destroyed = true }
   }
 })

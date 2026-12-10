@@ -9,7 +9,7 @@
  * Run: node --test tests/unit/main/backup-dirs-migration.test.mjs
  * Isolation: fresh temp dirs only; the real %APPDATA%/pickdone is never touched.
  */
-import { test, beforeEach, afterEach } from 'node:test'
+import { test, beforeEach, afterEach } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

@@ -8,7 +8,7 @@
  * (register dynamic handlers, assert the forwarding, reset afterwards).
  * Run: node --test tests/unit/cross-platform/sync-relay-ipc.test.mjs
  */
-import { test, after } from 'node:test'
+import { test, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 
@@ -98,4 +98,4 @@ test('contract: main-window calls forward the documented params to the relay ops
   assert.deepEqual(Object.keys(handlers).sort(), [...EXPECTED_CHANNELS].sort())
 })
 
-after(() => { dbSyncOps.reset() })
+afterAll(() => { dbSyncOps.reset() })

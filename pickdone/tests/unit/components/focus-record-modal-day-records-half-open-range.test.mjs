@@ -8,14 +8,14 @@
  * todayBounds.dayShift: behavioural, not string-matching.
  * Run: node --test tests/unit/components/focus-record-modal-day-records-half-open-range.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import '../../setup.mjs' // window.dayjs shims for renderer-module imports
+import '../../support/shims.mjs' // window.dayjs shims for renderer-module imports
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const { dayShift } = await import(pathToFileURL(path.join(ROOT, 'renderer/js/utils/todayBounds.js')).href)

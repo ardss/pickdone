@@ -9,7 +9,7 @@
  * Isolation: TODO_DB_DIR points at the OS temp dir (log isolation: electron-log stays out of the repo).
  * Run: node --test tests/unit/main/sync-apply-conflict-copy-dedup-and-flush-retention.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

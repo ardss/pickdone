@@ -6,7 +6,10 @@
  *
  * Run: node --test tests/unit/utils/persist-probe-inflight-cancel.test.mjs
  */
-import { test } from 'node:test'
+import { test, vi, afterEach } from 'vitest'
+
+// fake timers never leak from one test into the next
+afterEach(() => vi.useRealTimers())
 import assert from 'node:assert/strict'
 import { createPersistProbe } from '../../../renderer/js/utils/editSave.js'
 
@@ -19,7 +22,7 @@ function deferred () {
 }
 
 test('cancel() while flush() is in-flight stops post-unmount reprobe and further retries', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const queue = [{ op: 'upsert', params: { taskId: 'tid_a' } }]
   const inFlight = deferred()
   let flushCalls = 0
@@ -35,12 +38,12 @@ test('cancel() while flush() is in-flight stops post-unmount reprobe and further
   const verdicts = []
   probe.schedule('tid_a', (still, id) => verdicts.push({ still, id }))
 
-  t.mock.timers.tick(100) // initial probe fires -> stillQueued = true -> arms 200ms retry timer
+  vi.advanceTimersByTime(100) // initial probe fires -> stillQueued = true -> arms 200ms retry timer
   await drain()
   assert.equal(verdicts.length, 1)
   assert.equal(flushCalls, 0)
 
-  t.mock.timers.tick(200) // retry timer fires -> timer = null, flush() now in-flight
+  vi.advanceTimersByTime(200) // retry timer fires -> timer = null, flush() now in-flight
   await drain()
   assert.equal(flushCalls, 1)
 
@@ -52,7 +55,7 @@ test('cancel() while flush() is in-flight stops post-unmount reprobe and further
   await drain()
 
   // Advance timers far into the future: no post-unmount reprobe or retry may occur
-  t.mock.timers.tick(60000)
+  vi.advanceTimersByTime(60000)
   await drain()
 
   assert.equal(verdicts.length, 1, 'onVerdict must not fire after cancel() during in-flight flush')
@@ -60,7 +63,7 @@ test('cancel() while flush() is in-flight stops post-unmount reprobe and further
 })
 
 test('schedule() for task B while task A flush() is in-flight cannot be hijacked by task A settling', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const queue = [
     { op: 'upsert', params: { taskId: 'tid_a' } },
     { op: 'upsert', params: { taskId: 'tid_b' } }
@@ -80,11 +83,11 @@ test('schedule() for task B while task A flush() is in-flight cannot be hijacked
   const verdictsB = []
   probe.schedule('tid_a', (still, id) => verdictsA.push({ still, id }))
 
-  t.mock.timers.tick(100) // probe A fires
+  vi.advanceTimersByTime(100) // probe A fires
   await drain()
   assert.equal(verdictsA.length, 1)
 
-  t.mock.timers.tick(200) // retry A fires -> flush A in-flight
+  vi.advanceTimersByTime(200) // retry A fires -> flush A in-flight
   await drain()
   assert.equal(flushCalls, 1)
 
@@ -98,7 +101,7 @@ test('schedule() for task B while task A flush() is in-flight cannot be hijacked
   assert.equal(verdictsB.length, 0, 'task B timer has not elapsed yet')
 
   // Task B's own settle window elapses cleanly
-  t.mock.timers.tick(100)
+  vi.advanceTimersByTime(100)
   await drain()
   assert.deepEqual(verdictsB, [{ still: true, id: 'tid_b' }], 'task B probe fires undisturbed')
   assert.equal(verdictsA.length, 1, 'task A never fires again')

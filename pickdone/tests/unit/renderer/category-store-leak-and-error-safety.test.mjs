@@ -10,8 +10,8 @@
  *    clearPendingMetaBak failures are surfaced instead of swallowed
  * Run: node --test tests/unit/renderer/category-store-leak-and-error-safety.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const cat = (id, name, extra = {}) => ({

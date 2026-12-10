@@ -11,8 +11,8 @@
  *    in BOTH language shards; the call sites reference the new keys
  * Run: node --test tests/unit/renderer/modal-open-shortcut-guard-and-todo-init-error.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

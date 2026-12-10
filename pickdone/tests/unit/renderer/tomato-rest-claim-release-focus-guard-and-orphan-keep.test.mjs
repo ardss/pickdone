@@ -10,8 +10,8 @@
  *     flush (empty title, save landed) still orphan-deletes it.
  * Run: node --test tests/unit/renderer/tomato-rest-claim-release-focus-guard-and-orphan-keep.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const tomato = (await import('../../../renderer/js/store/tomato.js')).default

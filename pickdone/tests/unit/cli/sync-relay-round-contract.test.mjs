@@ -4,7 +4,7 @@
  * successful round reaches the success summary line. Runs on a fake lib with a scripted ack.
  * Run: node --test tests/unit/cli/sync-relay-round-contract.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

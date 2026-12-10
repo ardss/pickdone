@@ -3,7 +3,7 @@
  *  {version:2,bindings:[{id,taskId,ref}]} (v1 files still load), durable atomic write,
  *  corrupt-file .bad quarantine, 12 entries per task / 500 rows, test-only dir relocation.
  *  Run: node --test tests/unit/main/win-bind/store.test.mjs */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -88,7 +88,11 @@ test('re-put: a second plain window of the same task is a second entry; the SAME
 
 test('caps: 12 entries per task (TASK_FULL), 500 rows in all (STORE_FULL); updating an existing entry is never capped', () => {
   const dir = tmpDir()
-  const s = createWinBindStore({ log: { warn: () => {} } })
+  // This test pins the CAPS, not durability (the round-trip / re-open tests above own that).
+  // 500 puts through the real fsync cost seconds of flush on their own and overrun the 30s
+  // budget under a full parallel run; the flush is the only step dropped — tmp, rename and
+  // every read stay real, and the cap logic never sees the difference.
+  const s = createWinBindStore({ log: { warn: () => {} }, fsMod: { ...fs, fsyncSync () {} } })
   s.__setDirForTests(dir)
   const first = s.put({ taskId: 't0', ref: REF(0) })
   assert.equal(first.ok, true)

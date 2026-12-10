@@ -11,8 +11,8 @@
  *   3. the external-echo q watcher cancels the pending debounce (no redundant same-value commit).
  * Run: node --test tests/unit/store/batch-delete-undo-step-and-shared-ranges.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'

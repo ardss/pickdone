@@ -3,7 +3,7 @@
    negative and non-finite limits throw.
    Harness: real db on a fresh temp dir.
    Run: node --test tests/unit/main/querytodos-limit-zero-fail-closed.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

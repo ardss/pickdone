@@ -20,8 +20,8 @@
  *
  * Run: node --test tests/unit/renderer/editpanel-work.test.mjs
  */
-import '../../setup.mjs'
-import { test, before, after } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeAll, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -82,8 +82,8 @@ const I18N = {
 }
 
 let cleanupGlobals = () => {}
-const mountedApps = [] // drained in after(): leftover transition timers must not outlive the jsdom window
-const pendingTimers = new Set() // pd20 fix: tracked node timers cleared in after() — the panel's persist-probe/save-queue retries used to fire after cleanupGlobals and hit "window is not defined" (file-level async leak)
+const mountedApps = [] // drained in afterAll(): leftover transition timers must not outlive the jsdom window
+const pendingTimers = new Set() // pd20 fix: tracked node timers cleared in afterAll() — the panel's persist-probe/save-queue retries used to fire after cleanupGlobals and hit "window is not defined" (file-level async leak)
 
 /* Strip the SFC <script> block's imports + TS type annotations, keep the option object.
  * Same convention as tests/unit/components/todoitem-title-strips-tag-tokens.test.mjs. */
@@ -112,7 +112,7 @@ function templateOf (sfcPath) {
   return src.slice(start + '<template>'.length, end)
 }
 
-before(async () => {
+beforeAll(async () => {
   const { JSDOM } = require('jsdom')
   const g = globalThis
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
@@ -130,7 +130,7 @@ before(async () => {
     Document: w.Document, Event: w.Event, MouseEvent: w.MouseEvent,
     requestAnimationFrame: (cb) => setTimeout(() => cb(Date.now()), 0), cancelAnimationFrame: (id) => clearTimeout(id)
   })) setGlobal(k, v)
-  // Track every timer scheduled while the jsdom window is installed so after() can cancel the
+  // Track every timer scheduled while the jsdom window is installed so afterAll() can cancel the
   // stragglers (persist probe backoff, save-queue retries) BEFORE window is torn down.
   const rawSetTimeout = g.setTimeout
   const rawSetInterval = g.setInterval
@@ -158,7 +158,7 @@ before(async () => {
   }
 })
 
-after(async () => {
+afterAll(async () => {
   for (const app of mountedApps) { try { app.unmount() } catch { /* already gone */ } }
   await new Promise(r => setTimeout(r, 30)) // let scheduled transition rAF/timers settle while window is alive
   cleanupGlobals()

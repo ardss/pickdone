@@ -6,7 +6,7 @@
  * and in-window keys survive.
  * Run: node --test tests/unit/store/project-status-refresh-reloads-meta.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 

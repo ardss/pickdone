@@ -10,7 +10,7 @@
  *  - attachment prefix-ownership: a short task id never owns the files of a longer task id
  *  - protocol: a 200 response's Content-Length equals the bytes actually read
  * Run: node --test tests/unit/main/db-bumpsnow-filterupsert-stats-attachment-protocol-guards.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

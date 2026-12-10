@@ -6,7 +6,7 @@
  *  c) retries back off exponentially and give up after maxAttempts with a one-time console.error.
  * Run: node --test tests/unit/store/g1-dbmirror-races.test.mjs
  */
-import { test, beforeEach } from 'node:test'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 const warns = []

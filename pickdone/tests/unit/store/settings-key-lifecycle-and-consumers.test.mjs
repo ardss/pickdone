@@ -16,8 +16,8 @@
  *     backlog. A future key added without a consumer fails here.
  * Run: node --test tests/unit/store/settings-key-lifecycle-and-consumers.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'

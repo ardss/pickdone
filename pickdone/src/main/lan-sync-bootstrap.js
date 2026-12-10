@@ -158,6 +158,7 @@ const { loadSecurityLog, scheduleSecurityPersist, flushOnStop: flushSecurityLogO
 const KICK_DEBOUNCE_MS = 300
 const KICK_FLOOR_MS = 1500
 let kickTimer = null
+let liveRoundTimers = [] // the current node's start delay / interval timers (survive a __test.setState swap)
 let lastKickRoundAt = 0
 function kickSyncRound (reason) {
   if (!state || !state.node) return
@@ -187,6 +188,14 @@ async function runRoundBody () {
   } catch (e) { log.warn('[LanSync] round failed:', e.message); return null }
 }
 const runRound = require('./lan-sync/run-round-guard')(runRoundBody, { log }) // runRoundBody hoisted; F4 guard: overlap -> no-op + one queued follow-up
+/** Test surface: cancel the pending kick / start / interval timers (unref'd, they outlive the test
+ * that armed them) and settle the guard (in-flight round + its one queued follow-up). */
+async function drainRoundTimers () {
+  clearTimeout(kickTimer); kickTimer = null
+  for (const t of liveRoundTimers.splice(0)) { clearTimeout(t); clearInterval(t) }
+  await runRound() // waits out an in-flight round; any follow-up it queued fires 50ms later
+  await new Promise(resolve => setTimeout(resolve, 100)); await runRound()
+}
 
 function manualPeers () {
   try { return JSON.parse(settingGet(K_MANUAL_PEERS) || '[]') || [] } catch { return [] }
@@ -381,6 +390,7 @@ async function startSync () {
   const startTimer = setTimeout(() => { runRound() }, START_DELAY_MS); startTimer.unref?.()
   const roundTimer = setInterval(() => { runRound() }, ROUND_INTERVAL_MS); roundTimer.unref?.()
   state.timers.push(startTimer, roundTimer)
+  liveRoundTimers = state.timers
   log.info('[LanSync] node started for', deviceId)
 }
 
@@ -785,5 +795,5 @@ module.exports.__test = {
   registerOps,
   missingAttachmentKeys,
   // d12 schemaVersion gate test surface: the snapshot receivers with the gate applied.
-  ingestSnapshotAssembled, ingestSnapshotChunked, runRound, // F4 test surface: concurrent interval/kick rounds must serialize
+  ingestSnapshotAssembled, ingestSnapshotChunked, runRound, drainRoundTimers, // F4 test surface: concurrent interval/kick rounds must serialize
 }

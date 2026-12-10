@@ -4,13 +4,13 @@
  * - ci.yml exists at the repo root; no dead workflow copy lives inside pickdone/.github (a guard reading
  *   a dead file is fake-green).
  * - Checks are line-level structure checks on the step blocks, not whole-text substring matches: the
- *   os matrix, the check:all step, job-level timeout-minutes, failure log upload, working-directory
+ *   os matrix, the ci step, job-level timeout-minutes, failure log upload, working-directory
  *   pickdone on every npm step, and build-whitelist.mjs.
- * - release.yml gates are at least CI's (check:all, never the weaker check), it verifies the packaged
+ * - release.yml gates are at least CI's (npm run ci, never a weaker loop), it verifies the packaged
  *   artifact and sets a timeout.
  * Run: node --test tests/unit/ci-workflow-contracts.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -52,9 +52,9 @@ test('CI workflow: runs on windows and ubuntu via the build matrix (release arti
   assert.ok(!ciLines().some(l => l.includes('macos-latest')), 'macos has no artifact and must stay out of the matrix')
 })
 
-test('CI workflow: a step runs npm run check:all (full gate coverage, optionally under xvfb on linux)', () => {
-  const hit = stepBlocks(ciLines()).some(b => /run:/.test(blockText(b)) && /(^|\s|-a )npm run check:all/m.test(blockText(b)))
-  assert.ok(hit, 'ci.yml must have a step whose run executes npm run check:all (xvfb-run -a prefix allowed)')
+test('CI workflow: a step runs npm run ci (full gate coverage, optionally under xvfb on linux)', () => {
+  const hit = stepBlocks(ciLines()).some(b => /run:/.test(blockText(b)) && /(^|\s|-a )npm run ci/m.test(blockText(b)))
+  assert.ok(hit, 'ci.yml must have a step whose run executes npm run ci (xvfb-run -a prefix allowed)')
 })
 
 test('CI workflow: job-level timeout-minutes is set (default 360min burns the runner on a hang)', () => {
@@ -84,9 +84,9 @@ test('CI workflow: runs build-whitelist.mjs to prevent packaging dead patterns',
   assert.ok(hit, 'ci.yml must execute node scripts/build-whitelist.mjs to prevent manual files drift')
 })
 
-test('Release workflow: gates must be >= CI (check:all, not the weaker check) — a tag must not bypass gates', () => {
+test('Release workflow: gates must be >= CI (npm run ci, not a weaker loop) — a tag must not bypass gates', () => {
   const src = rel()
-  assert.ok(src.includes('npm run check:all'), 'release.yml must run check:all (weaker check let bad tags ship)')
+  assert.ok(src.includes('npm run ci'), 'release.yml must run the full gate npm run ci (a weaker loop let bad tags ship)')
   assert.ok(!/run:\s*npm run check\s*$/m.test(src), 'release.yml must not use the weak `npm run check`')
 })
 

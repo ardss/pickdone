@@ -9,8 +9,8 @@
  * link opens through the todoAPI door with a window.open fallback.
  * Run: node --test tests/unit/components/relay-tab-methods.test.mjs
  */
-import '../../setup.mjs'
-import { test, after } from 'node:test'
+import '../../support/shims.mjs'
+import { test, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import { syncRelayMethods } from '../../../renderer/js/components/settings/syncRelayMethods.js'
 import { SELF_HOST_RELAY_DOCS_URL } from '../../../renderer/js/components/settings/syncRelayHelpers.js'
@@ -42,7 +42,7 @@ function installApi () {
   }
 }
 
-after(() => { delete globalThis.window.syncRelayAPI })
+afterAll(() => { delete globalThis.window.syncRelayAPI })
 
 function reset () {
   calls.toast.length = 0

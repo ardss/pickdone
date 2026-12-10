@@ -13,8 +13,8 @@
  *  - snapshotForDeleteMany does ONE planAll read for the whole batch, per-id snapshot + delete
  * Run: node --test tests/unit/renderer/store-retry-queues-mirror-park-and-restore-snapshots.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 import { fileURLToPath } from 'node:url'

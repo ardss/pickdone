@@ -5,13 +5,13 @@
     persisting to the settingsState LS key and that an unimplemented dbCall op throws.
     Isolated vm sandbox.
     Run: node --test tests/unit/main/shim-bumpsnow-shape.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
 import { createRequire } from 'module'
-import { ANCHORS, REPO_ROOT } from '../../lib/source-anchors.mjs'
+import { ANCHORS, REPO_ROOT } from '../../support/source-anchors.mjs'
 
 async function makeShim () {
   const require_ = createRequire(import.meta.url)

@@ -18,8 +18,8 @@
  *
  * Run: node --test tests/unit/renderer/editpanel-work-handoff-copy.test.mjs
  */
-import '../../setup.mjs'
-import { test, before, after } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeAll, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -58,7 +58,7 @@ function loadScript (sfcPath, deps) {
   return new Function('deps', prelude + '\n' + code)(deps)
 }
 
-before(async () => {
+beforeAll(async () => {
   const { JSDOM } = require('jsdom')
   const g = globalThis
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
@@ -80,7 +80,7 @@ before(async () => {
   }
 })
 
-after(() => { cleanupGlobals() })
+afterAll(() => { cleanupGlobals() })
 
 /* Real fixture data — as the db layer returns it (view model shapes). */
 const EPISODES = [

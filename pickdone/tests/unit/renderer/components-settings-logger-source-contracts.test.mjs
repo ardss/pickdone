@@ -17,7 +17,7 @@
  *    cap; a rejected sendToMain promise re-queues entries for the next successful flush
  * Run: node --test tests/unit/renderer/components-settings-logger-source-contracts.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

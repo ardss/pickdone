@@ -13,10 +13,10 @@
  * addTodo returning null on a binned repeat twin is pinned by repeat-restore-twin-guard-renewal-dedupe-focus-detach.
  * Run: node --test tests/unit/cli/cli-data-integrity-structured-failures.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-cli-c2-integrity-')
 const require_ = createRequire(import.meta.url)

@@ -3,10 +3,10 @@
    success and writing audit. Row-level tolerance ({accepted, rejected}) is the renderer's batch path.
    Isolated temp DB via TODO_DB_DIR.
    Run: node --test tests/unit/cli/backfill-rejected.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-cli-backfill-')
 const require_ = createRequire(import.meta.url)

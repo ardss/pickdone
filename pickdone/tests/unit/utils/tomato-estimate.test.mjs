@@ -12,8 +12,8 @@
  * Harness: a Map-backed localStorage and a counting todoAPI stub.
  * Run: node --test tests/unit/utils/tomato-estimate.test.mjs
  */
-import '../../setup.mjs'
-import { test, beforeEach } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 // --- shared harness: a Map-backed localStorage + counting todoAPI stub ---------------

@@ -4,7 +4,7 @@
  * instead of silently "succeeding" or throwing a raw ENOENT. Present files keep the old
  * behavior (open → true / copied path).
  * Run: node --test tests/unit/main/att-missing-guard.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { Module } from 'node:module'

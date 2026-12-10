@@ -13,7 +13,7 @@
  * Harness: pure bus / clamp instances over the real modules, no electron, no db.
  * Run: node --test tests/unit/main/sync-apply-bus-door-and-kick-retry.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'

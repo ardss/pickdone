@@ -2,7 +2,7 @@
    ON CONFLICT upsert must not overwrite sort with 0).
    Harness: real db on a fresh temp dir.
    Run: node --test tests/unit/main/planall-includes-sort.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

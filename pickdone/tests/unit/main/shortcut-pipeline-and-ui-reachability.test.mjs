@@ -8,7 +8,7 @@
  * bootstrap, which has no unit harness).
  * Run: node --test tests/unit/main/shortcut-pipeline-and-ui-reachability.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import fs from 'node:fs'

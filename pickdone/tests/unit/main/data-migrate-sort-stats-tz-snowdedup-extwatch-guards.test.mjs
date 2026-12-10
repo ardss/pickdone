@@ -22,7 +22,7 @@
 // runs each file in its own process, so this cannot leak into other test files.
 process.env.TZ = 'Etc/GMT-13' // POSIX-inverted name = UTC+13
 
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

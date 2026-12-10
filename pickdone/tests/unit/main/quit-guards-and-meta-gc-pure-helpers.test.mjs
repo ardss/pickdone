@@ -7,7 +7,7 @@
  *    shouldRunQuitFlush short-circuits the second instance, and before-quit shares the
  *    shouldRunQuitFlush predicate (no bare flushDone guard).
  * Run: node --test tests/unit/main/quit-guards-and-meta-gc-pure-helpers.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

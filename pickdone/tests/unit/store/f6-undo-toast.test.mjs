@@ -4,7 +4,7 @@
  * setTimeout is shrunk to keep the test fast. No electron required.
  * Run: node --test tests/unit/store/undo-toast-keyboard-pause-timer.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const realSetTimeout = globalThis.setTimeout

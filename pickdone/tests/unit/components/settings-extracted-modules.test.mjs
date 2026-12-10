@@ -12,8 +12,8 @@
  * own process, so installing the globals here is self-contained.
  * Run: node --test tests/unit/components/settings-extracted-modules.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import {

@@ -16,7 +16,7 @@
  * Real better-sqlite3 (vendor driver) for the DB items.
  * Run: node --test tests/unit/main/sync-db-write-contracts.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

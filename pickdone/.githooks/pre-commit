@@ -47,7 +47,7 @@ node cli/lint-staged.mjs || exit 1
 echo "[pre-commit] 3/4 file size limits"
 node cli/check-file-size.cjs --staged || exit 1
 
-echo "[pre-commit] 4/4 source contracts"
-node cli/check-source-contracts.cjs || exit 1
+echo "[pre-commit] 4/4 schema manifests"
+node cli/check-schema-manifests.cjs || exit 1
 
 echo "[pre-commit] all stages passed ✓"

@@ -7,7 +7,7 @@
  * lib-sync.cjs runs on a fake lib with programmable acks (nothing is written); no DB.
  * Run: node --test tests/unit/cli/lib-sync-and-csv.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)

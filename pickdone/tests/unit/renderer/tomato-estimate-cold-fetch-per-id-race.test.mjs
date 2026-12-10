@@ -8,7 +8,7 @@
  *
  * Run: node --test tests/unit/renderer/tomato-estimate-cold-fetch-per-id-race.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 /* ---- env mocks (before renderer imports) ---- */

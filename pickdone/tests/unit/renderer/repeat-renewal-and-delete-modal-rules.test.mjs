@@ -16,7 +16,7 @@
  *
  * Run: node --test tests/unit/renderer/repeat-renewal-and-delete-modal-rules.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

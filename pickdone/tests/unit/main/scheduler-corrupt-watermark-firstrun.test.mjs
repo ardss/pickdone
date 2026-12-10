@@ -4,7 +4,7 @@
  *  REAL positive epoch-ms watermark drives catch-up.
  *  Run: node --test tests/unit/main/scheduler-corrupt-watermark-firstrun.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { createRequire } from 'node:module'

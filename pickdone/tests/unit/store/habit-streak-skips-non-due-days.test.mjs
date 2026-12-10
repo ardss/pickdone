@@ -5,11 +5,11 @@
  * infinite loop). streakOf takes "today" from the REACTIVE todayTimestamp alone, never the wall clock.
  * Run: node --test tests/unit/store/habit-streak-skips-non-due-days.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
-import { todayNoon } from '../../lib/clock.mjs'
+import { todayNoon } from '../../support/clock.mjs'
 
 const { default: habitsStore, isDueOn } = await import('../../../renderer/js/store/habits.js')
 

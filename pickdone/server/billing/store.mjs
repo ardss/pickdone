@@ -17,7 +17,6 @@
 import { mkdirSync, readFileSync, existsSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { createLedger, verifyChain } from './ledger.mjs'
 

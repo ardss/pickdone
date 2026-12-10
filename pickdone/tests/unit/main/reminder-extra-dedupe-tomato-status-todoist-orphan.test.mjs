@@ -10,7 +10,7 @@
  *    indent-2 row still becomes a subtask.
  * Run: node --test tests/unit/main/reminder-extra-dedupe-tomato-status-todoist-orphan.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 

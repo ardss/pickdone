@@ -14,7 +14,7 @@
  * Isolation: no electron required - minimal window/localStorage/dayjs mocks.
  * Run: node --test tests/unit/store/todo-helpers-deproxy-history-records-backfill.test.mjs
  */
-import { test, beforeEach } from 'node:test'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 // ---- env mocks (must exist before any renderer module is imported) ----

@@ -1,4 +1,4 @@
-import test from 'node:test'
+import { test, onTestFinished } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -301,7 +301,7 @@ test('a rejected enable leaves revisionsFlag + backfill untouched', async t => {
   relayBootstrap.__test.reset()
   relayBootstrap.initRelaySync()
   const state = relayBootstrap.__test.getState()
-  t.after(() => { try { state.adapter.stop() } catch {} })
+  onTestFinished(() => { try { state.adapter.stop() } catch {} })
 
   const flagBefore = db.call('revisionsFlagState', {})
   const before = !!(flagBefore && (flagBefore.on ?? flagBefore.enabled))

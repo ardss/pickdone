@@ -7,10 +7,8 @@
       <span class="ep-remind-label" :class="{'ep-remind-label--active': task.remindTs>0}">{{task.remindTs? remindMainLabel : $t('statsJ.EditPanel.addReminder')}}</span>
     </span>
     <span class="ml-auto"></span>
-    <transition name="fade">
-      <b class="ep-remind-clear close-x close-x--sm" :class="{ ghost: !(task.remindTs>0) }" :title="$t('statsJ.EditPanel.clearReminder')" role="button" :tabindex="task.remindTs>0 ? 0 : -1" :aria-hidden="task.remindTs>0 ? null : 'true'"
-         :aria-label="$t('statsJ.EditPanel.clearReminder')" @click.stop="clearRemind" @keydown.enter.prevent.stop="clearRemind"></b>
-    </transition>
+    <b class="ep-remind-clear close-x close-x--sm" :class="{ ghost: !(task.remindTs>0) }" :title="$t('statsJ.EditPanel.clearReminder')" role="button" :tabindex="task.remindTs>0 ? 0 : -1" :aria-hidden="task.remindTs>0 ? null : 'true'"
+       :aria-label="$t('statsJ.EditPanel.clearReminder')" @click.stop="clearRemind" @keydown.enter.prevent.stop="clearRemind"></b>
   </div>
   <transition name="collapse">
     <div v-show="remindOpen" class="ep-remind-pop" @click.stop>

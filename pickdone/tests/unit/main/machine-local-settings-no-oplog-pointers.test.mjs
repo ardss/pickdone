@@ -5,7 +5,7 @@
  *
  * Run: node --test tests/unit/main/machine-local-settings-no-oplog-pointers.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

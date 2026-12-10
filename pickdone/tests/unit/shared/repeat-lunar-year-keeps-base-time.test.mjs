@@ -6,8 +6,8 @@
  * lunar arithmetic (solarlunar's contract).
  * Run: node --test tests/unit/shared/repeat-lunar-year-keeps-base-time.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { expandRepeatDates } from '../../../shared/repeat-core.mjs'
 

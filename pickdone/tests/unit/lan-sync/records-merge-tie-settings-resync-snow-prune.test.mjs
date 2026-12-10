@@ -13,7 +13,7 @@
  *      full-table LIKE scan. Verified through a SQL-semantics fake store that THROWS on any
  *      out-of-contract SQL (e.g. a LIKE pattern), so a regression to the LIKE scan fails loudly.
  * Run: cd pickdone && node --test tests/unit/lan-sync/records-merge-tie-settings-resync-snow-prune.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 import { fileURLToPath, pathToFileURL } from 'url'

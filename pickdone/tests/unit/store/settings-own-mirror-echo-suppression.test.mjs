@@ -9,8 +9,8 @@
  * stamp as origin, never the folded watermark `at`.
  * Run: node --test tests/unit/store/settings-own-mirror-echo-suppression.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'

@@ -7,7 +7,7 @@
  * core gets a dayjs facade whose zero-arg calls resolve to the anchor. No test depends on today.
  * Run: node --test tests/unit/cli/parse-date-month-end-overflow.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

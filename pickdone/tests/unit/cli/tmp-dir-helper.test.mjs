@@ -1,5 +1,5 @@
 /**
- * Self-check of the shared test-hygiene helper tests/lib/tmp-dir.mjs:
+ * Self-check of the shared test-hygiene helper tests/support/tmp-dir.mjs:
  *   - withTmpDir: the dir exists inside the callback, is removed afterwards (finally, including a
  *     throw), and the helper does not swallow the exception;
  *   - withIsolatedEnv: the patch is applied and restored on success AND on throw; untouched keys
@@ -8,9 +8,9 @@
  * Run: node --test tests/unit/cli/tmp-dir-helper.test.mjs
  */
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import fs from 'node:fs'
-import { isolatedTmpDir, withTmpDir, withIsolatedEnv } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir, withTmpDir, withIsolatedEnv } from '../../support/tmp-dir.mjs'
 
 test('withTmpDir: dir exists inside callback and is removed after (finally, incl. throw)', async () => {
   let seen

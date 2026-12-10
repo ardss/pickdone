@@ -11,8 +11,8 @@
  *  3. i18n: update.availableToast exists in BOTH the zh-CN and en-US H shards.
  * Run: node --test tests/unit/renderer/settings-main-consumed-and-autobackup-failure.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'

@@ -16,7 +16,7 @@
  * asserting over zero files.
  * Run: npm test
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -29,7 +29,7 @@ const exists = p => fs.existsSync(rel(p))
 /* ---------- 1. template tag balance ---------- */
 
 // .vue SFC 拆解 helper(2026-09-05 SFC 迁移:模板从 JS 字符串迁入 .vue)
-// Fail-closed(W79-F3,同 check-source-contracts.cjs doctrine):扫描目录缺失=守卫空转假绿,
+// Fail-closed(W79-F3,门禁 fail-closed doctrine):扫描目录缺失=守卫空转假绿,
 // 必须显式爆红,而不是返回 [] 让所有断言空过。
 const walkVue = (dir, acc = []) => {
   if (!fs.existsSync(rel(dir))) throw new Error(`walkVue: scan dir missing — ${dir} (vacuous guard, fail closed)`)
@@ -95,7 +95,7 @@ test('structure: all local assets in Electron renderer/index.html exist', () => 
 })
 
 test('structure: renderer-dist build output stays in lockstep with source entry (Vite hash 资产形态)', () => {
-  // check:all 在本测试前已跑 build:renderer;单独 npm test 无产物时按红计(SKIP=静默零断言绿=假绿红线,2026-09-05 审查)
+  // npm run ci 在本测试前已跑 build:renderer;单独 npm test 无产物时按红计(SKIP=静默零断言绿=假绿红线,2026-09-05 审查)
   if (!fs.existsSync(rel('renderer-dist/index.html'))) {
     assert.fail('renderer-dist/index.html 不存在——先运行 npm run build:renderer 再跑本门禁')
   }

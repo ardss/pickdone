@@ -9,7 +9,7 @@
  * Run: node --test tests/unit/main/todobackup-meta-state.test.mjs
  * Isolation: pure node --test; window.todoAPI is stubbed, no Electron, no real userData.
  */
-import { test, beforeEach, afterEach } from 'node:test'
+import { test, beforeEach, afterEach } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

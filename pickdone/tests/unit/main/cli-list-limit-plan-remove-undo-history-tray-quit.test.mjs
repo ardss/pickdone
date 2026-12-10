@@ -9,7 +9,7 @@
  *  - CLI overview.doneToday and DB statsByDay count completedAt=0 rows via the updateTime
  *    fallback (App parity)
  * Run: node --test tests/unit/main/cli-list-limit-plan-remove-undo-history-tray-quit.test.mjs */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'

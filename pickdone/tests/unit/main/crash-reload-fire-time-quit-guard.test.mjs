@@ -8,7 +8,7 @@
  * Harness: windows.js loaded with an electron stub (plain node, no Electron boot).
  * Run: node --test tests/unit/main/crash-reload-fire-time-quit-guard.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

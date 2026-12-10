@@ -17,7 +17,7 @@ const require = createRequire(import.meta.url) // cli/lib.js and src/main/db.js 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')
 
-import test from 'node:test'
+import { test } from 'vitest'
 test('write-point: tomato store 不再持有账本持久化(无 dbMirror/墓碑/抢救/冷热归档)', () => {
   const s = read('renderer/js/store/tomato.js')
   assert.ok(!s.includes('dbMirror'), 'store must not import dbMirror (ledger lives in DB rows now)')

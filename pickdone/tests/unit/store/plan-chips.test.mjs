@@ -2,10 +2,10 @@
  * plan_chips row-storage unit tests - straight against the db layer, no Electron.
  * Covers: atomic op semantics / field validation / migration v3 idempotence and fault tolerance /
  * INSERT OR REPLACE same-id semantics / prune.
- * Run: discovered automatically by tests/run.mjs (a check.mjs gate item); directly:
+ * Run: run via npm test (also a cli/check.mjs gate item); directly:
  * node --test tests/unit/store/plan-chips.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

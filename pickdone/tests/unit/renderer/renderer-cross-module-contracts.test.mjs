@@ -18,9 +18,9 @@
  *  - reorderTodos keeps the stamps of rows whose taskSort is unchanged (no LWW re-age)
  * Run: node --test tests/unit/renderer/renderer-cross-module-contracts.test.mjs
  */
-import '../../setup.mjs'
+import '../../support/shims.mjs'
 import { escKeydownGuard } from '../../../renderer/js/components/editpanel/panelSetup.js' // structure-size ratchet: Esc guard moved
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

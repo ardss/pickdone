@@ -18,7 +18,7 @@
  *
  * Run: node --test tests/unit/renderer/layout-completedview-editpanel-ux-rules.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -87,7 +87,7 @@ test('FeedbackModal submit resets the submitting flag in finally', () => {
 })
 
 test('completeAction undo has a re-entry guard (behavior)', async () => {
-  await import('../../setup.mjs')
+  await import('../../support/shims.mjs')
   const { toggleCompleteWithUndo } = await import('../../../renderer/js/utils/completeAction.js')
   globalThis.window.Vue = { h: (t, p, c) => ({ t, p, c: Array.isArray(p) ? p : c }) }
   // undoToast.js installs hover-pause key listeners on document — shim it (removed below)

@@ -6,11 +6,11 @@
  * todoTime lands on the drop day (fallback todoTime = day start).
  * Run: node --test tests/unit/renderer/calendar-daydrop-persists-move.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import '../../setup.mjs' // window.dayjs UMD shim + i18n + localStorage, must load before utils
+import '../../support/shims.mjs' // window.dayjs UMD shim + i18n + localStorage, must load before utils
 
 // eventDragStop touches document listeners (edge auto-flip); Node has none
 if (!globalThis.document) globalThis.document = { addEventListener () {}, removeEventListener () {} }

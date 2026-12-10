@@ -12,7 +12,7 @@
  * screen API throws.
  * Run: node --test tests/unit/main/float-screen-api-guards.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

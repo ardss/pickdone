@@ -3,7 +3,7 @@
  * tombstone pointer per id, so snapshots and merge cannot resurrect a purged row. A '*gc*'
  * pointer is rejected defensively at hydration: it never becomes a row and never applies.
  * Run: node --test tests/unit/main/purge-oplog-tombstones.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

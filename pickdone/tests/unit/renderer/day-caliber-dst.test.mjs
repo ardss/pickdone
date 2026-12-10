@@ -11,9 +11,9 @@
  */
 process.env.TZ = 'America/New_York'
 
-const { test } = await import('node:test')
+import { test } from 'vitest'
 const assert = (await import('node:assert/strict')).default
-await import('../../setup.mjs')
+await import('../../support/shims.mjs')
 const { dayShift, dayStart } = await import('../../../renderer/js/utils/todayBounds.js')
 const { buildExpiryGroups } = await import('../../../renderer/js/utils/expiryGroups.js')
 const { dayjs } = await import('../../../renderer/js/utils/core.js')

@@ -15,7 +15,7 @@
  * Harness: main-process modules loaded with Module._load stubs (loadWithStubs).
  * Run: node --test tests/unit/main/main-process-shutdown-and-notification-guards.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import fs from 'node:fs'

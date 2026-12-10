@@ -16,7 +16,7 @@
  *     24h sweep and stop counting toward quota.
  * Run: node --test tests/unit/main/protocol-allowlist-machine-local-keys-attachment-case-float-strip-guards.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

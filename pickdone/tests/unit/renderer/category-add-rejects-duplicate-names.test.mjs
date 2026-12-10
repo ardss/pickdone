@@ -2,9 +2,9 @@
  *  locked the CLI out with AMBIGUOUS_MATCH; both ends need unique names). Tombstoned names do not
  *  block re-creation; updateCategory applies the same rule to renames.
  *  Run: node --test tests/unit/renderer/category-add-rejects-duplicate-names.test.mjs
- *  Isolation: tests/setup.mjs shims; window.todoAPI.dbCall stubbed; localStorage is in-memory. */
-import '../../setup.mjs'
-import { test } from 'node:test'
+ *  Isolation: tests/support/shims.mjs shims; window.todoAPI.dbCall stubbed; localStorage is in-memory. */
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const meta = {}

@@ -9,7 +9,7 @@
  * error. A pre-existing project record is never removed.
  * Run: node --test tests/unit/store/project-v2-partial-write-compensation.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import projectV2 from '../../../renderer/js/store/projectV2.js'
 

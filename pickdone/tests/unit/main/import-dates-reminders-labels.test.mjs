@@ -23,7 +23,7 @@
  * Run: node --test tests/unit/main/import-dates-reminders-labels.test.mjs
  */
 process.env.TZ = 'America/New_York'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import fs from 'node:fs'

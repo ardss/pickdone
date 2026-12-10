@@ -10,8 +10,8 @@
  *     (no dead module.exports surface).
  * Run: node --test tests/unit/main/oplog-failure-report-and-snowdedup-gc.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

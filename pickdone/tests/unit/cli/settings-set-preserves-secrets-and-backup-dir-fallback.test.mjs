@@ -12,12 +12,12 @@
  * Isolated temp DB via TODO_DB_DIR; never touches real data. The file deletes TODO_BACKUP_DIR from the env: the fallback semantics need it absent.
  * Run: node --test tests/unit/cli/settings-set-preserves-secrets-and-backup-dir-fallback.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'module'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 delete process.env.TODO_BACKUP_DIR // the fallback-root semantics under test assume the env override is absent
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-cli-d23-')

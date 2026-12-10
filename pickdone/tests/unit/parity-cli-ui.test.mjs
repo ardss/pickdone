@@ -9,10 +9,10 @@
  * A domain that is visible in one direction only turns the gate red. A new data domain must add a
  * round-trip group here.
  * Isolation: TODO_DB_DIR points at a temp DB for the whole run; real data is never touched. The temp
- * dir is created at module top and removed in an after() hook that also restores the env var.
+ * dir is created at module top and removed in an afterAll() hook that also restores the env var.
  * Run: node --test tests/unit/parity-cli-ui.test.mjs
  */
-import { test, after } from 'node:test'
+import { test, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'
@@ -27,7 +27,7 @@ import { createRequire } from 'module'
 const prevTodoDbDir = process.env.TODO_DB_DIR
 const tmpDbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'parity-cli-ui-'))
 process.env.TODO_DB_DIR = tmpDbDir
-after(() => {
+afterAll(() => {
   if (prevTodoDbDir === undefined) delete process.env.TODO_DB_DIR
   else process.env.TODO_DB_DIR = prevTodoDbDir
   try { db.close() } catch {}

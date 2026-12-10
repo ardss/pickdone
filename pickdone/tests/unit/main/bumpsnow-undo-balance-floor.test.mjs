@@ -4,7 +4,7 @@
     within the single-session cap, but together exceeding the current balance) never drives
     focusMinutes NEGATIVE. Credits are unaffected, and multiple distinct-key undo replays stay
     idempotent per key. No Run line; plain node:test. */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

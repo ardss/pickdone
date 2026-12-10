@@ -7,8 +7,8 @@
  *      instead of re-enqueueing a doomed batch forever; transient failures still re-enqueue
  * Run: node --test tests/unit/store/todo-default-sort-giveup-focus-and-sync-batch.test.mjs
  */
-import '../../setup.mjs'
-import { test, beforeEach } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 // ---------- shared stubs ----------

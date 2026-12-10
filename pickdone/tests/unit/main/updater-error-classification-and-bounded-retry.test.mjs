@@ -84,7 +84,7 @@ const transient = () => {
   return e
 }
 
-import test from 'node:test'
+import { test } from 'vitest'
 test('classifyUpdateError: missing release is FEED_MISSING; DNS/proxy connectivity is TRANSIENT', () => {
   assert.equal(updater.classifyUpdateError(feed404()), 'FEED_MISSING')
   const dns = new Error('getaddrinfo ENOTFOUND github.com'); dns.code = 'ENOTFOUND'

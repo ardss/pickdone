@@ -3,7 +3,7 @@
  * the socket) never double-settles. Covers both pairWith and requestPair.
  * Run: node --test tests/unit/lan-sync/pairing-client-peer-close-rejects-fast.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import path from 'node:path'

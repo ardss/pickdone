@@ -15,8 +15,8 @@
  *
  * Run: node --test tests/unit/renderer/purge-and-restore-taskproject-membership.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const todo = (await import('../../../renderer/js/store/todo.js')).default

@@ -6,7 +6,7 @@
  * authoritative window so comment and behavior can never drift apart.
  * Run: node --test tests/unit/renderer/dayrail-prune-keep-window-contract.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }

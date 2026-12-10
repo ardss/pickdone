@@ -7,8 +7,8 @@
  *      ON CONFLICT DO UPDATE SET deleted=0.
  * Run: node --test tests/unit/store/tomato-ledger-retry-rejected-rows-and-remove.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const calls = []

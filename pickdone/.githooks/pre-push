@@ -12,7 +12,7 @@ node cli/check-boot-order.cjs || exit 1
 node cli/check-esm-graph.cjs || exit 1
 node cli/check-commit-identity.js --head || exit 1
 
-echo "[pre-push] 2/2 unit tests"
-node tests/run.mjs --suite=unit || exit 1
+echo "[pre-push] 2/2 unit tests (Vitest)"
+npm run test:unit || exit 1
 
 echo "[pre-push] all stages passed ✓"

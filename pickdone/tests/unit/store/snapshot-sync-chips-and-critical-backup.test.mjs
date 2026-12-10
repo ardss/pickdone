@@ -9,7 +9,7 @@
  * Isolation: no electron required - minimal window/localStorage/dayjs mocks, fake commit/dispatch context.
  * Run: node --test tests/unit/store/snapshot-sync-chips-and-critical-backup.test.mjs
  */
-import { test, beforeEach } from 'node:test'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 // ---- env mocks (must exist before todo.js is imported: it resolves dayjs/VueI18n globals at load) ----

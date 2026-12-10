@@ -11,8 +11,8 @@
  *
  * Run: node --test tests/unit/renderer/estimate-trim-memo-and-account-discard-confirm.test.mjs
  */
-import '../../setup.mjs'
-import { test, beforeEach } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

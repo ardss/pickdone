@@ -6,9 +6,9 @@
  *   - dual-window race: claimPhase accepts only the first writer within the same-phase 1.5s
  *     window; a new phase or an expired window may claim again.
  */
-import '../../setup.mjs'
+import '../../support/shims.mjs'
 /* global localStorage */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const dayjs = (await import('../../../renderer/js/utils/core.js')).dayjs

@@ -4,15 +4,15 @@
  * semantics. window.todoAPI is driven by a programmable stub.
  * Run: npm test
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { todayMidnightMs } from '../../lib/clock.mjs'
+import { todayMidnightMs } from '../../support/clock.mjs'
 
 import todo from '../../../renderer/js/store/todo.js'
 import settings from '../../../renderer/js/store/settings.js'
 
-const today0 = todayMidnightMs() // D4 clock determinism: noon-anchored via tests/lib/clock.mjs
+const today0 = todayMidnightMs() // D4 clock determinism: noon-anchored via tests/support/clock.mjs
 const T = (over = {}) => ({
   taskId: 't' + Math.random().toString(36).slice(2),
   taskContent: '任务', dayStart: today0, todoTime: today0, createTime: Date.now(),

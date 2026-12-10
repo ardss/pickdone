@@ -22,7 +22,7 @@
  * assertions on comment-stripped code.
  * Run: node --test tests/unit/main/main-process-lifecycle-guards.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

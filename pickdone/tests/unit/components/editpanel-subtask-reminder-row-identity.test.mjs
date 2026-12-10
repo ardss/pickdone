@@ -13,8 +13,8 @@
  * Drives the real method bodies extracted from the SFC sources and the extracted subtaskOps module.
  * Run: node --test tests/unit/components/editpanel-subtask-reminder-row-identity.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'

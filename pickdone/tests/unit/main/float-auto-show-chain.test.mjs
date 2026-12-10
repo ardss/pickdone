@@ -15,7 +15,10 @@
  *      console.warn-ed.
  * Run: node --test tests/unit/main/float-auto-show-chain.test.mjs
  */
-import test from 'node:test'
+import { test, vi, afterEach } from 'vitest'
+
+// fake timers never leak from one test into the next
+afterEach(() => vi.useRealTimers())
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -175,7 +178,7 @@ test('get-settings carries the type-cleanse at the IPC boundary (source shape)',
 /* ---------- P2: aux-load-guard exhaustion recovery report (dynamic) ---------- */
 
 test('retries exhausted emits ONE structured float-recovery-exhausted report with a cause code', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const emitted = []
   const bootstrapStub = { emitSyncEvent: (type, payload) => emitted.push([type, payload]) }
   const origLoad2 = Module._load
@@ -199,7 +202,7 @@ test('retries exhausted emits ONE structured float-recovery-exhausted report wit
     let exhausted = 0
     guard.attachLoadGuard(win, { url: 'app://x#w23', routeMark: 'w23', tag: 'W23T', retries: 1, backoffMs: 1, onExhausted: () => { exhausted++ } })
     win.webContents.emit('did-fail-load', {}, -3, 'ERR', 'app://x#w23', true)
-    t.mock.timers.tick(10)
+    vi.advanceTimersByTime(10)
     win.webContents.emit('did-fail-load', {}, -3, 'ERR', 'app://x#w23', true)
     assert.equal(exhausted, 1, 'onExhausted still fires (existing dw3 contract)')
     assert.equal(win._destroyed, true, 'window still destroyed')

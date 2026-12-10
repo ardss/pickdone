@@ -5,7 +5,7 @@
  * failing restoreOp rolls back the minted winner snapshot (no orphan backup key).
  * Run: node --test tests/unit/lan-sync/conflict-backup-entity-restore-reversible.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

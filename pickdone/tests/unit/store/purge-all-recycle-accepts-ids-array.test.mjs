@@ -6,14 +6,14 @@
  * An empty ids array is an ACK too; a real rejection stays a failure.
  * Run: node --test tests/unit/store/purge-all-recycle-accepts-ids-array.test.mjs
  */
-import '../../setup.mjs'
-import { test, before, after } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeAll, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 
 let cleanupGlobals = () => {}
-before(async () => {
+beforeAll(async () => {
   const { JSDOM } = require('jsdom')
   const g = globalThis
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
@@ -31,7 +31,7 @@ before(async () => {
     dom.window.close()
   }
 })
-after(() => { cleanupGlobals() })
+afterAll(() => { cleanupGlobals() })
 
 const todo = (await import('../../../renderer/js/store/todo.js')).default
 const settings = (await import('../../../renderer/js/store/settings.js')).default

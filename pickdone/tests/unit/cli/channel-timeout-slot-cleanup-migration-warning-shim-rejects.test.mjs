@@ -8,11 +8,11 @@
  * Isolated temp DB via TODO_DB_DIR; never touches real data. lib-channels.cjs runs on a fake bus; the shim loads in a vm context.
  * Run: node --test tests/unit/cli/channel-timeout-slot-cleanup-migration-warning-shim-rejects.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 import vm from 'node:vm'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-cli-d11r2-')
 const require_ = createRequire(import.meta.url)

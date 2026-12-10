@@ -9,8 +9,8 @@
  *    rejection surfaces the shared actionFailedMsg toast instead of being swallowed.
  * Run: node --test tests/unit/renderer/ledger-replay-peer-settled-and-completion-announce.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'

@@ -7,7 +7,7 @@
  *   5. the setMeta blob bridge never re-stamps identical rows (a fold cannot clobber backwards).
  * Run: node --test tests/unit/main/sync-tombstone-ingress-updated-at-per-chip-pointers.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

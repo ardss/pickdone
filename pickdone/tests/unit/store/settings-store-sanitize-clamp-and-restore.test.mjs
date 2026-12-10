@@ -6,8 +6,8 @@
  * whitelist, stale/failed mirror branches).
  * Run: node --test tests/unit/store/settings-store-sanitize-clamp-and-restore.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 import settings, {

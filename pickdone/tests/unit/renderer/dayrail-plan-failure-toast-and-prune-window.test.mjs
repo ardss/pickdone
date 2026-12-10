@@ -13,7 +13,7 @@
  * SFC scripts are evaluated with the loadSFC harness family.
  * Run: node --test tests/unit/renderer/dayrail-plan-failure-toast-and-prune-window.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

@@ -13,7 +13,7 @@
  * %APPDATA%/pickdone.
  * Run: node --test tests/unit/main/import-run-structured-results-and-grant.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import fs from 'node:fs'

@@ -12,8 +12,8 @@
  *    in depth, while a REAL repeatId still removes the renewed instance.
  * Run: node --test tests/unit/utils/repeat.test.mjs
  */
-import '../../setup.mjs'
-import { test, before, after } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeAll, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
@@ -43,7 +43,7 @@ let cleanupGlobals = () => {}
 let toggleCompleteWithUndo
 let removeRenewedInstance
 
-before(async () => {
+beforeAll(async () => {
   const { JSDOM } = require('jsdom')
   const g = globalThis
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
@@ -63,7 +63,7 @@ before(async () => {
   ;({ toggleCompleteWithUndo } = await import('../../../renderer/js/utils/completeAction.js'))
   ;({ removeRenewedInstance } = await import('../../../renderer/js/utils/repeatUndo.js'))
 })
-after(() => { cleanupGlobals() })
+afterAll(() => { cleanupGlobals() })
 
 function makeStore () {
   const undone = {

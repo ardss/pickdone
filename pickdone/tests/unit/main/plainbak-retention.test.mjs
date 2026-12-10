@@ -9,7 +9,7 @@
  * configuration seams, and the best-effort per-file purge failure.
  * Run: node --test tests/unit/main/plainbak-retention.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import fs from 'node:fs'

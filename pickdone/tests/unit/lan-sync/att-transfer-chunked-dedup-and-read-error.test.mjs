@@ -8,7 +8,7 @@
  *     burning its full 120s round deadline.
  * Run: node --test tests/unit/lan-sync/att-transfer-chunked-dedup-and-read-error.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

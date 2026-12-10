@@ -6,7 +6,7 @@
  * legacy behavior for old callers. No electron required.
  * Run: node --test tests/unit/store/milestone-overdue-state.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const TODAY = 1700000000000 // any instant; caller supplies today0 explicitly (no dayjs dependency)

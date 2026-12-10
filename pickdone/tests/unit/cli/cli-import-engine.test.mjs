@@ -6,13 +6,13 @@
  * Runs on a TODO_DB_DIR isolated temp DB.
  * Run: node --test tests/unit/cli/cli-import-engine.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import path from 'node:path'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 import { fileURLToPath } from 'url'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-cli-import-')
 const require_ = createRequire(import.meta.url)

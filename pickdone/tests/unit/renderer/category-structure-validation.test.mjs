@@ -4,10 +4,10 @@
  * CATEGORY_CYCLE / CATEGORY_NOT_FOUND throw a coded error and leave the list untouched (same
  * coded-error pattern as the CATEGORY_EXISTS guard). A live row whose folderId points at a
  * deleted folder renders nowhere.
- * Isolation: tests/setup.mjs shims; window.todoAPI.dbCall stubbed; localStorage in-memory.
+ * Isolation: tests/support/shims.mjs shims; window.todoAPI.dbCall stubbed; localStorage in-memory.
  * Run: node --test tests/unit/renderer/category-structure-validation.test.mjs */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const meta = {}

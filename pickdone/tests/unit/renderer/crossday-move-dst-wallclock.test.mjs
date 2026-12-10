@@ -12,7 +12,7 @@
 
 process.env.TZ = 'America/New_York'
 
-const { test } = await import('node:test')
+import { test } from 'vitest'
 const assert = (await import('node:assert/strict')).default
 const { crossDayMovePatch, crossDayRevertPatch } = await import('../../../renderer/js/utils/crossDayMove.js')
 const { dayStart } = await import('../../../renderer/js/utils/todayBounds.js')

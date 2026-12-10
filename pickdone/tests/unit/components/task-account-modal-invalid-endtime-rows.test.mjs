@@ -6,8 +6,8 @@
  * The .vue script block is evaluated with the loadSFC harness (imports stripped, dependencies injected).
  * Run: node --test tests/unit/components/task-account-modal-invalid-endtime-rows.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

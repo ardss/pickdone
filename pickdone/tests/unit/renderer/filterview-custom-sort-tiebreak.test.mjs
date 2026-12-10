@@ -4,7 +4,7 @@
  * order and diverge from the Today page.
  * Run: node --test tests/unit/renderer/filterview-custom-sort-tiebreak.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

@@ -1,6 +1,6 @@
-/** ESLint 配置 —— SFC+Vite+TS 工程形态(2026-09-05 迁移):
- *  - .vue 由 vue-eslint-parser + @typescript-eslint/parser 接管(override),模板规则来自 plugin:vue/vue3-essential
- *  - node 环境文件(src/main、cli、tests)单独放开 require/process/console
+/** ESLint config —— SFC+Vite+TS project shape (migrated 2026-09-05):
+ *  - .vue is handled by vue-eslint-parser + @typescript-eslint/parser (override); template rules from plugin:vue/vue3-essential
+ *  - node-side files (src/main, cli, tests) relax require/process/console separately
  */
 module.exports = {
   root: true,
@@ -42,34 +42,85 @@ module.exports = {
       rules: { 'vue/require-toggle-inside-transition': 'off' }
     },
     {
-      // Node 侧代码
-      files: ['src/main/**/*.js', 'src/preload/**/*.js', 'cli/**/*.{js,mjs}', 'scripts/**/*.{js,cjs,mjs}', 'tests/**/*.mjs', 'test/**/*.{js,mjs,cjs}', '*.cjs', '.eslintrc.cjs'],
+      // Node-side code (main process, preload, CLI, scripts, relay server, shared SDK, test suites)
+      files: ['src/main/**/*.js', 'src/preload/**/*.js', 'cli/**/*.{js,mjs}', 'scripts/**/*.{js,cjs,mjs}', 'server/**/*.mjs', 'shared/**/*.mjs', 'tests/**/*.mjs', '*.cjs', '.eslintrc.cjs'],
       env: { node: true, browser: false, es2022: true },
       parserOptions: { ecmaVersion: 2022 },
       globals: {
-        // Electron 主进程全局
+        // Electron main-process global
         Notification: 'readonly',
-        // Node 22 全局 WebSocket（CDP 冒烟脚本）
+        // Node 22 global WebSocket (CDP/debug scripts)
         WebSocket: 'readonly'
       }
     },
     {
-      // JSDOM-based DOM tests install window/document/KeyboardEvent globals at runtime
-      files: ['tests/unit/components/unit-a11y-dialog.test.mjs'],
+      // Browser-context callbacks inside Playwright-driven capture scripts run in the page,
+      // not in Node
+      files: ['scripts/visual-smoke-capture.mjs'],
       env: { browser: true }
     },
     {
-      // CDP/WS 协议需要 onmessage=... 闭包内捕获 pending Map；while(true) 是 watch 循环——协议本身有意的模式
-      files: ['cli/**/*.js', 'tests/**/*.mjs'],
-      rules: { 'no-loop-func': 'off', 'no-constant-condition': 'off', 'no-return-assign': 'off' }
+      // JSDOM / DOM-shim unit tests install window/document/localStorage/KeyboardEvent at runtime
+      files: [
+        'tests/unit/components/unit-a11y-dialog.test.mjs',
+        'tests/unit/components/components.core-2.test.mjs',
+        'tests/unit/renderer/todoPendingUpserts.test.mjs'
+      ],
+      env: { browser: true }
     },
     {
-      // 源码契约（tests/**/*.contracts.mjs，2026-11-21 从单测池迁到 cli/check-source-contracts.cjs）：
-      // 断言块是从原 .test.mjs 原样搬过来的，文件头也原样保留（ROOT/read/import 一旦逐个手删，
-      // 下一个锚点搬进来时又会缺一半，正是这类文件最常见的腐坏方式）。头部里只服务行为用例的
-      // 声明必然在这里显示为 unused —— 断言本身（read + assert.match）仍受全部其它规则约束。
-      files: ['tests/**/*.contracts.mjs'],
-      rules: { 'no-unused-vars': 'off' }
+      // ANTI-BLOAT GUARDRAILS (unit + integration test tiers): prevent regressions back to
+      // retired runners/subpaths or blind waitForTimeout calls.
+      files: ['tests/**/*.mjs'],
+      rules: {
+        'no-loop-func': 'off',
+        'no-constant-condition': 'off',
+        'no-return-assign': 'off',
+        'no-restricted-syntax': ['error',
+          {
+            selector: "ImportDeclaration[source.value='node:test']",
+            message: 'node:test is retired — import { test, describe, expect } from "vitest"'
+          },
+          {
+            selector: "ImportDeclaration[source.value='#contracts']",
+            message: '#contracts subpath is retired — test behavior directly or import from tests/support/'
+          },
+          {
+            selector: "CallExpression[callee.property.name='waitForTimeout']",
+            message: 'waitForTimeout() is banned — wait on observable state (expect.poll / locator.waitFor)'
+          }
+        ]
+      }
+    },
+    {
+      // Playwright Electron E2E specs: page.evaluate callbacks execute in the browser context,
+      // and the E2E suite strictly bans fixed sleeps and hand-rolled CDP WebSocket loops.
+      files: ['tests/e2e/**/*.mjs'],
+      env: { node: true, browser: true, es2022: true },
+      rules: {
+        'no-restricted-syntax': ['error',
+          {
+            selector: "ImportDeclaration[source.value='node:test']",
+            message: 'node:test is retired — import { test, expect } from "@playwright/test"'
+          },
+          {
+            selector: "ImportDeclaration[source.value='#contracts']",
+            message: '#contracts subpath is retired'
+          },
+          {
+            selector: "CallExpression[callee.name='sleep']",
+            message: 'fixed sleep() is banned in E2E — wait on UI state with expect.poll() or locator.waitFor()'
+          },
+          {
+            selector: "CallExpression[callee.property.name='waitForTimeout']",
+            message: 'page.waitForTimeout() is banned in E2E — wait on UI state with expect.poll() or locator.waitFor()'
+          },
+          {
+            selector: "NewExpression[callee.name='WebSocket']",
+            message: 'hand-rolled CDP WebSockets are retired — drive Electron through Playwright fixtures'
+          }
+        ]
+      }
     },
     {
       // VS Code 扩展宿主是 CommonJS + Node globals（vscode 注入 require/module）

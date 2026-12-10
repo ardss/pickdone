@@ -9,12 +9,12 @@
  *    15:00; pure Chinese input and the empty-input null contract are unchanged.
  * 3. Renderer: renderer/js/utils/nlDate.js imports the shared peel (no local copy) and the mixed
  *    CJK+English dispatch keeps the conservative pins.
- * Isolation: imports tests/setup.mjs for the window / document shims the renderer-side import needs.
+ * Isolation: imports tests/support/shims.mjs for the window / document shims the renderer-side import needs.
  * Run: node --test tests/unit/shared/nl-date-english-time-peel-shared.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import '../../setup.mjs' // window/document shims for the renderer-side import
+import '../../support/shims.mjs' // window/document shims for the renderer-side import
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import path from 'node:path'

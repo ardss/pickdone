@@ -8,7 +8,7 @@
  * These tests fail on the pre-fix source (synchronous vendor scripts, applyColorMode inside
  * bootstrap() after the mount+IPC chain) and pass after it, pinning the invariants.
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

@@ -12,9 +12,9 @@
 import { createRequire } from 'module'
 import path from 'node:path'
 import fs from 'node:fs'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-round3-cli-')
 const require_ = createRequire(import.meta.url)

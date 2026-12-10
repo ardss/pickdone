@@ -13,8 +13,8 @@
  *     computations use Math.floor (repo-wide caliber).
  * Run: node --test tests/unit/renderer/sync-event-consumer-parity-and-legacy-rewrite-drain.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

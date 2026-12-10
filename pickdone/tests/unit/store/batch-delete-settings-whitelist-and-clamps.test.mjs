@@ -12,7 +12,7 @@
  *      mirror, and initFromDb's error path neither restores nor writes back.
  * Run: node --test tests/unit/store/batch-delete-settings-whitelist-and-clamps.test.mjs
  */
-import { test, beforeEach } from 'node:test'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'

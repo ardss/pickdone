@@ -8,8 +8,8 @@
  * replayed forever.
  * Run: node --test tests/unit/store/snow-queue-terminal-refusals-quarantine.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const LS = globalThis.localStorage

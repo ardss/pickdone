@@ -13,13 +13,13 @@
  * Isolated temp DB via TODO_DB_DIR; never touches real data.
  * Run: node --test tests/unit/cli/cli-app-parity-repeat-renewal-add-defaults-purge-snapshot.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { readAnchorSet } from '../../lib/source-anchors.mjs'
+import { readAnchorSet } from '../../support/source-anchors.mjs'
 import { createRequire } from 'module'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-cli-d18dom2-')
 const require_ = createRequire(import.meta.url)

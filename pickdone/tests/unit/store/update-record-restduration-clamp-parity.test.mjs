@@ -3,8 +3,8 @@
  * source: an entry-card patch never truncates a 300-minute rest in memory while the ledger keeps 600.
  * Run: node --test tests/unit/store/update-record-restduration-clamp-parity.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import tomato from '../../../renderer/js/store/tomato.js'
 

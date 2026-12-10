@@ -15,8 +15,8 @@
  * root harness can otherwise cancel not-yet-finished tests.
  * Run: node --test tests/unit/store/moments-union-merge-and-purge-predicates.test.mjs
  */
-import '../../setup.mjs'
-import { test, beforeEach } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 import habits, { unionMoments } from '../../../renderer/js/store/habits.js'

@@ -14,7 +14,7 @@
  * Real better-sqlite3 via db.init on a fresh temp dir (never the real %APPDATA% profile).
  * Run: node --test tests/unit/main/sync-tombstone-blob-merge-meta-gc-habits-family.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

@@ -5,8 +5,8 @@
  *  (exact-key delete). Also pins the startup computeMetaGc backstop: an assignment key whose
  *  owning task id is gone is GC-eligible so pre-existing orphans converge.
  * Run: node --test tests/unit/main/harddelete-taskproject-cascade.test.mjs */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

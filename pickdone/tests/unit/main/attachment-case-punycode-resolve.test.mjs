@@ -15,7 +15,7 @@ const { resolveAttachmentCase, punycodeRecoverBase } = require('../../../src/mai
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'w29-att-case-'))
 process.on('exit', () => { try { fs.rmSync(TMP, { recursive: true, force: true }) } catch { /* sweeper fallback */ } })
 
-import test from 'node:test'
+import { test } from 'vitest'
 test('punycodeRecoverBase: decodes a canonicalized host label back to the on-disk name', () => {
   const restored = punycodeRecoverBase(punycode.toASCII('中文probe.png'))
   assert.ok(restored && restored.includes('probe') && !restored.startsWith('xn--'), 'returns a decoded base for xn-- labels')

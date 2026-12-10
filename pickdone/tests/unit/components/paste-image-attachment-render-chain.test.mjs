@@ -17,7 +17,7 @@
  * modules load under plain node.
  * Run: node --test tests/unit/components/paste-image-attachment-render-chain.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'

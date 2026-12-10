@@ -15,8 +15,8 @@
  *  - dbMirror give-up parks the blob durably; restore consumes the marker and re-mirrors LS
  * Run: node --test tests/unit/renderer/store-action-failure-honesty-and-sync-durability.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

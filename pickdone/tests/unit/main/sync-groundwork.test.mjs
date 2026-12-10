@@ -5,7 +5,7 @@
     3. call() appends one sync_oplog row per affected entity for every write op; reads and the
        commitSyncBatch echo path stay silent; sinceSeq pagination works across re-init (persistence)
     Run: node --test tests/unit/main/sync-groundwork.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

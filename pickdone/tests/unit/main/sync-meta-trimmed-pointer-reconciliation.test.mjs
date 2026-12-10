@@ -8,7 +8,7 @@
  * Real better-sqlite3, fresh temp dirs — never the real %APPDATA%.
  * Run: node --test tests/unit/main/sync-meta-trimmed-pointer-reconciliation.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

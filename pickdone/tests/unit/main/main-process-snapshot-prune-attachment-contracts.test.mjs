@@ -9,7 +9,7 @@
  *   - attachment save is atomic (spool + rename): no torn final file, no tmp residue.
  * Run: node --test tests/unit/main/main-process-snapshot-prune-attachment-contracts.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

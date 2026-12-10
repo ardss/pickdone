@@ -14,7 +14,7 @@
  * - TaskAccountModal focus-minutes input max matches the shared store clamp (600).
  * Run: node --test tests/unit/components/component-view-a11y-contracts.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

@@ -5,7 +5,7 @@
  * importable under node --test. No electron required.
  * Run: node --test tests/unit/store/fire-and-forget-writes-log-failures.test.mjs
  */
-import { test, beforeEach } from 'node:test'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 const errors = []

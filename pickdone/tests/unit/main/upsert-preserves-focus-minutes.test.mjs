@@ -6,7 +6,7 @@
    excluded.focusMinutes)` so a decrease is never applied; a higher fresh value still lands and
    the insert path is unaffected.
    Harness: real db on a fresh temp dir. */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

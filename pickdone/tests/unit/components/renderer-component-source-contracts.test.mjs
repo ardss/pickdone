@@ -18,8 +18,8 @@
  * - i18n: the related keys exist in both languages.
  * Run: node --test tests/unit/components/renderer-component-source-contracts.test.mjs
  */
-import '../../setup.mjs' // U-21: the behavior imports (limits.js/confirm.js) need the node-env shims
-import { test } from 'node:test'
+import '../../support/shims.mjs' // U-21: the behavior imports (limits.js/confirm.js) need the node-env shims
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

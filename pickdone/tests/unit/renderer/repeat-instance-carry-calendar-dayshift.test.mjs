@@ -9,7 +9,7 @@
  * the addTodo payload (deadlineTs / todoReminderExtra values) — no source mirroring.
  * Run: node --test tests/unit/renderer/repeat-instance-carry-calendar-dayshift.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

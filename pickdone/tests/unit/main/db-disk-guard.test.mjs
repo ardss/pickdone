@@ -4,7 +4,7 @@
  * volume has <256MB free; (2) a disk-I/O failure at the decrypt probe is classified as
  * dbDiskIoError, not dbEncMismatch.
  * Run: node --test tests/unit/main/db-disk-guard.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

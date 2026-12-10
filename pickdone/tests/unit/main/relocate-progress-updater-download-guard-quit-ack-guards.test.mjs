@@ -11,7 +11,7 @@
  *   4. smoke: rotateArchive target embeds pid digits and stays prune-compatible (all-digit suffix).
  * Run: node --test tests/unit/main/relocate-progress-updater-download-guard-quit-ack-guards.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

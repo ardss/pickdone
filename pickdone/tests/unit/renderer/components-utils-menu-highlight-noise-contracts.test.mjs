@@ -9,8 +9,8 @@
  *  - noisePlayer decoded cache is LRU-capped (13th entry evicts the oldest; hits refresh recency)
  * Run: node --test tests/unit/renderer/components-utils-menu-highlight-noise-contracts.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

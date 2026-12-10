@@ -6,15 +6,15 @@
  * Harness: Module._load stubs (electron / electron-log), TODO_DB_DIR/TODO_USER_DATA_DIR pointed
  * at temp dirs so log-isolation never touches real %APPDATA%. clearTimeout is spied at the
  * global to observe the timer drain (the module calls the bare global identifier). */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import Module from 'module'
 import { createRequire } from 'module'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
-// W31 (2026-11-01): tmp dir via tests/lib/tmp-dir.mjs (pid-encoded + exit-swept), not a bare
+// W31 (2026-11-01): tmp dir via tests/support/tmp-dir.mjs (pid-encoded + exit-swept), not a bare
 // mkdtempSync leak; the Module._load stub is restored in a finally RIGHT AFTER module load —
 // the old `process.on('exit')` "restore" ran at process teardown, i.e. never while it mattered.
 const UD = isolatedTmpDir('w30-stopsync-ud-')

@@ -22,7 +22,7 @@ db.init(dir)
 const snowKeyCount = () =>
   db.call('listMetaKeys', []).filter(k => k.startsWith('snowDedup:')).length
 
-import test from 'node:test'
+import { test } from 'vitest'
 test('snowDedup: key is stamped with its creation epoch, replay stays deduped', () => {
   const t = { taskId: 'wm_stamp_1', taskContent: 'x', categoryId: null, complete: false, deleted: false }
   db.call('upsert', t)

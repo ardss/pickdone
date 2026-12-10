@@ -7,7 +7,7 @@
  *
  *  Run: node --test tests/unit/main/filter-delete-tombstone-stamps.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

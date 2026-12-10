@@ -33,7 +33,7 @@ const base = {
   difficulty: 2
 }
 
-import test from 'node:test'
+import { test } from 'vitest'
 test('契约:写(readable语义字段)→读回来的行仍带语义字段且值不丢', () => {
   db.call('upsert', { ...base })
   const row = db.call('getById', base.taskId)

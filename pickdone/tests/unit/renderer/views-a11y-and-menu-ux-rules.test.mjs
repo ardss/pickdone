@@ -19,8 +19,8 @@
  *  Every key added for these rules exists in both zh-CN-E and en-US-E.
  * Run: node --test tests/unit/renderer/views-a11y-and-menu-ux-rules.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

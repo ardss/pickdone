@@ -9,11 +9,11 @@
  *  - purgeExpiredRecycle: same-local-day dedupe + stamp written only AFTER the purge attempt
  * Run: node --test tests/unit/renderer/store-renewal-cleanup-purge-contracts.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
-import { todayMidnightMs } from '../../lib/clock.mjs'
+import { todayMidnightMs } from '../../support/clock.mjs'
 
 if (!globalThis.window.location) globalThis.window.location = { hash: '' }
 
@@ -46,7 +46,7 @@ const callsOf = op => dbCalls.filter(([o]) => o === op).map(([, p]) => p)
 const resetCalls = () => { dbCalls.length = 0 }
 
 const DAY = 86400000
-const today0 = todayMidnightMs() // D4 clock determinism: noon-anchored via tests/lib/clock.mjs
+const today0 = todayMidnightMs() // D4 clock determinism: noon-anchored via tests/support/clock.mjs
 
 const todo = (await import('../../../renderer/js/store/todo.js')).default
 const category = (await import('../../../renderer/js/store/category.js')).default

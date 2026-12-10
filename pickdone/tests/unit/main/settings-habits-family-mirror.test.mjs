@@ -12,7 +12,7 @@
  *   3. the habits mirror keeps its own 'savedAt' row alive across a whole-doc mirror write
  * Run: node --test tests/unit/main/settings-habits-family-mirror.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

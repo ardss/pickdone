@@ -17,8 +17,8 @@
  *
  * Run: node --test tests/unit/renderer/ux-b-confirm-cancel-focus.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

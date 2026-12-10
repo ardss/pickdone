@@ -7,10 +7,10 @@
  * Asserted against the real db layer on an isolated temp DB.
  * Run: node --test tests/unit/cli/subtask-uncheck-renewal-discriminator.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-cli-w82f2-subs-')
 const require_ = createRequire(import.meta.url)

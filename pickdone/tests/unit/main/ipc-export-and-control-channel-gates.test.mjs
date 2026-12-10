@@ -8,7 +8,7 @@
  *     update-tomato-taskbar (main window only), pick-backup-dir (main window + not locked).
  * Harness: handler modules instantiated with fake ctx (fake main / aux senders), electron stubbed.
  * Run: node --test tests/unit/main/ipc-export-and-control-channel-gates.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

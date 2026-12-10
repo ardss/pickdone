@@ -12,7 +12,7 @@
  * Run: node --test tests/unit/renderer/store-sync-retry-queue-and-backup-degraded-segments.test.mjs
  * Isolation: pure node --test; window.todoAPI stubbed; no real %APPDATA% touched.
  */
-import { test, beforeEach, afterEach } from 'node:test'
+import { test, beforeEach, afterEach } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

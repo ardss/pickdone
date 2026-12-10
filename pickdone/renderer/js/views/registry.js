@@ -1,6 +1,6 @@
 /**
  * View/navigation registry (single source of truth) — the mapping route name -> sidebar icon/label/nav key is defined only here.
- * Previously the same list existed in 5+ places (SideNav x3, layout x2, ViewMoreMenu, the hand-written ui-smoke list), and missing a new page was a frequent incident.
+ * Previously the same list existed in 5+ places (SideNav x3, layout x2, ViewMoreMenu, the previously hand-written smoke list), and missing a new page was a frequent incident.
  * Adding a main nav page: 1) add the route in router.js 2) register one row here 3) done. The dead key todo-list-recent (route no longer exists) was removed in the consolidation.
  */
 export const NAV_ITEMS = [
@@ -21,7 +21,7 @@ export const ROUTE_NAV = {
   'todo-list-recycle-bin': 'recycleBin'
 }
 
-/** Page paths the smoke test (ui-smoke 5.7 overflow gate) needs to traverse, derived from this registry; don't hand-write them in tests */
+/** Page paths the UI smoke gate needs to traverse, derived from this registry; don't hand-write them in tests */
 export const SMOKE_ROUTES = [
   ...NAV_ITEMS.map(n => n.path),
   '/todo-list/recycle-bin'

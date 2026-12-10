@@ -2,7 +2,7 @@
  * reopen() while a frame load is in flight mounts a single handler (the previous one is removed
  * first), so N wakes during one load produce exactly one showInactive + flushPaint round.
  * Run: node --test tests/unit/main/tomato-float-single-load-listener.test.mjs */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

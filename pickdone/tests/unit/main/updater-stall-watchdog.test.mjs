@@ -8,7 +8,7 @@
  *
  * Run: node --test tests/unit/main/updater-stall-watchdog.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import Module from 'node:module'
 import path from 'node:path'

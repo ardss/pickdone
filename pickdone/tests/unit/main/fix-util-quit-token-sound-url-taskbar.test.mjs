@@ -10,7 +10,7 @@
 //    clearButtons on a dead window also clears buttonsSet.
 //  - attachment handlers: open-file refuses while locked and returns false for unknown schemes.
 // Run: node --test tests/unit/main/fix-util-quit-token-sound-url-taskbar.test.mjs
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)

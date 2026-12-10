@@ -5,14 +5,14 @@
  *   - localDayKey lives in src/main/fix-util.js (shared by lib.js / pickdone.js / import.js);
  *   - the audit defaultDirResolver and the CLI userDataDir resolve through src/main/user-dir.js;
  *   - chipsRemoveTask is not exported from the CLI.
- * Imports tests/setup.mjs (window/i18n shims needed to import renderer utils/core.js). Isolated temp DB via TODO_DB_DIR; never touches real data.
+ * Imports tests/support/shims.mjs (window/i18n shims needed to import renderer utils/core.js). Isolated temp DB via TODO_DB_DIR; never touches real data.
  * Run: node --test tests/unit/cli/nextSort-localDayKey-userDataDir-single-source.test.mjs
  */
-import '../../setup.mjs' // window/i18n shims — the P3-7 check imports the renderer's utils/core.js
-import { test } from 'node:test'
+import '../../support/shims.mjs' // window/i18n shims — the P3-7 check imports the renderer's utils/core.js
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-dw-dedup-')
 const require_ = createRequire(import.meta.url)

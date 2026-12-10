@@ -9,9 +9,9 @@
  *
  * Run: node --test tests/unit/utils/task-menu-backfill.test.mjs
  */
-import { test, after } from 'node:test'
+import { test, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
-import '../../setup.mjs' // injects window.dayjs (UMD stand-in) before the utils import
+import '../../support/shims.mjs' // injects window.dayjs (UMD stand-in) before the utils import
 
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
 // augment (not replace) setup.mjs's window so window.dayjs survives
@@ -29,7 +29,7 @@ function freezeAtHalfPastMidnight () {
   return now
 }
 
-after(() => { if (realNow) Date.now = realNow })
+afterAll(() => { if (realNow) Date.now = realNow })
 
 function makeVm (task) {
   const commits = []

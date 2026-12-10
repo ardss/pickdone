@@ -8,13 +8,13 @@
  * part of the contract: no position change -> no patch (the caller skips the re-render).
  * Run: node --test tests/unit/utils/tooltip-clamp.test.mjs
  */
-import '../../setup.mjs'
-import { test, after } from 'node:test'
+import '../../support/shims.mjs'
+import { test, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import { clampTipPos, clampHmTipPos } from '../../../renderer/js/views/statistics/tooltipClamp.js'
 
 const prevSize = [globalThis.window.innerWidth, globalThis.window.innerHeight]
-after(() => {
+afterAll(() => {
   globalThis.window.innerWidth = prevSize[0]
   globalThis.window.innerHeight = prevSize[1]
 })

@@ -9,8 +9,8 @@
  * Component logic is driven through the extracted-source harness.
  * Run: node --test tests/unit/renderer/layout-outside-click-timer-and-leftovers-asked-flag.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'

@@ -3,7 +3,7 @@
  * float-window strip guard (src/main/handlers/shared.js).
  * Run: node --test tests/unit/main/settings-ai-handlers.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

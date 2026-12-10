@@ -6,8 +6,8 @@
  *     rest-phase giveUp; rows whose endTime is not the rest start are never touched.
  * Run: node --test tests/unit/store/tomato-load-clamp-and-measured-rest.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const LS_KEY = 'tomatoState'

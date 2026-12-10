@@ -4,7 +4,7 @@
  *       (an op missing from the whitelist breaks its feature silently: the main process throws and a
  *       renderer .catch swallows the error with no UI feedback)
  *   (2) Every whitelisted op truly exists in db.js OPS (guards against dead entries whose call would throw "unknown operation")
- * Run: node cli/check-ipc-op-coverage.cjs (wired into check:all)
+ * Run: node cli/check-ipc-op-coverage.cjs (wired into npm run ci)
  */
 const fs = require('fs')
 const path = require('path')

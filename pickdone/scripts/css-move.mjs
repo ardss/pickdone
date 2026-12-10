@@ -33,37 +33,6 @@ const matches = selector => {
   return classes.some(c => FAMILIES.some(fam => c.slice(1) === fam || c.slice(1).startsWith(fam + '__') || c.slice(1).startsWith(fam + '-') || c.slice(1).startsWith(fam + ':')))
 }
 
-// Split a stylesheet into top-level segments: {type:'rule'|'media'|'other', header, body, raw}
-function topSegments (css) {
-  const segs = []
-  css = css // keep comments: they move with their block context; leading comments before a moved rule are dropped (acceptable)
-  let i = 0
-  while (i < css.length) {
-    const open = css.indexOf('{', i)
-    if (open < 0) { segs.push({ type: 'tail', raw: css.slice(i) }); break }
-    if (css.slice(i, open).trim() === '') { // whitespace between segments
-      segs.push({ type: 'ws', raw: css.slice(i, open) })
-      i = open
-    } else {
-      segs.push({ type: 'ws', raw: css.slice(i, open).replace(/\S[\s\S]*$/, m => m) })
-      i = open
-    }
-    // recompute: header starts after previous ';'/'}' — simpler: header = text from i back to last } or ;
-    const hStart = i
-    let depth = 1, j = open + 1
-    while (j < css.length && depth > 0) {
-      if (css[j] === '{') depth++
-      else if (css[j] === '}') depth--
-      j++
-    }
-    const header = css.slice(hStart, open).trim()
-    const body = css.slice(open + 1, j - 1)
-    segs.push({ type: header.startsWith('@media') ? 'media' : (header.startsWith('@') ? 'other' : 'rule'), header, body, raw: css.slice(hStart, j) })
-    i = j
-  }
-  return segs
-}
-
 // media-wrapped moved rules need their media header preserved: redo with tracking
 function nextMeaningful (css, from) {
   // next '{' at top level of text, skipping comments and strings; returns index or -1

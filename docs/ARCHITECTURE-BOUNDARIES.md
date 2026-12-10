@@ -16,7 +16,7 @@ Primary desktop & AI automation surface:
 | Shared contracts, design tokens & cross-platform SDK | `pickdone/shared/` (`design-tokens.css`, `cross-platform/`, `ui/`) |
 | Gates, tests, release automation | `pickdone/cli/check-*`, `pickdone/tests/`, `pickdone/scripts/`, `pickdone/.githooks/` |
 
-Core changes must pass the repo gates (`npm run check:all` is the merge bar)
+Core changes must pass the repo gates (`npm run ci` is the merge bar)
 and the anti-pattern iron laws in the AGENTS files.
 
 ## Companion Ecosystem Tier (unified v1 clients)
@@ -30,7 +30,7 @@ Active multi-client surfaces sharing `pickdone/shared/design-tokens.css` and
 | Web PWA (Offline IndexedDB + Bridge sync) | `pickdone/web/` | `npm test` + `npm run build` |
 | Browser Extension (Chrome/Edge MV3) | `pickdone/extension/` | `npm test` + `node scripts/pack.mjs` |
 | VS Code Extension | `pickdone/vscode-extension/` | `npm test` + `npm run pack:check` |
-| Optional Self-Host Encrypted Relay | `pickdone/server/` (`sync-relay.mjs`, `Dockerfile`) | `node --test tests/unit/sync-relay*.mjs` |
+| Optional Self-Host Encrypted Relay | `pickdone/server/` (`sync-relay.mjs`, `Dockerfile`) | `npx vitest run tests/unit/main/sync-relay` |
 
 Boundary rule: Companion clients depend on `pickdone/shared/` and Desktop HTTP doors
 (`http-bridge.mjs` / `capture-endpoint/`); Core must not import client internals.

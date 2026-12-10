@@ -6,13 +6,13 @@
  *     bad-time usage errors;
  *   - src/main/window-ref.js: a destroyed window resolves to null; parkForTest positions off-screen;
  *   - renderer/js/utils/tomatoEstimate.js: set/get round-trip clamps, pruning, memo invalidation.
- * Imports tests/setup.mjs (window/i18n shims); the modules run on injected fakes, no real DB.
+ * Imports tests/support/shims.mjs (window/i18n shims); the modules run on injected fakes, no real DB.
  * Run: node --test tests/unit/cli/lib-subs-lib-plan-window-ref-tomato-estimate-modules.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import '../../setup.mjs'
+import '../../support/shims.mjs'
 const require = createRequire(import.meta.url)
 
 class CliError extends Error { constructor (msg, code) { super(msg); this.code = code } }

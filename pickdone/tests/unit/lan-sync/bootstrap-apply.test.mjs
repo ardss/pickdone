@@ -8,7 +8,7 @@
  * Also pins the clock-skew clamp, the machine-local rows (securityLock*, userId) and the
  * no-conflict-copy-for-identical-content rule — see the test titles.
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

@@ -8,8 +8,8 @@
  * the residual listener at destroy time.
  * Run: node --test tests/unit/renderer/calendar-drag-mousemove-hygiene.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 globalThis.localStorage = globalThis.localStorage || {

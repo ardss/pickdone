@@ -5,7 +5,7 @@
  *   index.js wiring: env branch stays ABOVE the boot-redirect branch (test isolation priority).
  * Run: node --test tests/unit/main/data-location.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

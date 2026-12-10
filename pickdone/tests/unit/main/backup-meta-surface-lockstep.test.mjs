@@ -14,7 +14,7 @@
  * Isolation: pure node --test; window.todoAPI stubbed, no Electron; temp dirs via
  * TODO_USER_DATA_DIR/TODO_DB_DIR only (never %APPDATA%).
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

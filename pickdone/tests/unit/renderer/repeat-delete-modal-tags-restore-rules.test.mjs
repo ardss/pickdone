@@ -33,13 +33,13 @@
  *
  * Run: node --test tests/unit/renderer/repeat-delete-modal-tags-restore-rules.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
-import { readAnchorSet } from '../../lib/source-anchors.mjs'
+import { readAnchorSet } from '../../support/source-anchors.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const read = p => readFileSync(path.join(ROOT, p), 'utf8')

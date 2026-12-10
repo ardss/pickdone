@@ -3,11 +3,11 @@
  * queues (ledger + snow) with their per-entry localStorage mirror, quarantine-first degradation, the
  * one-settlement-contract retirement policy and loud durability writes. Fresh module instances are
  * created per scenario via ESM query strings (the same pattern the store tests use); the
- * window.todoAPI bridge and localStorage are stubs from tests/setup.mjs.
+ * window.todoAPI bridge and localStorage are stubs from tests/support/shims.mjs.
  * Run: node --test tests/unit/store/tomato-pending-queue.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const MOD = '../../../renderer/js/store/helpers/tomatoPendingQueue.js'

@@ -7,9 +7,9 @@
  *  Isolated tmp DB via TODO_DB_DIR — never the real user DB.
  *  Run: node --test tests/unit/main/plan-category-monotonic-stamp-guard.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 import { createRequire } from 'node:module'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-w89-verbatim-stamps-')

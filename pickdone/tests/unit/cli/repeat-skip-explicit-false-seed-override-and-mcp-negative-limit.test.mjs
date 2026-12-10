@@ -7,12 +7,12 @@
  * Isolated temp DB via TODO_DB_DIR; never touches real data. (TODO_DB_DIR is pinned before the first lib require.)
  * Run: node --test tests/unit/cli/repeat-skip-explicit-false-seed-override-and-mcp-negative-limit.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { createRequire } from 'module'
 import { pathToFileURL, fileURLToPath } from 'node:url'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 // Isolated tmp DB pinned BEFORE the first lib require (never the real user DB)
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-cli-w91-f2-repeat-mcp-')

@@ -7,7 +7,7 @@
  *  4. tz: new/updated todo rows are stamped with the device IANA timezone; a caller-supplied tz
  *     (sync echo / LWW winner) is preserved and round-trips through rowToTodo
  * Run: node --test tests/unit/main/settings-rows-tz-migration.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

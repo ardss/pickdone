@@ -1,7 +1,7 @@
 # Manual Linux build for on-device testing (e.g. LubanCat aarch64 board) — NOT part of the release
 # pipeline. Builds arm64 AppImage + deb from whatever branch is dispatched and uploads them as
 # workflow artifacts only: it never touches GitHub Releases, drafts or the updater feed.
-# Tag releases stay gated by release.yml (windows job runs check:all; linux job attaches artifacts).
+# Tag releases stay gated by release.yml (windows job runs npm run ci; linux job attaches artifacts).
 name: Linux build (test artifact)
 
 on:

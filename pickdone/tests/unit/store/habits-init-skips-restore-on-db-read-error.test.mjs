@@ -5,8 +5,8 @@
  * a read error too; a healthy DB mirror still restores (including the legacy-key migration).
  * Run: node --test tests/unit/store/habits-init-skips-restore-on-db-read-error.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'

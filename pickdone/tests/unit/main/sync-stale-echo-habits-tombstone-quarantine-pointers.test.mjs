@@ -16,7 +16,7 @@
  * Real better-sqlite3 via db.init on fresh temp dirs.
  * Run: node --test tests/unit/main/sync-stale-echo-habits-tombstone-quarantine-pointers.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

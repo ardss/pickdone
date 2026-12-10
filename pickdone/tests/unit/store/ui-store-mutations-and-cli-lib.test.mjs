@@ -2,18 +2,18 @@
  * Behaviour tests for the ui store mutations (state defaults, edit lifecycle, navigation/tags/modals/
  * menu/lock screen) and the cli/lib.js command-layer gaps (category round trip, addTodo resolving by
  * category name, parseDate formats, doctor self-check, overview shape, stats from>to boundary).
- * Run: node --test tests/unit/store/ui-store-mutations-and-cli-lib.test.mjs
+ * Run: npx vitest run tests/unit/store/ui-store-mutations-and-cli-lib.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 // W33 fix(2026-11-03): top-level bare mkdtempSync leaked a temp dir per run (no rmSync, no
 // sweeper registration). isolatedTmpDir registers the dir for exit-time sweep and encodes the
-// owning pid for the preflight sweeper (tests/lib/tmp-dir.mjs contract). The bare
-// process.env.TODO_DB_DIR assignment stays: this suite runs one node process per file
-// (tests/run.mjs), the assignment model the helper doc itself anchors on.
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+// owning pid for the preflight sweeper (tests/support/tmp-dir.mjs contract). The bare
+// process.env.TODO_DB_DIR assignment stays: Vitest forks pool runs one process per file,
+// the isolation model the helper doc itself anchors on.
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-more3-')
 const require_ = createRequire(import.meta.url)

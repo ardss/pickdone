@@ -6,7 +6,7 @@
  *  - the second init() still re-binds the live window ref (broadcast reaches the NEW window only).
  * Run: node --test tests/unit/main/updater-init-idempotent.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import os from 'node:os'

@@ -11,7 +11,7 @@
  * Harness: electron and electron-updater stubbed via Module._load; resources dirs are temp dirs.
  * Run: node --test tests/unit/main/updater-missing-feed-inert.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import os from 'node:os'

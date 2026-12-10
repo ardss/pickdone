@@ -8,8 +8,8 @@
  *  - habits applyExternal rejects TIES (prior writer wins); newer blobs still apply
  * Run: node --test tests/unit/renderer/store-merge-revert-and-lww-tie-contracts.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 

@@ -59,7 +59,7 @@ async function main () {
   // P0 isolation gate (structural root fix): without an explicit isolation dir the CLI's default
   // path IS the real user database (%APPDATA%/pickdone). Gate every write-side invocation at the
   // single dispatch point — the gate implementation itself lives in cli/lib.js
-  // (assertIsolationForWrite, same contract as e2e-walkthrough's assertIsolationEnv).
+  // (assertIsolationForWrite, same contract as the E2E fixtures' assertIsolatedTempDir).
   // --dry-run previews are read-only and pass; `open` is gated inside lib.launchApp (both spawn
   // branches) so a cold-start can never attach to the real DB either.
   // cli-2: `clean` is gated too — it bulk-deletes directories (system temp isolation dirs, repo

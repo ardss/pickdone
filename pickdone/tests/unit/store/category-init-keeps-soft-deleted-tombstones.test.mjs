@@ -5,7 +5,7 @@
  * A category re-added live in the DB wins over its stale LS tombstone. No electron required.
  * Run: node --test tests/unit/store/category-init-keeps-soft-deleted-tombstones.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const LS = {}

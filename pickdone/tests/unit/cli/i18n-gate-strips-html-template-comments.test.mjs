@@ -2,11 +2,11 @@
  * The i18n gate (renderer/js/i18n/check-i18n.mjs) does not count HTML template comments in .vue
  * files as user-visible copy: comment bodies are stripped, real copy outside comments still fires,
  * an UNTERMINATED <!-- is not treated as a comment (fail loud), and plain JS passes through
- * untouched (the caller gates the strip on .vue only). Pure helper, no DB. Imports tests/setup.mjs.
+ * untouched (the caller gates the strip on .vue only). Pure helper, no DB. Imports tests/support/shims.mjs.
  * Run: node --test tests/unit/cli/i18n-gate-strips-html-template-comments.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { stripHtmlComments } from '../../../renderer/js/i18n/html-comment-strip.mjs'
 

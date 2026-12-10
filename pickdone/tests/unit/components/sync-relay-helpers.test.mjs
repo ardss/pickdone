@@ -3,7 +3,7 @@
  * (renderer/js/components/settings/syncRelayHelpers.js).
  * Run: node --test tests/unit/components/sync-relay-helpers.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'

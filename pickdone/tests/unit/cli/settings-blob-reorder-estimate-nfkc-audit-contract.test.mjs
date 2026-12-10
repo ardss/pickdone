@@ -10,17 +10,17 @@
  *   - cli/audit rotates to timestamped archives, buffers entries until flushNow, caps snapshot
  *     content fields at 50 chars on disk, and the scheduler reminder log never writes the task title;
  *   - lib.SETTINGS_MANIFEST is re-exported from shared/settings-manifest.mjs.
- * Imports tests/setup.mjs. Isolated temp DB via TODO_DB_DIR; never touches real data.
+ * Imports tests/support/shims.mjs. Isolated temp DB via TODO_DB_DIR; never touches real data.
  * Run: node --test tests/unit/cli/settings-blob-reorder-estimate-nfkc-audit-contract.test.mjs
  */
-import '../../setup.mjs'
+import '../../support/shims.mjs'
 import path from 'node:path'
 import fs from 'node:fs'
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 import { fileURLToPath } from 'node:url'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-dw3-domain2-')
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -218,8 +218,8 @@ test('scheduler reminder log no longer writes the task title', () => {
 
 /* ---------- F-B9: settings manifest single source ---------- */
 
-test('lib.SETTINGS_MANIFEST is re-exported from shared/settings-manifest.mjs', async () => {
-  const { SETTINGS_MANIFEST } = await import('../../../shared/settings-manifest.mjs')
+test('lib.SETTINGS_MANIFEST is re-exported from shared/settings-manifest.mjs', () => {
+  const { SETTINGS_MANIFEST } = require_('../../../shared/settings-manifest.mjs')
   assert.equal(lib.SETTINGS_MANIFEST, SETTINGS_MANIFEST, 'same object — one source')
   assert.deepEqual(SETTINGS_MANIFEST.ranges.tomatoTime, { min: 5, max: 180 })
 })

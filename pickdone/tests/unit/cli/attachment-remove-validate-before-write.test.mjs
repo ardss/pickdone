@@ -3,10 +3,10 @@
    row was mutated first (attachment dropped from the JSON) and only then the command errored, so a
    retry hit ATTACH_NOT_FOUND with the row already changed. Isolated temp DB via TODO_DB_DIR.
    Run: node --test tests/unit/cli/attachment-remove-validate-before-write.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-cli-attach-')
 const require_ = createRequire(import.meta.url)

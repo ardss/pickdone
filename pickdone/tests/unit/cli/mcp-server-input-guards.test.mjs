@@ -10,7 +10,7 @@
  * Runs in-process (handleMessage) on an isolated TODO_DB_DIR with MCP_ALLOW_WRITES=1.
  * Run: node --test tests/unit/cli/mcp-server-input-guards.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

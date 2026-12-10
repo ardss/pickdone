@@ -10,7 +10,7 @@
  * stand-in injected for the module-scope import.
  * Run: node --test tests/unit/components/toast-wrapper-adoption.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

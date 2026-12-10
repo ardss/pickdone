@@ -3,10 +3,10 @@
  * the review metrics build) must stay under quantified ceilings with 5000 tasks, so jank is caught by a
  * number instead of user feel.
  * Thresholds leave headroom for CI / slow machines and only catch order-of-magnitude degradations.
- * Run: npm test (auto-discovered by tests/run.mjs)
+ * Run: npm test (run via npm test)
  */
-import '../setup.mjs'
-import { test } from 'node:test'
+import '../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { buildViews } from '../../renderer/js/store/helpers/todoComputeViews.js'
 
@@ -55,7 +55,7 @@ test(`perf: ${N} tasks computeViews full grouping computation`, async () => {
     commit: () => {},
     dispatch: async () => {}
   }
-  // best-of-3 (2026-09-25 pre-commit 实锤:满载机器单次测量撞 3s 天花板,同 review-metrics 的
+  // best-of-3 (2026-09-25 实锤:满载机器单次测量撞 3s 天花板,同 review-metrics 的
   // 暂停噪声问题)——min() 剔除 GC/JIT/并行负载暂停,真实量级退化每次都慢,天花板仍有效
   let built = null
   const runOnce = async () => {
@@ -79,7 +79,7 @@ test(`perf: ${N} tasks review metrics build`, async () => {
   }
   const period = { start: Date.now() - 7 * DAY, end: Date.now() + DAY, label: '近7天', days: 8 }
   // Root-cause rewrite (2026-09-29, after three symptom patches: fixed ceiling 09-23, ratio
-  // 09-23, best-of-3 09-25 still flaked under pre-commit parallel load): the ratio's DENOMINATOR
+  // 09-23, best-of-3 09-25 still flaked under parallel load): the ratio's DENOMINATOR
   // was a ~1ms control run — timer resolution plus a single scheduler pause dominated it, so the
   // ratio measured the unit wall's load, not the code. The fix is structural: measure per-run
   // time by looping the SAME work until the elapsed time crosses a floor (40ms), so the number

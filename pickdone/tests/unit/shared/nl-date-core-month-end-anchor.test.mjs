@@ -8,7 +8,7 @@
  * The base is injected (2027-01-31), so no test depends on today's real date.
  * Run: node --test tests/unit/shared/nl-date-core-month-end-anchor.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

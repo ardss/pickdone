@@ -18,15 +18,15 @@
  *  - tomatoEstimate tie between meta/LS stamps favors CLI/meta (strict <)
  * Run: node --test tests/unit/renderer/store-retry-renewal-and-purge-rules.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { buildViews } from '../../../renderer/js/store/helpers/todoComputeViews.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { todayMidnightMs } from '../../lib/clock.mjs'
+import { todayMidnightMs } from '../../support/clock.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')
@@ -55,7 +55,7 @@ const callsOf = op => dbCalls.filter(([o]) => o === op).map(([, p]) => p)
 const resetCalls = () => { dbCalls.length = 0 }
 
 const DAY = 86400000
-const today0 = todayMidnightMs() // D4 clock determinism: noon-anchored via tests/lib/clock.mjs
+const today0 = todayMidnightMs() // D4 clock determinism: noon-anchored via tests/support/clock.mjs
 
 /* ---------- modules under test (imported once; singletons) ---------- */
 const tomato = (await import('../../../renderer/js/store/tomato.js')).default

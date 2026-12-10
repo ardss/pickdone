@@ -45,7 +45,7 @@ export async function claimPhase (status, startedAt) {
     if (window.todoAPI && window.todoAPI.tomatoClaimPhase) {
       // The bridge is ipcRenderer.invoke — ASYNC. Reading its return synchronously saw a Promise
       // (always truthy, `.won` undefined) and lost every claim, so completeFocus/finishRest/giveUp
-      // aborted at the claim gate forever (2026-10-04 ui-smoke catch). Await the CAS result.
+      // aborted at the claim gate forever (2026-10-04 E2E catch). Await the CAS result.
       const res = await window.todoAPI.tomatoClaimPhase(phase)
       return (res && res.won) ? { phase, token: res.token } : null
     }

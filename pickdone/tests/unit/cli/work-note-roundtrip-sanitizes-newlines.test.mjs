@@ -5,7 +5,7 @@
  * notes stay legible. Behavioural round-trip, no source regex.
  * Run: node --test tests/unit/cli/work-note-roundtrip-sanitizes-newlines.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)

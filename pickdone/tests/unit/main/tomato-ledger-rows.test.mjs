@@ -21,7 +21,7 @@ const rec = over => Object.assign({
   status: 'local', abandonReason: ''
 }, over)
 
-import test from 'node:test'
+import { test } from 'vitest'
 test('ledger: append + all (deterministic id dedupes)', () => {
   const a = rec({ tomatoId: 'tmt_f_100' })
   db.call('tomatoAppendMany', a)

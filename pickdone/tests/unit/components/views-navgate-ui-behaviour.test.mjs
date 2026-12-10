@@ -16,12 +16,12 @@
  * markers) and exercised directly; template / CSS rules are structural source assertions.
  * Run: node --test tests/unit/components/views-navgate-ui-behaviour.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import '../../setup.mjs'
+import '../../support/shims.mjs'
 const { isRepeatTask } = await import('../../../renderer/js/utils/confirm.js')
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')

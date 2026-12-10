@@ -5,7 +5,7 @@
  * encoding.
  * Run: node --test tests/unit/vscode-ext/lib.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 const { diagnosticsSummary, buildContextTitle, buildDeepLink } = await import('../../../vscode-extension/lib.js')
 

@@ -5,7 +5,7 @@
  * Runs cli/lib-sync.cjs on a fake lib (nothing is written).
  * Run: node --test tests/unit/cli/sync-flag-validation-usage-errors.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)

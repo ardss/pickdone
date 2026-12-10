@@ -11,7 +11,7 @@
  *          throwing on a sender-less event.
  * Run: node --test tests/unit/main/float-rebuild-honors-close-intent.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

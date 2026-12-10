@@ -7,17 +7,17 @@
  *   - the Todoist CSV subtask `checked` column is parsed and passed through;
  *   - imported completed tasks fall back completedAt -> due -> createTime;
  *   - the shim implements getById and deleteMeta (aligned with ALLOWED_RENDERER_OPS).
- * Isolated temp DB via TODO_DB_DIR; never touches real data. The shim is loaded in a vm context (ANCHORS / REPO_ROOT from tests/lib/source-anchors.mjs).
+ * Isolated temp DB via TODO_DB_DIR; never touches real data. The shim is loaded in a vm context (ANCHORS / REPO_ROOT from tests/support/source-anchors.mjs).
  * Run: node --test tests/unit/cli/repeat-off-chip-cascade-overview-caliber-import-shim.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import path from 'node:path'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { createRequire } from 'module'
-import { ANCHORS, REPO_ROOT } from '../../lib/source-anchors.mjs'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { ANCHORS, REPO_ROOT } from '../../support/source-anchors.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 process.env.TODO_DB_DIR = isolatedTmpDir('todo-cli-domain-')
 const require_ = createRequire(import.meta.url)
@@ -187,18 +187,20 @@ test('browser shim implements getById and deleteMeta ops (aligned with ALLOWED_R
   vm.runInContext(code, sandbox)
   const dbCall = sandbox.window.todoAPI.dbCall
 
-  await t.test('getById returns the row / null when missing', async () => {
+  // getById returns the row / null when missing
+  {
     const rows = await dbCall('queryTodos', { deleted: 0, limit: 1 })
     assert.ok(rows.length)
     const hit = await dbCall('getById', rows[0].taskId)
     assert.equal(hit.taskId, rows[0].taskId)
     assert.equal(await dbCall('getById', 'no-such-id'), null, 'missing id → null (desktop parity)')
-  })
+  }
 
-  await t.test('deleteMeta removes the key instead of swallowing the call', async () => {
+  // deleteMeta removes the key instead of swallowing the call
+  {
     await dbCall('setMeta', ['planChipsSnapshot:x', '["chip"]'])
     assert.equal(await dbCall('getMeta', 'planChipsSnapshot:x'), '["chip"]')
     assert.equal(await dbCall('deleteMeta', 'planChipsSnapshot:x'), true)
     assert.equal(await dbCall('getMeta', 'planChipsSnapshot:x'), null, 'key actually deleted, not silently ignored')
-  })
+  }
 })

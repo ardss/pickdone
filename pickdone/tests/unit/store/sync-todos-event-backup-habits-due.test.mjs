@@ -5,8 +5,8 @@
  * contents); no tautological assertions.
  * Run: npm test
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 import todo from '../../../renderer/js/store/todo.js'

@@ -6,8 +6,8 @@
  * bookkeeping + listener cleanup, dayCellContent and the events feeder.
  * Run: node --test tests/unit/renderer/calendar-options-callbacks.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 globalThis.localStorage = globalThis.localStorage || {

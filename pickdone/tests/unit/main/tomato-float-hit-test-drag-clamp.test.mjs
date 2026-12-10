@@ -18,7 +18,7 @@ const { isInsideHit, clampDrag } = require('../../../src/main/tomato-float.js')
 // 窗口 240×320 @ (100,200); 卡片=底部 86
 const B = { x: 100, y: 200, width: 240, height: 320 }
 
-import test from 'node:test'
+import { test } from 'vitest'
 test('float isInsideHit: 卡片条命中(底部86)', () => {
   assert.equal(isInsideHit({ x: 220, y: 200 + 320 - 1 }, B, false, 86), true, '卡底缘上1px命中')
   assert.equal(isInsideHit({ x: 220, y: 200 + 320 - 86 }, B, false, 86), true, '卡片顶缘命中')

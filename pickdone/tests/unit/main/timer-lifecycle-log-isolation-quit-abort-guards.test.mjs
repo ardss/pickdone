@@ -14,7 +14,10 @@
  *      stamps fall through to the per-key content diff (no same-millisecond write loss).
  * Run: node --test tests/unit/main/timer-lifecycle-log-isolation-quit-abort-guards.test.mjs
  */
-import { test } from 'node:test'
+import { test, vi, afterEach } from 'vitest'
+
+// fake timers never leak from one test into the next
+afterEach(() => vi.useRealTimers())
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -69,24 +72,24 @@ function makeFakeWin () {
 }
 
 test('the backoff retry timer is cleared when the window closes (no post-destroy reload)', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const { attachLoadGuard } = require_(path.join(root, 'src/main/aux-load-guard.js'))
   const win = makeFakeWin()
   attachLoadGuard(win, { url: 'app://x#/qc', routeMark: 'qc', tag: 'QC', retries: 3, backoffMs: 100 })
   win.webContents.emit('did-fail-load', {}, -3, 'ERR', 'app://x#/qc', true) // arms a 100ms retry timer
   win.destroy() // 'closed' must clear the armed timer
-  t.mock.timers.tick(500)
+  vi.advanceTimersByTime(500)
   assert.equal(win.webContents.loadURLLog.length, 0, 'armed retry never fired after close')
 })
 
 test('a successful load cancels a pending retry (no double loadURL)', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const { attachLoadGuard } = require_(path.join(root, 'src/main/aux-load-guard.js'))
   const win = makeFakeWin()
   attachLoadGuard(win, { url: 'app://x#/qc2', routeMark: 'qc2', tag: 'QC', retries: 3, backoffMs: 100 })
   win.webContents.emit('did-fail-load', {}, -3, 'ERR', 'app://x#/qc2', true)
   win.webContents.emit('did-finish-load') // load actually recovered before the timer fired
-  t.mock.timers.tick(500)
+  vi.advanceTimersByTime(500)
   assert.equal(win.webContents.loadURLLog.length, 0, 'stale pending retry cancelled by did-finish-load')
 })
 

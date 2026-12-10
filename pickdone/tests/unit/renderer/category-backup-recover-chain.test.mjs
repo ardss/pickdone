@@ -1,5 +1,5 @@
 /**
- * Category softDelete -> recover chain (tests/setup.mjs shims; window.todoAPI.dbCall stubbed;
+ * Category softDelete -> recover chain (tests/support/shims.mjs shims; window.todoAPI.dbCall stubbed;
  * localStorage in-memory):
  *  - softDelete backs up projectDocs into catProjectMetaBak and clears the live key; recover
  *    restores it
@@ -11,8 +11,8 @@
  *    (no tombstone writes against an unreadable DB)
  * Run: node --test tests/unit/renderer/category-backup-recover-chain.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const CAT_ID = 777001

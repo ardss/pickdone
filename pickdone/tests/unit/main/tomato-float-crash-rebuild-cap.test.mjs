@@ -7,7 +7,7 @@
  * Harness: minimal electron/db stubs so the module loads without booting any real window.
  * Run: node --test tests/unit/main/tomato-float-crash-rebuild-cap.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 

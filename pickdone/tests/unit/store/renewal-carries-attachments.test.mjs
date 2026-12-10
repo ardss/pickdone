@@ -8,8 +8,8 @@
  *   2. source pin - ensureNextRepeatInstance's payload passes carry.image/carry.files through
  * Run: node --test tests/unit/store/renewal-carries-attachments.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

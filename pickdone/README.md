@@ -20,14 +20,16 @@
 | `npm run lint` | ESLint(.js+.vue,vue3-essential+@typescript-eslint/parser) |
 | `npm run typecheck` | vue-tsc 全量类型检查(0 错误为绿) |
 | `npm run build:renderer` | 仅构建渲染层 |
-| `npm run check:all` | 全维度体检(构建、typecheck、单测、UI 冒烟、e2e、打包白名单等) |
+| `npm test` | Vitest 单元测试 + 集成测试(`tests/unit/` + `tests/integration/`) |
+| `npm run test:e2e` | Playwright Electron 桌面 E2E + axe 无障碍扫描 + CSSOM 校验(`tests/e2e/`) |
+| `npm run ci` | 唯一合入门槛(构建、全部静态门禁、typecheck、Vitest 单测与集成、CLI 冒烟、Playwright 桌面 E2E) |
 | `npm run bump` | 同步 bump 两个宿主 index.html 的 `?v=`(改 vendor/css 后) |
 
-> 测试目录新语义:`tests/unit/` 为纯单元测试、`tests/integration/` 为集成测试;活体测试(起真实宿主的 UI 冒烟/截图类)不进单测门禁,由 `check:all` 的 ③ 池统一调度。
+> 测试目录语义:`tests/unit/` 为纯单元测试、`tests/integration/` 为集成测试(均由 `npm test` / Vitest 运行);`tests/e2e/` 为 Playwright Electron 桌面端到端测试(由 `npm run test:e2e` 运行，统一纳入 `npm run ci`)。
 
 ## 铁律(迁移事故沉淀)
 
-1. **不得回引 `template:` 字符串组件**——运行时 Vue 无编译器,SFC 是唯一模板载体(`tests/unit/components/sfc-vite-render-gates.test.mjs` 会拦，测试已按 unit/ 与 integration/ 分层，活体/UI 冒烟类测试归入 `check:all` ③ 池)。
+1. **不得回引 `template:` 字符串组件**——运行时 Vue 无编译器,SFC 是唯一模板载体(`tests/unit/components/sfc-vite-render-gates.test.mjs` 会拦)。
 2. **模板/脚本不得重新引入 `unsafe-eval`**;新依赖若需运行时编译直接否决。
 3. **`contracts.d.ts` 的 `TodoAPI` 不加索引签名**;新 IPC 通道显式声明,op 联合与主进程白名单双向同步。
 4. `renderer-dist/` 不进 git(构建产物),但**必须**进 electron-builder `files` 白名单;`renderer/**` 源码不随包分发。

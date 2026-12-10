@@ -9,7 +9,7 @@
  * (N + 2 for a 300-row fixture).
  * Run: node --test tests/unit/store/toggle-complete-parses-predecessors-once.test.mjs
  */
-import { test, beforeEach } from 'node:test'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 const mkDayjs = ts => {

@@ -20,8 +20,8 @@
  *    measured abandon
  * Run: node --test tests/unit/renderer/tomato-store-and-category-bootstrap.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

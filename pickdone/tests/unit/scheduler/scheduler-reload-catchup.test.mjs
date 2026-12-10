@@ -13,7 +13,7 @@
 import { createRequire } from 'module'
 const require = createRequire(import.meta.url)
 const scheduler = require('../../../src/main/scheduler.js')
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const MIN = 60000

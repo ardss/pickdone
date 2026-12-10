@@ -5,8 +5,8 @@
  * retry-queue contract (purge-on-remove, rejected-row log).
  * Run: node --test tests/unit/store/tomato-store-helpers-mutations-actions.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 import tomato, { remainingSecOfState, todayCountPatch, resolveFocusedTask, focusTodoPool } from '../../../renderer/js/store/tomato.js'

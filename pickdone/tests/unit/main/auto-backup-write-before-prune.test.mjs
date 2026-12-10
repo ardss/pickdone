@@ -5,7 +5,7 @@
  * Harness: electron stubbed; the durable-fs stub has a failure toggle for the snapshot write.
  * Run: node --test tests/unit/main/auto-backup-write-before-prune.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

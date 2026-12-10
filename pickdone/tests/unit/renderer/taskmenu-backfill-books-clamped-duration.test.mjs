@@ -6,8 +6,8 @@
  *
  * Run: node --test tests/unit/renderer/taskmenu-backfill-books-clamped-duration.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 const dayjs = (await import('dayjs')).default
 const { buildTaskMenu } = await import('../../../renderer/js/utils/taskMenu.js')

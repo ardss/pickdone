@@ -6,8 +6,8 @@
  * when db.habitsState does not already exist.
  * Run: node --test tests/unit/store/habits-meta-key-sync-bridge.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const { default: habitsStore } = await import('../../../renderer/js/store/habits.js')

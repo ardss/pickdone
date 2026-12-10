@@ -12,8 +12,8 @@
  * and the real reminderOps host handlers, asserting the resulting queueSave / patch stream.
  * Run: node --test tests/unit/components/epreminders-clear-undo-restores-offsets.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'

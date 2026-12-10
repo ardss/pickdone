@@ -13,7 +13,7 @@
  * production.
  * Run: node --test tests/unit/sync-apply-meta-conflict-backup.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

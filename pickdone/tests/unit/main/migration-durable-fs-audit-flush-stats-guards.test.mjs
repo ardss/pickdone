@@ -15,7 +15,7 @@
  *     and is not loadable here)
  * Run: node --test tests/unit/main/migration-durable-fs-audit-flush-stats-guards.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

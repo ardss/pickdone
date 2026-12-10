@@ -6,7 +6,7 @@
  * Isolation: TODO_DB_DIR points at the OS temp dir (log isolation).
  * Run: node --test tests/unit/main/scheduler-fired-watermark-json-format.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

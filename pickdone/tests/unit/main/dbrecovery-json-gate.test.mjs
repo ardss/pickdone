@@ -8,7 +8,7 @@
  *
  * Run: node --test tests/unit/main/dbrecovery-json-gate.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const dbRecovery = await import('../../../src/main/dbRecovery.cjs')

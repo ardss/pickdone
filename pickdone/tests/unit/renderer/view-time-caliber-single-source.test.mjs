@@ -11,13 +11,13 @@
  *    TomatoFocusRecordModal/nlDate delegate to it
  * Run: node --test tests/unit/renderer/view-time-caliber-single-source.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { anchorPath } from '../../lib/source-anchors.mjs'
+import { anchorPath } from '../../support/source-anchors.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')

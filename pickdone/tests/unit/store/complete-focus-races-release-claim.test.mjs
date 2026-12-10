@@ -7,8 +7,8 @@
  *   3. updateRecord warns (with the record id) when an invalid endTime field is silently skipped.
  * Run: node --test tests/unit/store/complete-focus-races-release-claim.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 import tomato from '../../../renderer/js/store/tomato.js'

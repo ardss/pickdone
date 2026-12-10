@@ -6,8 +6,8 @@
  *
  * Run: node --test tests/unit/renderer/todo-pending-adopt-winner-dayjs-fallback.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const m = await import('../../../renderer/js/store/helpers/todoPendingUpserts.js')

@@ -20,7 +20,7 @@
  *
  * Run: node --test tests/unit/main/relocate-stops-sync-empty-backup-rebind-origin-guards.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

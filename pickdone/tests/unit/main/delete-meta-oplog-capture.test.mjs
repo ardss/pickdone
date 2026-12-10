@@ -2,7 +2,7 @@
    propagate to other devices (one meta delta row per delete, string and array arg forms).
    Harness: real db on a fresh temp dir.
    Run: node --test tests/unit/main/delete-meta-oplog-capture.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

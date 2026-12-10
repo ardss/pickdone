@@ -1,8 +1,8 @@
 // Notification sanitization + resolveBackupDir symlink defense tests
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
-import '../../setup.mjs'
+import '../../support/shims.mjs'
 import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'

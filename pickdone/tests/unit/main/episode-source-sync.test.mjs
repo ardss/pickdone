@@ -11,7 +11,7 @@
  *   5. snapshot enumeration (allRows) carries the three entities incl. tombstones
  * Run: node --test tests/unit/main/episode-source-sync.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

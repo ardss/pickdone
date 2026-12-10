@@ -15,8 +15,8 @@
  *  5. categoryLsMigrated is classified machine-local.
  * Run: node --test tests/unit/renderer/store-tombstones-backup-locale-gate-consistency.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 if (!globalThis.window.location) globalThis.window.location = { hash: '' }

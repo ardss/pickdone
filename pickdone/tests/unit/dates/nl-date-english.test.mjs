@@ -1,8 +1,8 @@
 /** Real tests of English NL date parsing - covers today/tomorrow/in N days/Jan 15/+Nd/time-of-day etc.
  *  Run: npm test */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import '../../setup.mjs'
+import '../../support/shims.mjs'
 import { parseNaturalDate } from '../../../renderer/js/utils/nlDate.js'
 import { dayjs } from '../../../renderer/js/utils/core.js'
 

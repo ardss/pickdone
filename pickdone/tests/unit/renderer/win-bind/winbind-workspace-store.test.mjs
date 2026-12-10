@@ -18,8 +18,8 @@
  * Run: node --test --test-force-exit tests/unit/renderer/win-bind/winbind-workspace-store.test.mjs
  */
 
-import '../../../setup.mjs'
-import { test } from 'node:test'
+import '../../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const mod = (await import('../../../../renderer/js/store/winbind.js')).default

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* eslint-env node */
 /**
- * Web-host visual regression — occlusion-proof variant of tests/visual-regression.mjs.
+ * Web-host visual regression — occlusion-proof screenshot comparison against local baselines.
  * 夜间/锁屏时 Electron 窗口停止绘制,CaptureScreenshot 会挂死;本脚本改打 5175 浏览器调试宿主
  * (Vite + localStorage shim,数据确定),用 agent-browser 截图,pixelmatch 对比,阈值同 0.4%。
  * 用法:
@@ -19,7 +19,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const MODE = process.argv.includes('--baseline') ? 'baseline' : 'check'
 const SPAWN = process.argv.includes('--spawn')
 // --port=N: bind the self-spawned host on another port (5175 can land in a Windows WinNAT excluded range -> EACCES); pixels are port-independent so baselines stay valid
-const PORT = (process.argv.find(a => /^--port=\d+$/.test(a)) || '--port=5175').split('=')[1] // check:all 模式:自拉起 5175 宿主(视觉门禁此前游离门禁外,删单条 SFC 规则无门禁可抓)
+const PORT = (process.argv.find(a => /^--port=\d+$/.test(a)) || '--port=5175').split('=')[1] // 全量门禁模式:自拉起 5175 宿主(视觉门禁此前游离门禁外,删单条 SFC 规则无门禁可抓)
 const THRESHOLD = Number(process.env.VISUAL_THRESHOLD || 0.004)
 const DIR = path.join(ROOT, 'tests', '.artifacts', 'visual-web')
 fs.mkdirSync(DIR, { recursive: true })
@@ -127,7 +127,7 @@ if (SPAWN) {
   } catch (e) {
     if (e && e.__handled) throw e
     /* 端口空闲 */ }
-  // 等端口真正释放(2026-09-25 check:all 实锤):taskkill 返回后旧宿主的子进程树可能还要几秒才退净,
+  // 等端口真正释放(2026-09-25 全量门禁实锤):taskkill 返回后旧宿主的子进程树可能还要几秒才退净,
   // 新 vite 立即 EADDRINUSE 静默退场,而轮询却短暂探到垂死的旧宿主"就绪"——随后 preflight 报
   // "宿主未启动"。杀完必须轮询到 LISTENING 彻底消失再 spawn。
   for (let i = 0; i < 20; i++) {
@@ -138,12 +138,12 @@ if (SPAWN) {
     if (!busy) break
     await new Promise(r => setTimeout(r, 500))
   }
-  // vite stdout/stderr 落盘而非 'ignore'(2026-09-25 check:all 实锤:spawn 宿主秒启秒死时零线索,
+  // vite stdout/stderr 落盘而非 'ignore'(2026-09-25 全量门禁实锤:spawn 宿主秒启秒死时零线索,
   // 只能对着"宿主未启动"猜)——EACCES(WinNAT 排除段)/EADDRINUSE/配置错都会在这里现形
   const viteLogPath = path.join(DIR, 'vite-spawn.log')
   const viteLog = fs.openSync(viteLogPath, 'w')
   viteChild = cpSpawn('npm', ['run', 'dev', '--', '--port', PORT, '--strictPort'], { cwd: path.join(ROOT, 'browser-dev'), shell: true, stdio: ['ignore', viteLog, viteLog] })
-  // 就绪判定须连续 3 次探活成功(2026-09-25 check:all 实锤:残留旧宿主垂死期间仍能应答 1 次,
+  // 就绪判定须连续 3 次探活成功(2026-09-25 全量门禁实锤:残留旧宿主垂死期间仍能应答 1 次,
   // 单次 OK 即判 up → preflight 时宿主已死,"宿主未启动"。连续探活+短间隔排除垂死宿主假信号)
   // 2026-10-23: per-fetch timeout 2s -> 5s, window 40s -> 90s. In-gate the three pools race for
   // CPU (live Electron boots + unit tier); vite's FIRST on-demand transform regularly blew the
@@ -327,7 +327,7 @@ if (probe.includes('--profile ignored')) {
 try { await ab(['--session', SESSION, 'close']) } catch { /* probe tab closes with the first scene's open anyway; a flaky daemon close must not crash the run (final17 pass-1 crash was exactly here) */ }
 
 async function runAll () {
-  // 硬期限:自愈(宿主重生/场景重试)必须让位于 check:all 的看门狗——超 20min 自断,
+  // 硬期限:自愈(宿主重生/场景重试)必须让位于 全量门禁的看门狗——超 20min 自断,
   // 否则"看门狗杀宿主→ensureHost 救活"无限循环,阶段永不出裁决(2026-09-09 实锤)
   const deadline = Date.now() + Number(process.env.VISUAL_DEADLINE_MIN || 20) * 60 * 1000
   let fail = 0
@@ -449,7 +449,7 @@ async function runAll () {
   return fail
 }
 
-// run 级重试已移除(2026-09-10):两轮 20min 硬期限叠出来 44.6min,必吃 check:all 的阶段超时红。
+// run 级重试已移除(2026-09-10):两轮 20min 硬期限叠出来 44.6min,必吃 全量门禁的阶段超时红。
 // 抗抖动职责收敛在场景级重试 + 专用 profile 隔离上;真回归一轮就该红。
 const fail = await runAll()
 console.log(fail ? `✗ ${fail} failures` : '✓ all web visual checks passed')

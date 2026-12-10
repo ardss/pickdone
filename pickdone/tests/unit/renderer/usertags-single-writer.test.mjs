@@ -4,8 +4,8 @@
  * remove all route through it; no hand-rolled writer lives in sideNavHandlers.js.
  * Run: node --test tests/unit/renderer/usertags-single-writer.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 import { fileURLToPath } from 'node:url'

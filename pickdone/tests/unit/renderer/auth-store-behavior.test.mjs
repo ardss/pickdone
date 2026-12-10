@@ -12,8 +12,8 @@
  *       own emitted keys self-heal into the shared index
  * Run: node --test tests/unit/renderer/auth-store-behavior.test.mjs
  */
-import '../../setup.mjs'
-import { test, beforeEach } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 const auth = (await import('../../../renderer/js/store/auth.js')).default

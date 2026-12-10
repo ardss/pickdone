@@ -12,7 +12,10 @@
  *      error.
  * Real temp DB via db.init; never touches real user data.
  * Run: node --test tests/unit/main/db-recovery-csv-import-sync-kick-scheduler-guards.test.mjs */
-import { test } from 'node:test'
+import { test, vi, afterEach } from 'vitest'
+
+// fake timers never leak from one test into the next
+afterEach(() => vi.useRealTimers())
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'
@@ -286,9 +289,8 @@ test('verifyLockPassword accepts the right password and rejects the wrong one', 
 // ---------------------------------------------------------------------------
 // M-10 scheduler flushFiredNow retry
 // ---------------------------------------------------------------------------
-test('flushFiredNow re-arms a persist retry on setMeta failure (30s backoff, max 3)', async (t) => {
-  const { mock } = t
-  mock.timers.enable({ apis: ['setTimeout'] })
+test('flushFiredNow re-arms a persist retry on setMeta failure (30s backoff, max 3)', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const realDbPath = require_.resolve('../../../src/main/db.js')
   const realExports = require_.cache[realDbPath].exports
   const calls = []
@@ -318,18 +320,18 @@ test('flushFiredNow re-arms a persist retry on setMeta failure (30s backoff, max
     })
     scheduler.flushFiredNow()
     assert.equal(calls.length, 1, 'first flush attempted a setMeta write (and failed)')
-    mock.timers.tick(30_000)
+    vi.advanceTimersByTime(30_000)
     assert.equal(calls.length, 2, 'retry #1 armed at +30s (old code: silent drop, nothing re-armed)')
-    mock.timers.tick(30_000)
+    vi.advanceTimersByTime(30_000)
     assert.equal(calls.length, 3, 'retry #2 armed')
-    mock.timers.tick(30_000)
+    vi.advanceTimersByTime(30_000)
     assert.equal(calls.length, 4, 'retry #3 armed')
     assert.equal(writes, 1, 'the 4th attempt SUCCEEDS — the data is persisted instead of dropped')
-    mock.timers.tick(30_000 * 10)
+    vi.advanceTimersByTime(30_000 * 10)
     assert.equal(calls.length, 4, 'no further retries after success (backoff counter reset)')
   } finally {
     require_.cache[realDbPath].exports = realExports
     scheduler._clearStateForTest()
-    mock.timers.reset()
+    vi.useRealTimers()
   }
 })

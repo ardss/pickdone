@@ -8,8 +8,8 @@
  *
  * Run: node --test tests/unit/renderer/editpanel-work-task-switch-reset.test.mjs
  */
-import '../../setup.mjs'
-import { test, before, after } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeAll, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -44,7 +44,7 @@ function loadWorkComponent (commitStub) {
   return comp
 }
 
-before(() => {
+beforeAll(() => {
   const { JSDOM } = require('jsdom')
   const g = globalThis
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
@@ -59,7 +59,7 @@ before(() => {
   cleanupGlobals = () => { dom.window.close() }
 })
 
-after(() => { cleanupGlobals() })
+afterAll(() => { cleanupGlobals() })
 
 test('switching taskId resets editingId/forms/save states and never re-parents Task A episode onto Task B', async () => {
   const commits = []

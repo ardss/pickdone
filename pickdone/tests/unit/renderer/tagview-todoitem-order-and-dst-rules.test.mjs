@@ -16,8 +16,8 @@
  * Run: node --test tests/unit/renderer/tagview-todoitem-order-and-dst-rules.test.mjs
  */
 process.env.TZ = 'America/New_York'
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

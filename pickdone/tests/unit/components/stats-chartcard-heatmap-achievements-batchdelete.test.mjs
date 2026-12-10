@@ -17,8 +17,8 @@
  * a canvas backend).
  * Run: node --test tests/unit/components/stats-chartcard-heatmap-achievements-batchdelete.test.mjs
  */
-import '../../setup.mjs'
-import { test, before, after } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeAll, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -48,7 +48,7 @@ function loadSfcScript (sfcPath, deps, { defaultExportName } = {}) {
   return new Function('deps', prelude + '\n' + code)(deps)
 }
 
-before(async () => {
+beforeAll(async () => {
   const require_ = createRequire(import.meta.url)
   const dayjs = require_('dayjs')
   dayjs.extend(require_('dayjs/plugin/isoWeek'))
@@ -77,7 +77,7 @@ before(async () => {
 
 function pathToFileUrl (p) { return 'file:///' + p.replace(/\\/g, '/') }
 
-after(() => { cleanupGlobals() })
+afterAll(() => { cleanupGlobals() })
 
 /* ============ Bug 2: buildHeatmap endTime guard ============ */
 

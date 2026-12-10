@@ -6,7 +6,7 @@
  *  - load survives a corrupt whitelist file with a warning.
  * Harness: electron stubbed via Module._load; the dialog result is swapped per test.
  * Run: node --test tests/unit/main/backup-whitelist-persist.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

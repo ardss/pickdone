@@ -11,7 +11,7 @@
  * Red before the fix: >=3*N todo/meta commits + N file IPCs.
  * Run: node --test tests/unit/store/domainA-purge-batch.test.mjs
  */
-import { test, beforeEach } from 'node:test'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 const mkDayjs = ts => {

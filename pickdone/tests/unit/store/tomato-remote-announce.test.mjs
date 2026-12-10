@@ -5,17 +5,16 @@
  *  - CONTRACT MIRROR: the renderer shared helpers produce IDENTICAL results to the
  *    main-process tomato-announce.js on the same fixtures (two copies kept in lockstep).
  * Run: node --test tests/unit/store/tomato-remote-announce.test.mjs */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import mod from '../../../renderer/js/store/tomatoAnnounce.js'
 import { buildAnnounceValue, isStaleAnnounce, remainSecOfAnnounce } from '../../../renderer/js/store/helpers/tomatoAnnounceShared.js'
-import { sanitizeText as sharedSanitizeText } from '../../../shared/sanitize-text.mjs'
-
 const require = createRequire(import.meta.url)
 const taMain = require('../../../src/main/tomato-announce.js')
 const { sanitizeText: mainSanitizeText } = require('../../../src/main/sanitize.js')
+const { sanitizeText: sharedSanitizeText } = require('../../../shared/sanitize-text.mjs')
 
 /** Minimal Vuex-like module harness (mutations/actions/getters run against a real state object). */
 function makeStore ({ tomatoState = {}, announceList = [] } = {}) {
@@ -101,7 +100,7 @@ test('contract mirror: renderer helpers match the main-process announce module e
   ]
   // Pin Date.now for the empty-input fixtures (null/{} have no `at`, so both builders fall
   // back to Date.now()): deepEqual compares `at` strictly, and a 1ms tick between the renderer
-  // and main builds made this red under parallel-pool load (2026-09-26 check:all, twice) while
+  // and main builds made this red under parallel-pool load (2026-09-26 full-gate run, twice) while
   // solo runs stayed green — a clock race, not a contract drift.
   const realNow = Date.now
   Date.now = () => now

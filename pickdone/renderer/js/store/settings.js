@@ -209,7 +209,7 @@ export default {
       // adopts LS in exactly this case (see the Y1/Y3 seeding above, merged.appLocale === default →
       // adopt localStorage); restore happening a beat AFTER boot was missing the same adoption, so on a
       // fresh/isolated instance it wrote 'zh-CN' back over LS 'appLocale'='en-US' and hot-flipped the UI
-      // to zh mid-session (ui-smoke's 'Todo box' highlight + 'Time blocks' text assertions failed on it).
+      // to zh mid-session (a UI smoke run asserted English view titles mid-session and failed).
       // Same rule, same precedence: blob==default → LS wins. An explicitly chosen locale writes BOTH
       // stores (setLocale / update action), so a real user's explicit choice is never overridden here.
       if (merged.appLocale === DEFAULT_SETTINGS.appLocale) {

@@ -14,7 +14,7 @@
  *
  * Run: node --test tests/unit/main/attachment-shared-ref-guard-and-durable-add.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

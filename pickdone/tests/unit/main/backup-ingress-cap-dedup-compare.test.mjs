@@ -8,7 +8,7 @@
  * electron.app.getPath) with a temp userData dir.
  * Run: node --test tests/unit/main/backup-ingress-cap-dedup-compare.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import os from 'node:os'

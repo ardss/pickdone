@@ -8,8 +8,8 @@
  *   6. addTodo with todoTime only: taskSort comes from the effective-day pool, not the no-date pool
  * Run: node --test tests/unit/store/undo-toast-and-repeat-rule-consistency.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const confirmMod = await import('../../../renderer/js/utils/confirm.js')

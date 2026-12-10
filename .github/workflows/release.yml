@@ -1,4 +1,4 @@
-# Release pipeline: v* tag push -> version consistency check -> full gates (check:all, same level as CI)
+# Release pipeline: v* tag push -> version consistency check -> full gates (npm run ci, same level as CI)
 # -> electron-builder build -> live packaged verification (verify:packaged) -> upload to a GitHub **Draft** Release.
 # Audit decision (2026-09-01): release gates must not be weaker than CI — previously only check ran, so bad code could bypass the full gates via a tag.
 name: Release
@@ -64,7 +64,7 @@ jobs:
         # Pin to the app's target timezone, same value as ci.yml's job env.
         env:
           TZ: Etc/GMT-8 # both node-V8 and sqlite-CRT resolve to UTC+8 (IANA name split them after 16:00Z)
-        run: npm run check:all
+        run: npm run ci
 
       - name: Clean dist (verify must never run against a stale or mixed build)
         working-directory: pickdone
@@ -175,7 +175,7 @@ jobs:
           fi
 
   # Linux support (2026-09-11): AppImage (x64+arm64) + deb (arm64, LubanCat/Rockchip board).
-  # Runs AFTER the windows job on purpose: the windows job owns the release gates (check:all) and the
+  # Runs AFTER the windows job on purpose: the windows job owns the release gates (npm run ci) and the
   # idempotent stale-draft cleanup — a parallel linux job would race that cleanup and could delete the
   # draft the windows job just created. Gates are tag-scoped, so they are enforced exactly once, and
   # this job only builds and attaches artifacts to the existing draft.
@@ -223,7 +223,7 @@ jobs:
 
       # Cross-arch from x64 runner is safe: electron arm64 binaries are downloaded prebuilt and the
       # sqlite vendor driver ships linux-arm64/linux-x64 .node prebuilds — nothing compiles from source.
-      # renderer bundle is a gitignored build artifact: the windows job produces it inside check:all,
+      # renderer bundle is a gitignored build artifact: the windows job produces it inside npm run ci,
       # this job runs standalone afterwards, so it must build explicitly before packaging
       # (2026-09-11 board incident: packaging without it shipped a "not found" white window)
       - name: Build renderer bundle

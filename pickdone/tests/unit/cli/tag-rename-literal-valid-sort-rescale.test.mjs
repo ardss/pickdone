@@ -10,12 +10,12 @@
  * Isolated temp DB via TODO_DB_DIR; never touches real data.
  * Run: node --test tests/unit/cli/tag-rename-literal-valid-sort-rescale.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'module'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 
 // Extractability oracle — the App-side TAG_RE class verbatim (search.js TAG_RE; renderer's search.js
 // transitively pulls window-bound i18n so it cannot be imported in pure Node, same convention as

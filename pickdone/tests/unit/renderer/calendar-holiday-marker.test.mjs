@@ -6,8 +6,8 @@
  * tolerant of empty/malformed inputs (absence = no marker, never a crash).
  * Run: node --test tests/unit/renderer/calendar-holiday-marker.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const { holidayMarkerFor } = await import('../../../renderer/js/views/calendarOptions.js')

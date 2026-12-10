@@ -16,7 +16,7 @@
  *   beforeUnmount; sync i18n keys are symmetric across zh-CN and en-US.
  * Run: node --test tests/unit/components/device-center-sync-tab.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'

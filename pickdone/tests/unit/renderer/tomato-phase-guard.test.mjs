@@ -8,8 +8,8 @@
  *
  * Run: node --test tests/unit/renderer/tomato-phase-guard.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const tomato = (await import('../../../renderer/js/store/tomato.js')).default

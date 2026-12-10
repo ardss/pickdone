@@ -14,8 +14,8 @@
  *
  * Run: node --test tests/unit/renderer/editpanel-undo-task-switch-guard.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const OPS = await import('../../../renderer/js/components/editpanel/subtaskOps.js')

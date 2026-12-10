@@ -5,7 +5,7 @@
  * byId answers again once the category is restored. No electron required.
  * Run: node --test tests/unit/store/category-byid-ignores-soft-deleted.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }

@@ -10,8 +10,8 @@
  *  3. buildBackupDump never writes the dead user/lastLoginRecord/tomatoState segments.
  * Run: node --test tests/unit/renderer/backup-pipeline.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'

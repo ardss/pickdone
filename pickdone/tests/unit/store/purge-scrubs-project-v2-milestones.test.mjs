@@ -5,8 +5,8 @@
  *
  * Run: node --test tests/unit/store/purge-scrubs-project-v2-milestones.test.mjs
  */
-import '../../setup.mjs'
-import { test, beforeEach } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 const metaStore = new Map()

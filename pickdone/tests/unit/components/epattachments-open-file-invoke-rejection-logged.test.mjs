@@ -8,7 +8,7 @@
  * the logger is swapped for a recording stub through the import specifier.
  * Run: node --test tests/unit/components/epattachments-open-file-invoke-rejection-logged.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'

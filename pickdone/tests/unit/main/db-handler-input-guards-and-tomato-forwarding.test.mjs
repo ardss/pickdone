@@ -7,7 +7,7 @@
      - statsByDay/tomatoByDay throw on an unparseable date (no BETWEEN on garbage);
      - forwardTomatoCmd pushes lastTomatoSeq only after a successful send, and never advances
        the seq when the window is destroyed or the send fails. */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

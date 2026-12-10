@@ -7,7 +7,7 @@
  *  3. aliases.json is bookkeeping, not an attachment: excluded from the quota scanners
  *     (dirUsage/dirTotalBytes) like the noise-custom slot.
  * Run: node --test tests/unit/main/lifecycle-alias-purge.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

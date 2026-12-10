@@ -13,8 +13,8 @@
  *      predicate itself (modalOpen) is behavior-covered by the modal guard tests.
  * Run: node --test tests/unit/renderer/overlay-guard-shortcuts-and-extra-anchoring.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test, onTestFinished } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -74,7 +74,7 @@ test('a failed flush is retried by a re-armed timer without any new enqueue', as
     calls.push(entries)
     return mode === 'reject' ? Promise.reject(new Error('bridge down')) : Promise.resolve(true)
   }
-  t.after(() => { globalThis.window.todoAPI.logWrite = savedLogWrite })
+  onTestFinished(() => { globalThis.window.todoAPI.logWrite = savedLogWrite })
 
   const { logger } = await import('../../../renderer/js/utils/logger.js')
   // 20 entries → immediate flush → bridge rejects → batch re-queued

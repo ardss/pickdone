@@ -4,7 +4,7 @@
  * Behavior pinned: open-external-url opens only http(s) and stays locked-gated.
  * Run: node --test tests/unit/main/isSafeExternal-single-source.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import fs from 'node:fs'

@@ -14,7 +14,7 @@ import assert from 'node:assert/strict'
 const require_ = createRequire(import.meta.url)
 const root = path.resolve(path.dirname(require_.resolve('../../../package.json')))
 
-import test from 'node:test'
+import { test } from 'vitest'
 test('commit() facade rejects when the batch result carries failedIndex >= 0', async () => {
   const { commit } = await import(pathToFileURL(path.join(root, 'renderer/js/utils/commandBus.js')).href)
   // stub window.commands with the raw batch-shaped resolution

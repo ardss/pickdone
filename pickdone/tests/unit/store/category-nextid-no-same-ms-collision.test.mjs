@@ -5,7 +5,7 @@
  * SQLite row. Ids stay numbers. No electron required.
  * Run: node --test tests/unit/store/category-nextid-no-same-ms-collision.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }

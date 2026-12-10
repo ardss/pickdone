@@ -6,7 +6,7 @@
  *   - the round byte-budget exhaustion is never silent: it warns and reports the skip count
  *     (budgetSkipped) on the serve result — parity with the rate-cap / too-large warns.
  * Run: node --test tests/unit/lan-sync/att-transfer-streams-chunks-and-reports-budget-skip.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { createHash } from 'node:crypto'

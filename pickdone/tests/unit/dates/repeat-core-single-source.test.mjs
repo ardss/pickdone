@@ -10,8 +10,8 @@
  *
  * Run: node --test tests/unit/dates/repeat-core-single-source.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 

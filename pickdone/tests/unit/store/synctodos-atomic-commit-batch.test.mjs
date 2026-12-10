@@ -9,7 +9,7 @@
  * Isolation: no electron required - fake commit/dispatch context, mockable window.todoAPI.dbCall.
  * Run: node --test tests/unit/store/synctodos-atomic-commit-batch.test.mjs
  */
-import { test, beforeEach } from 'node:test'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 const calls = []

@@ -11,8 +11,8 @@
  *    undo toast needs its taskContent; a raw id string has none).
  * Run: node --test tests/unit/renderer/cli-tomato-expired-receipt-today-count-depview-drop.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 import { fileURLToPath } from 'node:url'

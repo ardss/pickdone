@@ -12,7 +12,7 @@
  * importing.
  * Run: node --test tests/unit/components/editpanel-save-unconfirmed-probe.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 import path from 'node:path'

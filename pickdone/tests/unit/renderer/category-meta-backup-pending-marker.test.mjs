@@ -6,8 +6,8 @@
  * roundtrip; a leaked marker still lets the restore happen after a bounded wait, no wedge).
  * Run: node --test tests/unit/renderer/category-meta-backup-pending-marker.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const CAT_ID = 555001

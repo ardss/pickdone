@@ -2,7 +2,7 @@
  * inside the existing domain modules (db/migrations.js, db/bulk-ops.js, db/oplog.js,
  * db-write-ops.cjs); their load-bearing contracts are re-pinned here under domain names.
  * Run: node --test tests/unit/main/db-sync-hardening.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

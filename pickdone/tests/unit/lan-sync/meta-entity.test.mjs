@@ -7,7 +7,7 @@
  *   - LWW: a locally newer meta value stands, an older inbound row is dropped;
  *   - identical content is a no-op (no per-round echo pointer churn).
  * Run: node --test tests/unit/lan-sync/meta-entity.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

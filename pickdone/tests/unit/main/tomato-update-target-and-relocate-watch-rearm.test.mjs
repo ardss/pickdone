@@ -6,7 +6,7 @@
  *      handle — a failed re-init does NOT restart the external db watch; a healthy re-init does.
  * Run: node --test tests/unit/main/tomato-update-target-and-relocate-watch-rearm.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'

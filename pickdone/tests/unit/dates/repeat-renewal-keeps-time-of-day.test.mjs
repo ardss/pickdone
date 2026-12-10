@@ -10,7 +10,7 @@
  *    with no per-generation drift, and all-day renewal still shifts extras by whole days.
  * Run: node --test tests/unit/dates/repeat-renewal-keeps-time-of-day.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
 

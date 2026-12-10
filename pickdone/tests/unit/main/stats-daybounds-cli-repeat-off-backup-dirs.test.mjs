@@ -11,10 +11,10 @@
  *      whitelist warns (injected logger / stderr) while still falling back to the default
  *      root — aligned with src/main/backup-dirs.js loadAllowedBackupDirs.
  * Run: node --test tests/unit/main/stats-daybounds-cli-repeat-off-backup-dirs.test.mjs */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'module'
-import { isolatedTmpDir } from '../../lib/tmp-dir.mjs'
+import { isolatedTmpDir } from '../../support/tmp-dir.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 

@@ -11,7 +11,7 @@
  *      row, and its tombstone rides in the snapshot (allRows) to fresh devices.
  * Run: node --test tests/unit/main/sync-real-flush-keeps-peer-age-delete-wins.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import os from 'node:os'
 import path from 'node:path'

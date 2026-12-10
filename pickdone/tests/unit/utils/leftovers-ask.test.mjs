@@ -9,8 +9,8 @@
  * $confirm dialog, and a fake store recording dispatches.
  * Run: node --test tests/unit/utils/leftovers-ask.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { dayjs } from '../../../renderer/js/utils/core.js'
 import { dayShift, today0 } from '../../../renderer/js/utils/todayBounds.js'

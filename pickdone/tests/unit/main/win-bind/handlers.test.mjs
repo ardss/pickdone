@@ -88,7 +88,7 @@ function fakeStore (over = {}) {
   }
 }
 
-import test from 'node:test'
+import { test } from 'vitest'
 test('all five channels reject a non-main-window sender', async () => {
   const broadcasts = []
   const { ctx } = makeCtx({ adapter: fakeAdapter(), store: fakeStore(), broadcasts })
