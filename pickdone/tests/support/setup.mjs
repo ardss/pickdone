@@ -14,6 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { installSafePorts } from './safe-ports.mjs'
 import { installSlowFsMonitor } from './slow-fs.mjs'
+import { afterAll, beforeEach } from 'vitest'
 
 const runRoot = process.env.PICKDONE_TEST_RUN_TMP
 process.env.TEMP = runRoot
@@ -27,3 +28,16 @@ installSafePorts()
 // a sync file op held for seconds is printed with the op and path — the evidence a bare
 // "Test timed out" never carries
 installSlowFsMonitor()
+// The effect guard is installed by the --import preload in vitest.config.mjs (it must wrap
+// before anything links a builtin) and reached through a global, because Vite loads this file as
+// a different module instance; the unit tier is the one that enforces it
+const guard = globalThis[Symbol.for('pickdone.effectGuard')]
+if (!guard) throw new Error('effect guard preload missing: vitest.config.mjs must pass --import tests/support/effect-guard-preload.mjs')
+guard.setEffectTier(process.env.PICKDONE_TIER)
+if (process.env.PICKDONE_TIER === 'unit') {
+  beforeEach(ctx => { process.env.PICKDONE_EFFECT_FILE = ctx.task.file.filepath })
+  afterAll(() => {
+    const report = guard.census(process.env.PICKDONE_EFFECT_FILE || 'unknown')
+    if (report) guard.writeCensus(process.env.PICKDONE_EFFECT_REPORT_DIR, report)
+  })
+}

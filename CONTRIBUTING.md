@@ -32,7 +32,7 @@ CI runs `npm run ci` (lint, typecheck, unit + integration, Playwright desktop E2
 ## Guidelines
 
 - **Code style**: ESLint (`npm run lint`), enforced by the pre-commit hook (auto-wired by `npm install` via the `prepare` script). Fixed `sleep()` waits are banned in tests (ESLint guardrail) — wait on state (`expect.poll`, `locator.waitFor`).
-- **Tests**: new features need tests; bug fixes need a regression test. Unit and integration suites live in `tests/unit/` and `tests/integration/` (Vitest); desktop user journeys live in `tests/e2e/` (Playwright Electron, one isolated temp-profile instance per test)
+- **Tests**: new features need tests; bug fixes need a regression test. Unit and integration suites live in `tests/unit/` and `tests/integration/` (Vitest) — the tier is decided by effects: a `tests/unit` test may not write to the disk, start a process, listen on a socket or open a worker thread (enforced at runtime with `EffectViolation`); a test that needs any of those belongs in `tests/integration/`; desktop user journeys live in `tests/e2e/` (Playwright Electron, one isolated temp-profile instance per test)
 - **i18n**: all user-facing copy goes through `$t()` locale packs; zh-CN and en-US must stay in sync (enforced by the i18n gate inside `npm run ci`); zh-CN values are the baseline
 - **Data safety**: SQLite is the single source of truth; schema changes require idempotent migrations verified against an old database; never touch data files from the renderer process
 - **Visuals/interaction**: keep existing layout and interaction conventions; styles must use the design tokens in `assets/css/base.css` (colors/radii/spacing/motion durations)

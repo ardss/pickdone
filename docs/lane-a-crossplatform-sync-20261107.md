@@ -119,7 +119,7 @@ Finding CONFIRMED: `bridge-ipc.js` called `makeSenderIsMain(e)` (which returns a
 QA repro (expect exit 0; the aux-rejection tests FAIL with 'accepted an aux-window sender' if the fix is reverted to the bare-call form - verified):
 
 ```
-node --test pickdone/tests/unit/cross-platform/bridge-settings.test.mjs   # 6/6, exit 0
+node --test pickdone/tests/integration/cross-platform/bridge-settings.test.mjs   # 6/6, exit 0
 node --test pickdone/tests/unit/cross-platform/*.test.mjs                 # 76/76, exit 0
 ```
 

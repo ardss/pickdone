@@ -66,7 +66,7 @@ test('auto-show gate reads the DB meta marker owned by main-process tomato-float
 test('behavior: the gate flips exactly on the persisted marker value', () => {
   // mirrors the main.js gate (dbCall promise → suppress on '1') so the semantics are pinned;
   // the marker's real write/clear lifecycle is behavior-tested against a real DB in
-  // tests/unit/main/aux-window-lifecycle.test.mjs ([F12] marker lifecycle).
+  // tests/integration/main/aux-window-lifecycle.test.mjs ([F12] marker lifecycle).
   const gate = (settingsOn, markerPromise, show) => {
     if (settingsOn === false) return
     Promise.resolve(markerPromise).then(v => {

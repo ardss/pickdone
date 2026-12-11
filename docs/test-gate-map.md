@@ -37,8 +37,21 @@ esm-graph, i18n-unused, media-lang, hover-contrast, scheduler-lru, ESLint
 ### 3. UNIT + INTEGRATION tier (`npm test`, Vitest 3)
 
 Two Vitest projects defined in `vitest.config.mjs`:
-- `unit` (`tests/unit/**/*.test.mjs`): fast isolated unit suites (also run by `.githooks/pre-push` via `npm run test:unit`).
-- `integration` (`tests/integration/**/*.test.mjs`): real CLI/SQLite/loopback/HTTP-door/relay suites.
+The tier is decided by what a test touches, not by its size:
+- `unit` (`tests/unit/**/*.test.mjs`, ~340 files, ~75 s): in-memory only. **Enforced:** the
+  effect guard (`tests/support/effect-guard.mjs`, preloaded into every fork by
+  `vitest.config.mjs`) fails any unit test that writes to the disk, starts a process, listens on
+  a socket or opens a worker thread with `EffectViolation` — at the line that reached out, named
+  imports of builtins included. So a red in this tier is never the machine (a held file
+  operation, a slow process start): it is the code. `npm run test:unit` runs just this tier.
+- `integration` (`tests/integration/**/*.test.mjs`, ~495 files): everything whose subject is a
+  real effect — the SQLite store, durable writes and renames, the real CLI process, loopback
+  HTTP, relay and LAN-sync sockets. 120 s budget per test.
+- Moving a test in: a test that needs a temp dir, `db.init`, `spawn`, `.listen(` or a `Worker`
+  goes to `tests/integration/<same sub-path>`; a test that only needs a fake goes to
+  `tests/unit` with the `fsMod` / `deps` seams the product code already exposes. Never work
+  around the guard (re-importing a builtin, restoring the original function) — move the file.
+- `.githooks/pre-push` runs both tiers (`npm test`).
 
 - Isolation: `pool: 'forks'`; each file runs in a fresh child process and uses isolated temp dirs (`TODO_DB_DIR` / `os.tmpdir()`).
 - Scratch: every run gets one folder (`global-setup.mjs`) that is also the suite's `os.tmpdir()`, removed when the run ends — nothing lands in the system temp directory. `PICKDONE_TEST_TMP=<dir>` moves it to another drive (must exist). The desktop E2E run does the same through `playwright.config.mjs`.

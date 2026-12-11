@@ -60,8 +60,16 @@ test('backfill past midnight-clamp books focusDuration from the real clamped win
 })
 
 test('backfill without the midnight clamp keeps the requested duration', async () => {
-  const committed = await runBackfill(25)
-  const rec = committed.find(c => c.type === 'tomato/addRecord')
-  assert.ok(rec, 'record committed')
-  assert.equal(rec.payload.focusDuration, 25, 'clamp-free request books exactly the requested minutes')
+  // pinned to 12:00: on the real clock this read 00:01 just after a date change and the clamp
+  // cut the 25 requested minutes to the 2 that had elapsed since midnight
+  const realNow = Date.now
+  Date.now = () => +dayjs().startOf('day') + 720 * 60000
+  try {
+    const committed = await runBackfill(25)
+    const rec = committed.find(c => c.type === 'tomato/addRecord')
+    assert.ok(rec, 'record committed')
+    assert.equal(rec.payload.focusDuration, 25, 'clamp-free request books exactly the requested minutes')
+  } finally {
+    Date.now = realNow
+  }
 })

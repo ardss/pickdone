@@ -483,7 +483,7 @@ function notifyRenderers (reason) {
  * sync-conflict, flush-quarantined, tomato-announce, attachments-arrived,
  * egress-hydration-failed, oplog-append-failed, sync-degraded, float-recovery-exhausted.
  * (r4 2026-09-28: that list is set-equality-gated against the actual emit sites —
- * tests/unit/main/oplog-failure-report-and-snowdedup-gc.test.mjs greps every emitSyncEvent('<type>') and fails
+ * tests/integration/main/oplog-failure-report-and-snowdedup-gc.test.mjs greps every emitSyncEvent('<type>') and fails
  * on any drift in either direction.)
  */
 function emitSyncEvent (type, payload) {

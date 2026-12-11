@@ -30,11 +30,16 @@ export default defineConfig({
     // TEST_CONCURRENCY overrides it for a quiet machine.
     maxWorkers: Number(process.env.TEST_CONCURRENCY) || 4,
     hookTimeout: 60_000,
+    // Install the effect guard before anything links a builtin (see tests/support/effect-guard.mjs).
+    poolOptions: { forks: { execArgv: ['--import', './tests/support/effect-guard-preload.mjs'] } },
     projects: [
       {
         extends: true,
         test: {
           name: 'unit',
+          // the unit tier owns its effects: setup.mjs fails any test that writes to disk,
+          // starts a process, listens on a socket or opens a worker thread
+          env: { PICKDONE_TIER: 'unit' },
           include: ['unit/**/*.test.mjs'],
           testTimeout: 30_000
         }
