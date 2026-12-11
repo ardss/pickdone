@@ -13,7 +13,7 @@ Related: `AGENTS.md` (iron laws), `CONTRIBUTING.md` (3-command workflow),
 | --- | --- | --- |
 | `npm test` | `tests/unit/` + `tests/integration/` | Vitest 3 (`pool: 'forks'`) |
 | `npm run test:e2e` | `tests/e2e/*.spec.mjs` (20 Electron desktop journeys + axe + CSSOM) | Playwright (`_electron.launch`) |
-| `npm run ci` | Full merge gate (BUILD + STATIC + UNIT + LIVE + local VISUAL) | `node cli/check.mjs` |
+| `npm run ci` | Full merge gate (BUILD + STATIC + UNIT + COVERAGE + LIVE + local VISUAL) | `node cli/check.mjs` |
 
 ## Stage inventory (`npm run ci`)
 
@@ -24,11 +24,11 @@ Related: `AGENTS.md` (iron laws), `CONTRIBUTING.md` (3-command workflow),
 
 ### 2. STATIC pool (concurrent, pure compute, load-immune)
 
-21 static gates: environment boundary, fingerprint, licenses, tokens, file-size,
-boot-order, css-freeze, cache-stamp, commit-identity, op-feedback,
-ipc-op-coverage, command-bus, sync-matrix, dualwrite, schema-manifests,
-esm-graph, i18n-unused, media-lang, hover-contrast, scheduler-lru, ESLint
-(including test anti-bloat guardrails), `vue-tsc --noEmit`.
+22 static gates: environment boundary, commit identity, version consistency, file size,
+boot-order, module graph, design tokens, css-freeze, cache-stamp, i18n, media-lang,
+hover-contrast, release fingerprint, licenses, op-feedback, ipc-op-coverage, command-bus,
+sync-matrix, dual-write, schema-manifests, ESLint (including test anti-bloat guardrails),
+`vue-tsc --noEmit`.
 
 - Needs: `node_modules` only.
 - Load class: IMMUNE.
@@ -63,6 +63,25 @@ The tier is decided by what a test touches, not by its size:
 - Scratch: every run gets one folder (`global-setup.mjs`) that is also the suite's `os.tmpdir()`, removed when the run ends — nothing lands in the system temp directory. `PICKDONE_TEST_TMP=<dir>` moves it to another drive (must exist). The desktop E2E run does the same through `playwright.config.mjs`.
 - Diagnosing a timeout: a synchronous file operation held for 2 s or more is printed as `[slow-fs] <op> held <n>s (ended <time>) <path>` next to the test — a stall on the machine, not a slow test, when several processes show the same minute.
 - Coverage: `npm run test:coverage` (`@vitest/coverage-v8`).
+- Budget: 30 min stage ceiling in `cli/check.mjs`.
+
+### 3b. Coverage floor (`cli/check-coverage-ratchet.cjs`, full gate only)
+
+- Runs after the tier above, on its own: the suite again under coverage (`json-summary`), its
+  exit code known, so the totals of a failed run never reach the comparison.
+- Lines / branches / functions over `src/`, `cli/`, `shared/`, `server/`, `renderer/js/`, both
+  tiers feeding one reading; test files do not count. `.vue` files do not count either: no test
+  mounts a component, so all 84 would read as a permanent zero. That is a known blind spot (the
+  desktop E2E journeys are what exercise them) — add `@vitejs/plugin-vue` to `vitest.config.mjs`
+  and drop the exclusion together with the first mounted-component test.
+- The floor lives in `pickdone/cli/.coverage-baseline.json`, one entry per `platform@nodeMajor`
+  (V8 attributes differently across node versions; CI runs node 22 on windows-latest and
+  ubuntu-latest). Whole percent, per metric.
+- Red when any metric is below its floor: the fix is tests. The floor goes up by itself on a
+  green reading that is higher; nothing lowers it by hand.
+- A platform with no entry is red too — it prints the reading and asks for a deliberate
+  `node cli/check-coverage-ratchet.cjs --update-baseline` on a clean green tree.
+- Not in `ci:fast` and not in the pre-push hook (which already runs both tiers).
 - Budget: 30 min stage ceiling in `cli/check.mjs`.
 
 ### 4. LIVE pool (`cli-smoke` + `npm run test:e2e`)

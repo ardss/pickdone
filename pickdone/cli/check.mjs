@@ -2,7 +2,7 @@
 /**
  * The one full gate — `npm run ci`. Everything a change must pass before it reaches main.
  *
- *   npm run ci           build, static checks, unit tests, integration suite, desktop E2E, visual
+ *   npm run ci           build, static checks, unit tests, integration suite, coverage floor, desktop E2E, visual
  *   npm run ci:fast      static checks and unit tests only
  *   node cli/check.mjs --skip-live   everything except the stages that boot Electron or Chrome
  *
@@ -56,6 +56,9 @@ const STATIC = [
 ]
 // `npm test` is the Vitest unit + integration pair (forks pool, one process per file).
 const UNIT = [['vitest unit + integration', ...npmRun('test'), null, 30]]
+// The coverage floor (cli/.coverage-baseline.json) runs the suite again under coverage: it needs its
+// own green run to compare against, so it never reads the totals of a stage that may have failed.
+const COVERAGE = [['coverage ratchet', ...node('cli/check-coverage-ratchet.cjs'), null, 30]]
 // Boot-the-app stages, ordered fast-fail first and executed with lanes=1: nothing here may
 // oversubscribe CI VMs with 9+ Electron processes at once.
 const LIVE = [
@@ -108,6 +111,7 @@ const results = []
 if (!has('fast')) await runGroup(BUILD, 1, results)
 await runGroup(STATIC, LANES, results)
 await runGroup(UNIT, 1, results)
+if (!has('fast')) await runGroup(COVERAGE, 1, results)
 if (!has('fast') && !has('skip-live') && process.env.CHECK_ALL_SKIP_LIVE !== '1') await runGroup(LIVE, 1, results)
 if (!has('fast') && !has('skip-live') && process.env.CI !== 'true') await runGroup(VISUAL, 1, results)
 

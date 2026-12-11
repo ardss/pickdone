@@ -57,7 +57,10 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**', 'cli/**', 'shared/**', 'server/**', 'renderer/js/**'],
-      exclude: ['**/node_modules/**', '**/*.test.*'],
+      // No test mounts an SFC, so every .vue file would read as a permanent zero: a fifth of the
+      // lines that no test can move, diluting every real change. Add @vitejs/plugin-vue here when
+      // the first mounted-component test arrives.
+      exclude: ['**/node_modules/**', '**/*.test.*', '**/*.vue'],
       reporter: ['text', 'lcov']
     }
   }
