@@ -5,7 +5,7 @@
  *  a POSITIVE epoch-ms or it is absent (then local now wins), same as plan chips and the
  *  tomato ledger.
  *
- *  Run: node --test tests/unit/main/filter-delete-tombstone-stamps.test.mjs
+ *  Run: node --test tests/integration/main/filter-delete-tombstone-stamps.test.mjs
  */
 import { test } from 'vitest'
 import assert from 'node:assert/strict'

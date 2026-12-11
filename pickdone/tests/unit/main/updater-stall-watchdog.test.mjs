@@ -6,14 +6,13 @@
  * 'downloading' forever. These tests pin that an early fire re-arms and the watchdog still
  * transitions to 'error'.
  *
- * Run: node --test tests/integration/main/updater-stall-watchdog.test.mjs
+ * Run: node --test tests/unit/main/updater-stall-watchdog.test.mjs
  */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import Module from 'node:module'
 import path from 'node:path'
-import os from 'node:os'
-import fs from 'node:fs'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
@@ -21,7 +20,7 @@ const ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 // Stub electron/electron-updater so the main-process module loads under plain node:test.
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-watchdog-'))
+const TMP = fixtureDir('upd-watchdog-')
 let autoUpdaterStub = null
 const ELECTRON_STUB = { app: { getPath: () => TMP, getVersion: () => '0.0.0-test' } }
 const origLoad = Module._load

@@ -11,7 +11,7 @@
  *   the numerically newest backups across the rollover.
  * Runs against an in-memory meta table with a frozen clock, wired through the same busWrite path as
  * production.
- * Run: node --test tests/integration/sync-apply-meta-conflict-backup.test.mjs
+ * Run: node --test tests/unit/sync-apply-meta-conflict-backup.test.mjs
  */
 import { test } from 'vitest'
 import assert from 'node:assert/strict'

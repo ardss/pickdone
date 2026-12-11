@@ -3,7 +3,7 @@
  * missed reminder exactly once (firedReminders dedup), no catch-up on first run, edge-triggered
  * rebuild. Missed catch-up / double-fire is the highest-risk area, hence explicit coverage.
  * scheduler.js loads under pure node (electron dependencies are lazy/fault-tolerant); fire can be replaced by a spy.
- * Run: node --test tests/integration/main/reminder-scheduler.test.mjs
+ * Run: node --test tests/unit/main/reminder-scheduler.test.mjs
  */
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)

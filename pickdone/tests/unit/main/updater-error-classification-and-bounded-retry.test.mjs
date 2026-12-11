@@ -17,18 +17,17 @@
  *   - the retry calls runCheck internally so it does not reset its own budget
  *   - classifyUpdateError: a missing release is FEED_MISSING; DNS/proxy connectivity is TRANSIENT
  *
- * Run: node --test tests/integration/main/updater-error-classification-and-bounded-retry.test.mjs
+ * Run: node --test tests/unit/main/updater-error-classification-and-bounded-retry.test.mjs
  */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import Module from 'node:module'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const ROOT = path.resolve(import.meta.dirname, '../../..')
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'issue224-updater-'))
+const TMP = fixtureDir('issue224-updater-')
 delete process.env.PORTABLE_EXECUTABLE_DIR
 delete process.env.PICKDONE_NO_AUTOUPDATE
 process.env.PICKDONE_UPDATER_RETRY_MS = '40' // shorten the backoff window for the retry tests

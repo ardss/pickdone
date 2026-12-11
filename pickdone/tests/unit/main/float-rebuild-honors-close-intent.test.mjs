@@ -9,19 +9,19 @@
  *   Rule 2  handlers/system.js 'notification' rate-cap warn never dereferences e.sender.id
  *          bare (same guard shape as allowWithinRatePerSender) — the warn degrades instead of
  *          throwing on a sender-less event.
- * Run: node --test tests/integration/main/float-rebuild-honors-close-intent.test.mjs
+ * Run: node --test tests/unit/main/float-rebuild-honors-close-intent.test.mjs
  */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const Module = require('module')
 
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'w22-float-'))
+const TMP = fixtureDir('w22-float-')
 const electronStub = {
   app: { getPath: () => TMP, isPackaged: false, getVersion: () => '0.0.0' },
   BrowserWindow: class {},

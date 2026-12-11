@@ -112,6 +112,9 @@ export function installEffectGuard () {
   for (const name of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']) guard(cp, name, 'child_process.' + name)
   const net = req('node:net')
   guard(net.Server.prototype, 'listen', 'server.listen')
+  // A native addon gets the real filesystem, network and process APIs without going through
+  // the wrapped entry points: loading one is an effect of its own (the SQLite driver, Electron).
+  if (typeof process.dlopen === 'function') guard(process, 'dlopen', 'process.dlopen')
   guard(req('node:dgram').Socket.prototype, 'bind', 'dgram.bind')
 }
 
@@ -127,7 +130,8 @@ export function publishEffectGuard () {
 
 /** switchTier() is called by setup.mjs once the tier is known. */
 export function setEffectTier (tier) {
-  mode = tier === 'unit' ? (process.env.PICKDONE_EFFECT_MODE === 'record' ? 'record' : 'throw') : 'off'
+  // record (the census) forwards in any tier, so a tier can be surveyed before it is enforced
+  mode = process.env.PICKDONE_EFFECT_MODE === 'record' ? 'record' : tier === 'unit' ? 'throw' : 'off'
 }
 
 /** Census only: which test file is running (its path names the report) and the first line that

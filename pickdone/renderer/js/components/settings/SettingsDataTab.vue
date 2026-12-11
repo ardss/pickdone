@@ -165,7 +165,7 @@ import { restoreStampRow, restoreStampLww, SEG_LABEL_KEYS, displayPath } from '.
 /** metaState (2026-09-26): only these meta-key surfaces are restorable — same whitelist as the
  *  startup path (dbRecovery.META_RESTORE_PREFIXES) and the same families the collector
  *  (todoBackup.metaStateKeys) gathers. D15-B3/B4 added `userTags` + `projectDocs:` to all three
- *  sites in lockstep; tests/integration/main/backup-meta-surface-lockstep.test.mjs drift-guards the trio.
+ *  sites in lockstep; tests/unit/main/backup-meta-surface-lockstep.test.mjs drift-guards the trio.
  *  Transient keys (catProjectMetaBak.*, catFiltersBak.*, pending markers, todosVersion) are
  *  deliberately excluded. */
 const META_RESTORE_PREFIXES = [

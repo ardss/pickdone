@@ -11,6 +11,7 @@
  * over. Before this the system temp directory collected every leak of every crashed run.
  */
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { installSafePorts } from './safe-ports.mjs'
 import { installSlowFsMonitor } from './slow-fs.mjs'
@@ -40,7 +41,11 @@ installSlowFsMonitor()
 const guard = globalThis[Symbol.for('pickdone.effectGuard')]
 if (!guard) throw new Error('effect guard preload missing: vitest.config.mjs must pass --import tests/support/effect-guard-preload.mjs')
 guard.setEffectTier(process.env.PICKDONE_TIER)
-if (process.env.PICKDONE_TIER === 'unit') {
+if (process.env.PICKDONE_TIER === 'unit' || process.env.PICKDONE_EFFECT_MODE === 'record') {
+  // the unit tier keeps no log file: electron-log's file transport is an ambient channel, not
+  // a subject under test here (a test that reads the log file is an integration test)
+  const electronLog = createRequire(import.meta.url)('electron-log')
+  if (electronLog?.transports?.file) electronLog.transports.file.level = false
   beforeEach(ctx => { process.env.PICKDONE_EFFECT_FILE = ctx.task.file.filepath })
   afterAll(() => {
     const report = guard.census(process.env.PICKDONE_EFFECT_FILE || 'unknown')

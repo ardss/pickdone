@@ -11,12 +11,11 @@
  *   - relaySetEnabled revisionsFlag failure rolls the enable back and throws;
  *   - updater watchdog arms on EVERY entry into 'downloading' (zero-progress hang caught);
  *   - manual download settles on watchdog/error so the next click can re-download.
- * Run: node --test tests/integration/main/sync-blob-merge-and-updater-defects.test.mjs */
+ * Run: node --test tests/unit/main/sync-blob-merge-and-updater-defects.test.mjs */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import path from 'node:path'
-import os from 'node:os'
-import fs from 'node:fs'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 
@@ -244,7 +243,7 @@ test('a failed revisionsFlag flip disables the adapter and rejects the op (never
 /* ---------- #9 + #10: updater ---------- */
 
 const Module = require('module')
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'd3-updater-'))
+const TMP = fixtureDir('d3-updater-')
 let autoUpdaterStub = null
 const ELECTRON_STUB = { app: { getPath: () => TMP, getVersion: () => '0.0.0-test' } }
 const origLoad = Module._load

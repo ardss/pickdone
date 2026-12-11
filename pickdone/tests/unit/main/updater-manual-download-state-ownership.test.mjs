@@ -5,17 +5,15 @@
  *  the manual download settles the gate reopens and the normal download path is unchanged.
  * Harness: electron / electron-updater stubs stay installed for the whole file (updater.getStatus()
  *  reads require('electron').app at CALL time).
- * Run: node --test tests/integration/main/updater-manual-download-state-ownership.test.mjs */
+ * Run: node --test tests/unit/main/updater-manual-download-state-ownership.test.mjs */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import path from 'node:path'
-import os from 'node:os'
-import fs from 'node:fs'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const Module = require('module')
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'd10-updater-'))
+const TMP = fixtureDir('d10-updater-')
 
 // Persistent interception for the whole file: 'electron' is a path string under plain node, and
 // updater.getStatus() reads require('electron').app at CALL time — the stub must stay installed.

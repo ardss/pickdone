@@ -6,8 +6,9 @@
  *   - external-db-watch.js keeps polling in waiting-for-file mode when todos.db is absent
  *     (the setup must not die and disarm external-write reloads for the session) and logs the
  *     re-arm once the file is readable again.
- * Run: node --test tests/integration/main/discovery-browser-stop-and-watch-hygiene.test.mjs
+ * Run: node --test tests/unit/main/discovery-browser-stop-and-watch-hygiene.test.mjs
  */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -37,12 +38,10 @@ test('the external-watch mtime read tolerates an absent todos.db and re-arms wit
 })
 
 test('the watcher survives a watch setup while todos.db is absent (waiting-for-file)', async () => {
-  const os = await import('node:os')
-  const path = await import('node:path')
   const { createRequire } = await import('node:module')
   const { Module } = await import('node:module')
   const req = createRequire(import.meta.url)
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd18-watch-'))
+  const dir = fixtureDir('d18-watch-')
   const origLoad = Module._load
   Module._load = function (request, parent, isMain) {
     if (request === 'electron') return { app: { getPath: () => dir }, BrowserWindow: class { static getAllWindows () { return [] } } }

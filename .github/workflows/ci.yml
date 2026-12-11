@@ -1,4 +1,4 @@
-# CI: the full check on every push to main and every pull request.
+# CI: the full check on every push to main, every pull request, and on demand for a branch.
 # windows runs everything (the release platform); ubuntu runs the same without the stages that
 # need a desktop. A newer push to the same branch cancels the older run.
 name: CI
@@ -9,6 +9,8 @@ on:
     paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
     paths-ignore: ['**/*.md', 'docs/**']
+  # the same check on a branch that has no pull request yet
+  workflow_dispatch:
 
 permissions:
   contents: read

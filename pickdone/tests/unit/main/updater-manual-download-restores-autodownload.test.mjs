@@ -5,18 +5,16 @@
  * process into auto-download-on until the settings toggle is re-saved.
  *
  * Harness: electron and electron-updater stubbed via Module._load with a temp dir.
- * Run: node --test tests/integration/main/updater-manual-download-restores-autodownload.test.mjs
+ * Run: node --test tests/unit/main/updater-manual-download-restores-autodownload.test.mjs
  */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import path from 'node:path'
-import os from 'node:os'
-import fs from 'node:fs'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const Module = require('module')
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'c5-updater-'))
+const TMP = fixtureDir('c5-updater-')
 
 let autoUpdaterStub = null
 const ELECTRON_STUB = { app: { getPath: () => TMP, getVersion: () => '0.0.0-test' } }

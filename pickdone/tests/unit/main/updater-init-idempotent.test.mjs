@@ -4,18 +4,16 @@
  * reopened; the _inited guard keeps the autoUpdater handlers single:
  *  - a second init() attaches NO new autoUpdater listeners;
  *  - the second init() still re-binds the live window ref (broadcast reaches the NEW window only).
- * Run: node --test tests/integration/main/updater-init-idempotent.test.mjs
+ * Run: node --test tests/unit/main/updater-init-idempotent.test.mjs
  */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import path from 'node:path'
-import os from 'node:os'
-import fs from 'node:fs'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const Module = require('module')
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'f4-updater-'))
+const TMP = fixtureDir('f4-updater-')
 
 let autoUpdaterStub = null
 const ELECTRON_STUB = { app: { getPath: () => TMP, getVersion: () => '0.0.0-test' } }

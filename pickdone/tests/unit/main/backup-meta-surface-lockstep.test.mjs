@@ -10,19 +10,19 @@
  * Also pins the meta-surface trio (collector / SettingsDataTab whitelist / dbRecovery whitelist)
  * in lockstep: meta keys must never be added to some lists and not others.
  *
- * Run: node --test tests/integration/main/backup-meta-surface-lockstep.test.mjs
+ * Run: node --test tests/unit/main/backup-meta-surface-lockstep.test.mjs
  * Isolation: pure node --test; window.todoAPI stubbed, no Electron; temp dirs via
  * TODO_USER_DATA_DIR/TODO_DB_DIR only (never %APPDATA%).
  */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 
-process.env.TODO_USER_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'pickdone-d15-brc-'))
+process.env.TODO_USER_DATA_DIR = fixtureDir('pickdone-d15-brc-')
 process.env.TODO_DB_DIR = path.join(process.env.TODO_USER_DATA_DIR, 'db')
 
 const require = createRequire(import.meta.url)

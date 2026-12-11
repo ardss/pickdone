@@ -7,7 +7,7 @@
  *     quarantine parking fail — never a silent row loss behind a flushFailed ack; a successful
  *     flush still clears the buffer.
  * Isolation: TODO_DB_DIR points at the OS temp dir (log isolation: electron-log stays out of the repo).
- * Run: node --test tests/integration/main/sync-apply-conflict-copy-dedup-and-flush-retention.test.mjs
+ * Run: node --test tests/unit/main/sync-apply-conflict-copy-dedup-and-flush-retention.test.mjs
  */
 import { test } from 'vitest'
 import assert from 'node:assert/strict'

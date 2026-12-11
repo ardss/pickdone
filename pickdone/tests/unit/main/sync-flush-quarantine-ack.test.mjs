@@ -14,17 +14,15 @@
  * Isolation: real DB in fresh temp dirs (TODO_DB_DIR / TODO_USER_DATA_DIR); never the real %APPDATA%.
  * Run: node --test test/sync-flush-quarantine-ack.test.js
  */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import { test } from 'vitest'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const assert = require('node:assert/strict')
-const os = require('node:os')
-const path = require('node:path')
-const fs = require('node:fs')
 
-process.env.TODO_DB_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'flush-ack-'))
-process.env.TODO_USER_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'flush-ack-ud-'))
+process.env.TODO_DB_DIR = fixtureDir('flush-ack-')
+process.env.TODO_USER_DATA_DIR = fixtureDir('flush-ack-ud-')
 
 const manifest = require('../../../src/main/command-manifest')
 const apply = require('../../../src/main/sync-apply.js')

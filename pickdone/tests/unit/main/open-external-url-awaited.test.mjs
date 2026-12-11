@@ -3,18 +3,16 @@
  * handlers/attachments.js). A rejected open or a synchronous shell throw returns
  * {ok:false,error} and never surfaces as an unhandled rejection. An unsafe scheme still throws
  * and the security lock still blocks the channel.
- * Run: node --test tests/integration/main/open-external-url-awaited.test.mjs */
+ * Run: node --test tests/unit/main/open-external-url-awaited.test.mjs */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const Module = require('module')
 
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'm2-openext-'))
+const TMP = fixtureDir('m2-openext-')
 let SHELL_MODE = 'resolve' // 'resolve' | 'reject' | 'throw'
 const CALLS = []
 const electronStub = {

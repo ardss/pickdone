@@ -8,17 +8,16 @@
  * Module._load; db.js / command-bus.js pre-planted in the require cache (no real DB touched).
  * Run: node --test test/scheduler-fired-watermark.test.js
  */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import { test } from 'vitest'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const assert = require('node:assert/strict')
 const path = require('path')
-const fs = require('fs')
-const os = require('os')
 
-process.env.TODO_DB_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sched-wm-db-'))
-process.env.TODO_USER_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sched-wm-ud-'))
+process.env.TODO_DB_DIR = fixtureDir('sched-wm-db-')
+process.env.TODO_USER_DATA_DIR = fixtureDir('sched-wm-ud-')
 
 const Module = require('module')
 const origLoad = Module._load

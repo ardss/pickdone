@@ -10,7 +10,7 @@
  *
  * Harness: a controllable screen stub (installed BEFORE tomato-float loads) toggles whether the
  * screen API throws.
- * Run: node --test tests/integration/main/float-screen-api-guards.test.mjs
+ * Run: node --test tests/unit/main/float-screen-api-guards.test.mjs
  */
 import { test } from 'vitest'
 import assert from 'node:assert/strict'

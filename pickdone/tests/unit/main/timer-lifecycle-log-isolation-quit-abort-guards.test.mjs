@@ -12,7 +12,7 @@
  *   5. renderer CLI tomato start: giveUp is awaited before startFocus (phase-guard sequencing).
  *   6. renderer cross-window settings: only STRICTLY older _lsAt packets are dropped; equal
  *      stamps fall through to the per-key content diff (no same-millisecond write loss).
- * Run: node --test tests/integration/main/timer-lifecycle-log-isolation-quit-abort-guards.test.mjs
+ * Run: node --test tests/unit/main/timer-lifecycle-log-isolation-quit-abort-guards.test.mjs
  */
 import { test, vi, afterEach } from 'vitest'
 

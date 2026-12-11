@@ -38,19 +38,25 @@ esm-graph, i18n-unused, media-lang, hover-contrast, scheduler-lru, ESLint
 
 Two Vitest projects defined in `vitest.config.mjs`:
 The tier is decided by what a test touches, not by its size:
-- `unit` (`tests/unit/**/*.test.mjs`, ~340 files, ~75 s): in-memory only. **Enforced:** the
+- `unit` (`tests/unit/**/*.test.mjs`, 370 files, ~75 s): in-memory only. **Enforced:** the
   effect guard (`tests/support/effect-guard.mjs`, preloaded into every fork by
   `vitest.config.mjs`) fails any unit test that writes to the disk, starts a process, listens on
-  a socket or opens a worker thread with `EffectViolation` — at the line that reached out, named
-  imports of builtins included. So a red in this tier is never the machine (a held file
-  operation, a slow process start): it is the code. `npm run test:unit` runs just this tier.
-- `integration` (`tests/integration/**/*.test.mjs`, ~495 files): everything whose subject is a
-  real effect — the SQLite store, durable writes and renames, the real CLI process, loopback
-  HTTP, relay and LAN-sync sockets. 120 s budget per test.
-- Moving a test in: a test that needs a temp dir, `db.init`, `spawn`, `.listen(` or a `Worker`
-  goes to `tests/integration/<same sub-path>`; a test that only needs a fake goes to
-  `tests/unit` with the `fsMod` / `deps` seams the product code already exposes. Never work
-  around the guard (re-importing a builtin, restoring the original function) — move the file.
+  a socket, opens a worker thread or loads a native addon with `EffectViolation` — at the line
+  that reached out, named imports of builtins included. So a red in this tier is never the
+  machine (a held file operation, a slow process start): it is the code. `npm run test:unit`
+  runs just this tier. Two conveniences the tier provides: electron-log's file transport is off
+  (a log line is an ambient channel; a test that reads the log file is an integration test), and
+  `fixtureDir(prefix)` from `tests/support/fixture-dir.mjs` hands out a directory path that is
+  never created — what a test of pure logic needs when the code under test takes a path.
+- `integration` (`tests/integration/**/*.test.mjs`, 467 files): everything whose subject is a
+  real effect — the SQLite store (on disk or `:memory:`), durable writes and renames, backup
+  and attachment files, audit rotation, the real CLI process, loopback HTTP, relay and
+  LAN-sync sockets. 120 s budget per test.
+- Which tier a new test goes to: does the behaviour under test exist only when something is
+  really written, spawned, listened on or linked? Then `tests/integration/<same sub-path>`.
+  Otherwise `tests/unit`, with the `fsMod` / `deps` seams the product code exposes and
+  `fixtureDir` for paths. Never work around the guard (re-importing a builtin, restoring the
+  original function, `PICKDONE_TIER` tricks) — move the file or inject a fake.
 - `.githooks/pre-push` runs both tiers (`npm test`).
 
 - Isolation: `pool: 'forks'`; each file runs in a fresh child process and uses isolated temp dirs (`TODO_DB_DIR` / `os.tmpdir()`).

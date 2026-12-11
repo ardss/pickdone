@@ -11,12 +11,12 @@
  *      structured 'float-recovery-exhausted' syncEvent.
  *   4. display-topology hardening: safeReclamp only repositions the float when its bounds
  *      are actually off-screen on every display (floatBoundsVisible).
- * Run: node --test tests/integration/main/tomato-float-render-health-handshake.test.mjs
+ * Run: node --test tests/unit/main/tomato-float-render-health-handshake.test.mjs
  */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { EventEmitter } from 'node:events'
@@ -24,7 +24,7 @@ import { EventEmitter } from 'node:events'
 const require = createRequire(import.meta.url)
 const Module = require('module')
 
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'w16-float-'))
+const TMP = fixtureDir('w16-float-')
 const ipcHandlers = {} // captured 'tomato-float-diagnose' registration (P0-1)
 const electronStub = {
   app: { getPath: () => TMP, isPackaged: false },

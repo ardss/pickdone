@@ -6,18 +6,17 @@
  * Harness: the electron stub is installed before the handler modules load and stays for the whole
  * file (electron-updater reads require('electron').app at require time); the shell spy is
  * swapped per test.
- * Run: node --test tests/integration/main/backup-read-and-external-url-honest-results.test.mjs */
+ * Run: node --test tests/unit/main/backup-read-and-external-url-honest-results.test.mjs */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
-import os from 'node:os'
-import path from 'node:path'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const Module = require('module')
 
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'd10-handlers-'))
+const TMP = fixtureDir('d10-handlers-')
 // electron is a path string under plain node, and electron-updater reads require('electron').app at
 // REQUIRE time (system.js → ../updater → electron-updater) — the stub must be installed before the
 // handler modules load, for the whole file. The shell spy is swapped per test via SHELL_SPY.

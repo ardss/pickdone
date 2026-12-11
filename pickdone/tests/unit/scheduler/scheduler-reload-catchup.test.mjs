@@ -8,7 +8,7 @@
  *   take the fast path.
  * The scheduler is driven through its test seams (_clearStateForTest, setFireForTest) against a
  * fake db.
- * Run: node --test tests/integration/scheduler/scheduler-reload-catchup.test.mjs
+ * Run: node --test tests/unit/scheduler/scheduler-reload-catchup.test.mjs
  */
 import { createRequire } from 'module'
 const require = createRequire(import.meta.url)

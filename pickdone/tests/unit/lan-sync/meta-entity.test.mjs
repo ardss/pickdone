@@ -6,7 +6,7 @@
  *   - the settings/habits BLOB keys stay excluded (field-granular via the `setting` entity bridge);
  *   - LWW: a locally newer meta value stands, an older inbound row is dropped;
  *   - identical content is a no-op (no per-round echo pointer churn).
- * Run: node --test tests/integration/lan-sync/meta-entity.test.mjs */
+ * Run: node --test tests/unit/lan-sync/meta-entity.test.mjs */
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'

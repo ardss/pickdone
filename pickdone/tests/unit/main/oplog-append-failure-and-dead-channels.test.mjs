@@ -16,7 +16,7 @@
  *  5. scheduler.loadFiredFromMeta: a corrupt watermark timestamp is DROPPED (catch-up may
  *     re-fire) instead of being faked to Date.now() (which would silently swallow the
  *     reminder forever); the outer catch logs instead of staying silent.
- * Run: node --test tests/integration/main/oplog-append-failure-and-dead-channels.test.mjs
+ * Run: node --test tests/unit/main/oplog-append-failure-and-dead-channels.test.mjs
  */
 import { test } from 'vitest'
 import assert from 'node:assert/strict'

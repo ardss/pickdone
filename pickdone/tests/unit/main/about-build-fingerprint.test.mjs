@@ -6,11 +6,11 @@
  *    (same pure builder, all three fields);
  *  - the SHA is never hardcoded in source — it comes from build-time injection
  *    (vite define / env) or a live git description.
- * Run: node --test tests/integration/main/about-build-fingerprint.test.mjs */
+ * Run: node --test tests/unit/main/about-build-fingerprint.test.mjs */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
@@ -56,7 +56,7 @@ test('SettingsModal About section renders version + git SHA + channel fingerprin
 })
 
 /* ---- main diagnostic payload carries the same fingerprint ---- */
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'w31-fingerprint-'))
+const TMP = fixtureDir('w31-fingerprint-')
 const ELECTRON_STUB = {
   app: { getPath: () => TMP, getVersion: () => '9.9.9-test' },
   Notification: class { show () {} },

@@ -6,18 +6,17 @@
  * (tomatoEstimateState:<taskId>), and project deadline/status/flag/milestones
  * (project*:<id> + projectCategoryIds). The segment is omitted when null/degraded.
  *
- * Run: node --test tests/integration/main/todobackup-meta-state.test.mjs
+ * Run: node --test tests/unit/main/todobackup-meta-state.test.mjs
  * Isolation: pure node --test; window.todoAPI is stubbed, no Electron, no real userData.
  */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import { test, beforeEach, afterEach } from 'vitest'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 
 const todoBackup = await import('../../../renderer/js/store/helpers/todoBackup.js')
 
-process.env.TODO_USER_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'pickdone-metastate-'))
+process.env.TODO_USER_DATA_DIR = fixtureDir('pickdone-metastate-')
 process.env.TODO_DB_DIR = path.join(process.env.TODO_USER_DATA_DIR, 'db')
 
 let metaRows

@@ -13,15 +13,15 @@
  *      reusing the handshake-timeout channel, no new enum entry.
  *   5. handlers/tomato.js --no-focus suppression logs; the showTomatoFloat invoke rejection is
  *      console.warn-ed.
- * Run: node --test tests/integration/main/float-auto-show-chain.test.mjs
+ * Run: node --test tests/unit/main/float-auto-show-chain.test.mjs
  */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import { test, vi, afterEach } from 'vitest'
 
 // fake timers never leak from one test into the next
 afterEach(() => vi.useRealTimers())
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 
@@ -124,7 +124,7 @@ test('cross-machine restore of enableTomatoFloating is observable', () => {
 
 /* ---------- P1-2: settings handler type cleanse (dynamic) ---------- */
 
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'w23-settings-'))
+const TMP = fixtureDir('w23-settings-')
 const electronStub = {
   app: { getPath: () => TMP, isPackaged: false, whenReady: async () => {} },
   BrowserWindow: class {},

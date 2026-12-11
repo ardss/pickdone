@@ -16,7 +16,7 @@ describe("meta-blob-array-union-merge", () => {
   const syncApply = require('../../../src/main/sync-apply.js')
   const { mergeBlobMetaValue, isUnionMergeMetaKey } = require('../../../shared/blob-union-merge.mjs')
 
-  /** Minimal mock state (same shape as tests/integration/lan-sync/meta-entity.test.mjs). */
+  /** Minimal mock state (same shape as tests/unit/lan-sync/meta-entity.test.mjs). */
   function mockState (tables = {}) {
     const calls = []
     const state = {

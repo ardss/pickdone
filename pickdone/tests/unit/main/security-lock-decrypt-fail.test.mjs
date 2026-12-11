@@ -10,16 +10,15 @@
  * TODO_USER_DATA_DIR; no real %APPDATA%/pickdone and no Electron process.
  * Run: node --test test/security-lock-decrypt-fail.test.js
  */
+import { fixtureDir } from '../../support/fixture-dir.mjs'
 import { test } from 'vitest'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const assert = require('node:assert/strict')
 const path = require('path')
-const fs = require('fs')
-const os = require('os')
 
-process.env.TODO_USER_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'seclock-ud-'))
+process.env.TODO_USER_DATA_DIR = fixtureDir('seclock-ud-')
 
 let decryptImpl = () => { throw new Error('DPAPI reset: key not recoverable') }
 const electronStub = {
