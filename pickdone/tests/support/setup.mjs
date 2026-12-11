@@ -24,6 +24,12 @@ process.env.TODO_DB_DIR = dataDir
 process.env.TODO_USER_DATA_DIR = dataDir
 // set by some launchers; it turns an Electron binary into a plain Node process
 delete process.env.ELECTRON_RUN_AS_NODE
+// git exports its plumbing to everything a hook spawns (GIT_DIR, GIT_INDEX_FILE, GIT_PREFIX,
+// ...). Inherited by a test that builds its own fixture repository, they point that repository
+// back at the host's ("this operation must be run in a work tree") or, worse, at its index.
+for (const key of Object.keys(process.env)) {
+  if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|PREFIX|COMMON_DIR|NAMESPACE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|QUARANTINE_PATH|PUSH_OPTION_.+)/.test(key)) delete process.env[key]
+}
 installSafePorts()
 // a sync file op held for seconds is printed with the op and path — the evidence a bare
 // "Test timed out" never carries
