@@ -64,3 +64,44 @@ test('category add --folder=false creates a category, not a folder', () => {
   runCategory({ opts: parseArgs(['add', 'W84eqflagcat', '--folder=false']), lib: spyLib, emit: noop, emitNext: noop })
   assert.equal(captured.folder, false)
 })
+
+/* W69-F2 fix 10 / plain-flag parity: the --json/--help arms, the space form of plain value
+ * flags, and the VALUE_KEYS missing-value guard live in parseArgs itself (cli-entry-helpers.cjs). */
+
+test('--json and --help/-h set their own opts keys', () => {
+  assert.equal(parseArgs(['--json']).json, true)
+  assert.equal(parseArgs(['task', 'add', 'x', '--json']).json, true)
+  assert.equal(parseArgs(['--help']).help, true)
+  assert.equal(parseArgs(['-h']).help, true)
+  assert.equal(parseArgs(['--json']).help, undefined, '--json does not set help')
+})
+
+test('space-form value flags consume the next token, or store true when none follows', () => {
+  assert.equal(parseArgs(['task', 'add', 'x', '--estimate', '5']).estimate, '5', 'a plain value flag consumes the next token')
+  assert.equal(parseArgs(['--note', 'hello world']).note, 'hello world')
+  assert.equal(parseArgs(['--note']).note, true, 'a value flag at the end of argv stores true')
+  assert.equal(parseArgs(['--note', '--json']).note, true, 'a following flag is never eaten as a value')
+})
+
+test('VALUE_KEYS in the space form require a value and throw USAGE when it is missing', () => {
+  assert.throws(() => parseArgs(['--estimate']), e => e.code === 'USAGE' && /--estimate requires a value/.test(e.message))
+  assert.throws(() => parseArgs(['--estimate', '--json']), e => e.code === 'USAGE' && /--estimate=<value>/.test(e.message),
+    'a value that itself starts with -- must be given in the eq form')
+})
+
+test('boolean flags with an out-of-vocabulary eq value keep the literal string', () => {
+  assert.equal(parseArgs(['--all=maybe']).all, 'maybe', 'only true/1/yes/false/0/no are interpreted')
+  assert.equal(parseArgs(['--replace=2']).replace, '2')
+})
+
+test('a BARE boolean flag keeps its historical default (done=true, undone=false)', () => {
+  assert.equal(parseArgs(['--force']).force, true)
+  assert.equal(parseArgs(['--undone']).done, false, 'bare --undone means done=false')
+  assert.equal(parseArgs(['--undone']).undone, undefined, 'the raw key is renamed via the flag map')
+})
+
+test('unknown eq-form keys still coerce exact lowercase true/false', () => {
+  assert.equal(parseArgs(['--novel-flag=true'])['novel-flag'], true)
+  assert.equal(parseArgs(['--novel-flag=false'])['novel-flag'], false)
+  assert.equal(parseArgs(['--novel-flag=no'])['novel-flag'], 'no', 'non-true/false values on unknown keys stay literal')
+})

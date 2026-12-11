@@ -20,6 +20,7 @@ import { createRequire } from 'module'
 const require_ = createRequire(import.meta.url)
 const CLI = require_.resolve('../../../cli/pickdone.js')
 const lib = require_('../../../cli/lib.js')
+const { GATED_WRITE_SUBOPS, resolveWriteSub } = require_('../../../cli/cli-entry-helpers.cjs')
 
 const ISOL_KEYS = ['TODO_DB_DIR', 'TODO_USER_DATA_DIR']
 /** Child env with every isolation var stripped — simulates a bare CLI invocation */
@@ -47,6 +48,30 @@ test('gate unit: assertIsolationForWrite throws ISOLATION_REQUIRED without env, 
     for (const k of ISOL_KEYS) delete process.env[k]
     Object.assign(process.env, saved)
   }
+})
+
+/* ---- W80 F1/W90 F2: the gate's policy tables (GATED_WRITE_SUBOPS + resolveWriteSub) ---- */
+
+test('resolveWriteSub reads the sub-op from opts._[0], EXCEPT the shifted work/milestone pair', () => {
+  for (const cmd of ['category', 'tag', 'view', 'plan', 'attachment', 'settings', 'tomato']) {
+    assert.equal(resolveWriteSub(cmd, { _: ['add'] }), 'add', `${cmd} keeps the unshifted convention`)
+  }
+  // The work/milestone commands follow `<ref> <sub-op> …`, so the sub-op lives one positional later.
+  // Reading opts._[0] for them was the W61-class bypass: `work <id> add-episode` and
+  // `milestone <project> add` wrote the real DB ungated.
+  assert.equal(resolveWriteSub('work', { _: ['TASK-1', 'add-episode'] }), 'add-episode')
+  assert.equal(resolveWriteSub('milestone', { _: ['proj', 'add'] }), 'add')
+  // one positional short = no sub-op to gate (reads like `work <id>` stay ungated)
+  assert.equal(resolveWriteSub('work', { _: ['TASK-1'] }), undefined)
+})
+
+test('GATED_WRITE_SUBOPS pins the write-only sub-command surface (reads stay ungated)', () => {
+  assert.deepEqual(Object.keys(GATED_WRITE_SUBOPS).sort(),
+    ['attachment', 'category', 'milestone', 'plan', 'settings', 'tag', 'tomato', 'view', 'work'])
+  assert.deepEqual([...GATED_WRITE_SUBOPS.work].sort(), ['add-decision', 'add-episode', 'add-finding', 'add-source'],
+    'only the recording sub-ops of `work` are gated; context/episodes/handoff/list-* read')
+  assert.ok(GATED_WRITE_SUBOPS.category.includes('cleanup-empty'), 'the hygiene write is gated (its preview is not)')
+  assert.ok(!('sync' in GATED_WRITE_SUBOPS), 'sync is gated whole-command, not per sub-op')
 })
 
 test('write command without isolation env: exit 1 + ISOLATION_REQUIRED, real DB never opened', async () => {

@@ -12,7 +12,11 @@ import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
 import { execFile } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+
+const require_ = createRequire(import.meta.url)
+const { preserveReminderAcrossDateClear } = require_('../../../cli/cli-entry-helpers.cjs')
 
 const CLI = fileURLToPath(new URL('../../../cli/pickdone.js', import.meta.url))
 const REMINDER = '2026-12-05 09:30'
@@ -65,4 +69,56 @@ test('--date none without --reminder still zeroes an existing reminder (B3/B13 u
   const t = lastJson(r.stdout).data
   assert.equal(t.todoTime, 0)
   assert.equal(t.reminderTime, 0, 'reminders die with the date when no explicit --reminder is given')
+})
+
+/* ---- preserveReminderAcrossDateClear (W90 F2): the re-apply step the real write path runs after
+ * clearTodoDate, driven directly on a recorded fake lib so every guard branch is pinned ---- */
+
+/** Fake lib that records patchTodo calls. */
+function fakeLib () {
+  const patches = []
+  return { patches, patchTodo: (tid, patch, meta) => { patches.push({ tid, patch, meta }); return { taskId: tid, ...patch } } }
+}
+
+test('preserveReminderAcrossDateClear: only fires on a date clear WITH an explicit --reminder and reminder keys', () => {
+  const R = 1760000000000
+  const patch = { todoTime: 0, reminderTime: R, reminderOffsets: [10], reminderExtra: [] }
+  // no date clear happened → nothing to preserve
+  assert.equal(preserveReminderAcrossDateClear({ cleared: false, opts: { reminder: 'x' }, patch, lib: fakeLib(), tid: 'T1' }), null)
+  // cleared, but no --reminder given → the clear stands alone
+  assert.equal(preserveReminderAcrossDateClear({ cleared: true, opts: {}, patch, lib: fakeLib(), tid: 'T1' }), null)
+  // cleared with --reminder, but the patch carries no reminder subset → nothing to restore
+  assert.equal(preserveReminderAcrossDateClear({ cleared: true, opts: { reminder: '2026-12-05 09:30' }, patch: { todoTime: 0 }, lib: fakeLib(), tid: 'T1' }), null)
+})
+
+test('preserveReminderAcrossDateClear re-applies exactly the reminder subset of the patch (explicit --reminder wins)', () => {
+  const R = 1760000000000
+  const lib = fakeLib()
+  const restored = preserveReminderAcrossDateClear({
+    cleared: true,
+    opts: { reminder: '2026-12-05 09:30' },
+    patch: { todoTime: 0, reminderTime: R, reminderOffsets: [10, 30], reminderExtra: ['2026-12-06 14:00'], taskDescribe: 'unrelated field stays out' },
+    lib,
+    tid: 'T1'
+  })
+  assert.deepEqual(restored, { reminderTime: R, reminderOffsets: [10, 30], reminderExtra: ['2026-12-06 14:00'] },
+    'only the reminder keys are restored — the todoTime=0 clear is NOT undone')
+  assert.deepEqual(lib.patches, [{
+    tid: 'T1',
+    patch: { reminderTime: R, reminderOffsets: [10, 30], reminderExtra: ['2026-12-06 14:00'] },
+    meta: { action: 'edit', note: 'reminder preserved across --date none (explicit --reminder wins)' }
+  }])
+})
+
+test('preserveReminderAcrossDateClear restores only the keys the patch actually carries', () => {
+  const lib = fakeLib()
+  const restored = preserveReminderAcrossDateClear({
+    cleared: true,
+    opts: { reminder: '2026-12-05 09:30' },
+    patch: { todoTime: 0, reminderTime: 1760000000000 },
+    lib,
+    tid: 'T2'
+  })
+  assert.deepEqual(restored, { reminderTime: 1760000000000 }, 'a patch without offsets/extras restores the main reminder only')
+  assert.equal(lib.patches.length, 1)
 })

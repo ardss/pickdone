@@ -166,7 +166,9 @@ function makeGit (root) {
   const git = args => {
     if (failed) throw new Error('git unavailable')
     const { execFileSync } = require('child_process')
-    return execFileSync('git', args, { cwd: root, encoding: 'utf8', env: gitEnv() })
+    // stderr is captured, not inherited: `git show HEAD:<new file>` fails by design for a file that
+    // is not in HEAD yet, and the caller handles it — git's own "fatal:" line must not print.
+    return execFileSync('git', args, { cwd: root, encoding: 'utf8', env: gitEnv(), stdio: ['ignore', 'pipe', 'pipe'] })
   }
   return {
     git,

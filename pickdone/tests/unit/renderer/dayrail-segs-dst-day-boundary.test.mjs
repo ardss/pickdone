@@ -68,3 +68,92 @@ test('a record fully on the NEXT day is still excluded', () => {
   const segs = buildRailSegs({ records: [rec], base: fallbackBase, axisPx: 0, railCollapsed: true, segY: noopSegY, colorOf, tipOf })
   assert.equal(segs.length, 0, 'next-day record must not bleed into this rail')
 })
+
+/* ---------------- ordinary-day geometry: remaining branches ----------------
+ * The DST cases above exercise the 25h-day path; these pin the ordinary 24h-day contract on a
+ * fixed non-transition day (minute scale is exactly 1 there, so minute = px-of-day directly). */
+
+const ORDINARY = dayStart(new Date(2026, 8, 15).getTime()) // 2026-09-15 local midnight, no DST edge
+const wallAt = (base, h, min) => base + (h * 60 + min) * 60000
+
+test('missing records / missing base degrade to empty output instead of throwing', () => {
+  assert.deepEqual(buildRailSegs({ base: ORDINARY, axisPx: 0, railCollapsed: true, segY: noopSegY, colorOf, tipOf }), [])
+  assert.deepEqual(buildRailSegs({ records: null, base: ORDINARY, axisPx: 0, railCollapsed: true, segY: noopSegY, colorOf, tipOf }), [])
+})
+
+test('records without an endTime or without a focusDuration are skipped, not drawn at zero', () => {
+  const noEnd = { tomatoId: 'e1', focusDuration: 25, restDuration: 0, succeed: true }
+  const noDur = { tomatoId: 'e2', endTime: wallAt(ORDINARY, 10, 25), restDuration: 0, succeed: true }
+  const ok = { tomatoId: 'e3', endTime: wallAt(ORDINARY, 10, 25), focusDuration: 25, restDuration: 0, succeed: true }
+  const segs = buildRailSegs({ records: [noEnd, noDur, ok], base: ORDINARY, axisPx: 0, railCollapsed: true, segY: noopSegY, colorOf, tipOf })
+  assert.equal(segs.length, 1, 'only the well-formed record renders')
+  assert.equal(segs[0].tomatoId, 'e3')
+})
+
+test('a record overlapping midnight from the previous day is included and clamps at the rail top', () => {
+  // 23:30 -> 00:30 focus crossing INTO the selected day
+  const rec = { tomatoId: 'b1', endTime: wallAt(ORDINARY, 0, 30), focusDuration: 60, restDuration: 0, succeed: true }
+  const segs = buildRailSegs({ records: [rec], base: ORDINARY, axisPx: 0, railCollapsed: true, segY: noopSegY, colorOf, tipOf })
+  assert.equal(segs.length, 1, 'cross-midnight records intersect, not bucket ([2026-09-04 P1])')
+  assert.equal(parseFloat(segs[0].style.top), 0, 'the pre-midnight part clamps to the rail top')
+  assert.equal(parseFloat(segs[0].style.height), 30 / 1440 * 100)
+})
+
+test('an abandoned block ignores its rest: it is shorter than the succeeded twin', () => {
+  const mk = succeed => ({ tomatoId: 'a', endTime: wallAt(ORDINARY, 10, 25), focusDuration: 25, restDuration: 5, succeed })
+  const segs = buildRailSegs({
+    records: [mk(true), mk(false)], base: ORDINARY, axisPx: 0, railCollapsed: true, segY: noopSegY, colorOf, tipOf
+  })
+  const hSucceeded = parseFloat(segs[0].style.height)
+  const hAbandoned = parseFloat(segs[1].style.height)
+  assert.ok(hAbandoned < hSucceeded, `abandoned (${hAbandoned}%) must omit the 5min rest tail (${hSucceeded}%)`)
+  assert.ok(Math.abs(hSucceeded - 30 / 1440 * 100) < 1e-9, 'succeeded = focus 25 + rest 5 = 30min')
+  assert.ok(Math.abs(hAbandoned - 25 / 1440 * 100) < 1e-9, 'abandoned = focus only = 25min')
+})
+
+test('colorOf and tipOf receive the real window and the abandoned flag', () => {
+  const rec = { tomatoId: 't1', focusTaskId: 77, endTime: wallAt(ORDINARY, 10, 25), focusDuration: 25, restDuration: 5, succeed: true }
+  const seenColors = []
+  const seenTips = []
+  buildRailSegs({
+    records: [rec], base: ORDINARY, axisPx: 0, railCollapsed: true, segY: noopSegY,
+    colorOf: (r, abandoned) => { seenColors.push([r.tomatoId, abandoned]); return '#c1' },
+    tipOf: (r, startTs, blockEndTs, abandoned) => { seenTips.push([r.tomatoId, startTs, blockEndTs, abandoned]); return 'tip-text' }
+  })
+  assert.deepEqual(seenColors, [['t1', false]])
+  assert.deepEqual(seenTips, [['t1', wallAt(ORDINARY, 10, 0), wallAt(ORDINARY, 10, 30), false]],
+    'startTs = end - focus, blockEndTs = end + rest')
+  // and the produced seg carries them (color rides inside style)
+  const [seg] = buildRailSegs({ records: [rec], base: ORDINARY, axisPx: 0, railCollapsed: true, segY: noopSegY, colorOf, tipOf })
+  assert.equal(seg.style.background, '#123456')
+  assert.equal(seg.tip, 'tip')
+  assert.equal(seg.taskId, 77)
+  assert.equal(seg.tomatoId, 't1')
+})
+
+test('collapsed rail renders EVERY record ([w18]: no first-record return); expanded-unmeasured still stops at one', () => {
+  const mk = id => ({ tomatoId: id, endTime: wallAt(ORDINARY, 9, 0), focusDuration: 25, restDuration: 0, succeed: true })
+  const collapsed = buildRailSegs({ records: [mk('c1'), mk('c2'), mk('c3')], base: ORDINARY, axisPx: 0, railCollapsed: true, segY: noopSegY, colorOf, tipOf })
+  assert.deepEqual(collapsed.map(s => s.tomatoId), ['c1', 'c2', 'c3'], 'continue, not return, inside the collapsed branch')
+  const expanded = buildRailSegs({ records: [mk('x1'), mk('x2')], base: ORDINARY, axisPx: 0, railCollapsed: false, segY: noopSegY, colorOf, tipOf })
+  assert.deepEqual(expanded, [], 'unmeasured expanded rail draws NOTHING (the watcher re-renders after measurement)')
+})
+
+test('measured rail positions in pixels through segY, with the 3px minimum height', () => {
+  const AXIS = 480 // px height of the 24h axis
+  const segY = m => m / 1440 * AXIS
+  const normal = { tomatoId: 'p1', endTime: wallAt(ORDINARY, 10, 30), focusDuration: 25, restDuration: 5, succeed: true }
+  const tiny = { tomatoId: 'p2', endTime: wallAt(ORDINARY, 0, 1), focusDuration: 1, restDuration: 0, succeed: true }
+  const segs = buildRailSegs({ records: [normal, tiny], base: ORDINARY, axisPx: AXIS, railCollapsed: false, segY, colorOf, tipOf })
+  assert.deepEqual(segs.map(s => s.tomatoId), ['p1', 'p2'])
+  assert.equal(segs[0].style.top, 605 / 1440 * AXIS + 'px', '10:05 start (10:30 end - 25min) maps to 201.67px on a 480px axis')
+  assert.equal(segs[0].style.height, 30 / 1440 * AXIS + 'px', '25min focus + 5min rest = 30min = 10px')
+  assert.equal(segs[1].style.height, '3px', 'a 1-minute block never renders sub-pixel')
+})
+
+test('a corrupt record with an inverted window (negative duration) is dropped by the to<=from guard', () => {
+  const rec = { tomatoId: 'bad', endTime: wallAt(ORDINARY, 10, 0), focusDuration: -30, restDuration: 0, succeed: true }
+  const segs = buildRailSegs({ records: [rec], base: ORDINARY, axisPx: 480, railCollapsed: false, segY: noopSegY, colorOf, tipOf })
+  assert.deepEqual(segs, [], 'an inverted block must never render (height would be negative)')
+})
+
