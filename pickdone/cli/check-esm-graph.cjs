@@ -65,10 +65,13 @@ function bareResolvable (spec) {
   return fs.existsSync(path.join(ROOT, 'node_modules', m[1]))
 }
 
-/** Windows case check: compare each path segment against the real on-disk directory entry */
+/** Windows case check: compare each path segment against the real on-disk directory entry.
+ *  Only the segments below ROOT: how the machine spells the folders above the project is not
+ *  the project's doing (a runner's temp dir can be an 8.3 short name such as RUNNER~1, which
+ *  never equals the real directory entry). */
 function caseMatches (file) {
-  let cur = path.parse(file).root
-  const segs = file.slice(cur.length).split(path.sep)
+  let cur = ROOT
+  const segs = path.relative(ROOT, file).split(path.sep)
   for (const seg of segs) {
     const real = fs.readdirSync(cur).find(s => s === seg)
     if (real !== seg) return false

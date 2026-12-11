@@ -23,6 +23,10 @@ process.env.TMP = runRoot
 const dataDir = fs.mkdtempSync(path.join(runRoot, 'data-'))
 process.env.TODO_DB_DIR = dataDir
 process.env.TODO_USER_DATA_DIR = dataDir
+// the shared parent under os.tmpdir() that fixture helpers build their folders in
+// (tests/support/tmp-dir.mjs keeps TESTS_TMP_ROOT equal to it): it exists from the first
+// moment of every process, so no test depends on another one having created it
+fs.mkdirSync(path.join(runRoot, 'pickdone-tests'), { recursive: true })
 // set by some launchers; it turns an Electron binary into a plain Node process
 delete process.env.ELECTRON_RUN_AS_NODE
 // git exports its plumbing to everything a hook spawns (GIT_DIR, GIT_INDEX_FILE, GIT_PREFIX,
