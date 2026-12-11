@@ -41,6 +41,8 @@ Two Vitest projects defined in `vitest.config.mjs`:
 - `integration` (`tests/integration/**/*.test.mjs`): real CLI/SQLite/loopback/HTTP-door/relay suites.
 
 - Isolation: `pool: 'forks'`; each file runs in a fresh child process and uses isolated temp dirs (`TODO_DB_DIR` / `os.tmpdir()`).
+- Scratch: every run gets one folder (`global-setup.mjs`) that is also the suite's `os.tmpdir()`, removed when the run ends — nothing lands in the system temp directory. `PICKDONE_TEST_TMP=<dir>` moves it to another drive (must exist). The desktop E2E run does the same through `playwright.config.mjs`.
+- Diagnosing a timeout: a synchronous file operation held for 2 s or more is printed as `[slow-fs] <op> held <n>s (ended <time>) <path>` next to the test — a stall on the machine, not a slow test, when several processes show the same minute.
 - Coverage: `npm run test:coverage` (`@vitest/coverage-v8`).
 - Budget: 30 min stage ceiling in `cli/check.mjs`.
 

@@ -23,7 +23,7 @@ const args = process.argv.slice(2)
 const has = name => args.includes(`--${name}`) || args.includes(name)
 const LANES = Math.max(1, Math.min(3, os.availableParallelism?.() || 1))
 
-const eslint = ['node', ['node_modules/eslint/bin/eslint.js', 'renderer/js', 'cli', 'src', 'tests', 'scripts', 'server', 'shared', '--ext', '.js,.vue,.cjs,.mjs', '--quiet', '--cache']]
+const eslint = ['node', ['node_modules/eslint/bin/eslint.js', 'playwright.config.mjs', 'vitest.config.mjs', 'renderer/js', 'cli', 'src', 'tests', 'scripts', 'server', 'shared', '--ext', '.js,.vue,.cjs,.mjs', '--quiet', '--cache']]
 const tsc = ['node', ['node_modules/vue-tsc/bin/vue-tsc.js', '--noEmit', '--incremental']]
 const node = script => ['node', [script]]
 const npmRun = script => ['npm', ['run', script]]

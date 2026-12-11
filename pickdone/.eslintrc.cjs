@@ -37,6 +37,11 @@ module.exports = {
   },
   overrides: [
     {
+      // the two root configs are Node code but sit outside every linted directory
+      files: ['playwright.config.mjs', 'vitest.config.mjs'],
+      env: { node: true, browser: false, es2022: true }
+    },
+    {
       // 弹窗显隐由父层 v-if 驱动,transition 实际不参与进入/离场动画
       files: ['renderer/js/components/FeedbackModal.vue'],
       rules: { 'vue/require-toggle-inside-transition': 'off' }
