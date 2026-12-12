@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { taskToDto, taskFromDto, episodeToDto, episodeFromDto, categoryToDto, categoryFromDto } from '../src/sync/dto-mapping.js'
-import { pairDesktop, createBridgeClient } from '../src/sync/bridge-client.js'
-import { inboundVerdict, mergePull, planPush, summarizePushResults, VERDICTS, ENTITY_TO_STORE } from '../src/sync/sync-engine.js'
+import { taskToDto, taskFromDto, episodeToDto, episodeFromDto, categoryToDto, categoryFromDto, habitToDto, habitFromDto } from '../src/sync/dto-mapping.js'
+import { toggleHabitCheckIn } from '../../shared/habits/records-merge.mjs'
+import { pairDesktop, createBridgeClient, createDurableSyncClient, WEB_SESSION_KEY } from '../src/sync/bridge-client.js'
+import { inboundVerdict, mergePull, planPush, summarizePushResults, resolveConflictPlan, VERDICTS, ENTITY_TO_STORE } from '../src/sync/sync-engine.js'
+import { readProjectsV2, saveProjectsV2 } from '../src/storage.js'
 
 const BASE = 'http://127.0.0.1:52119'
 const TOKEN = 'eyJkZXZpY2UiOiJ3ZWIifQ.sig'
@@ -232,6 +234,181 @@ test('summarizePushResults counts verdicts and lifts conflicts', () => {
   assert.deepEqual(conflicts, [{ entity: 'todos', id: 'z', winner: 'delete' }])
 })
 
-test('entity<->store mapping covers the three web collections', () => {
-  assert.deepEqual(Object.values(ENTITY_TO_STORE).sort(), ['episodes', 'projects', 'tasks'])
+test('entity<->store mapping covers the web collections', () => {
+  assert.deepEqual(Object.values(ENTITY_TO_STORE).sort(), ['episodes', 'habits', 'projects', 'tasks'])
+})
+
+// ---- durable session, silent refresh, conflict resolution, projectsV2 & estimate ----
+
+function memoryStorage() {
+  const map = new Map()
+  return {
+    getItem: k => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => { map.set(k, String(v)) },
+    removeItem: k => { map.delete(k) }
+  }
+}
+
+test('durable sync client persists pairing across reloads and auto-refreshes expired tokens', async () => {
+  const storage = memoryStorage()
+  let clock = 1_000_000
+  const fetch = fakeFetch((n, url) => {
+    if (url.endsWith('/crossplatform/pair')) {
+      return okRes({ ok: true, token: 'tok-1', csrfHeader: 'csrf-1', expiresAt: clock + 60_000, scope: 'WRITE', deviceId: 'web-9' })
+    }
+    if (url.endsWith('/crossplatform/refresh')) {
+      return okRes({ ok: true, token: 'tok-2', csrfHeader: 'csrf-2', expiresAt: clock + 3_600_000, scope: 'WRITE', deviceId: 'web-9' })
+    }
+    if (url.endsWith('/crossplatform/pull')) {
+      return okRes({ ok: true, result: { entities: { todos: [] }, projectsV2: [{ id: 'prj_1', name: 'Launch', status: 'active' }], pulledAt: clock } })
+    }
+    return { ok: false, status: 404, json: async () => ({ ok: false, error: 'not_found' }) }
+  })
+
+  const first = createDurableSyncClient({ storage, fetchImpl: fetch, now: () => clock })
+  await first.pair({ baseUrl: BASE, challengeId: 'ch-9', code: '654321', deviceId: 'web-9' })
+  assert.ok(storage.getItem(WEB_SESSION_KEY), 'session written to durable storage')
+
+  // Simulate full reload with a fresh client instance and expired token
+  clock += 120_000
+  let updatedSession = null
+  const reloaded = createDurableSyncClient({
+    storage,
+    fetchImpl: fetch,
+    now: () => clock,
+    onSessionChange: s => { updatedSession = s }
+  })
+  const loaded = await reloaded.loadSession()
+  assert.equal(loaded.token, 'tok-1')
+
+  const pulled = await reloaded.pull()
+  assert.equal(pulled.projectsV2.length, 1)
+  assert.equal(pulled.projectsV2[0].name, 'Launch')
+  assert.ok(fetch.calls.some(c => c.url.endsWith('/crossplatform/refresh')), 'silent /crossplatform/refresh triggered')
+  assert.equal(updatedSession.token, 'tok-2', 'refreshed token persisted and emitted')
+  assert.equal(JSON.parse(storage.getItem(WEB_SESSION_KEY)).token, 'tok-2')
+})
+
+test('durable sync client clears session on token_revoked', async () => {
+  const storage = memoryStorage()
+  const fetch = fakeFetch((n, url) => {
+    if (url.endsWith('/crossplatform/pair')) {
+      return okRes({ ok: true, token: 'tok-1', csrfHeader: 'csrf-1', expiresAt: Date.now() + 3_600_000, scope: 'WRITE', deviceId: 'web-r' })
+    }
+    return { ok: false, status: 401, json: async () => ({ ok: false, error: 'token_revoked' }) }
+  })
+  const client = createDurableSyncClient({ storage, fetchImpl: fetch })
+  await client.pair({ baseUrl: BASE, challengeId: 'ch-r', code: '111111', deviceId: 'web-r' })
+  await assert.rejects(() => client.pull(), /token_revoked/)
+  assert.equal(storage.getItem(WEB_SESSION_KEY), null, 'revoked session wiped from durable storage')
+})
+
+test('resolveConflictPlan supports keep-local, take-remote, and keep-both across stores', () => {
+  const localTask = taskRow('t1', 100, { content: 'Local edit' })
+  const remoteTask = taskRow('t1', 200, { content: 'Remote edit', deleted: 1, deletedAt: 200 })
+  const conflict = { store: 'tasks', id: 't1', local: localTask, remote: remoteTask }
+
+  const keepLocal = resolveConflictPlan(conflict, 'keep-local', { now: 150 })
+  assert.equal(keepLocal.saveLocal.length, 1)
+  assert.equal(keepLocal.saveLocal[0].content, 'Local edit')
+  assert.ok(keepLocal.saveLocal[0].updatedAt > 200, 'keep-local bumps updatedAt above remote')
+  assert.equal(keepLocal.ops.length, 1)
+  assert.equal(keepLocal.ops[0].rows[0].taskId, 't1')
+
+  const takeRemote = resolveConflictPlan(conflict, 'take-remote', { now: 300 })
+  assert.equal(takeRemote.saveLocal.length, 1)
+  assert.equal(takeRemote.saveLocal[0].deleted, 1)
+  assert.equal(takeRemote.ops.length, 0)
+
+  const keepBoth = resolveConflictPlan(conflict, 'keep-both', { now: 300 })
+  assert.equal(keepBoth.saveLocal.length, 2)
+  assert.equal(keepBoth.pushRows.length, 1)
+  assert.equal(keepBoth.pushRows[0].deleted, 0)
+  assert.ok(keepBoth.pushRows[0].content.includes('(copy)'))
+  assert.equal(keepBoth.pushRows[0].taskId, undefined, 'canonical IndexedDB task row strips taskId alias')
+
+  const epConflict = {
+    store: 'episodes',
+    id: 'ep1',
+    local: { id: 'ep1', taskId: 'task-parent', note: 'Local note', startedAt: 1, endedAt: 2, updatedAt: 10, deleted: 0, deletedAt: 0 },
+    remote: { id: 'ep1', taskId: 'task-parent', note: 'Remote note', startedAt: 1, endedAt: 2, updatedAt: 20, deleted: 0, deletedAt: 0 }
+  }
+  const epBoth = resolveConflictPlan(epConflict, 'keep-both', { now: 400 })
+  assert.equal(epBoth.pushRows[0].taskId, 'task-parent', 'episode keep-both preserves parent taskId')
+  assert.ok(epBoth.pushRows[0].note.includes('(copy)'))
+
+  const prjConflict = {
+    store: 'projects',
+    id: 2,
+    local: { id: 2, name: 'Local Proj', updatedAt: 10, deleted: 0, deletedAt: 0 },
+    remote: { id: 2, name: 'Remote Proj', updatedAt: 20, deleted: 0, deletedAt: 0 }
+  }
+  const prjBoth = resolveConflictPlan(prjConflict, 'keep-both', { existingProjects: [{ id: 5 }], now: 500 })
+  assert.equal(prjBoth.pushRows[0].id, 6, 'project keep-both allocates a fresh integer id')
+  assert.equal(prjBoth.pushRows[0].name, 'Local Proj (copy)')
+})
+
+test('estimate and projectId round-trip cleanly through task DTO mapping and projectsV2 persists', () => {
+  const dto = taskToDto({ id: 't-est', content: 'Focus', estimate: 3, projectId: 'prj_alpha', updatedAt: 42 })
+  assert.equal(dto.estimate, 3)
+  assert.equal(dto.projectId, 'prj_alpha')
+  const row = taskFromDto(dto)
+  assert.equal(row.estimate, 3)
+  assert.equal(row.projectId, 'prj_alpha')
+
+  const storage = memoryStorage()
+  saveProjectsV2([
+    { id: 'prj_alpha', name: 'Alpha', status: 'active', legacyCategoryId: 2 },
+    { id: 'prj_deleted', name: 'Gone', deleted: true }
+  ], storage)
+  const loaded = readProjectsV2(storage)
+  assert.equal(loaded.length, 1)
+  assert.equal(loaded[0].id, 'prj_alpha')
+  assert.equal(loaded[0].legacyCategoryId, 2)
+})
+
+test('habits: mergePull union-merges concurrent check-ins and planPush encodes live + toggled habits', () => {
+  assert.equal(ENTITY_TO_STORE.habits, 'habits')
+  const localHabit = {
+    id: 'h-web-1',
+    name: 'Drink water',
+    color: '#0f9d8f',
+    createdAt: 1000,
+    frequency: { type: 'daily' },
+    records: { '2026-12-03': true },
+    recordsAt: { '2026-12-03': 2000 },
+    uncheckedAt: {},
+    deleted: 0,
+    deletedAt: 0,
+    updatedAt: 2000
+  }
+  const desktopDto = habitToDto({
+    id: 'h-web-1',
+    name: 'Drink water',
+    color: '#0f9d8f',
+    createdAt: 1000,
+    frequency: { type: 'daily' },
+    records: { '2026-12-04': true },
+    recordsAt: { '2026-12-04': 3000 },
+    uncheckedAt: {},
+    deleted: 0,
+    deletedAt: 0,
+    updatedAt: 3000
+  })
+  const pulled = mergePull({ tasks: [], projects: [], episodes: [], habits: [localHabit] }, { habits: [desktopDto] })
+  assert.equal(pulled.changes.length, 1)
+  assert.equal(pulled.changes[0].store, 'habits')
+  assert.deepEqual(pulled.changes[0].row.records, { '2026-12-03': true, '2026-12-04': true })
+
+  // Toggle check-in off and planPush
+  const unchecked = toggleHabitCheckIn(pulled.changes[0].row, '2026-12-04', 4000)
+  assert.equal(unchecked.records['2026-12-04'], undefined)
+  assert.equal(unchecked.uncheckedAt['2026-12-04'], 4000)
+  const { ops } = planPush({ tasks: [], projects: [], episodes: [], habits: [unchecked] })
+  assert.equal(ops.length, 1)
+  assert.equal(ops[0].entity, 'habits')
+  const roundTripped = habitFromDto(ops[0].rows[0])
+  assert.equal(roundTripped.id, 'h-web-1')
+  assert.equal(roundTripped.uncheckedAt['2026-12-04'], 4000)
+  assert.deepEqual(roundTripped.records, { '2026-12-03': true })
 })

@@ -8,7 +8,6 @@ dist/
 # 日志与临时文件
 *.log
 *.tmp
-tests/.last-matrix.json
 
 # 一次性脚本与备份
 patch-*.cjs
@@ -50,7 +49,10 @@ dist-installer/
 # Browser-based Web bridge E2E uses temporary isolated Chromium profiles and logs.
 web/e2e/.run/
 
-# tooling caches (2026-09-06 check:all speedup)
+# tooling caches (npm run ci speedup)
 .eslintcache
 *.tsbuildinfo
 tests/.artifacts/*.log
+coverage/
+playwright-report/
+test-results/

@@ -203,7 +203,7 @@ CREATE INDEX IF NOT EXISTS idx_task_source_links_task ON task_source_links (task
 CREATE INDEX IF NOT EXISTS idx_task_source_links_ref ON task_source_links (sourceRefId);
 -- Work findings (pd20 S1 closure, migration v14 — v8-style dual manifest: fresh databases get
 -- the table from SCHEMA, upgrades from the v14 migration; the two DDL copies must stay
--- column-identical, asserted by pd20-finding-decision.test.mjs). Family columns
+-- column-identical, asserted by finding-decision-storage.test.mjs). Family columns
 -- (confidence/verificationLevel/status) are NULLable TEXT: an out-of-family value stores NULL,
 -- never fabricated (v13 role doctrine); list columns are JSON arrays or NULL.
 CREATE TABLE IF NOT EXISTS work_findings (

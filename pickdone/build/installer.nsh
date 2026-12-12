@@ -79,9 +79,24 @@ ShowInstDetails show
   !insertmacro KillRunningInstance "拾事.exe" uninitB
   Sleep 800
 !macroend
+!macro RefreshSkillIfInstalled DIR
+  IfFileExists "${DIR}\SKILL.md" 0 +2
+    CopyFiles /SILENT "$INSTDIR\resources\cli\SKILL.md" "${DIR}\SKILL.md"
+!macroend
+
 !macro customInstall
   DetailPrint "$(nsFinishingInstall)"
   ; 一次性迁移(≤0.2.1 中文 productName 遗留):旧程序目录清掉,防双入口+孤儿目录
   IfFileExists "$LOCALAPPDATA\Programs\拾事\*.*" 0 +2
     RMDir /r "$LOCALAPPDATA\Programs\拾事"
+  ; Opt-in AI skill refresh on upgrade: never installs skills unsolicited; only updates
+  ; skills the user already installed (via Settings -> AI or `pickdone skill install`).
+  IfFileExists "$INSTDIR\resources\cli\SKILL.md" 0 skill_refresh_done
+    !insertmacro RefreshSkillIfInstalled "$PROFILE\.claude\skills\pickdone"
+    !insertmacro RefreshSkillIfInstalled "$PROFILE\.codex\skills\pickdone"
+    !insertmacro RefreshSkillIfInstalled "$PROFILE\.cursor\skills\pickdone"
+    !insertmacro RefreshSkillIfInstalled "$PROFILE\.config\opencode\skills\pickdone"
+    !insertmacro RefreshSkillIfInstalled "$PROFILE\.zcode\skills\pickdone"
+    !insertmacro RefreshSkillIfInstalled "$PROFILE\.agents\skills\pickdone"
+  skill_refresh_done:
 !macroend

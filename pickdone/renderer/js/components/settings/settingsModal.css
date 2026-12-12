@@ -1,0 +1,622 @@
+/* ==================== Settings Center Shell (Linear / Notion / macOS System Settings) ==================== */
+/* Layout: horizontal split — 200px tinted sidebar (search + role=tab nav + version) on the left,
+   right pane with a 48px header (title + active tab breadcrumb + 28x28 close ghost button) over
+   the single scroll viewport (.settings-modal-body) holding a 720px max-width centred column. */
+
+.modal--settings-center {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  width: min(960px, 94vw);
+  height: min(80vh, 680px);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
+  /* Unified 28px control height and shared control-radius tier across the entire modal */
+  --el-component-size-small: 28px;
+  --el-component-size: 28px;
+  --radius-ctl: var(--radius-sm);
+}
+html[data-theme="dark"] .modal--settings-center {
+  border: 1px solid var(--line-strong);
+}
+
+/* ---------- Left navigation sidebar (200px, tinted) ---------- */
+.settings-nav {
+  width: 200px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  background: var(--gray-bg);
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+}
+html[data-theme="dark"] .settings-nav {
+  background: var(--bg);
+}
+
+/* Search bar lives inside the sidebar as its first child (VS Code / Notion pattern) */
+.settings-search {
+  display: flex;
+  align-items: center;
+  margin: 0 0 10px 0;
+  padding: 0;
+  flex-shrink: 0;
+}
+.settings-search__box {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-ctl);
+  transition: border-color var(--dur-fast);
+}
+.settings-search__box:focus-within {
+  border-color: var(--brand);
+}
+html[data-theme="dark"] .settings-search__box {
+  background: var(--field-bg);
+  border-color: var(--line-strong);
+}
+.settings-search .app-icon {
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+.settings-search__input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  outline: none;
+  color: var(--text-1);
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  padding: 0;
+}
+.settings-search__input::placeholder {
+  color: var(--text-3);
+}
+.settings-search__clear {
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  padding: 2px 6px;
+  border-radius: var(--radius-ctl);
+}
+.settings-search__clear:hover {
+  color: var(--text-1);
+  background: color-mix(in srgb, var(--text-1) 8%, transparent);
+}
+
+/* Full-width nav rows: raised white active surface on tinted sidebar; keyboard-only focus ring */
+.settings-nav__item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 34px;
+  padding: 0 11px;
+  margin: 1px 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  transition: background-color var(--dur-fast), color var(--dur-fast), box-shadow var(--dur-fast);
+}
+.settings-nav__icon {
+  color: var(--text-3);
+  flex-shrink: 0;
+  transition: color var(--dur-fast);
+}
+.settings-nav__item:hover:not(.is-active) .settings-nav__icon {
+  color: var(--text-2);
+}
+.settings-nav__item.is-active .settings-nav__icon {
+  color: var(--brand-dark);
+}
+html[data-theme="dark"] .settings-nav__item.is-active .settings-nav__icon {
+  color: var(--brand-bright);
+}
+.settings-nav__item:hover:not(.is-active) {
+  background: color-mix(in srgb, var(--text-1) 6%, transparent);
+  color: var(--text-1);
+}
+.settings-nav__item.is-active {
+  background: var(--panel);
+  color: var(--text-1);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 0 0 1px color-mix(in srgb, var(--line-strong) 70%, transparent);
+}
+html[data-theme="dark"] .settings-nav__item.is-active {
+  background: var(--gray-bg);
+  color: var(--text-1);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .28);
+}
+.settings-nav__item:focus {
+  outline: none;
+}
+.settings-nav__item:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.settings-nav__footer {
+  margin-top: auto;
+  padding: 12px 12px 2px;
+  flex-shrink: 0;
+}
+.settings-nav__version {
+  font-size: var(--fs-sm);
+  color: var(--text-3);
+}
+
+/* ---------- Right pane: 48px header + single scroll viewport ---------- */
+.settings-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--panel);
+}
+.settings-header {
+  height: 48px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px 0 24px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.settings-header__title {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  color: var(--text-1);
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+.settings-header__sep {
+  font-size: var(--fs-md);
+  color: var(--text-4);
+  user-select: none;
+  flex-shrink: 0;
+}
+.settings-header__tab {
+  font-size: var(--fs-md);
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.settings-header__close {
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-ctl);
+  font-size: var(--fs-md);
+  color: var(--text-3);
+}
+.settings-header__close:hover {
+  color: var(--text-1);
+  background: color-mix(in srgb, var(--text-1) 8%, transparent);
+}
+.settings-header__close:focus {
+  outline: none;
+}
+.settings-header__close:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+/* Single scroll container; nested scrollers keep default overscroll-behavior so wheel chains natively */
+.settings-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 20px 24px;
+  color: var(--text-1);
+}
+.settings-search-empty {
+  text-align: center;
+  color: var(--text-3);
+  font-size: var(--fs-md);
+  padding: 40px 0;
+}
+
+/* ---------- Centred content column (max 720px), flat hairline cards, neutral section titles ---------- */
+.settings-modal-body .tab-panel,
+.settings-modal-body .sync-hub-wrap {
+  max-width: 720px;
+  margin: 0 auto;
+}
+.settings-modal-body .sync-hub-wrap .tab-panel {
+  max-width: none;
+  margin: 0;
+}
+.tab-panel {
+  padding: 0;
+}
+.settings-modal-body .tab-panel.is-search-hidden {
+  display: none !important;
+}
+.tab-panel .form {
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  padding: 4px 20px 10px;
+  margin-bottom: 16px;
+}
+html[data-theme="dark"] .tab-panel .form {
+  border-color: var(--line);
+}
+.tab-panel .form-label {
+  margin: 12px 0 8px;
+  color: var(--text-1);
+  font-weight: 600;
+  font-size: var(--fs-md);
+}
+/* Align Sync tab section/collapse labels to the neutral section-title typography without editing settingsSyncTab.css */
+.modal--settings-center .sync-group-label,
+.modal--settings-center .sync-collapse-toggle {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.modal--settings-center .sync-group-label {
+  font-size: var(--fs-md);
+}
+
+/* ---------- Unified row grammar ---------- */
+.form-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  padding: 11px 0;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--line);
+}
+.tab-panel .form .form-item:last-child,
+.tab-panel .form > div:last-child > .form-item:last-child,
+.tab-panel .form > .form-item:nth-last-child(1),
+.form > .form-item:last-child,
+.form > div:last-child > .form-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+.form-item__meta {
+  flex: 1 1 160px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.form-item__meta .tip {
+  line-height: 1.45;
+  text-align: left;
+}
+.form-item__label {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--text-1);
+  font-weight: 500;
+  font-size: var(--fs-md);
+  line-height: 1.5;
+  text-align: left;
+}
+.form-item__control {
+  display: flex;
+  margin-left: auto;
+  min-width: 0;
+  max-width: 68%;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+}
+.form-item--bare .form-item__label {
+  display: none;
+}
+.form-item--bare .form-item__control {
+  margin-left: 0;
+  justify-content: flex-start;
+  max-width: 100%;
+}
+
+/* Explicit class only: never match bare <input> inside Element Plus internals */
+.form-item__control input.pd-native-input,
+.form-item__control select.pd-native-select {
+  display: block;
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--fs-sm);
+  line-height: 1;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-ctl);
+  background: var(--panel);
+  color: var(--text-1);
+}
+.form-item__control input.pd-native-input:focus,
+.form-item__control select.pd-native-select:focus {
+  border-color: var(--brand);
+  outline: 0;
+  box-shadow: 0 0 0 3px var(--brand-focus-ring);
+}
+
+/* ---------- Unified 28px controls, buttons, and 3-step width ladder ---------- */
+.mini,
+.mini-lg,
+.danger-btn,
+.primary.mini,
+.primary.mini-lg {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  font-size: var(--fs-sm);
+  border-radius: var(--radius-ctl);
+}
+.mini {
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--text-1);
+}
+.mini-lg {
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--text-1);
+}
+.primary.mini,
+.primary.mini-lg {
+  border: 1px solid transparent;
+  background: var(--brand);
+  color: var(--brand-contrast);
+}
+.danger-btn {
+  padding: 0 10px;
+  background: var(--danger-soft);
+}
+
+/* Element Plus small controls inside the settings modal: align every variant to 28px */
+.modal--settings-center .el-input--small .el-input__wrapper {
+  height: 28px;
+  border-radius: var(--radius-ctl);
+}
+.modal--settings-center .el-select--small .el-select__wrapper {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: var(--fs-sm);
+  border-radius: var(--radius-ctl);
+}
+.modal--settings-center .el-input-number--small {
+  width: 132px;
+  line-height: 26px;
+}
+.modal--settings-center .el-input-number--small .el-input__inner {
+  text-align: center;
+}
+.modal--settings-center .el-radio-group {
+  flex-wrap: nowrap;
+}
+.modal--settings-center .el-radio-button--small .el-radio-button__inner {
+  height: 28px;
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--fs-sm);
+}
+
+/* Shortcut capture chip (28px, left-aligned, dashed unset modifier for lane B) */
+.sc-capture {
+  min-width: 132px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-ctl);
+  background: var(--panel);
+  color: var(--text-1);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  font-size: var(--fs-sm);
+  transition: border-color var(--dur-fast), background var(--dur-fast);
+}
+.sc-capture:hover {
+  border-color: var(--brand);
+}
+.sc-capture.listening {
+  border-color: var(--brand);
+  background: var(--brand-light);
+  color: var(--brand);
+}
+.sc-capture.listening .sc-kbd {
+  animation: scBlink 1s infinite;
+}
+.sc-capture.conflict {
+  border-color: var(--danger);
+}
+.sc-capture.is-unset {
+  border-style: dashed;
+  color: var(--text-4);
+  font-style: italic;
+}
+.sc-kbd {
+  font-family: monospace;
+  font-size: var(--fs-sm);
+  letter-spacing: 1px;
+}
+@keyframes scBlink { 50% { opacity: .4 } }
+
+/* Unified 3-step control width scale (stable min-width anchors right-edge alignment) */
+.ctl-sm { width: 132px; min-width: 132px; }
+.ctl-md { width: 168px; min-width: 168px; }
+.ctl-lg { width: 240px; min-width: 240px; }
+
+.tip {
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  word-break: break-word;
+}
+.form-item__control .tip {
+  flex-basis: 100%;
+  margin-top: 4px;
+  margin-left: 0 !important;
+  text-align: right;
+  line-height: 1.45;
+}
+.form-item--bare .form-item__control .tip {
+  text-align: left;
+  margin-top: 0;
+}
+/* Inline slider + numeric readout (General description lines, Pomodoro white-noise volume) */
+.form-item__control--slider {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 14px;
+}
+.form-item__control--slider .ctl-slider {
+  width: 156px;
+  flex-shrink: 0;
+  margin: 0 7px;
+  --el-slider-height: 4px;
+  --el-slider-button-size: 14px;
+  --el-slider-button-wrapper-size: 28px;
+  --el-slider-button-wrapper-offset: -12px;
+}
+.form-item__control--slider .ctl-slider__val {
+  flex-basis: auto;
+  margin-top: 0;
+  min-width: 42px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.form-item__control--inline {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+}
+.form-item__control--inline .tip {
+  flex-basis: auto;
+  margin-top: 0;
+  white-space: nowrap;
+}
+.form-item__control--actions {
+  margin-left: auto;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+.ctl-audio-name {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Software update status readout */
+.upd-version { font-size: var(--fs-sm); color: var(--text-2); }
+.upd-hint { margin-left: var(--space-2); font-size: var(--fs-sm); color: var(--text-3); }
+
+/* ---------- Dark-mode surface, field, and switch alignment (token-only) ---------- */
+html[data-theme="dark"] .el-switch:not(.is-checked) .el-switch__core {
+  background: color-mix(in srgb, var(--text-3) 38%, var(--panel));
+  border-color: var(--text-4);
+}
+html[data-theme="dark"] .el-switch.is-checked .el-switch__core {
+  background: var(--brand);
+  border-color: var(--brand);
+}
+html[data-theme="dark"] .form-item__label {
+  color: var(--text-1);
+}
+html[data-theme="dark"] .form-item__control input.pd-native-input,
+html[data-theme="dark"] .form-item__control select.pd-native-select {
+  background: var(--field-bg);
+  border-color: var(--line-strong);
+  color: var(--text-1);
+}
+html[data-theme="dark"] .modal--settings .el-input__wrapper,
+html[data-theme="dark"] .modal--settings .el-select__wrapper {
+  background: var(--field-bg);
+  box-shadow: 0 0 0 1px var(--line-strong) inset;
+}
+html[data-theme="dark"] .modal--settings .el-input__inner {
+  background: transparent;
+}
+html[data-theme="dark"] .modal--settings .el-input__wrapper.is-focus,
+html[data-theme="dark"] .modal--settings .el-input__wrapper:focus-within,
+html[data-theme="dark"] .modal--settings .el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--brand) inset;
+}
+html[data-theme="dark"] .modal--settings .mini,
+html[data-theme="dark"] .modal--settings .mini-lg,
+html[data-theme="dark"] .modal--settings .sc-capture {
+  background: var(--field-bg);
+  border-color: var(--line-strong);
+  color: var(--text-1);
+}
+html[data-theme="dark"] .modal--settings .mini:hover,
+html[data-theme="dark"] .modal--settings .mini-lg:hover,
+html[data-theme="dark"] .modal--settings .sc-capture:hover {
+  border-color: var(--brand);
+  color: var(--brand-bright);
+}
+html[data-theme="dark"] .modal--settings .primary.mini,
+html[data-theme="dark"] .modal--settings .primary.mini-lg {
+  background: var(--brand);
+  border-color: transparent;
+  color: var(--brand-contrast);
+}
+html[data-theme="dark"] .el-slider {
+  --el-slider-runway-bg-color: var(--track-bg);
+}
+html[data-theme="dark"] .el-cascader-node { color: var(--text-2); }
+html[data-theme="dark"] .el-cascader-node.in-active-path { color: var(--text-1); }
+html[data-theme="dark"] .el-cascader-node:hover,
+html[data-theme="dark"] .el-cascader-node:focus { background: var(--el-fill-color-light); }
+html[data-theme="dark"] .el-cascader-node.is-active { color: var(--el-color-primary); }
+
+/* ---------- Responsive breakpoints ---------- */
+@media (max-width: 860px) {
+  .modal--settings-center { width: min(960px, 94vw); }
+  .modal--settings-center .form-item__control { max-width: 100%; }
+  .modal--settings-center .ctl-lg { width: 200px; min-width: 200px; }
+  .modal--settings-center .ctl-md { width: 150px; min-width: 150px; }
+}
+@media (max-height: 640px) {
+  .modal--settings-center { height: 90vh; }
+}
+
+.side-nav--collapsed .w-temp,
+.side-nav--collapsed .w-desc,
+.side-nav--collapsed .w-shape,
+.side-nav--collapsed .w-city { display: none; }

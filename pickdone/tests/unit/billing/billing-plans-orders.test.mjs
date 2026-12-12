@@ -1,4 +1,4 @@
-import test from 'node:test'
+import { test, onTestFinished } from 'vitest'
 import assert from 'node:assert/strict'
 
 // Billing catalog + server-side orders + the order state machine (pure core,
@@ -11,7 +11,7 @@ async function kit (t, now = Date.now) {
   const { createSandboxProvider } = await import('../../../server/billing/providers/sandbox.mjs')
   const store = createBillingStore({ now })
   const provider = createSandboxProvider({ webhookSecret: 'test-secret-0123456789abcdef', now })
-  t.after(() => store.close())
+  onTestFinished(() => store.close())
   return { store, provider }
 }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-/* Hover contrast gate: a generic button's :hover text-color rule once overrode the white text of solid-background buttons
- * (case: .mini:hover{color:brand blue} × .primary blue bg white text → in batch mode "exit batch" hover showed blue-on-blue invisible text).
+/* Hover contrast gate: a generic button's :hover text-color rule must not override the white text of solid-background buttons
+ * (hazard shape: .mini:hover{color:brand blue} × .primary blue bg white text → in batch mode "exit batch" hover shows blue-on-blue invisible text).
  * This check enumerates buttons with multi-class combinations found in templates, simulates the cascade under light/dark themes,
  * takes the winning color and background in the :hover state, and fails when they are the same color (invisible text) or
  * when a solid-background button's white text is rewritten to a non-white color by a hover rule (same class of hazard).
@@ -11,8 +11,8 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const CSS_FILES = ['base.css', 'theme-dark.css']
   .map(f => path.join(ROOT, 'assets', 'css', f));
-// component <style> blocks joined the scan (2026-09-07): the component-absorption refactor moved most CSS
-// surface (button hover rules included) into SFCs — scanning only global files would miss them
+// Component <style> blocks are part of the scan: most CSS surface (button hover rules included)
+// lives in SFCs — scanning only the global files would miss them.
 function collectVueStyleFiles (dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
@@ -74,10 +74,9 @@ for (const { css } of CSS_SOURCES) {
     // Parse comma-separated selector groups segment by segment (guard rules commonly use .a, .a:hover form)
     for (const part of m[1].split(',')) {
       const sel = part.trim().replace(/\s+/g, ' ');
-      // W28 fix(2026-11-01): dark-theme recognition previously only accepted ONE spelling
-      // (html[data-theme="dark"]) — `html[data-theme='dark']` (single quotes) and
-      // `:root[data-theme="dark"]` fell through as LIGHT rules, so a dark-mode invisible-text
-      // hazard (dark selector rewriting white text to brand blue) escaped the check.
+      // Dark-theme recognition must accept every legal spelling — `html[data-theme="dark"]`,
+      // `html[data-theme='dark']` and `:root[data-theme="dark"]` — otherwise a dark rule falls
+      // through as a LIGHT rule and a dark-mode invisible-text hazard escapes the check.
       const DARK_SEL = /^(?:html|:root)\[data-theme=['"]dark['"]\]\s*/;
       const dark = DARK_SEL.test(sel);
       const body = dark ? sel.replace(DARK_SEL, '') : sel;
@@ -98,9 +97,8 @@ const normColor = c => {
 };
 // var(--brand…) spellings (with/without fallback) all resolve to the same brand literal at
 // runtime — the "same-color invisible" decision must compare the RESOLVED forms, not the raw
-// declaration strings. w26 fix: the main loop previously compared bare strings, so
-// `var(--brand)` text on `var(--brand, #0f9d8f)` background dodged the equality (the negative
-// self-test normalized and thus masked the gap); now both go through this one predicate.
+// declaration strings: both the main loop and the self-test go through this one predicate, so
+// `var(--brand)` text on `var(--brand, #0f9d8f)` background is flagged.
 const brandVarNorm = c => c && c.replace(/var\(--brand[^)]*\)/g, 'BRAND');
 const sameColorAfterVarNorm = (hc, bc) => brandVarNorm(hc) === brandVarNorm(bc);
 const isTransparent = c => !c || c === 'none' || c === 'transparent';
@@ -135,19 +133,21 @@ for (const combo of targets) {
   }
 }
 
-if (fail) { console.error(`hover 对比度检查：${fail} 处失败`); process.exit(1); }
-console.log(`✓ hover 对比度检查通过（${targets.length} 个按钮组合 × 浅/深两主题）`);
-
 /* —— Negative self-verification: if the gate's own cascade logic breaks it stays permanently green, so inject a bad rule to prove "removing the guard must error" ——
- * The scenario replicates the real regression (batch mode "exit batch" blue-on-blue):
+ * The scenario replicates the hazard shape (batch mode "exit batch" blue-on-blue):
  *   .primary{background:brand color;color:#fff} + .mini:hover{color:same brand color} → hover text invisible
- * The injection must yield ≥1 failure, otherwise the checker is broken; exit non-zero directly. */
-if (process.env.HOVER_CONTRAST_SELFTEST === '1') {
+ * The injection must yield ≥1 failure, otherwise the checker is broken; exit non-zero directly.
+ * The trigger is the --selftest CLI flag, not an ambient env var (fail-closed doctrine: an env
+ * var can leak into unrelated gate invocations and silently change a gate's verdict). The env
+ * var stays as a legacy alias only because the unit suite invokes the gate through it.
+ * The self-test runs BEFORE the verdict lines — a red self-test must never be preceded by a
+ * green ✓ line in the output. */
+if (process.argv.includes('--selftest') || process.env.HOVER_CONTRAST_SELFTEST === '1') {
   const saved = rules.slice()
   rules.length = 0
   rules.push(
-    // Mixed var() spellings (w26): bg carries the fallback form, hover color the bare form —
-    // the main-loop decision must resolve both to the same brand color and flag the pair.
+    // Mixed var() spellings: bg carries the fallback form, hover color the bare form — the
+    // main-loop decision must resolve both to the same brand color and flag the pair.
     { dark: false, hover: false, classes: ['primary'], decls: { color: '#ffffff', background: 'var(--brand, #0f9d8f)' }, spec: 1, order: 0 },
     { dark: false, hover: false, classes: ['mini'], decls: { color: 'var(--text-2)' }, spec: 1, order: 1 },
     { dark: false, hover: true, classes: ['mini'], decls: { color: 'var(--brand)' }, spec: 11, order: 2 }
@@ -159,7 +159,7 @@ if (process.env.HOVER_CONTRAST_SELFTEST === '1') {
     const hov = cascade(combo, true, dark)
     const solid = !isTransparent(base.bg)
     const hc = normColor(hov.color), bc = normColor(hov.bg || base.bg)
-    // The SAME predicate the main loop judges with (w26): var() spellings resolved before compare
+    // The SAME predicate the main loop judges with: var() spellings resolved before compare
     if (solid && hc && sameColorAfterVarNorm(hc, bc)) caught++
     else if (solid && normColor(base.color) === 'WHITE' && hov.color && normColor(hov.color) !== 'WHITE') caught++
   }
@@ -171,3 +171,6 @@ if (process.env.HOVER_CONTRAST_SELFTEST === '1') {
   }
   console.log('✓ hover 对比度自测：坏规则被正确检出（负向验证通过）')
 }
+
+if (fail) { console.error(`hover 对比度检查：${fail} 处失败`); process.exit(1); }
+console.log(`✓ hover 对比度检查通过（${targets.length} 个按钮组合 × 浅/深两主题）`);

@@ -57,6 +57,16 @@ const UDP_UPSERT_MIN_INTERVAL_MS = (() => {
 })()
 // D6 P2 (2026-09-21): cap on tracked source IPs before the LRU sweep runs (see startUdpFallback).
 const UDP_IP_TRACK_MAX = 1024
+// W66-F1 (P2): stale-pin escape for the equal-score tie rule below. When an incumbent address is
+// DEAD, announcements stop carrying it and a NEW equal-score challenger address keeps arriving —
+// but the tie rule pinned the incumbent forever (and tryRefixAddress resolves through the same
+// pinned table, so the node can never heal). Once the SAME challenger host has persisted across
+// announcements for this long, adopt it. The window matches the dial-hibernate cadence
+// (HIBERNATE_BACKOFF_MS in lan-sync/index.js = 10min): healthy incumbents never see a single
+// challenger survive 10 minutes of pure-tie announcements, so anti-flapping is preserved.
+const STALE_PIN_ESCAPE_MS = Number(process.env.LAN_SYNC_STALE_PIN_ESCAPE_MS) > 0
+  ? Number(process.env.LAN_SYNC_STALE_PIN_ESCAPE_MS)
+  : 10 * 60 * 1000
 
 let bonjourModule = null
 try {
@@ -73,6 +83,14 @@ try {
  * scores highest, everything else stays ALLOWED at the lowest positive score (rememberPeer's
  * dialability check + dial-failure budget still guard). A scoped fe80::x%if has its %scope
  * stripped (the scope id is the ADVERTISER's interface index) and scores lowest. */
+/* W44 F3-4 (P3): shared IPv4-literal check WITH 0-255 octet range validation. The old
+ * `\d+`-only regexes accepted 999.999.999.999 as a dialable IPv4 — junk advertisements squeezed
+ * real addresses out of pickAdvertisedAddress and a mistyped manual address burned the full
+ * 10-minute hibernate budget on guaranteed dial failures. */
+function isIpv4Literal(s) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(s || ''))
+  return !!m && Number(m[1]) <= 255 && Number(m[2]) <= 255 && Number(m[3]) <= 255 && Number(m[4]) <= 255
+}
 function hostScore(host) {
   let s = String(host || '')
   if (!s) return -1
@@ -85,7 +103,9 @@ function hostScore(host) {
     s = s.slice(0, pct)
     return 1
   }
-  const isV4 = /^\d+\.\d+\.\d+\.\d+$/.test(s)
+  // IPv4-SHAPED but out of range (octet > 255) is junk, not a hostname: undialable.
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(s) && !isIpv4Literal(s)) return -1
+  const isV4 = isIpv4Literal(s)
   let sameSubnet = 0
   try {
     const m = s.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/)
@@ -125,7 +145,7 @@ function isDialableHost(host) { return hostScore(host) >= 0 }
 function isPlausibleHost(host) {
   const s = String(host || '').trim()
   if (!s) return false
-  const ipv4 = /^(\d{1,3})(\.\d{1,3}){3}$/.test(s)
+  const ipv4 = isIpv4Literal(s) // W44 F3-4: same 0-255 octet gate as hostScore
   const ipv6 = s.includes(':') && /^[0-9a-fA-F:.]+$/.test(s)
   const hostname = /^(?=.{1,253}$)([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/.test(s)
   return (ipv4 || ipv6 || hostname) && isDialableHost(s)
@@ -153,6 +173,49 @@ function createDiscovery() {
     if (!info || typeof info.deviceId !== 'string' || !info.deviceId) return null
     if (typeof info.port !== 'number' || !Number.isInteger(info.port) || info.port <= 0) return null
     const existing = peers.get(info.deviceId)
+    // W41-F2 (P3): dialability is validated BEFORE the LRU eviction — the old order let a
+    // forged/undialable broadcast (junk addresses) run the eviction first and only THEN fail
+    // its own host check, so a spoofed announcer could expel a real peer while never entering
+    // the table itself. Announcements re-arrive every ~2s, so an undialable candidate is a
+    // no-op: return null without touching the table.
+    const host = pickAdvertisedAddress(info.addresses, info.host)
+    if (!host || !isDialableHost(host)) return null
+    // Wave-B P2-3: route EVERY address change through the same scoring as mDNS — the UDP
+    // fallback announces only rinfo.address, so multi-NIC peers flapped their address (and
+    // burned the dial-failure budget) every few seconds. A new candidate replaces the stored
+    // host only when it scores STRICTLY higher; ties keep the incumbent.
+    // Round-2 P1: NO loopback placeholder — a peer without any dialable address is SKIPPED
+    // (announcements re-arrive every ~2s). Storing '127.0.0.1' made the node dial itself.
+    const peer = {
+      deviceId: info.deviceId,
+      name: info.name || info.deviceId,
+      host,
+      port: info.port,
+      protoVer: info.protoVer || PROTO_VER,
+      lastSeen: Date.now(),
+    }
+    if (existing && existing.host && isDialableHost(existing.host) && hostScore(peer.host) <= hostScore(existing.host)) {
+      // W66-F1 (P2): stale-pin escape. Ties keep the incumbent (anti-flapping), but a DEAD
+      // incumbent must not be pinned forever: track the first-seen time of a persisting
+      // DIFFERENT challenger host; past STALE_PIN_ESCAPE_MS the challenger is adopted. The
+      // challenger timer is keyed by (host) — a flapping multi-NIC peer (challenger identity
+      // keeps changing) never accumulates persistence and keeps the incumbent.
+      const incumbent = existing.host
+      const ch = (existing && existing._challenger) || null
+      if (peer.host === incumbent) {
+        peer._challenger = null // incumbent re-announced itself: no challenger in flight
+      } else if (ch && ch.host === peer.host && Date.now() - ch.since >= STALE_PIN_ESCAPE_MS) {
+        peer._challenger = null
+        try { require('electron-log').warn(`[LanSync] discovery stale-pin escape: adopting challenger ${peer.host}:${peer.port} for ${info.deviceId} (incumbent ${incumbent} pinned past ${STALE_PIN_ESCAPE_MS}ms of challenger persistence)`) } catch { /* noop */ }
+      } else {
+        peer._challenger = (ch && ch.host === peer.host) ? ch : { host: peer.host, since: Date.now() }
+        peer.host = incumbent
+        // W92-F2 (P3): host and port pin TOGETHER — pinning only the host left the stored pair
+        // (incumbent host, challenger port), an address that never existed, and every dial
+        // attempt against it burned the peer's dial-failure budget toward the 10-min hibernate.
+        peer.port = existing.port
+      }
+    }
     if (!existing && peers.size >= MAX_PEERS) {
       // LRU eviction: expel the least-recently-seen peer (never the incoming one).
       let oldestId = null
@@ -161,24 +224,6 @@ function createDiscovery() {
         if (p.lastSeen < oldestAt) { oldestAt = p.lastSeen; oldestId = id }
       }
       if (oldestId) peers.delete(oldestId)
-    }
-    const peer = {
-      deviceId: info.deviceId,
-      name: info.name || info.deviceId,
-      // Round-2 P1: NO loopback placeholder — a peer without any dialable address is SKIPPED
-      // (announcements re-arrive every ~2s). Storing '127.0.0.1' made the node dial itself.
-      host: pickAdvertisedAddress(info.addresses, info.host),
-      port: info.port,
-      protoVer: info.protoVer || PROTO_VER,
-      lastSeen: Date.now(),
-    }
-    if (!peer.host || !isDialableHost(peer.host)) return null
-    // Wave-B P2-3: route EVERY address change through the same scoring as mDNS — the UDP
-    // fallback announces only rinfo.address, so multi-NIC peers flapped their address (and
-    // burned the dial-failure budget) every few seconds. A new candidate replaces the stored
-    // host only when it scores STRICTLY higher; ties keep the incumbent.
-    if (existing && existing.host && isDialableHost(existing.host) && hostScore(peer.host) <= hostScore(existing.host)) {
-      peer.host = existing.host
     }
     const isNew = !existing
     peers.set(info.deviceId, peer)
@@ -222,6 +267,9 @@ function createDiscovery() {
   }
 
   function startUdpFallback({ deviceId, name, port }) {
+    // Always clear any prior advertise interval before toggling udpBound=false,
+    // otherwise the previous socket's close handler skips clearInterval and leaks a 2s timer.
+    if (udpTimer) { clearInterval(udpTimer); udpTimer = null }
     candidateIdx = 0
     udpBound = false
     // D20-C4: set by the post-bind 'error' handler; one failed sweep per next sweep.
@@ -427,4 +475,4 @@ function createDiscovery() {
   }
 }
 
-module.exports = { createDiscovery, SERVICE_TYPE, PROTO_VER, FALLBACK_PORT, FALLBACK_PORT_CANDIDATES, pickAdvertisedAddress, isDialableHost, isPlausibleHost, hostScore }
+module.exports = { createDiscovery, SERVICE_TYPE, PROTO_VER, FALLBACK_PORT, FALLBACK_PORT_CANDIDATES, pickAdvertisedAddress, isDialableHost, isPlausibleHost, hostScore, STALE_PIN_ESCAPE_MS }

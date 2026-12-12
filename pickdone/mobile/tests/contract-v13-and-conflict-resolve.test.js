@@ -44,13 +44,17 @@ test('v13 contract: decoded handoff task feeds the zone-2 classifier (real data 
   })
 })
 
-test('G10 keep-local: local row restamped to NOW (wins the next desktop adjudication) and pushed', () => {
+test('G10 keep-local: local row restamped above both NOW and incoming.updatedAt (clock-skew safe)', () => {
   const conflict = { entity: 'todos', id: 'k1', verdict: 'conflict_edit_wins', local: { id: 'k1', content: 'mine', updatedAt: 100 }, incoming: { id: 'k1', content: 'theirs', updatedAt: 200 } }
   const r = resolveConflict(conflict, 'keep-local', { now: NOW })
   assert.equal(r.resolution, 'kept-local')
   assert.equal(r.apply[0].row.updatedAt, NOW)
   assert.equal(r.apply[0].row.content, 'mine')
   assert.deepEqual(r.push, r.apply)
+
+  const skewed = { entity: 'todos', id: 'k1', verdict: 'conflict_edit_wins', local: { id: 'k1', content: 'mine', updatedAt: 100 }, incoming: { id: 'k1', content: 'theirs', updatedAt: NOW + 60_000 } }
+  const rSkew = resolveConflict(skewed, 'keep-local', { now: NOW })
+  assert.equal(rSkew.apply[0].row.updatedAt, NOW + 60_001)
 })
 
 test('G10 keep-incoming: peer row applied verbatim, nothing pushed', () => {
@@ -62,17 +66,25 @@ test('G10 keep-incoming: peer row applied verbatim, nothing pushed', () => {
   assert.deepEqual(r.push, [])
 })
 
-test('G10 keep-both: incoming saved as a copy under a NEW id and pushed; local untouched', () => {
+test('G10 keep-both: preserves incoming on original id AND saves local edit as a new copy (never drops local); categories keep integer id + name', () => {
   const conflict = { entity: 'todos', id: 'k1', verdict: 'conflict_edit_wins', local: { id: 'k1', content: 'mine', updatedAt: 100 }, incoming: { id: 'k1', content: 'theirs', updatedAt: 200 } }
   const r = resolveConflict(conflict, 'keep-both', { now: NOW, mintId: () => 'copy-1' })
   assert.equal(r.resolution, 'kept-both')
-  assert.equal(r.apply.length, 1)
-  const copy = r.apply[0].row
+  assert.equal(r.apply.length, 2)
+  assert.equal(r.apply[0].row.id, 'k1')
+  assert.equal(r.apply[0].row.content, 'theirs')
+  const copy = r.apply[1].row
   assert.equal(copy.id, 'copy-1')
-  assert.equal(copy.content, 'theirs（副本）')
+  assert.equal(copy.content, 'mine（副本）')
   assert.equal(copy.updatedAt, NOW)
   assert.deepEqual(r.push, [{ entity: 'todos', row: copy }])
-  assert.equal(conflict.local.id, 'k1', 'the local row itself is never overwritten')
+
+  const catConflict = { entity: 'categories', id: 2, verdict: 'conflict_edit_wins', local: { id: 2, name: 'Work', updatedAt: 100 }, incoming: { id: 2, name: 'Work Desk', updatedAt: 200 } }
+  const rCat = resolveConflict(catConflict, 'keep-both', { now: NOW, existingCategories: [{ id: 1 }, { id: 5 }] })
+  const catCopy = rCat.push[0].row
+  assert.equal(catCopy.id, 6)
+  assert.equal(catCopy.name, 'Work（副本）')
+  assert.equal(Object.hasOwn(catCopy, 'content'), false)
 })
 
 test('G10 invalid choices and missing sides are explicit errors', () => {

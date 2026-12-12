@@ -16,17 +16,9 @@
           <el-option v-for="s in statusOptions" :key="s" :value="s" :label="$t(statusKey(s))"/>
         </el-select>
         <em class="proj-head__pct">{{stats.progress}}%</em>
-        <el-dropdown trigger="click" @command="cmd => cmd && cmd()">
-          <button class="proj-head__menu" :title="$t('statsB.ProjectView.settingsTip')" :aria-label="$t('statsB.ProjectView.settingsTip')"><app-icon name="dots" :size="15"/></button>
-          <template #dropdown>
-            <el-dropdown-menu>
-              <el-dropdown-item :command="renameProject">{{ $t('statsB.ProjectView.rename') }}</el-dropdown-item>
-              <el-dropdown-item :command="setDeadline">{{ deadlineTs ? $t('statsB.ProjectView.changeDeadline') : $t('statsB.ProjectView.setDeadline') }}</el-dropdown-item>
-              <el-dropdown-item v-if="deadlineTs" :command="clearDeadline" divided>{{ $t('statsB.ProjectView.clearDeadline') }}</el-dropdown-item>
-              <el-dropdown-item :command="removeFromProject" divided>{{ $t('statsB.ProjectView.unproject') }}</el-dropdown-item>
-            </el-dropdown-menu>
-          </template>
-        </el-dropdown>
+        <!-- [unify-2026-12-05] the el-dropdown "dots" menu moved to the standard layout-mounted ⋮
+             (ViewMoreMenu MENUS['todo-list-project'], same mount as today/category pages); the four
+             actions come back over the todo:view-cmd window bus (see mounted) -->
       </div>
       <div class="proj-head__bar"><i :style="{width: stats.progress + '%', background: cat.categoryColor || 'var(--brand)'}"></i></div>
       <div class="proj-head__meta">
@@ -114,11 +106,11 @@
            with aria-pressed keep the state honest. -->
       <div class="proj-tabs" role="group" :aria-label="$t('statsB.ProjectView.tabsAria')">
         <button class="proj-tab" :class="{on: tab === 'overview'}" type="button" :aria-pressed="tab === 'overview'" @click="tab = 'overview'">{{ $t('statsB.ProjectView.tabOverview') }}</button>
-        <!-- Deps tab rides the same two-layer gate as the today deps view (developerMode && showDepsModule) -->
-        <button v-if="settings.developerMode && settings.showDepsModule" class="proj-tab" :class="{on: tab === 'deps'}" type="button" :aria-pressed="tab === 'deps'" @click="tab = 'deps'">{{ $t('statsB.ProjectView.tabDeps') }}</button>
+        <!-- Deps tab rides the same single-switch gate as the today deps view (showDepsModule alone since the pd20 promotion) -->
+        <button v-if="settings.showDepsModule" class="proj-tab" :class="{on: tab === 'deps'}" type="button" :aria-pressed="tab === 'deps'" @click="tab = 'deps'">{{ $t('statsB.ProjectView.tabDeps') }}</button>
         <button class="proj-tab" :class="{on: tab === 'docs'}" type="button" :aria-pressed="tab === 'docs'" @click="tab = 'docs'">{{ $t('statsB.ProjectView.tabDocs') }}</button>
       </div>
-      <div v-if="tab === 'deps' && settings.developerMode && settings.showDepsModule" ref="boardEl" class="proj-body proj-body--deps">
+      <div v-if="tab === 'deps' && settings.showDepsModule" ref="boardEl" class="proj-body proj-body--deps">
         <pd-dep-view :fixed-project-id="projectId"/>
       </div>
       <div v-else-if="tab === 'docs'" class="proj-body">
@@ -127,7 +119,7 @@
       <div v-else class="proj-body">
         <!-- pd20 P1-01 work-handoff overview: collapsible same-source section (component owns
              its read op + filter toggle; keeps this view under the size ratchet) -->
-        <project-handoff v-if="settings.developerMode === true && (settings.workEpisode || {}).enabled" :cat-id="projectId"/>
+        <project-handoff v-if="settings.workEpisode === true" :cat-id="projectId"/>
         <!-- pd20 P1 multi-view (2026-11-06): the PRD's user-selectable list/board/timeline.
              One switcher, persisted per profile; every branch reads the SAME store/op source. -->
         <div class="proj-taskviews" role="group" :aria-label="$t('statsB.ProjectView.viewsAria')">
@@ -162,7 +154,8 @@
  */
 import {dayjs, DAY_MS, rescheduleExpired, FMT, rangeDays } from '../utils/core.js'
 import { buildProjectTrend7, buildProjectTimeline, calculateProjectStats } from '../utils/projectViewDerived.js'
-import { batchMoveWithUndo } from '../utils/confirm.js'
+import { dayStart } from '../utils/todayBounds.js'
+import { batchMoveWithUndo, confirmDangerous } from '../utils/confirm.js'
 import { crossDayRevertPatch } from '../utils/crossDayMove.js' // [reschedule-undo-reminder fix]
 import { buildExpiryGroups, staleDoneExclusive } from '../utils/expiryGroups.js'
 import { loadMilestones, saveMilestones, parseMilestoneDate, milestoneState, milestoneProgress, dueStateOf, newMilestoneId } from '../utils/milestones.js'
@@ -182,7 +175,7 @@ import ProjectTimeline from '../components/ProjectTimeline.vue'
 const TASK_VIEW_KEY = 'pd20-project-taskview'
 const TASK_VIEWS = ['list', 'board', 'timeline']
 
-// [navgate-fix] pure-start (extracted by tests/unit-navgate-fix-ui.test.mjs)
+// [navgate-fix] pure-start (extracted by tests/views-navgate-ui-behaviour.test.mjs)
 /** Entrance-animation target for a freshly added milestone: saveMilestones returns the list sorted
  *  by date, so "last of saved" can be an older entry — resolve the new node by its own
  *  pre-generated id instead, and degrade to null if the save dropped it */
@@ -244,10 +237,26 @@ export default {
         } catch { /* keep current view state */ }
       })
     }
+    // [unify-2026-12-05] the project "dots" menu moved into the standard layout ⋮ (ViewMoreMenu
+    // MENUS['todo-list-project']); its action items come back over this window bus event. Guarded
+    // by route name so a stale event can never act on a different page.
+    this._onViewCmd = (e) => {
+      if (this.$route.name !== 'todo-list-project') return
+      const map = {
+        'project-rename': this.renameProject,
+        'project-deadline': this.setDeadline,
+        'project-deadline-clear': this.clearDeadline,
+        'project-unproject': this.removeFromProject
+      }
+      const fn = e && e.detail && map[e.detail.cmd]
+      if (fn) fn()
+    }
+    window.addEventListener('todo:view-cmd', this._onViewCmd)
   },
   beforeUnmount () {
     if (this._boardRo) this._boardRo.disconnect()
     window.removeEventListener('resize', this.measureBoard)
+    window.removeEventListener('todo:view-cmd', this._onViewCmd)
     if (this._offTodosChanged) { try { this._offTodosChanged() } catch { /* already off */ } }
   },
   watch: {
@@ -284,7 +293,11 @@ export default {
     /* ---- Deadline (meta projectDeadline:<id>, same source as the CLI); daysLeft<0 means overdue ---- */
     daysLeft () {
       if (!this.deadlineTs) return null
-      return Math.ceil((this.deadlineTs - this.todayTs) / DAY_MS)
+      // W74-F1: calendar day diff instead of raw-ms division (banned by buckets.js) — a DST 25h
+      // day made ceil report "2 days left" for tomorrow, and ceil disagreed with dueStateOf on
+      // time-bearing deadlines. dayStart (the todayBounds single source) on both sides agrees
+      // with dueStateOf below.
+      return dayjs(dayStart(this.deadlineTs)).diff(dayjs(dayStart(this.todayTs)), 'day')
     },
     /* ---- N2 milestone management rows: once tasks are linked, progress = linked task completion ratio (Linear style); otherwise purely date-driven ---- */
     milestoneRows () {
@@ -398,7 +411,9 @@ export default {
     /** Countdown in plain words: due today / due tomorrow / N days left / overdue by N days; returns empty when done (the card shows the done state) */
     countdownOf (m, state) {
       if (state === 'done') return { text: this.$t('statsB.ProjectView.done'), tone: 'done', days: 0 }
-      const days = Math.ceil((m.date - this.todayTs) / DAY_MS)
+      // W83-F1: calendar day diff (same caliber as daysLeft above) — raw-ms ceil counted a DST
+      // 25h day as 2 days for tomorrow's milestone.
+      const days = dayjs(dayStart(m.date)).diff(dayjs(dayStart(this.todayTs)), 'day')
       if (days === 0) return { text: this.$t('statsB.ProjectView.dueToday'), tone: 'warn', days: 0 }
       if (days === 1) return { text: this.$t('statsB.ProjectView.dueTomorrow'), tone: 'warn', days: 1 }
       if (days > 1) return { text: this.$t('statsB.ProjectView.daysLeftN', { n: days }), tone: 'ok', days }
@@ -471,7 +486,12 @@ export default {
       }
     },
     async removeMilestone (m) {
-      try { await this.$confirm(this.$t('statsB.ProjectView.msRemoveConfirm', { title: m.title }), this.$t('statsB.ProjectView.tip'), { type: 'warning' }) } catch { return }
+      // [UX-B 2026-12-04] milestone removal is NOT undoable (no undo toast, the meta write is
+      // final): shared cancel-focused helper, title/confirm name the object+outcome
+      // (删除里程碑) instead of the generic 提示.
+      try {
+        await confirmDangerous(this, this.$t('statsB.ProjectView.msRemoveConfirm', { title: m.title }), this.$t('statsB.ProjectView.msRemoveTitle'), { type: 'warning', confirmButtonText: this.$t('statsB.ProjectView.msRemoveTitle') })
+      } catch { return }
       await this.saveMilestonesConfirmed(this.milestones.filter(x => x.id !== m.id))
     },
     toggleMsExpand (id) { this.msExpanded = { ...this.msExpanded, [id]: !this.msExpanded[id] } },
@@ -499,29 +519,34 @@ export default {
       // warning (same fix family as ProjectOverviewView.createProject); any OTHER rejection is a
       // real persistence error and now surfaces instead of being read as a cancel.
       try {
-        // [w29 P2] dispatch (not commit): store.commit() discards the mutation's persist
-        // boolean, so a failed SQLite write read as ok === undefined and toasted success.
-        const ok = await this.$store.dispatch('projectV2/update', { projectId: this.projectId, patch: { name } })
-        if (ok === false) return this.$message.error(this.$t('statsH.main.actionFailedMsg'))
+        // [W94 F1] projectV2/update contract: returns the updated entity on success and THROWS on
+        // any failure (duplicate name, storage error). The old `ok === false` guard was dead code
+        // written against the category-store boolean contract — failures now surface via this
+        // try/catch only.
+        await this.$store.dispatch('projectV2/update', { projectId: this.projectId, patch: { name } })
         this.$message.success(this.$t('statsB.ProjectView.renamed'))
       } catch (e) {
         if (e && (e.code === 'CATEGORY_EXISTS' || e.message === 'PROJECT_V2_DUPLICATE_NAME')) { this.$message.warning(this.$t('statsG.SideNav.catNameExistsWarn')); return }
-        this.$message.error(this.$t('statsH.main.actionFailedMsg') + ((e && e.message) ? e.message : e))
+        // [UX-E 2026-12-04] prefix-only toast; raw error to the console
+        console.error('[project] rename failed:', e)
+        this.$message.error(this.$t('statsH.main.actionFailedMsg'))
       }
     },
     async setColor (color) {
       try {
         await this.$store.dispatch('projectV2/update', { projectId: this.projectId, patch: { color } })
       } catch (e) {
-        this.$message.error(this.$t('statsH.main.actionFailedMsg') + ': ' + (e && e.message ? e.message : e))
+        // [UX-E 2026-12-04] prefix-only toast; raw error to the console
+        console.error('[project] set color failed:', e)
+        this.$message.error(this.$t('statsH.main.actionFailedMsg'))
       }
     },
     async setDeadline () {
       let value
       try {
-        ({ value } = await this.$prompt(this.$t('statsB.ProjectView.deadlinePrompt') + ' ' + this.$t('statsB.ProjectView.dateFmtHint'), this.$t('statsB.ProjectView.deadlineTitle'), {
+        ({ value } = await this.$prompt(this.$t('statsB.ProjectView.deadlinePrompt'), this.$t('statsB.ProjectView.deadlineTitle'), {
           inputValue: this.deadlineTs ? dayjs(this.deadlineTs).format(FMT.date) : '',
-          inputPattern: /\\S/, inputErrorMessage: this.$t('statsB.ProjectView.dateRequired'),
+          inputPattern: /\S/, inputErrorMessage: this.$t('statsB.ProjectView.dateRequired'),
           inputValidator: v => (parseMilestoneDate(v) ? true : this.$t('statsB.ProjectView.badDate'))
         }))
       } catch { return }
@@ -532,24 +557,38 @@ export default {
         this.deadlineTs = deadline
         this.$message.success(this.$t('statsB.ProjectView.deadlineSet'))
       } catch (e) {
+        // [UX-E 2026-12-04] prefix-only toast; raw error to the console
+        console.error('[project] set deadline failed:', e)
         await this.reloadDeadline()
-        this.$message.error(this.$t('statsH.main.actionFailedMsg') + ': ' + (e && e.message ? e.message : e))
+        this.$message.error(this.$t('statsH.main.actionFailedMsg'))
       }
     },
     async clearDeadline () {
+      // [unify-2026-12-05] the ⋮ menu shows this entry unconditionally (the old el-dropdown hid
+      // it when no deadline was set): without this guard the entry would be a fake-success toast
+      // no-op on projects without a deadline.
+      if (!this.deadlineTs) return
       try {
         await this.$store.dispatch('projectV2/update', { projectId: this.projectId, patch: { deadline: 0 } })
         this.deadlineTs = 0
         this.$message.success(this.$t('statsB.ProjectView.deadlineCleared'))
       } catch (e) {
+        // [UX-E 2026-12-04] prefix-only toast; raw error to the console
+        console.error('[project] clear deadline failed:', e)
         await this.reloadDeadline()
-        this.$message.error(this.$t('statsH.main.actionFailedMsg') + ': ' + (e && e.message ? e.message : e))
+        this.$message.error(this.$t('statsH.main.actionFailedMsg'))
       }
     },
     async removeFromProject () {
-      try { await this.$confirm(this.$t('statsB.ProjectView.unprojectConfirm', { name: this.cat.categoryName }), this.$t('statsB.ProjectView.tip'), { type: 'warning' }) } catch { return }
+      // [UX-B 2026-12-04] archived projects stay restorable from the overview page, but the
+      // dialog still gets the safe defaults: object-naming title (取消项目), outcome-named
+      // confirm, default focus on 取消 (Enter can't archive by accident).
+      try {
+        await confirmDangerous(this, this.$t('statsB.ProjectView.unprojectConfirm', { name: this.cat.categoryName }), this.$t('statsB.ProjectView.unprojectTitle'), { type: 'warning', confirmButtonText: this.$t('statsB.ProjectView.unprojectTitle') })
+      } catch { return }
       try { await this.$store.dispatch('projectV2/update', { projectId: this.projectId, patch: { deleted: true } }) }
-      catch (e) { this.$message.error(this.$t('statsH.main.actionFailedMsg') + ': ' + (e && e.message ? e.message : e)); return }
+      // [UX-E 2026-12-04] prefix-only toast; raw error to the console
+      catch (e) { console.error('[project] unproject failed:', e); this.$message.error(this.$t('statsH.main.actionFailedMsg')); return }
       if (this.$store.getters['projectV2/byId'](this.projectId)) {
         return this.$message.error(this.$t('statsH.main.actionFailedMsg'))
       }
@@ -574,7 +613,10 @@ export default {
           this.$message.info(this.$t('statsB.ProjectView.noOverdue'))
         }
       } catch (e) {
-        this.$message.error(this.$t('statsE.CategoryView.rescheduleFailed') + ': ' + (e && e.message ? e.message : e))
+        // [UX-E 2026-12-04] prefix-only toast ("重新安排失败" is already a complete sentence);
+        // raw error to the console
+        console.error('[project] reschedule failed:', e)
+        this.$message.error(this.$t('statsE.CategoryView.rescheduleFailed'))
       }
     }
   },
@@ -582,167 +624,6 @@ export default {
 }
 </script>
 <style>
-/* ==================== 项目视图（渐进披露：有项目才出现入口与页头） ==================== */
-/* 项目页头：名称/进度百分比/进度条/四问元信息 */
-.proj-head {
-  padding: 14px 28px 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--hover-bg);
-}
-.proj-head__title { display: flex; align-items: center; gap: var(--space-2); }
-.proj-head__name { font-size: var(--fs-lg); font-weight: 600; color: var(--text-1); }
-.proj-head__pct { font-style: normal; margin-left: auto; font-size: var(--fs-md); font-weight: 600; color: var(--text-2); }
-.proj-head__bar {
-  height: 4px; margin-top: var(--space-2); border-radius: var(--radius-xs);
-  background: var(--track-bg); overflow: hidden;
-}
-.proj-head__bar i { display: block; height: 100%; border-radius: var(--radius-xs); transition: width var(--t-slow); }
-.proj-head__meta {
-  display: flex; gap: var(--space-4); margin-top: var(--space-2);
-  font-size: var(--fs-xs); color: var(--text-3);
-}
-.proj-card .proj-head__bar { margin-top: 10px; }
-/* 里程碑时间轴（项目详情页头）：起点◇已过实心◆今天高亮未来空心，按日期比例定位 */
-/* ===== 里程碑 v2：时间轴（今天贯穿线/过去实线/未来虚线/节点气泡）+ 卡片（环形进度/倒计时/状态色） ===== */
-.proj-ms { display: flex; align-items: center; gap: 10px; margin-top: var(--space-3); }
-.proj-ms__main { flex: 1; min-width: 0; }
-.proj-ms__track { position: relative; flex: 1; height: 22px; }
-.proj-ms__seg { position: absolute; top: 50%; height: 2px; margin-top: -1px; }
-.proj-ms__seg--past { left: 0; background: var(--brand); opacity: .55; }
-.proj-ms__seg--future { right: 0; background: repeating-linear-gradient(90deg, var(--line-strong) 0 6px, transparent 6px 11px); }
-.proj-ms__today { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--brand); border-radius: 1px; }
-.proj-ms__mark {
-  position: absolute; top: 50%; transform: translate(-50%, -50%);
-  font-style: normal; font-size: var(--fs-xs); line-height: 1; cursor: default;
-  color: var(--text-4); transition: color var(--t-fast), transform var(--t-fast), background var(--t-fast);
-  z-index: 1;
-}
-.proj-ms__mark--done { color: var(--ok, #2e9e44); font-weight: 700; }
-.proj-ms__mark--overdue { color: var(--danger); font-weight: 700; }
-.proj-ms__mark--today { color: var(--brand-dark); font-size: var(--fs-md); font-weight: 700; }
-.proj-ms__mark--future { color: var(--text-3); }
-.proj-ms__mark--deadline { color: var(--warn); font-size: var(--fs-md); }
-.proj-ms__mark--focus { color: var(--brand); font-size: var(--fs-md); font-weight: 700; }
-.proj-ms__mark[role="button"] { cursor: pointer; }
-.proj-ms__mark--new { animation: proj-ms-pop .45s cubic-bezier(.34, 1.56, .64, 1) both; }
-/* 悬停提示走标准浮层语言:面板底+描边+阴影(token 管理,深浅色自动适配),弃用旧反色黑底 */
-.proj-ms__mark[role="button"]::after {
-  content: attr(data-tip); position: absolute; bottom: calc(100% + 7px); left: 50%; transform: translateX(-50%) scale(.96);
-  background: var(--panel, #fff); color: var(--text-1, #222); border: 1px solid var(--line, #e6e8eb);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, .16); font-size: var(--fs-xs);
-  /* 长标题防贴边溢出:限宽并允许换行(G3),颜色仍走 token,深浅色主题自动适配 */
-  max-width: 240px; white-space: normal; text-align: center; overflow-wrap: anywhere;
-  padding: 4px 9px; border-radius: var(--radius-sm); opacity: 0; pointer-events: none;
-  transition: opacity var(--t-fast), transform var(--t-fast); z-index: 30;
-}
-.proj-ms__mark[role="button"]:hover, .proj-ms__mark[role="button"]:focus-visible { transform: translate(-50%, -50%) scale(1.25); }
-.proj-ms__mark[role="button"]:hover::after, .proj-ms__mark[role="button"]:focus-visible::after { opacity: 1; transform: translateX(-50%) scale(1); }
-.proj-ms__mark[role="button"]:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-.proj-tab { padding: 7px 14px; border: none; background: transparent; color: var(--text-2, #555);
-  font-size: var(--fs-sm, 13px); cursor: pointer; border-radius: var(--radius-sm, 6px) var(--radius-sm, 6px) 0 0;
-  border-bottom: 2px solid transparent; transition: all var(--t-fast); }
-.proj-tab:hover { color: var(--text-1, #222); background: var(--hover-bg, #f6f6f6); }
-.proj-tab.on { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
-.proj-body { padding-top: 18px; }
-/* Deps canvas is a fixed-viewport board (depv-cols owns internal scrolling); give it a definite
-   height = window minus titlebar/quick-add/header/tabs chrome, floored so small windows still get a usable board */
-.proj-body--deps { display: flex; flex-direction: column; }
-/* Board height is measured at runtime (--depv-board-h, set by measureBoard from the real header
-   extent) so a growing header eats the board instead of pushing it below the fold; the calc is
-   only the pre-JS fallback and 420px floors small windows. */
-.proj-body--deps .depv-wrap { height: var(--depv-board-h, calc(100vh - 500px)); min-height: 420px; }
-.proj-ms__add {
-  flex-shrink: 0; display: inline-flex; align-items: center; gap: var(--space-1);
-  font-size: var(--fs-xs); color: var(--text-3);
-  padding: 2px 8px; border-radius: var(--radius-sm); transition: all var(--t-fast);
-}
-.proj-ms__add:hover { color: var(--brand); background: var(--brand-light); }
-.proj-ms__empty { margin-top: var(--space-2); font-size: var(--fs-xs); color: var(--text-3); }
-/* 项目详情页编辑件：⋯菜单、截止日徽标、色板、截止旗标 */
-.proj-head__title { position: relative; }
-.proj-head__menu {
-  margin-left: 6px; padding: 3px 6px; border-radius: var(--radius-sm);
-  color: var(--text-3); transition: all var(--t-fast);
-}
-.proj-head__menu:hover { color: var(--brand); background: var(--brand-light); }
-.proj-head__dl {
-  font-size: var(--fs-xs); font-weight: 600; color: var(--brand-dark);
-  padding: 2px 8px; border-radius: var(--radius-pill); background: var(--brand-light);
-}
-.proj-head__dl--over { color: var(--danger); background: var(--danger-soft); }
-/* Lifecycle status selector (header, next to the deadline pill); width fixed so long labels don't shift the row */
-.proj-head__status { width: 96px; flex-shrink: 0; }
-.proj-head__colorrow { display: inline-flex; align-items: center; gap: 5px; }
-.proj-head__swatch {
-  width: 11px; height: 11px; border-radius: 50%; cursor: pointer;
-  outline: 2px solid transparent; outline-offset: 1px; transition: outline-color var(--t-fast);
-}
-.proj-head__swatch:hover { transform: scale(1.2); }
-.proj-head__swatch.active { outline-color: var(--text-3); }
-/* 里程碑「当前聚焦」（Linear 式） */
-.proj-ms__mark--focus { color: var(--brand); font-size: var(--fs-md); font-weight: 700; }
-/* 里程碑卡片：环形进度 + 倒计时 + 关联任务数 */
-.proj-ms-list { margin-top: 10px; border-top: 1px dashed var(--line); padding-top: var(--space-2); display: flex; flex-direction: column; gap: 6px; }
-.proj-ms-row {
-  display: flex; align-items: center; gap: var(--space-3); padding: 8px 12px;
-  border: 1px solid var(--line); border-radius: var(--radius-md, 10px); background: var(--panel, #fff);
-  font-size: var(--fs-sm); cursor: pointer; transition: border-color var(--t-fast), box-shadow var(--t-fast);
-}
-.proj-ms-row:hover { border-color: var(--brand); box-shadow: 0 2px 10px rgba(17, 121, 121, .08); }
-.proj-ms-row:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-.proj-ms-row--soon { background: linear-gradient(90deg, rgba(230, 162, 60, .08), transparent 55%); }
-.proj-ms-row__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.proj-ms-row__line { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.proj-ms-row__line--sub { font-size: var(--fs-xs); color: var(--text-3); }
-.proj-ms-row__title { color: var(--text-1); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.proj-ms-row__date { flex-shrink: 0; }
-.proj-ms-row__linked { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.proj-ms-row__frac { margin-left: auto; flex-shrink: 0; font-variant-numeric: tabular-nums; }
-.proj-ms-row__tag { font-style: normal; font-size: var(--fs-2xs); color: var(--brand); background: var(--brand-light); padding: 1px 7px; border-radius: var(--radius-pill); flex-shrink: 0; }
-.proj-ms-row__tag--warn { color: var(--warn); background: rgba(230, 162, 60, .12); }
-.proj-ms-row__tag--danger { color: var(--danger); background: var(--danger-soft, rgba(214, 64, 54, .12)); }
-.proj-ms-row__tag--ok { color: var(--ok, #2e9e44); background: rgba(46, 158, 68, .1); }
-.proj-ms-row__ops { display: flex; align-items: center; gap: var(--space-1); flex-shrink: 0; opacity: 0; transition: opacity var(--t-fast); }
-.proj-ms-row:hover .proj-ms-row__ops, .proj-ms-row:focus-within .proj-ms-row__ops { opacity: 1; }
-.proj-ms-row__link, .proj-ms-row__del {
-  flex-shrink: 0; font-size: var(--fs-xs); color: var(--text-3);
-  padding: 2px 7px; border-radius: var(--radius-sm); transition: all var(--t-fast);
-}
-.proj-ms-row__link:hover, .proj-ms-row__del:hover { color: var(--brand); background: var(--brand-light); }
-.proj-ms-row__del:hover { color: var(--danger); }
-.proj-ms-tasks { padding: 6px 10px 8px; margin: 2px 0 6px; background: var(--gray-bg); border-radius: var(--radius-sm); }
-.proj-ms-tasks__tip { font-size: var(--fs-xs); color: var(--text-3); margin-bottom: 5px; }
-.proj-ms-tasks__item { display: flex; align-items: center; gap: 6px; padding: 2px 0; cursor: pointer; font-size: var(--fs-sm); color: var(--text-2); }
-.proj-ms-tasks__item .done { text-decoration: line-through; color: var(--text-4); }
-/* N4 近 7 天完成迷你趋势（页头元信息行内小柱） */
-.proj-head__trend { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
-.proj-trend-bar { display: inline-block; width: 3px; border-radius: 1px 1px 0 0; background: var(--brand); opacity: .55; }
-.proj-trend-bar:last-child { opacity: 1; }
-html[data-theme="dark"] .proj-head { background: rgba(255, 255, 255, .03); }
-html[data-theme="dark"] .proj-ms__mark--today { color: var(--brand); }
-html[data-theme="dark"] .proj-ms__seg--future { background: repeating-linear-gradient(90deg, #3a4048 0 6px, transparent 6px 11px); }
-html[data-theme="dark"] .proj-head__dl--over { background: rgba(245, 108, 108, .15); }
-html[data-theme="dark"] .proj-ms__mark--focus { color: var(--brand); }
-@keyframes proj-ms-pop { from { transform: translate(-50%, -140%) scale(.4); opacity: 0 } to { transform: translate(-50%, -50%) scale(1); opacity: 1 } }
-/* ---- B. 页头标题行（原 待办箱 a2d07ad4 / 已达成 7231d7ac / 回收站 12870041 合并）---- */
-.title{display:flex;justify-content:space-between;line-height:28px}
-.title__prepend{display:flex;gap:8px;align-items:center}
-.title__text{font-size:16px}
-.title__append{display:flex;align-items:center;gap:18px}
-.title__append .icon-button>i{font-size:20px}
-.title__prepend{display:flex;gap:var(--space-2);align-items:center}
-.title__text{font-size:16px}
-.title__append{display:flex;align-items:center;gap:18px}
-.title__append .icon-button>i{font-size:20px}
-/* 项目页页签:概览 / 依赖图 / 文档 */
-.proj-tabs { display: flex; gap: 2px; margin-top: 10px; border-bottom: 1px solid var(--line, #e6e8eb); }
-/* pd20 P1 multi-view: the task-area view switcher rides the existing tab look (low chrome,
-   same .proj-tab states) — no new header sizes, single scroll container untouched. */
-.proj-taskviews { display: flex; gap: 2px; margin-top: var(--space-3); }
-.ms-ring { flex-shrink: 0; }
-.ms-ring__track { stroke: var(--track-bg, #eef0f2); stroke-width: 3.5; }
-.ms-ring__bar { stroke: var(--brand); stroke-width: 3.5; stroke-linecap: round; transition: stroke-dashoffset var(--dur-slow) ease; transform: rotate(-90deg); transform-origin: 18px 18px; }
-.ms-ring__bar--overdue { stroke: var(--danger); }
-.ms-ring__bar--done { stroke: var(--ok, #2e9e44); }
-.ms-ring__num { font-size: var(--fs-2xs); font-weight: 600; fill: var(--text-2); }
+/* Global (unscoped) styles extracted verbatim to projectView.css (structure-size ratchet) */
+@import "./projectView.css";
 </style>

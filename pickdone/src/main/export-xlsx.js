@@ -36,6 +36,9 @@ function sanitizeExportFileName (raw) {
   let name = path.basename(String(raw == null ? '' : raw).replace(/\\/g, '/')).replace(/[\\/:*?"<>|]/g, '_').trim()
   if (!name || name === '.' || name === '..') name = DEFAULT
   if (name.toLowerCase().endsWith('.xlsx')) name = name.slice(0, -5)
+  // W88 F3 (P3): re-check emptiness AFTER the extension strip — a bare '.xlsx' input passed the
+  // pre-strip guard, then stripped to '' and came back as the hidden dotfile '.xlsx'.
+  if (!name) name = DEFAULT
   return name + '.xlsx'
 }
 

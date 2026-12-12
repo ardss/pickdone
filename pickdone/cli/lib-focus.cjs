@@ -15,8 +15,13 @@ module.exports = ({ open, commit, audit, CliError, dayjs, resolveTask, liveTasks
    *  old slice(-8) tail collided across tasks sharing a last-8, and db-tomato-ops has no LWW, so
    *  a same-slot second backfill silently ON CONFLICT-overwrote the first task's row. */
   function backfillRecord ({ taskId = null, content = '', date, at = '20:00', minutes = 25 }) {
-    // B10: strict parse (db-tomato-ops contract: lower bound is 0, a bad value must NOT be inflated
-    // into a phantom 1-minute ledger row). Non-numeric / 0 / negative → USAGE error, no row written.
+    // B10: strict parse. W87-F3 comment correction (verified against tomato-ops.js _recToRow:
+    // focusDuration clamps Math.max(0, ...)) — the DB layer TOLERATES 0 as its lower clamp
+    // bound, but that clamp exists to defuse garbage, not to invite explicit 0. The CLI
+    // contract stays deliberately STRICTER than the db clamp: an explicit `--minutes 0`
+    // backfill is a bad value (a zero-minute ledger row) and is rejected as USAGE, per the
+    // D17 contract pinned by tests/unit/cli/cli-app-parity-date-clear-repeat-restore-subs-tomato-guards.test.mjs F9/F10. This differs
+    // from --rest (W84-F2), where a zero-rest RECORD is a legitimate stored state.
     // FOCUS_MAX_MINUTES = the DB-layer clamp (shared/limits.mjs, db.js _recToRow): silently truncating 720 to 240/600 reported success while a different duration landed
     const raw = /^\d+$/.test(String(minutes).trim()) ? parseInt(minutes, 10) : NaN
     if (!Number.isFinite(raw) || raw < 1) throw new CliError('backfill --minutes must be a positive integer; got ' + JSON.stringify(minutes), 'USAGE')
@@ -24,8 +29,10 @@ module.exports = ({ open, commit, audit, CliError, dayjs, resolveTask, liveTasks
     const min = raw
     const base = dayjs(date)
     if (!base || !base.isValid()) throw new CliError('bad backfill date: ' + date, 'USAGE')
-    const m = /^(\d{1,2}):(\d{2})$/.exec(String(at))
-    if (!m) throw new CliError('--at accepts HH:mm', 'USAGE')
+    // W85-F2: strict 00:00-23:59 range (lib-tomato.cjs precedent) — the old \d{1,2} pattern let
+    // '24:30'/'99:70' through and the dayjs setter overflowed the record onto a wrong ±days dateKey.
+    const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(at))
+    if (!m) throw new CliError('--at accepts HH:mm (00:00-23:59)', 'USAGE')
     const endAt = base.hour(+m[1]).minute(+m[2]).second(0).millisecond(0)
     const endTime = endAt.valueOf()
     const startTs = endTime - min * 60000
@@ -122,13 +129,26 @@ module.exports = ({ open, commit, audit, CliError, dayjs, resolveTask, liveTasks
    *  picked up by the main-process watcher / renderer store re-read (the same path that hot-applies
    *  `settings set`), or at worst on next launch. */
   function recordFix (ref, { minutes, date, at, rest, succeed, task, free }) {
+    // W89 F2: `record fix --task <kw> --free` used to silently apply --free and drop --task
+    // (the free branch won, last-writer-wins on contradictory targets). Loud-warn convention:
+    // contradictory flags are a USAGE error, not a silent pick.
+    if (free === true && task) throw new CliError('--task and --free are mutually exclusive (pick one rebinding target)', 'USAGE')
+    // W95 (maintenance wave): a bare `--succeed` parses to true and used to SKIP the whole B11
+    // validation branch below (succeed !== true guard), exiting 0 with "✓ record fixed" while
+    // patching nothing. Mirror the bare-flag fail-loud convention (lib-views.cjs view add):
+    // a bare flag is a missing value, not a silent no-op.
+    if (succeed === true) throw new CliError('--succeed needs a value (true|false|yes|no|1|0) — bare flag would patch nothing', 'USAGE')
     const rec = resolveRecord(ref)
     const patch = {}
     // FOCUS_MAX_MINUTES is the DB-layer clamp (shared/limits.mjs, db.js _recToRow). D17 strict parse
     // (same contract as backfillRecord): the old `parseInt||0` + Math.max(1,n) silently floored
     // garbage/0 into a 1-minute row — an explicit bad value must be a USAGE error instead.
     if (minutes != null) {
+      // W87-F3: db-layer lower bound for focusDuration is 0 (tomato-ops.js _recToRow
+      // Math.max(0,...)), so explicit 0 is legal here too — same alignment as backfillRecord.
       const raw = /^\d+$/.test(String(minutes).trim()) ? parseInt(minutes, 10) : NaN
+      // W87-F3: same comment correction as backfillRecord — explicit 0 stays a USAGE error
+      // (D17 contract, stricter than the db clamp; see the B10 note above).
       if (!Number.isFinite(raw) || raw < 1) throw new CliError('focus duration must be a positive integer; got ' + JSON.stringify(minutes), 'USAGE')
       if (raw > FOCUS_MAX_MINUTES) throw new CliError('focus duration max is ' + FOCUS_MAX_MINUTES + ' minutes (DB-layer clamp); got ' + raw, 'USAGE')
       patch.focusDuration = raw
@@ -139,7 +159,10 @@ module.exports = ({ open, commit, audit, CliError, dayjs, resolveTask, liveTasks
     // zeroed restDuration — same strict-parse contract as --minutes above: bad input is a USAGE error.
     if (rest != null) {
       const r = /^\d+$/.test(String(rest).trim()) ? parseInt(rest, 10) : NaN
-      if (!Number.isFinite(r) || r < 1) throw new CliError('rest duration must be a positive integer; got ' + JSON.stringify(rest), 'USAGE')
+      // W84-F2 fix 5: explicit 0 is a legal stored value at the db layer (a record with zero rest
+      // minutes) — rejecting it here split the CLI from the db contract. Still rejects non-numeric
+      // garbage and (unreachable with \d+, but kept as a guard) negative values.
+      if (!Number.isFinite(r) || r < 0) throw new CliError('rest duration must be a non-negative integer (0 allowed); got ' + JSON.stringify(rest), 'USAGE')
       if (r > REST_MAX_MINUTES) throw new CliError('rest duration max is ' + REST_MAX_MINUTES + ' minutes (DB-layer clamp); got ' + r, 'USAGE')
       patch.restDuration = r
     }
@@ -160,8 +183,10 @@ module.exports = ({ open, commit, audit, CliError, dayjs, resolveTask, liveTasks
         throw new CliError('record ' + rec.tomatoId + ' has no valid endTime to anchor from — pass explicit --date (YYYY-MM-DD) and --at (HH:mm)', 'USAGE')
       }
       const endBase = parseDate(date || dayjs(recEnd).format('YYYY-MM-DD'))
-      const m = /^(\d{1,2}):(\d{2})$/.exec(String(at || dayjs(recEnd).format('HH:mm')))
-      if (!m) throw new CliError('--at accepts HH:mm', 'USAGE')
+      // W85-F2: strict 00:00-23:59 range (same fix as backfillRecord) — '24:30' used to overflow
+      // via dayjs hour(24) and reposition the record onto the next day (+n days for larger hours).
+      const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(at || dayjs(recEnd).format('HH:mm')))
+      if (!m) throw new CliError('--at accepts HH:mm (00:00-23:59)', 'USAGE')
       patch.endTime = dayjs(endBase).hour(+m[1]).minute(+m[2]).second(0).millisecond(0).valueOf()
       patch.dateKey = dayjs(patch.endTime).format('YYYY-MM-DD')
     }

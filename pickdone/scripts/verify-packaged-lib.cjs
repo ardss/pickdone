@@ -19,7 +19,7 @@ function isNodeBuiltin (spec) {
 
 /** Dev/diagnostic CLI files that ship in extraResources but are not part of the operational CLI
  *  surface; their dev-only bare requires (acorn/typescript/pinyin-pro) must not fail the gate. */
-const DEV_FILE_SKIP = /^(check-|a11y-|ui-smoke|e2e-|cli-smoke|env-clean)/
+const DEV_FILE_SKIP = /^(check-|cli-smoke|env-clean)/
 
 /** Recursive list of .js/.cjs files under dir (unreadable dir → []). */
 function listJsFiles (dir) {

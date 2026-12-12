@@ -1,11 +1,19 @@
-/* sync-apply-conflict-backup-ms-collision (2026-09-26): writeMetaConflictBackup derived its
- * backup key from Date.now().toString(36) ALONE — two conflict backups of the SAME base key
- * minted within one millisecond (realistic in the bulk apply loop) produced identical keys and
- * the second setMeta silently overwrote the first: the earlier losing value was permanently
- * lost. The same Date.now() idiom existed for the todo conflict copyId. Both now mix in a
- * process-lifetime monotonic counter, preserving the lexicographic prune order.
- * Run: node --test tests/unit/sync-apply-meta-conflict-backup.test.mjs */
-import { test } from 'node:test'
+/**
+ * Pins that conflict-backup ids never collide inside one millisecond (src/main/sync-apply.js).
+ * writeMetaConflictBackup derived its backup key from Date.now().toString(36) alone: two conflict
+ * backups of the SAME base key minted in the same ms (realistic in the bulk apply loop) produced
+ * identical keys and the second setMeta silently overwrote the first. The backup key and the todo
+ * conflict copyId both mix in a process-lifetime monotonic counter, preserving the lexicographic prune
+ * order.
+ * - Two conflict backups of the same base key in the SAME millisecond both survive; backups for
+ *   different keys stay independent and prunable.
+ * - The comparator orders the seq rollover numerically (z=35 < 10=36); the count-based prune keeps
+ *   the numerically newest backups across the rollover.
+ * Runs against an in-memory meta table with a frozen clock, wired through the same busWrite path as
+ * production.
+ * Run: node --test tests/unit/sync-apply-meta-conflict-backup.test.mjs
+ */
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 
@@ -72,7 +80,7 @@ test('meta conflict backups for DIFFERENT keys in the same ms stay independent a
  * lexicographic sort ranks '10' BELOW 'z', so the NEWEST backup sorted as if oldest and the
  * count-based prune deleted the freshest losing value. */
 
-test('D17: comparator orders the seq rollover numerically (z=35 < 10=36)', () => {
+test('comparator orders the seq rollover numerically (z=35 < 10=36)', () => {
   const { compareMetaBackupKeys } = syncApply
   const z = 'metaConflictBackup.k.abc-z' // seq 35
   const ten = 'metaConflictBackup.k.abc-10' // seq 36 — lexicographically BELOW 'z'
@@ -83,7 +91,7 @@ test('D17: comparator orders the seq rollover numerically (z=35 < 10=36)', () =>
   assert.ok(compareMetaBackupKeys('metaConflictBackup.k.a-5', 'metaConflictBackup.k.b-1') < 0, 'ts dominates seq across milliseconds')
 })
 
-test('D17: the count-based prune keeps the numerically NEWEST backups across the seq rollover', () => {
+test('the count-based prune keeps the numerically NEWEST backups across the seq rollover', () => {
   const realNow = Date.now
   Date.now = () => 1700000000000 // frozen: all 40 mints share one ms → the counter crosses 'z'→'10'
   try {

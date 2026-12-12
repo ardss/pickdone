@@ -9,19 +9,17 @@
  */
 import fs from 'node:fs'
 import zlib from 'node:zlib'
-import { createRequire } from 'node:module'
-// .mjs 里用 createRequire 兼容 require 风格 API
 
 function fail (msg, code = 2) { console.error(msg); process.exit(code) }
 
-const require = createRequire(import.meta.url)
 const [aPath, bPath, tolArg] = process.argv.slice(2)
 if (!aPath || !bPath) fail('用法: node scripts/visual-diff.mjs <baseline.png> <current.png> [阈值%默认0.5]', 2)
 const tolPct = Number(tolArg || 0.5)
 
 function decodePng (buf, file) {
   if (buf.readUInt32BE(0) !== 0x89504e47) return null
-  let pos = 8, w = 0, h = 0, bitDepth = 0, colorType = 0, idat = [], interlace = 0
+  let pos = 8, w = 0, h = 0, bitDepth = 0, colorType = 0, interlace = 0
+  const idat = []
   while (pos < buf.length) {
     const len = buf.readUInt32BE(pos)
     const type = buf.toString('ascii', pos + 4, pos + 8)

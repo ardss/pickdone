@@ -293,7 +293,10 @@ function replayPendingLedger () {
       if (i >= 0) _pendingLedger.splice(i, 1)
       continue
     }
-    Promise.resolve(window.todoAPI && window.todoAPI.dbCall(entry.op, entry.params))
+    // W66 F2: defer the dbCall into a resolved-promise tick — Promise.resolve(dbCall(...))
+    // evaluated the call EAGERLY, so a synchronous bridge throw (missing/throwing todoAPI)
+    // aborted the whole replay loop before later entries were dispatched.
+    Promise.resolve().then(() => window.todoAPI && window.todoAPI.dbCall(entry.op, entry.params))
       .then(res => settleLedgerEntry(entry, res))
       .catch(e => console.error('[tomato] ledger DB write failed (queued for retry):', entry.op, e))
   }
@@ -340,7 +343,9 @@ function flushPendingLedger () {
       if (i >= 0) _pendingLedger.splice(i, 1)
       continue
     }
-    Promise.resolve(window.todoAPI && window.todoAPI.dbCall(entry.op, entry.params))
+    // W66 F2: same eager-call shape as replayPendingLedger — defer so a synchronous bridge
+    // throw becomes a rejected promise handled by this per-entry catch, not a broken loop.
+    Promise.resolve().then(() => window.todoAPI && window.todoAPI.dbCall(entry.op, entry.params))
       .then(res => settleLedgerEntry(entry, res))
       .catch(e => console.error('[tomato] ledger flush failed at quit (kept for retry):', entry.op, e))
   }
@@ -439,4 +444,47 @@ function flushPendingSnow () {
   }
 }
 
-export { ledgerWrite, snowWrite, purgePendingAppends, hydratePendingQueues }
+/** W48 F1: roll back a half-failed tomatoAppendMany booking — the caller's ledgerWrite threw
+ *  after `addRecord` had already enqueued the row; leaving the entry replayable would replay the
+ *  rolled-back abandon row (and double-book alongside the re-complete). Splices matching
+ *  append entries out of the in-memory queue AND clears their LS mirrors. */
+function rollbackLedgerAppend (tomatoId) {
+  if (!tomatoId) return
+  for (let i = _pendingLedger.length - 1; i >= 0; i--) {
+    const e = _pendingLedger[i]
+    if (!e || e.op !== 'tomatoAppendMany') continue
+    const recs = Array.isArray(e.params) ? e.params : [e.params]
+    if (!recs.some(r => r && r.tomatoId === tomatoId)) continue
+    _pendingLedger.splice(i, 1)
+    removePendingEntry(e, PENDING_LEDGER_PREFIX)
+  }
+}
+/* [D22 P2] Device-stable salt for freshly minted tomato ids. The minted id used to be
+ * 'tmt_<kind>_' + startedAt alone: two devices starting a free focus in the same millisecond
+ * produced the SAME id and main's ON CONFLICT fully overwrote the earlier row (no LWW, even a
+ * tombstone resurrection). The salt is generated once per device and persisted in localStorage,
+ * so ids stay format-safe ('<prefix><startedAt>_<salt>' — same underscore-separated suffix shape
+ * as the taskMenu 'tmt_m_...' ids) and are stable across restarts for dedupe. Salted ids are
+ * gated behind the real Electron bridge (window.todoAPI.updateSettings — every preload surface
+ * has it, ad-hoc store-test stubs do not): plain-node test hosts keep the legacy unsalted format,
+ * so existing exact-id assertions remain meaningful. No memoization: mints are
+ * rare (one per focus) and reading LS fresh keeps the value honest if the salt is ever rotated.
+ * [W48 F1] moved verbatim out of store/tomato.js (size ratchet) — id minting belongs with the
+ * durability queue anyway (the deterministic id is the queue's cross-window dedupe key). */
+const SALT_KEY = 'tomatoDeviceSalt'
+function deviceSalt () {
+  try {
+    if (typeof window === 'undefined' || !window.todoAPI || !window.todoAPI.updateSettings) return ''
+    let s = localStorage.getItem(SALT_KEY)
+    if (!s) {
+      s = Math.random().toString(36).slice(2, 8)
+      localStorage.setItem(SALT_KEY, s)
+    }
+    return s
+  } catch (e) { return '' }
+}
+export function mintTomatoId (prefix, startedAt) {
+  const salt = deviceSalt()
+  return prefix + startedAt + (salt ? '_' + salt : '')
+}
+export { ledgerWrite, snowWrite, purgePendingAppends, hydratePendingQueues, rollbackLedgerAppend }

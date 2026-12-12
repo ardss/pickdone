@@ -14,7 +14,7 @@
  * The module uses the global localStorage, so the test installs a Map-backed fake and
  * never touches a real profile directory.
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 

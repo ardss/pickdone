@@ -1,6 +1,16 @@
 <template>
 
   <div class="page tag-page">
+    <!-- [unify-2026-12-05] standard page header: tag icon + the #tag name (the sidebar's tag
+         identity), same .title grammar as TodoBoxView/CompletedView -->
+    <div class="page__header">
+      <div class="title">
+        <div class="title__prepend">
+          <app-icon name="tag" :size="20"/>
+          <div class="title__text">#{{ tag }}</div>
+        </div>
+      </div>
+    </div>
     <div class="page__main page__main--flow-top">
       <empty-state v-if="!groups.length"><template #text>{{ $t('statsC.Tag.empty') }}</template></empty-state>
       <div v-else class="todo-list-item-group-list">
@@ -26,12 +36,18 @@
 import { calTitle } from '../utils/buckets.js'
 import { dayShift } from '../utils/todayBounds.js'
 import { tagStaleDone } from '../utils/expiryGroups.js' // [B9] completed fallback predicate
-import { rescheduleExpired, rangeLabel } from '../utils/core.js'
+import { rescheduleExpired, rangeLabel, rangeDays } from '../utils/core.js'
 import { batchMoveWithUndo } from '../utils/confirm.js'
 import { crossDayRevertPatch } from '../utils/crossDayMove.js' // [reschedule-undo-reminder fix]
 import { extractTags } from '../utils/search.js'
 import TodoGroupBlock from '../components/TodoGroupBlock.vue'
 import EmptyState from '../components/EmptyState.vue'
+
+// [W82-F1 P2] shared numeric normalizer (same shape as expiryGroups.js): CLI/legacy rows can
+// carry non-numeric taskSort/updateTime/dayStart; raw subtraction comparators returned NaN
+// (implementation-defined order in every group). taskSort missing -> -Infinity (bottom in desc
+// order, same custom-mode fallback as sortMode.js), timestamps missing -> 0.
+const numOr = (v, fb) => (typeof v === 'number' && Number.isFinite(v)) ? v : fb
 
 export default {
   name: 'TagView',
@@ -45,16 +61,25 @@ export default {
     tag () { return this.$route.params.id },
     /** All events under this tag (#tag matched in title and description), sorted by update time descending */
     tagged () {
+      // [w36 F1] live rows only: recycle-bin rows (t.delete) leaked into the tag page and their
+      // "reschedule" could silently rewrite dayStart/todoTime/reminderTime — same live caliber
+      // as store/helpers/todoComputeViews.js
       return this.$store.state.todo.todoList
-        .filter(t => extractTags(t.taskContent, t.taskDescribe).some(x => x.toLowerCase() === String(this.tag).toLowerCase()))
-        .sort((a, b) => b.updateTime - a.updateTime)
+        .filter(t => !t.delete && extractTags(t.taskContent, t.taskDescribe).some(x => x.toLowerCase() === String(this.tag).toLowerCase()))
+        // [W82-F1 P2] CLI/legacy rows can carry non-numeric updateTime; the raw subtraction
+        // returned NaN (implementation-defined order). Same numOr caliber as expiryGroups.js:
+        // timestamps missing -> 0 (sinks to the bottom in this desc order).
+        .sort((a, b) => (numOr(b.updateTime, 0) - numOr(a.updateTime, 0)))
     },
     todayTs () { return this.$store.state.todo.todayTimestamp },
     groups () {
       const s = this.$store.state.settings
-      const num = v => parseInt(String(v).replace(/[^0-9]/g, ''), 10) || 7
-      const R1 = num(s.expiredCompletedTodoRange)
-      const R2 = num(s.expiredUncompletedTodoRange || '30d')
+      // [W82-F1 P2] shared rangeDays() (utils/core.js) instead of a hand-rolled parseInt:
+      // expiredCompletedTodoRange='today'/'yesterday' are semantic options (1/2 days) that the
+      // number extraction lost (it NaN-fell back to 7). The expired-uncompleted fallback aligns
+      // with expiryGroups.js (30), replacing the dead '30d' string default here.
+      const R1 = rangeDays(s.expiredCompletedTodoRange)
+      const R2 = rangeDays(s.expiredUncompletedTodoRange, 30)
       const list = this.tagged
       const today = this.todayTs
       const doneIn = arr => arr.filter(t => t.complete && t.dayStart && t.dayStart < today && t.dayStart >= dayShift(today, -R1))
@@ -62,9 +87,9 @@ export default {
       const g = []
       const expDone = doneIn(list)
       if (expDone.length) g.push({ key: 'tagExpDone', title: this.$t('statsC.Tag.expDoneTitle', { n: rangeLabel(s.expiredCompletedTodoRange, this.$t) }), todos: expDone, showDate: true, hasSettings: true })
-      const expUndo = undoIn(list).sort((a, b) => a.dayStart - b.dayStart)
+      const expUndo = undoIn(list).sort((a, b) => numOr(a.dayStart, 0) - numOr(b.dayStart, 0))
       if (expUndo.length) g.push({ key: 'tagExpUndo', title: this.$t('statsC.Tag.expUndoTitle', { n: rangeLabel(s.expiredUncompletedTodoRange, this.$t) }), todos: expUndo, showDate: true, color: 'color2', hasSettings: true, hasRecomplete: true })
-      const bucket = f => list.filter(f).sort((a, b) => b.taskSort - a.taskSort || b.createTime - a.createTime)
+      const bucket = f => list.filter(f).sort((a, b) => (numOr(b.taskSort, -Infinity) - numOr(a.taskSort, -Infinity)) || (numOr(b.createTime, 0) - numOr(a.createTime, 0)))
       const td = bucket(t => !t.complete && t.dayStart === today)
       if (td.length) g.push({ key: 'tagToday', title: this.calTitle(today), todos: td, color: 'color3' })
       // [D13 A1] a task scheduled today and completed today matched no bucket (doneIn requires
@@ -96,7 +121,12 @@ export default {
       // [A4] a failed reschedule used to bubble as an unhandled rejection with no toast (same
       // guard FilterView's delete already has), and n===0 fell through silently. Surface both.
       try {
-        const { n, snap }: any = await rescheduleExpired(this.$store.dispatch, this.$store.state.todo.todoList.filter(t => { const tags = extractTags(t.taskContent, t.taskDescribe); return tags.some(x => x.toLowerCase() === String(this.tag).toLowerCase()) }), ts)
+        // [w36 F1] reschedule only live rows — never recycle-bin rows
+        const { n, snap }: any = await rescheduleExpired(this.$store.dispatch, this.$store.state.todo.todoList.filter(t => {
+          if (t.delete) return false
+          const tags = extractTags(t.taskContent, t.taskDescribe)
+          return tags.some(x => x.toLowerCase() === String(this.tag).toLowerCase())
+        }), ts)
         if (n) {
           batchMoveWithUndo(this, {
             label: this.$t('statsC.Tag.rescheduled'),
@@ -107,7 +137,9 @@ export default {
           this.$message.info(this.$t('statsC.Tag.nothingToReschedule'))
         }
       } catch (e) {
-        this.$message.error(this.$t('statsC.Tag.rescheduleFailed') + ': ' + (e && e.message ? e.message : e))
+        // [UX-audit row 11] short human text only; the raw exception goes to the console
+        console.error('[TagView] rescheduleExpired failed:', e)
+        this.$message.error(this.$t('statsC.Tag.rescheduleFailed'))
       }
     }
   },

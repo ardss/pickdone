@@ -1,9 +1,13 @@
-/** Contract tests for two extracted-pure modules that had fallen out of every suite's reach:
- *  - cli/lib-sync.cjs (the `sync` command group: status/pair/pair-respond/unpair — plain vs
- *    --json emit, CliError usage/sync/app-not-running paths, ack null vs !ok);
- *  - renderer/js/views/statistics/csv.js (formula-injection neutralization + export table shape).
- * Run: node --test tests/unit/cli/lib-sync-and-csv.test.mjs */
-import { test } from 'node:test'
+/**
+ * Contract tests for two pure modules:
+ *   - cli/lib-sync.cjs (the `sync` command group: status/pair/pair-respond/unpair): plain vs
+ *     --json emit, CliError usage/sync/app-not-running paths, ack null vs !ok;
+ *   - renderer/js/views/statistics/csv.js: formula-injection neutralization and the export table
+ *     shape.
+ * lib-sync.cjs runs on a fake lib with programmable acks (nothing is written); no DB.
+ * Run: node --test tests/unit/cli/lib-sync-and-csv.test.mjs
+ */
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
@@ -142,14 +146,22 @@ test('buildExportRows: KPI/baseline/narrative/series shape matches the review-ex
     label: 'this week', done: 12, added: 9, planned: 20, doneRate: 0.6, focusMins: 130.5,
     tomatoCount: 14, giveUps: 1,
     doneByDay: [{ label: 'Mon', value: 2 }, { label: 'Tue', value: 4 }],
-    focusByDay: [{ value: 25 }, null],
+    // [contract update — w56 F1] doneByDay/focusByDay are two independent KEYED series: every
+    // entry carries {label, value}. The old fixture used index pairing ({value}, null) — a
+    // focus-only day lost its whole row under the index walk. Focus-only Monday keeps its row;
+    // Tuesday has no focus entry and exports 0.
+    focusByDay: [{ label: 'Mon', value: 25 }],
+    // [contract update — w36 F1] the baseline is a DAILY AVERAGE and the export prints the
+    // period-length equivalent (`base * m.days`), matching the UI's buildKpis — a raw daily
+    // average sat next to the period total and read as a collapse of the wrong magnitude.
+    days: 7,
     baseline: { done: 10, doneRate: 0.5, focus: 90.25, giveUps: null },
   }
   const rows = buildExportRows(m, t, 'headline', ['insight one', 'insight two'])
   assert.deepEqual(rows[0], ['csvPeriod', 'this week'])
-  assert.ok(rows.some(r => r[0] === 'kpiDone' && r[1] === 12 && r[2] === '10'))
+  assert.ok(rows.some(r => r[0] === 'kpiDone' && r[1] === 12 && r[2] === '70'), 'done baseline prints 10/day x 7 days')
   assert.ok(rows.some(r => r[0] === 'kpiRate' && r[1] === '60%' && r[2] === '50%'))
-  assert.ok(rows.some(r => r[0] === 'csvFocusMins' && r[2] === '90.3')) // fractional baseline keeps 1 decimal
+  assert.ok(rows.some(r => r[0] === 'csvFocusMins' && r[2] === '631.8')) // 90.25/day x 7 keeps 1 decimal
   assert.ok(rows.some(r => r[0] === 'kpiGiveup' && r[2] === '')) // null baseline → empty cell
   assert.deepEqual(rows.find(r => r[0] === 'csvNarrative'), ['csvNarrative'])
   assert.ok(rows.some(r => r[0] === 'Mon' && r[2] === 25))

@@ -1,13 +1,14 @@
 /**
- * Regression tests for the lan-sync-bootstrap apply/flush layer (driven through the __test hook
- * with a mock db.call surface):
- *   - remote tombstone winners actually land (todo via the bulk buffer, setting/tomato via their
- *     dedicated tombstone ops) — previously a tombstone winner matched no write branch and the
- *     peer's deletion never landed;
+ * lan-sync-bootstrap apply/flush layer (driven through the __test hook with a mock db.call
+ * surface):
+ *   - remote tombstone winners always land (todo via the bulk buffer, setting/tomato via their
+ *     dedicated tombstone ops);
  *   - a local tombstone is not resurrected by an older remote live row (delete-wins must hold);
  *   - flushPendingWrites never silently drops a buffered batch when a bulk op throws.
+ * Also pins the clock-skew clamp, the machine-local rows (securityLock*, userId) and the
+ * no-conflict-copy-for-identical-content rule — see the test titles.
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 
@@ -145,7 +146,7 @@ test('bootstrap flush: per-buffer isolation — a failing bulk op drops ONLY its
   assert.ok(m.calls.some(c => c.op === 'tomatoAppendMany'), 'tomato flush was attempted after the todo failure')
 })
 
-test('bootstrap apply: plan live-row edit APPLIES with a known older local age (F3a — ageUnknown gate removed)', () => {
+test('bootstrap apply: plan live-row edit APPLIES with a known older local age', () => {
   // F3a (2026-09-20): planAll now SELECTs updatedAt, so the local age is KNOWN and the old
   // ageUnknown refusal (which silently dropped every peer edit for an existing chip) is gone.
   // A peer's newer edit must win; a legacy pre-fix row (updatedAt 0) loses to any ts > 0.
@@ -169,7 +170,7 @@ test('bootstrap apply: plan TOMBSTONE still lands through the cross-domain guard
   assert.equal(Number(landed.deletedAt), 200, 'winner deletedAt must survive the hop (no local re-stamp)')
 })
 
-test('bootstrap apply: filter live-row edit APPLIES with a known older local age (F3b — ageUnknown gate removed)', () => {
+test('bootstrap apply: filter live-row edit APPLIES with a known older local age', () => {
   // F3b (2026-09-20): filterList now exposes updatedAt — a peer's newer rename applies.
   const m = fresh({ ...EMPTY_TABLES, filterList: () => [{ id: 5, name: 'work', conds: {}, sort: 0, updatedAt: 100 }] })
   const ok = __test.applyRow({ entity: 'filter', id: '5', seq: 9, ts: 200, updatedAt: 200, deleted: false, deletedAt: 0, data: { id: 5, name: 'renamed', conds: {}, sort: 0, updatedAt: 200 } })

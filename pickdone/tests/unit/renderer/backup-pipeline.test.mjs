@@ -1,17 +1,17 @@
 /**
- * dw-wave6 backup-pipeline domain (F3) — writeEventBackupCore failure honesty.
- * Regression for: the event snapshot (pre-purge / pre-purge-all) swallowed every failure — the
- * main process signals failure via the return value ({ok:false,error}, handlers/backup.js:97-98),
- * nothing throws, so the bare catch left purge/purge-all hard-deleting with NO evt-*.json on disk
- * and the caller had no idea.
- * Fix contract: writeEventBackupCore checks r.ok, returns a boolean, and stamps failures into
- * runtimeState (eventBackupLastFailAt/eventBackupLastError) — the same honest-status pattern as
- * writeAutoBackupCore; SettingsDataTab's lastBackupFailPrefix channel can render the two keys.
- * Also pins the F7/F17 dump shape: user/lastLoginRecord/tomatoState are no longer written.
- * Run: node --test tests/unit/renderer/dw6-backup-pipeline.test.mjs
+ * Event snapshot (pre-purge / pre-purge-all) failure honesty.
+ * The main process signals a failed backup write via the return value ({ok:false,error},
+ * handlers/backup.js) — nothing throws. Rules pinned here:
+ *  1. writeEventBackupCore checks r.ok, returns a boolean, and stamps failures into
+ *     runtimeState (eventBackupLastFailAt/eventBackupLastError) — the same honest-status pattern
+ *     as writeAutoBackupCore. A thrown IPC failure is stamped too; a later success clears it.
+ *  2. SettingsDataTab renders that failure through the lastBackupFailPrefix channel, so a caller
+ *     never hard-deletes with NO evt-*.json on disk and no warning.
+ *  3. buildBackupDump never writes the dead user/lastLoginRecord/tomatoState segments.
+ * Run: node --test tests/unit/renderer/backup-pipeline.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import path from 'node:path'
@@ -32,7 +32,7 @@ function resetLs () {
 
 const baseCtx = () => ({ state: {}, rootState: { settings: {}, category: { list: [] }, habits: { habits: [], moments: [] }, tomato: null, filters: { list: [] } } })
 
-test('F3: writeEventBackupCore returns false and stamps runtimeState when the IPC answers {ok:false}', async () => {
+test('writeEventBackupCore returns false and stamps runtimeState when the IPC answers {ok:false}', async () => {
   const { writeEventBackupCore } = await importSrc('renderer/js/store/helpers/todoBackup.js')
   const { loadRuntime } = await importSrc('renderer/js/store/helpers/runtimeState.js')
   resetLs()
@@ -48,7 +48,7 @@ test('F3: writeEventBackupCore returns false and stamps runtimeState when the IP
   assert.ok(String(rt.eventBackupLastError).includes('EACCES'), 'the reason is kept, not swallowed')
 })
 
-test('F3: a thrown IPC failure is stamped too, and a later success clears the failure line', async () => {
+test('a thrown IPC failure is stamped too, and a later success clears the failure line', async () => {
   const { writeEventBackupCore } = await importSrc('renderer/js/store/helpers/todoBackup.js')
   const { loadRuntime } = await importSrc('renderer/js/store/helpers/runtimeState.js')
   resetLs()
@@ -68,7 +68,7 @@ test('F3: a thrown IPC failure is stamped too, and a later success clears the fa
   assert.equal(rt2.eventBackupLastError, '')
 })
 
-test('F7/F17: buildBackupDump no longer writes the dead user/lastLoginRecord/tomatoState segments', async () => {
+test('buildBackupDump never writes the dead user/lastLoginRecord/tomatoState segments', async () => {
   const { buildBackupDump } = await importSrc('renderer/js/store/helpers/todoBackup.js')
   resetLs()
   LS.set('tomatoState', '{"todayTomatoCount":3}')
@@ -85,7 +85,7 @@ test('F7/F17: buildBackupDump no longer writes the dead user/lastLoginRecord/tom
   }
 })
 
-test('F3 adversarial round: SettingsDataTab actually renders the event-snapshot failure channel', async () => {
+test('SettingsDataTab actually renders the event-snapshot failure channel', async () => {
   // The F3 commit message claimed the lastBackupFailPrefix channel would surface the event keys —
   // adversarial review verified NO .vue rendered them. Pin the render (source-level, same pattern
   // as unit-backup-dump-structure's consumer-facing assertions).

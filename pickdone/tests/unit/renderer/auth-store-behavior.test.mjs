@@ -5,15 +5,15 @@
  *     safety), negative gain never bumps tomatoGain, patch lands in state + LS mirror.
  *   - mutations: patchUser merges and persists; setUser replaces; setLastLoginRecord.
  *   - initGamification fold (with a stubbed dbCall meta map):
- *       U1  own-device delta keys are skipped (their value is already in the LS total)
- *       —   ordinary peer deltas fold exactly once (folded guard, restart-stable)
- *       —   base migration deltas fold as per-field max
- *       U2  a null (not-yet-synced) delta is retried next init, never marked folded
- *       U9a own emitted keys self-heal into the shared index
+ *       own-device delta keys are skipped (their value is already in the LS total)
+ *       ordinary peer deltas fold exactly once (folded guard, restart-stable)
+ *       base migration deltas fold as per-field max
+ *       a null (not-yet-synced) delta is retried next init, never marked folded
+ *       own emitted keys self-heal into the shared index
  * Run: node --test tests/unit/renderer/auth-store-behavior.test.mjs
  */
-import '../../setup.mjs'
-import { test, beforeEach } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeEach } from 'vitest'
 import assert from 'node:assert/strict'
 
 const auth = (await import('../../../renderer/js/store/auth.js')).default
@@ -125,7 +125,7 @@ test('saveSnowGain clamps a negative gain out of tomatoGain (snow may decrease)'
 const DELTA = 'gamification.delta.'
 const INDEX = 'gamification.delta.index'
 
-test('U1: OWN delta keys are skipped — the LS total already contains them', async () => {
+test('OWN delta keys are skipped — the LS total already contains them', async () => {
   globalThis.localStorage.setItem('gamification.deviceId', 'devme')
   globalThis.localStorage.setItem('user', JSON.stringify({ snow: 100, tomatoGain: 10 }))
   metaMap.set(INDEX, JSON.stringify([DELTA + 'devme:1', DELTA + 'peerA:1']))
@@ -177,7 +177,7 @@ test('base migration deltas fold as per-field max (idempotent), never summed', a
   assert.equal(ctx.state.user.tomatoGain, 9)
 })
 
-test('U2: a null (not yet synced) delta is retried next init, never marked folded', async () => {
+test('a null (not yet synced) delta (not yet synced) delta is retried next init, never marked folded', async () => {
   globalThis.localStorage.setItem('gamification.deviceId', 'devme')
   const k = DELTA + 'peerA:1'
   metaMap.set(INDEX, JSON.stringify([k]))
@@ -194,7 +194,7 @@ test('U2: a null (not yet synced) delta is retried next init, never marked folde
   assert.equal(ctx.state.user.snow, 6, 'late-arriving delta folds on the next init')
 })
 
-test('U9a self-heal: own emitted keys missing from the shared index are re-added at init', async () => {
+test('own emitted keys missing keys missing from the shared index are re-added at init', async () => {
   globalThis.localStorage.setItem('gamification.deviceId', 'devme')
   globalThis.localStorage.setItem('gamification.lastDeltaKey', DELTA + 'devme:9')
   globalThis.localStorage.setItem('gamification.ownKeys', JSON.stringify([DELTA + 'devme:7', DELTA + 'devme:9']))

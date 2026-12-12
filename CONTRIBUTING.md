@@ -22,20 +22,21 @@ See the [README](README.md) for a full tour, and https://pickdone.app for the li
 ## Before you submit
 
 ```bash
-npm run check          # fast loop: ESLint + unit tests + CLI smoke
-npm run check:all      # full multi-stage gate (stage count grows as pools evolve; the script's summary is the source of truth) — required green before your PR
+npm test              # Vitest unit + integration suites
+npm run test:e2e      # Playwright Electron desktop journeys (isolated instances)
+npm run ci            # the one full gate: build, static checks, all suites, desktop E2E
 ```
 
-CI runs `check:all` (lint, typecheck, unit tests, live Electron integration/smoke/e2e, packaging whitelist drift, …); a green `check` alone can still fail CI. Running a single test file: `node --test tests/<file>.test.mjs` from `pickdone/`.
+CI runs `npm run ci` (lint, typecheck, unit + integration, Playwright desktop E2E, packaging whitelist drift, …). Running a single test file: `npx vitest run tests/unit/<file>.test.mjs` from `pickdone/`.
 
 ## Guidelines
 
-- **Code style**: ESLint (`npm run lint`), enforced by the pre-commit hook (auto-wired by `npm install` via the `prepare` script)
-- **Tests**: new features need tests; bug fixes need a regression test. Test files live in `tests/` and are auto-discovered by `npm test`
-- **i18n**: all user-facing copy goes through `$t()` locale packs; zh-CN and en-US must stay in sync (`npm run check:i18n`); zh-CN values are the baseline
+- **Code style**: ESLint (`npm run lint`), enforced by the pre-commit hook (auto-wired by `npm install` via the `prepare` script). Fixed `sleep()` waits are banned in tests (ESLint guardrail) — wait on state (`expect.poll`, `locator.waitFor`).
+- **Tests**: new features need tests; bug fixes need a regression test. Unit and integration suites live in `tests/unit/` and `tests/integration/` (Vitest) — the tier is decided by effects: a `tests/unit` test may not write to the disk, start a process, listen on a socket or open a worker thread (enforced at runtime with `EffectViolation`); a test that needs any of those belongs in `tests/integration/`; desktop user journeys live in `tests/e2e/` (Playwright Electron, one isolated temp-profile instance per test)
+- **i18n**: all user-facing copy goes through `$t()` locale packs; zh-CN and en-US must stay in sync (enforced by the i18n gate inside `npm run ci`); zh-CN values are the baseline
 - **Data safety**: SQLite is the single source of truth; schema changes require idempotent migrations verified against an old database; never touch data files from the renderer process
 - **Visuals/interaction**: keep existing layout and interaction conventions; styles must use the design tokens in `assets/css/base.css` (colors/radii/spacing/motion durations)
-- **Accessibility**: new components pass `node cli/check-all.js --a11y` (live-app axe scan via `cli/a11y-scan.js`; needs an app in CDP mode, not part of the default gate)
+- **Accessibility**: the Playwright E2E suite (`tests/e2e/chrome-a11y-cssom.spec.mjs`) runs an axe-core scan on every run — zero critical violations and no new serious violations are required; run `npm run test:e2e` locally to verify
 
 ## Native module note
 

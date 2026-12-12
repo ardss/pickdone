@@ -52,6 +52,18 @@ function load () {
   if (merged.shortcutKeySettings === DEFAULT_SETTINGS.shortcutKeySettings) merged.shortcutKeySettings = { ...DEFAULT_SHORTCUTS }
   // Strip volatile keys already migrated to runtimeState (leftovers in old localStorage)
   delete merged.autoBackupLastAt; delete merged.tomatoRecordAddCount; delete merged.tomatoRecordAddDate
+  // [W79-F4] shed the removed dead keys (see settings-schema.js DEFAULT_SETTINGS header note):
+  // they are no longer declared/synced, so legacy LS/DB blobs must not keep carrying them.
+  for (const dead of ['showCompleteNoDate', 'isDefaultSubTaskFolded', 'showTodoCheckboxOrder', 'isCalendarBackgroundUserSelected', 'showHolidayMarkers']) delete merged[dead]
+  // [pd20 work-episode graduation 2026-12-03] workEpisode collapsed from the legacy object shape
+  // {enabled:boolean} to a plain boolean (shared manifest boolean family + the settings switch).
+  // Local LS/DB blobs carrying the old object re-migrate here on every load
+  // (read-only compat, same doctrine as the tomatoTimeDefault migration above); junk shapes reset
+  // to the declared default. The next persist writes the boolean back, so the blob slims itself.
+  if (typeof merged.workEpisode !== 'boolean') {
+    const legacy = merged.workEpisode
+    merged.workEpisode = !!(legacy && typeof legacy === 'object' && typeof legacy.enabled === 'boolean' && legacy.enabled)
+  }
   coerceNumericSettings(merged)
   // maint-d7: legacy tomatoTimeDefault/restTimeDefault carried the real user values while the live
   // keys tomatoTime/restTime were undeclared (stripped by inbound-sync sanitization). Migrate the
@@ -87,10 +99,22 @@ let mirrorTimer = null
 const MIRROR_AT_KEY = 'settingsMirrorAt'
 /** Live module state reference for the quit-flush hook (persist is only ever called with this module's state) */
 let liveState = null
-/** Synchronous LS write (shared by the debounce timer and the quit flush) */
-function writeLsBlob (state) {
-  safeSet(LS_KEY, JSON.stringify({ ...state, schemaV: SETTINGS_SCHEMA_V }))
+/** Synchronous LS write (shared by the debounce timer and the quit flush). Exported so
+ *  degraded-host callers (and tests) can observe the outcome. [W79-F6] returns
+ *  safeSet's outcome: a storage-blocked context (quota / privacy mode) used to report success
+ *  while the blob never landed — safeSet already console.warns, this just propagates the
+ *  failure so callers can tell. */
+export function writeLsBlob (state) {
+  // W48 F1: restamp AT LS write time. persist() stamps at apply time, but the whole-package
+  // write lands 150ms later via the debounce — an apply-time stamp written late made a STALE
+  // blob's write order disagree with its stamp, and the peer's `next._lsAt < cur._lsAt` guard
+  // then dropped the NEWER packet and let the stale one roll back both windows (and the DB
+  // mirror). The blob's stamp must reflect actual write order; the apply-time stamp in persist()
+  // stays so the storage-event guard still sees the freshest local activity before the flush.
+  state._lsAt = Date.now()
+  const ok = safeSet(LS_KEY, JSON.stringify({ ...state, schemaV: SETTINGS_SCHEMA_V }))
   try { localStorage.setItem(MIRROR_AT_KEY, String(Date.now())) } catch (e) { /* empty */ }
+  return ok
 }
 function mirrorBlob (state) {
   return { ...state, _savedAt: Date.now(), schemaV: SETTINGS_SCHEMA_V }
@@ -103,7 +127,7 @@ function canMirrorDb () {
 }
 function persist (state) {
   liveState = state
-  state._lsAt = Date.now() // Write order: stamped at apply time; storage sync drops stale packets by this
+  state._lsAt = Date.now() // Apply-time stamp (guard floor); writeLsBlob re-stamps at flush time (W48 F1)
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => writeLsBlob(state), 150)
   // Mirror into SQLite meta: settings are user configuration assets, no longer lost when LS is cleared (2s debounce)
@@ -185,7 +209,7 @@ export default {
       // adopts LS in exactly this case (see the Y1/Y3 seeding above, merged.appLocale === default →
       // adopt localStorage); restore happening a beat AFTER boot was missing the same adoption, so on a
       // fresh/isolated instance it wrote 'zh-CN' back over LS 'appLocale'='en-US' and hot-flipped the UI
-      // to zh mid-session (ui-smoke's 'Todo box' highlight + 'Time blocks' text assertions failed on it).
+      // to zh mid-session (a UI smoke run asserted English view titles mid-session and failed).
       // Same rule, same precedence: blob==default → LS wins. An explicitly chosen locale writes BOTH
       // stores (setLocale / update action), so a real user's explicit choice is never overridden here.
       if (merged.appLocale === DEFAULT_SETTINGS.appLocale) {
@@ -235,6 +259,29 @@ export default {
         console.warn('[settings] update: illegal appLocale rejected:', patch.appLocale)
         effective = { ...patch }
         delete effective.appLocale
+      }
+      // [W38-F1] numeric-key guard: an el-input-number cleared by the user emits `null`, and this
+      // action is the local path with no sanitization — the null landed verbatim in live state,
+      // LS, config.json and the tomato ledger mirror. For every declared numeric key
+      // (DEFAULT_SETTINGS[k] is a number), drop null/non-finite values from the patch so the
+      // current value survives (single source: the mutation/boot/restore channels already coerce,
+      // only this local action path was bare).
+      if (effective && typeof effective === 'object') {
+        let touched = false
+        for (const k of Object.keys(effective)) {
+          if (typeof DEFAULT_SETTINGS[k] !== 'number') continue
+          const v = effective[k]
+          if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) {
+            // numeric-string: coerce exactly like coerceNumericSettings on the other boundaries
+            if (!touched) { effective = { ...effective }; touched = true }
+            effective[k] = Number(v)
+          } else if (v === null || v === undefined || typeof v !== 'number' || !Number.isFinite(v)) {
+            // null (cleared input-number) / junk type: drop so the current value survives
+            if (!touched) { effective = { ...effective }; touched = true }
+            delete effective[k]
+            console.warn('[settings] update: non-finite value for numeric key dropped:', k, v)
+          }
+        }
       }
       commit('updateSettings', effective)
       // P1-1: mirror duration keys into the tomato runtime ledger (all inbound paths converge here —

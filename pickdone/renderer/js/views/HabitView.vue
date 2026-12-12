@@ -1,10 +1,9 @@
 <template>
 
   <div class="page habit-page">
-    <div class="page__header page__header--no-shadow">
+    <div class="page__header">
       <div class="title">
         <div class="title__prepend"><div class="title__text">{{ $t('statsB.HabitView.title') }}</div></div>
-        <div class="title__append"></div>
       </div>
     </div>
     <div class="page__main page__main--flow-top">
@@ -129,6 +128,7 @@
 import { dayjs, FMT } from '../utils/core.js'
 import { clampIntervalN } from '../utils/limits.js'
 import { showUndoToast } from '../utils/undoToast.js'
+import { confirmDangerous } from '../utils/confirm.js' // [UX-B 2026-12-04] cancel-focused confirms with outcome-named buttons
 import { localDayKey } from '../../../shared/date-key.mjs'
 import { daysDiffFromToday } from '../utils/momentDays.js'
 import EmptyState from '../components/EmptyState.vue'
@@ -181,12 +181,20 @@ export default {
         return { key, dom: d.date(), inMonth: d.month() === this.calMonth.month(), isToday: key === this.todayKey }
       })
     },
-    /** Which days of the current month have check-ins */
+    /** Which days in the rendered 42-cell grid have check-ins.
+     *  [W84-F1 P3] keyed by the GRID's full range (first..last cell), not the current-month
+     *  prefix: the 6x7 grid leads/trails with adjacent-month filler cells, and the old
+     *  startsWith('YYYY-MM') filter left those filler days permanently dot-less even when
+     *  they had check-ins. YYYY-MM-DD keys compare correctly as strings. */
     monthChecks () {
+      const days = this.calDays
+      if (!days.length) return {}
+      const first = days[0].key
+      const last = days[days.length - 1].key
       const map = {}
       for (const h of this.habits) {
         for (const k of Object.keys(h.records || {})) {
-          if (k.startsWith(this.calMonth.format('YYYY-MM'))) map[k] = (map[k] || 0) + 1
+          if (k >= first && k <= last) map[k] = (map[k] || 0) + 1
         }
       }
       return map
@@ -263,16 +271,25 @@ export default {
     },
     // Check-in is a one-click explicit toggle on data: same undo layer as task completion (silent before; consolidated 2026-09-01)
     check (h) {
-      const was = !!(h.records || {})[this.todayKey]
-      this.$store.commit('habits/toggleCheck', { id: h.id, day: this.todayKey })
-      showUndoToast(this.$message.bind(this), [
+      // [W47-F1] capture the day once: the undo closure re-reading this.todayKey wrote the
+      // PRE-action snapshot into the NEW day when midnight rolled over before the click.
+      const day = this.todayKey
+      const was = !!(h.records || {})[day]
+      this.$store.commit('habits/toggleCheck', { id: h.id, day })
+      // [w56 F1] hold OUR toast handle (confirm.js F2 contract, W53 completeAction idiom):
+      // the undo click closes exactly this toast — closeAll() also killed any concurrent
+      // undo toast still inside its own 5s window.
+      const undoMsg = showUndoToast(this.$message.bind(this), [
         this.$t(was ? 'statsB.HabitView.uncheckedToast' : 'statsB.HabitView.checkedToast', { n: h.name }) + '　',
         window.Vue.h('a', {
           style: { color: 'var(--brand)', cursor: 'pointer' },
           // [A6 fix] undo restores the PRE-action snapshot via the store's explicit setter —
           // a second toggleCheck here re-toggled whatever the current state is, so a fast
           // double-check (or an interleaved action) silently corrupted the day's state.
-          onClick: () => { this.$store.commit('habits/setCheck', { id: h.id, day: this.todayKey, on: was }); this.$message.closeAll() }
+          onClick: () => {
+            this.$store.commit('habits/setCheck', { id: h.id, day, on: was })
+            try { if (undoMsg && typeof undoMsg.close === 'function') undoMsg.close() } catch { /* mock or already closed */ }
+          }
         }, this.$t('statsA.core.undo'))
       ])
     },
@@ -288,7 +305,16 @@ export default {
     // revives it via the targeted habits/reviveHabit / habits/reviveMoment mutations, which
     // splice just that entry back and clear its tombstone; everything else in state is untouched.
     delHabitWithUndo (h) {
-      const snap = { habit: { ...h, records: { ...(h.records || {}) } }, savedAt: Date.now() }
+      // [W38-F1] the snapshot must carry recordsAt / uncheckedAt too: without them a revived habit
+      // loses its per-day check-in stamps and un-check tombstones, and filterUncheckedDays
+      // (store/habits.js) then treats every historical check-in as tombstone-covered and silently
+      // deletes it on the next merge pass.
+      const snap = { habit: {
+        ...h,
+        records: { ...(h.records || {}) },
+        recordsAt: { ...(h.recordsAt || {}) },
+        uncheckedAt: { ...(h.uncheckedAt || {}) }
+      }, savedAt: Date.now() }
       this.$store.commit('habits/delHabit', h.id)
       this.undoToastFor(this.$t('statsB.HabitView.deletedToast', { n: h.name }),
         { mutation: 'habits/reviveHabit', payload: { habit: snap.habit } })
@@ -300,7 +326,10 @@ export default {
         { mutation: 'habits/reviveMoment', payload: { moment: snap.moment } })
     },
     undoToastFor (text, revive) {
-      showUndoToast(this.$message.bind(this), [
+      // [w56 F1] hold OUR toast handle (confirm.js F2 contract, W53 completeAction idiom):
+      // the undo click closes exactly this toast — closeAll() also killed any concurrent
+      // undo toast (e.g. a check-in) still inside its own 5s window.
+      const undoMsg = showUndoToast(this.$message.bind(this), [
         text + '　',
         window.Vue.h('a', {
           style: { color: 'var(--brand)', cursor: 'pointer' },
@@ -308,18 +337,26 @@ export default {
             // [W11] targeted revive (habits/reviveHabit | habits/reviveMoment) — replaces the W10
             // wholesale habits/replaceAll force-restore that rolled back interleaved edits
             this.$store.commit(revive.mutation, revive.payload)
-            this.$message.closeAll()
+            try { if (undoMsg && typeof undoMsg.close === 'function') undoMsg.close() } catch { /* mock or already closed */ }
           }
         }, this.$t('statsA.core.undo'))
       ])
     },
     async delHabitConfirm (h) {
-      // [F5 2026-10-21] named confirm buttons reusing the existing statsC.TodoBox.btnDelete key
-      try { await this.$confirm(this.$t('statsB.HabitView.delConfirm', { name: h.name }), this.$t('statsB.HabitView.delTitle'), { type: 'warning', confirmButtonText: this.$t('statsC.TodoBox.btnDelete') }) } catch { return }
+      // [F5 2026-10-21] named confirm buttons — then [UX-B 2026-12-04] the borrowed generic
+      // TodoBox "删除" label became an OUTCOME label of its own
+      // (statsB.HabitView.btnDeleteConfirm "删除习惯"), and the shared helper parks the default
+      // focus on 取消 so Enter never starts the delete (the delete itself stays undoable).
+      try {
+        await confirmDangerous(this, this.$t('statsB.HabitView.delConfirm', { name: h.name }), this.$t('statsB.HabitView.delTitle'), { confirmButtonText: this.$t('statsB.HabitView.btnDeleteConfirm') })
+      } catch { return }
       this.delHabitWithUndo(h)
     },
     async delMomentConfirm (m) {
-      try { await this.$confirm(this.$t('statsB.HabitView.delMomentConfirm', { name: m.name }), this.$t('statsB.HabitView.delMomentTitle'), { type: 'warning', confirmButtonText: this.$t('statsC.TodoBox.btnDelete') }) } catch { return }
+      // [UX-B 2026-12-04] same treatment as delHabitConfirm: outcome-named button, cancel focused.
+      try {
+        await confirmDangerous(this, this.$t('statsB.HabitView.delMomentConfirm', { name: m.name }), this.$t('statsB.HabitView.delMomentTitle'), { confirmButtonText: this.$t('statsB.HabitView.delMomentBtn') })
+      } catch { return }
       this.delMomentWithUndo(m)
     },
     addMoment () {
@@ -388,7 +425,7 @@ export default {
 
 
 
-.habit-interval-n { width: 44px; height: 28px; text-align: center; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.habit-interval-n { width: 44px; height: 28px; text-align: center; border: 1px solid var(--line-strong, var(--line)); border-radius: var(--radius-sm); background: var(--panel); color: var(--text-1); }
 
 
 

@@ -4,6 +4,7 @@
 // caller which persists them through the repository's applyPulled door. No transport, no DB.
 
 import { ENTITY_DECODERS, ENTITY_ENCODERS, ENTITIES, inboundVerdict, VERDICTS } from './pair-contract.js'
+import { mergeHabitRow } from '../../../shared/habits/records-merge.mjs'
 
 export { VERDICTS }
 
@@ -24,6 +25,18 @@ export function mergePull(localByEntity, entities, { decoders = ENTITY_DECODERS 
       let incoming
       try { incoming = decoders[entity](dto) } catch { skipped += 1; continue }
       const local = byId.get(String(incoming.id))
+      if (entity === 'habits') {
+        const merged = mergeHabitRow(local, incoming)
+        if (merged.apply) {
+          changes.push({ entity, row: merged.row })
+          if (merged.verdict === VERDICTS.CONFLICT_TOMBSTONE_WINS || merged.verdict === VERDICTS.CONFLICT_EDIT_WINS) {
+            conflicts.push({ entity, id: incoming.id, verdict: merged.verdict, local, incoming: merged.row })
+          }
+        } else {
+          skipped += 1
+        }
+        continue
+      }
       const verdict = inboundVerdict(local, incoming)
       if (verdict === VERDICTS.APPLIED || verdict === VERDICTS.CONFLICT_TOMBSTONE_WINS || verdict === VERDICTS.CONFLICT_EDIT_WINS) {
         changes.push({ entity, row: incoming })

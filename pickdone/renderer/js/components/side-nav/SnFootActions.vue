@@ -15,15 +15,15 @@
         <path d="M20 6L9 17l-5-5" fill="none" stroke="#0c8172" stroke-width="2.4"
               stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>
       </svg>
-      <img v-else class="sn-sync" :class="{spinning}" src="app://app/assets/img/icon-sync3.svg" alt="" :title="$t('statsG.SideNav.syncTitle')"
-           role="button" tabindex="0" :aria-label="$t('statsG.SideNav.syncAria')" data-act="sync"
-           @click="$emit('sync')" @keydown="onActivateKey">
+      <span v-else class="sn-sync" :class="{spinning}" :title="$t('statsG.SideNav.syncTitle')"
+            role="button" tabindex="0" :aria-label="$t('statsG.SideNav.syncAria')" data-act="sync"
+            @click="$emit('sync')" @keydown="onActivateKey"><app-icon name="sync" :size="15"/></span>
       <button class="sn-account-gear sn-account-trash" :class="{'drag-ready': dragReady, 'drag-over': trashHot}"
               :title="$t('statsG.SideNav.recycleBinBtn')" :aria-label="$t('statsG.SideNav.recycleBinBtn')"
               @click="$emit('recycle')" @keydown.enter.prevent="$emit('recycle')"
               @dragover="$emit('trash-dragover', $event)" @dragleave="$emit('trash-dragleave')" @drop.prevent="$emit('trash-drop')">
         <app-icon name="trash" :size="14"/>
-        <em v-if="recycleCount" class="sn-badge">{{ recycleCount }}</em>
+        <em v-if="recycleCount" class="sn-badge" :title="$t('statsG.SideNav.recycleBinBtn') + ' ' + recycleCount">{{ recycleCount > 99 ? '99+' : recycleCount }}</em>
       </button>
       <!-- 自有 class，不复用 .sn-account-gear：六个活体 UI 测试用
            `.sn-account-gear:not(.sn-account-trash)` 点"设置"，复用一个已存在的类会让
@@ -47,7 +47,7 @@
         <path d="M20 6L9 17l-5-5" fill="none" stroke="#0c8172" stroke-width="2.4"
               stroke-linecap="round" stroke-linejoin="round" pathLength="1"/>
       </svg>
-      <img v-else class="sn-sync" :class="{spinning}" src="app://app/assets/img/icon-sync3.svg" alt="">
+      <span v-else class="sn-sync" :class="{spinning}"><app-icon name="sync" :size="15"/></span>
     </button>
     <button class="sn-cog-btn" :class="{'drag-ready': dragReady, 'drag-over': trashHot}"
             :title="$t('statsG.SideNav.recycleBinBtn')" :aria-label="$t('statsG.SideNav.recycleBinBtn')"

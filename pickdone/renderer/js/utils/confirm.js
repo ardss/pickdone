@@ -41,7 +41,13 @@ export function deleteWithUndo (vm, store, task) {
     store.commit('ui/askRepeatDelete', task.taskId)
     return Promise.resolve(false)
   }
-  return store.dispatch('todo/deleteTodo', task).then(() => {
+  return store.dispatch('todo/deleteTodo', task).then((r) => {
+    // [W92 F2] deleteTodo RESOLVES with the structured { notFound: true, taskId } object when the
+    // task is already gone (peer/CLI removed it first) — truthy, so the unconditional success path
+    // below used to show a fake "deleted" toast plus an undo link whose click could only warn
+    // "restore failed". Same discipline as toggleComplete's `r && !r.notFound`: an already-gone
+    // task gets no success toast (and returns false, like the not-deleted paths above).
+    if (r && r.notFound) return false
     const undo = () => restoreAndToast(vm, store, task)
     // Must use the component instance $message (EP 2.x): the old window.ELEMENT.Message is the element-ui (Vue2) global,
     // which doesn't exist in this stack — it once caused the undo toast to silently never appear on all delete paths
@@ -57,7 +63,7 @@ export function deleteWithUndo (vm, store, task) {
   }).catch((e) => {
     try {
       console.error('[todo] delete failed:', e)
-      if (vm && vm.$message) vm.$message.error(tt('statsH.main.actionFailedMsg') + ((e && e.message) || ''))
+      if (vm && vm.$message) vm.$message.error(tt('statsH.main.actionFailedMsg'))
     } catch { /* toast must never become the new failure */ }
     return false
   })
@@ -126,7 +132,9 @@ export function moveSnapshot (t) {
 function moveFailToast (vm, e) {
   try {
     console.error('[todo] move apply/revert failed:', e)
-    if (vm && vm.$message) vm.$message.error(tt('statsH.main.actionFailedMsg') + ((e && e.message) || ''))
+    // [UX-E 2026-12-04] the raw exception text no longer reaches the toast (short human
+    // prefix only); the original error stays in console.error above.
+    if (vm && vm.$message) vm.$message.error(tt('statsH.main.actionFailedMsg'))
   } catch { /* toast must never become the new failure */ }
 }
 function observeMove (vm, step) {
@@ -164,7 +172,7 @@ export function batchMoveWithUndo (vm, { label, snap, revertOf }) {
  *  resolve = fully confirmed; reject = canceled at any step / keyword mismatch (callers can just catch). */
 export function confirmRecycleClear (vm, n) {
   const tt = k => vm.$t(k)
-  return vm.$confirm(tt('statsC.RecycleBin.clearConfirm'), tt('statsC.RecycleBin.dangerAction'), {
+  return confirmDangerous(vm, tt('statsC.RecycleBin.clearConfirm'), tt('statsC.RecycleBin.clearKeyword'), {
     type: 'error',
     confirmButtonText: tt('statsC.RecycleBin.continueText')
   }).then(() => vm.$prompt(
@@ -176,9 +184,72 @@ export function confirmRecycleClear (vm, n) {
       vm.$message.warning(tt('statsC.RecycleBin.clearKeywordMismatch'))
       return Promise.reject(new Error('keyword-mismatch'))
     }
-    return vm.$confirm(tt('statsC.RecycleBin.clearFinalConfirm', { n }), tt('statsC.RecycleBin.dangerAction'), {
+    // Final (irreversible) step: the confirm button names the OUTCOME (彻底删除), not 继续
+    return confirmDangerous(vm, tt('statsC.RecycleBin.clearFinalConfirm', { n }), tt('statsC.RecycleBin.clearKeyword'), {
       type: 'error',
-      confirmButtonText: tt('statsC.RecycleBin.continueText')
+      confirmButtonText: tt('statsC.RecycleBin.btnPurge')
     })
   })
+}
+
+/**
+ * [UX batch B 2026-12-04] Shared exit for IRREVERSIBLE confirmations (recycle-bin purge /
+ * clear-all, unsaved-discard, focus-record deletes, milestone remove, folder-cascade delete):
+ * the dialog must never let Enter perform the destructive action, so the DEFAULT FOCUS moves
+ * to the CANCEL button, the confirm button names the outcome (彻底删除 / 放弃修改 / 删除记录…)
+ * and the title names the object instead of a generic "提示".
+ *
+ * Element-plus evidence (installed node_modules/element-plus/es/components/message-box/src/):
+ *  - index.vue_vue_type_script_lang.mjs:79  state default `autofocus: true`;
+ *  - index.vue_vue_type_script_lang.mjs:139-144  when the box becomes visible (boxType !==
+ *    'prompt') it sets focusStartRef = confirmRef.$el ?? rootRef — i.e. with the default
+ *    autofocus the CONFIRM button is focused first, which is exactly what must not happen here;
+ *  - message-box.type.d.ts:70  `autofocus?: boolean` is a documented MessageBox option, and
+ *    messageBox.mjs:60-61 assigns every non-prop option onto the vm (state.autofocus is
+ *    exposed via toRefs at index.vue...mjs:225), so passing `autofocus: false` through
+ *    $confirm opts works and makes the box focus its CONTAINER (rootRef) instead;
+ *  - index.mjs:50  the box root div carries tabindex="-1" and no keydown binding (only the
+ *    buttons handle Enter at index.mjs:129/152) → Enter on the container performs NOTHING;
+ *  - focus-trap.vue_vue_type_script_lang.mjs:146-153  startTrap tryFocus(focusStartEl) runs
+ *    inside nested nextTicks, so a focus move scheduled on the FIRST macrotask after the box
+ *    opens lands AFTER the trap settled and is not stolen back (onFocusIn at :103-116 then
+ *    tracks the cancel button as the trapped focus).
+ *
+ * DOM anchor: index.mjs:116-141 renders the cancel button BEFORE the confirm button inside
+ * `.el-message-box__btns`; we tag the box via `customClass` (index.mjs:44-47 puts it on the
+ * root) and focus the first non-primary button (= cancel) there. No document → no-op (tests).
+ *
+ * Returns the $confirm promise verbatim: resolve = confirmed, reject('cancel'|'close') =
+ * canceled — callers keep their existing catch semantics (real failures must still surface).
+ */
+export function confirmDangerous (vm, message, title, opts = {}) {
+  const tt = k => vm.$t(k)
+  const cls = 'pd-danger-confirm'
+  const options = {
+    type: opts.type || 'warning',
+    autofocus: false, // do NOT pre-focus the confirm button (see element-plus evidence above)
+    confirmButtonText: opts.confirmButtonText,
+    cancelButtonText: opts.cancelButtonText || tt('statsJ.Confirm.cancel'),
+    customClass: cls
+  }
+  const p = vm.$confirm(message, title, options)
+  focusCancelAfterOpen(cls)
+  return p
+}
+
+/** Move focus to the cancel button once the trap settled (first macrotask after open). Best
+ *  effort: an unfindable box keeps focus on the container, where Enter performs nothing. */
+function focusCancelAfterOpen (cls) {
+  if (typeof document === 'undefined') return
+  setTimeout(() => {
+    try {
+      const box = document.querySelector('.' + cls)
+      if (!box) return
+      const btns = box.querySelectorAll('.el-message-box__btns button')
+      let cancel = null
+      for (const b of btns) { if (!b.classList.contains('el-button--primary')) { cancel = b; break } }
+      if (!cancel && btns.length) cancel = btns[0]
+      if (cancel && typeof cancel.focus === 'function') cancel.focus()
+    } catch { /* focus polish must never break the dialog */ }
+  }, 0)
 }

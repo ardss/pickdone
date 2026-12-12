@@ -2,22 +2,23 @@
 /* eslint-env node */
 /**
  * CSS freeze gate (component-absorption refactor guardrail).
- * 全局沉积文件(theme-dark.css;style-1..4 已于 2026-09 退役)只许删不许增:
- *   括号数(≈规则数)工作区/暂存版不得多于 git HEAD;迁移批次从全局文件删规则搬进 SFC,天然通过。
- * 需要新增共享样式时,唯一出口是 base.css(token/骨架)或组件自身的 <style> 块。
- * 临时豁免: CLI 显式参数 --off(仅限当次命令)。
- * W21 (2026-10-30) fail-closed 对齐 check-test-summary.cjs 先例: 旧的 CSS_FREEZE_OFF=1 环境
- * 豁免可被任何杂散环境变量(CI job env / shell rc / 环境泄漏)整体关闭门禁——fail-open。
- * 教义: 豁免只认 CLI 显式参数,环境形态一律不认(连"带 REASON 才放行"的软形态也不留,
- * 因为泄漏的环境变量同样能带上 REASON)。
+ * Global deposit files (theme-dark.css; style-1..4 are retired) may only shrink, never grow:
+ *   the brace count (≈ rule count) of the worktree/staged version must not exceed git HEAD;
+ *   migration batches that delete rules from the global file and move them into SFCs pass naturally.
+ * When shared styles must be added, the only exits are base.css (tokens/skeleton) or the
+ * component's own <style> block.
+ * Temporary exemption: the explicit CLI argument --off (that one invocation only).
+ * Fail-closed doctrine (same as the other gates): the exemption is granted ONLY by an explicit
+ * CLI argument, never by an environment variable — not even in a soft "REASON required" form,
+ * because a leaked environment variable can carry a REASON just as easily.
  */
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-// W28 fix(2026-11-01): git 子进程剥离 hook 注入的 GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE
-//（共享 lib-git-env.cjs，同 check-file-size/check-boot-order 的 W18 修复）——否则在
-// GATE_ROOT fixture 树下 git 仍解析到真实仓库。
+// Git subprocesses run with the hook-injected GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE removed
+// (shared lib-git-env.cjs) — otherwise git still resolves to the real repository under a
+// GATE_ROOT fixture tree.
 import { gitEnv } from './lib-git-env.cjs'
 
 if (process.argv.slice(2).includes('--off')) { console.log('  (css-freeze) --off 显式豁免跳过本次（责任在调用方命令行，台账须注明理由）'); process.exit(0) }
@@ -51,11 +52,10 @@ for (const f of FILES) {
   try {
     work = execFileSync('git', ['show', `:${f}`], { cwd: ROOT, encoding: 'utf8', env: gitEnv() })
   } catch { /* not in the index: fall through to worktree */ }
-  // W15 2026-10-27: `git show :f` succeeds for ANY file present in the index — including an
-  // UNMODIFIED one — so a worktree-only (unstaged) edit was never compared and the gate
-  // silently compared HEAD↔HEAD while claiming to guard the working tree. Read the worktree
-  // version too and compare against the LARGER of (index, worktree) rule counts: whichever
-  // version is bigger is the one that could grow the deposit file.
+// `git show :f` succeeds for ANY file present in the index, including an UNMODIFIED one, so the
+// index version alone never sees a worktree-only (unstaged) edit. Read the worktree version too
+// and compare against the LARGER of (index, worktree) rule counts: whichever version is bigger
+// is the one that could grow the deposit file.
   try {
     const wt = readFileSync(path.join(ROOT, f.slice('pickdone/'.length)), 'utf8')
     work = work == null ? wt : (ruleCount(wt) > ruleCount(work) ? wt : work)

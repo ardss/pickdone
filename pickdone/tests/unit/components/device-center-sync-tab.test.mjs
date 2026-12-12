@@ -1,12 +1,22 @@
 /**
- * Device Center (SettingsSyncTab rework, feature/device-center) — regression guards.
- * Pure logic is extracted verbatim from the .vue script block between the
- * "[component-fixes] pure-start/end" markers and exercised directly; template-level behavior
- * (peer card wiring, pair-request dialog, security strip) is locked in as structural source
- * assertions, following component-fixes-renderer.test.mjs.
+ * Device Center (SettingsSyncTab) contracts (node:test, no Vue mount).
+ * Pure logic is taken from the [component-fixes] pure block of settings/sync-tab-helpers.js and
+ * exercised directly; template-level behaviour is locked in as structural source assertions over the
+ * whole SyncTab family (SFC, add-device wizard, advanced drawer, LAN pairing methods, display
+ * methods, helpers), so the assertions follow the live code however the family is split.
+ * - Peer card: online / offline / recent-error / flush-stalled dot classes and tooltips, pending
+ *   badge, relative times kept fresh by a 30s ticker.
+ * - Pairing: inbound request dialog with countdown, auto-dismiss, focus trap and Esc-to-reject;
+ *   outbound connect / pairing maps every failure to a specific toast; the pending dialog is recovered
+ *   from syncGetStatus on mount.
+ * - Feed: capped snapshot feed with kind labels (zh + en) and a session hint.
+ * - Conflict backups: list shows originalKey (entity:id); Restore goes through the destructive-action
+ *   confirm dialog.
+ * - Flush quarantine is read-only (count + op names, no re-apply); syncEvent listener is disposed in
+ *   beforeUnmount; sync i18n keys are symmetric across zh-CN and en-US.
  * Run: node --test tests/unit/components/device-center-sync-tab.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -14,11 +24,18 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const SFC = 'renderer/js/components/settings/SettingsSyncTab.vue'
-// 2026-10-10: the pure block moved verbatim to its own module (size ratchet) — markers intact
+// 2026-10-10 + 2026-12-03 + 2026-12-04: pure helpers, sub-drawers and the LAN pairing flows
+// split out for the structure-size ratchet — read the whole SyncTab family together so
+// template/helper assertions follow the live code.
 const PURE = 'renderer/js/components/settings/sync-tab-helpers.js'
+const WIZARD = 'renderer/js/components/settings/SyncAddDeviceWizard.vue'
+const DRAWER = 'renderer/js/components/settings/SyncAdvancedDrawer.vue'
+const LAN_PAIR = 'renderer/js/components/settings/syncLanPairMethods.js'
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')
-const src = read(SFC)
 const pureSrc = read(PURE)
+// display formatters moved to syncDisplayMethods.js (2026-12-04 size split of the SFC)
+const DISPLAY = 'renderer/js/components/settings/syncDisplayMethods.js'
+const src = [read(SFC), read(WIZARD), read(DRAWER), read(LAN_PAIR), read(DISPLAY), pureSrc].join('\n')
 
 function pureFns (names) {
   const m = pureSrc.match(/\/\/ \[component-fixes\] pure-start[^\n]*\n([\s\S]*?)\/\/ \[component-fixes\] pure-end/)
@@ -73,7 +90,7 @@ test('pair-request dialog calls syncPairRespond with {accept:true|false} from th
 })
 
 test('inbound pair-request auto-dismisses after 60s with countdown', () => {
-  assert.match(src, /const expiresAt = \(evt\.at \|\| Date\.now\(\)\) \+ 60 \* 1000/,
+  assert.match(src, /const expiresAt = \(evt\.at \|\| (?:Date\.now\(\)|nowMs)\) \+ 60 \* 1000/,
     'the 60s window must derive from the main-stamped arrival time (evt.at), not a fresh Date.now()')
   assert.match(src, /tickIncomingPair/, 'countdown ticker must be scheduled')
   assert.match(src, /pairCountdown/, 'dialog must render the countdown i18n key')
@@ -81,15 +98,15 @@ test('inbound pair-request auto-dismisses after 60s with countdown', () => {
 
 /* ---------- A7: pairing countdown tracks the real transport window ---------- */
 
-test('A7: recovered pendingPair dialog derives its countdown from status.pendingPair.at (regression)', () => {
+test('recovered pendingPair dialog derives its countdown from status.pendingPair.at (regression)', () => {
   // Without the fix, checkPendingPair dropped `at` and showIncomingPair restarted at a full 60s
   // even when the main-process transport window had mostly elapsed.
   const check = src.match(/checkPendingPair \(\) \{[\s\S]*?\n {4}\},/)
   assert.ok(check, 'checkPendingPair method present')
   assert.match(check[0], /at: pp\.at/, 'recovery path must forward the main-stamped arrival time')
-  assert.match(src, /const leftSec = Math\.max\(0, Math\.floor\(\(expiresAt - Date\.now\(\)\) \/ 1000\)\)/,
+  assert.match(src, /Math\.max\(0, Math\.floor\(\(expiresAt - (?:Date\.now\(\)|nowMs)\) \/ 1000\)\)/,
     'remaining seconds must be computed from the derived window (r6: repo-wide floor caliber, pinned by format-mmss-contract)')
-  assert.match(src, /if \(leftSec === 0\) this\.tickIncomingPair\(\)/,
+  assert.match(src, /if \((?:this\.incomingPair\.)?leftSec === 0\) this\.tickIncomingPair\(\)/,
     'an already-elapsed window routes into the expiry-hint path, not a fresh countdown')
 })
 
@@ -210,8 +227,10 @@ test('pair dialog a11y: focus trap, autofocus on reject, Esc rejects without bub
   assert.match(src, /aria-modal="true"/)
   assert.match(src, /ref="pairRejectBtn"/, 'reject button must be ref-able for autofocus')
   assert.match(src, /btn\.focus\(\)/, 'focus moves into the dialog (safe default = 拒绝)')
-  assert.match(src, /e\.stopPropagation\(\)[\s\S]*?this\.respondPair\(false\)/,
+  assert.match(src, /e\.stopPropagation\(\)[\s\S]*?(?:this\.respondPair\(false\)|onEscape\(\))/,
     'Esc = reject and must NOT bubble up to close the whole settings modal')
+  assert.match(src, /handlePairDialogKeydown\(e, this\.\$refs\.pairDialog, \(\) => this\.respondPair\(false\)\)/,
+    'pair dialog keydown handler forwards Esc to respondPair(false)')
   assert.match(src, /focusables\[focusables\.length - 1\]/, 'Tab focus trap cycles inside the dialog')
   assert.match(src, /pairExpired = true/, 'countdown expiry shows the inline 请求已超时 hint state')
   assert.match(src, /sync\.pairExpiredHint/)
@@ -225,14 +244,19 @@ test('feed session hint is always rendered under the feed', () => {
 test('sync i18n keys are symmetric across zh-CN and en-US shards', async () => {
   const zh = (await import(pathToFileURL(path.join(ROOT, 'renderer/js/i18n/zh-CN.js')))).default.sync
   const en = (await import(pathToFileURL(path.join(ROOT, 'renderer/js/i18n/en-US.js')))).default.sync
+  // [contract update] `connectSent` left the vocabulary: the 2026-10-10 sync-ux fix replaced the
+  // interim "request sent" toast with success feedback tied to the peer's ack (fix-20261010-syncv2-ux
+  // pins the ABSENCE of sync.connectSent in the tab body), and the W64 F1 fossil sweep removed the
+  // then-orphan key from both shards. It must NOT come back.
   const newKeys = ['devicesSection', 'thisDevice', 'portLabel', 'onlineTip', 'offlineTip', 'errTip',
     'synced', 'behindN', 'relJustNow', 'relMinutes', 'relHours', 'relDays', 'addDeviceLabel',
-    'connectBtn', 'connectSent', 'pairRejectedMsg', 'pairRequestTitle', 'pairRequestFrom',
+    'connectBtn', 'pairRejectedMsg', 'pairRequestTitle', 'pairRequestFrom',
     'pairCountdown', 'acceptBtn', 'rejectBtn', 'manualPairLabel', 'activitySection', 'feedEmpty',
     'kindPush', 'kindPull', 'kindError', 'kindPair', 'securityWarn', 'securityDetail',
     'pairExpiredMsg', 'pairWaiting', 'pairTimeoutMsg', 'pairThrottledMsg', 'pairFailGenericMsg',
     'pairExpiredHint', 'kindSnapshot', 'feedSessionHint',
     'conflictRestoreTitle', 'conflictRestoreConfirm']
+  assert.ok(!('connectSent' in zh) && !('connectSent' in en), 'the orphaned connectSent key stays removed from both shards')
   for (const k of newKeys) {
     assert.ok(zh[k], `zh-CN sync.${k} missing`)
     assert.ok(en[k], `en-US sync.${k} missing`)
@@ -250,7 +274,9 @@ test('outbound pairing uses syncPairRequest and keeps manual code pairing as col
 /* ---------- submitPairing: failure reason is mapped, not swallowed ---------- */
 
 test('submitPairing maps the failure through pairFailureKey instead of a blanket generic toast (regression)', () => {
-  const submit = src.match(/async submitPairing \(\) \{[\s\S]*?\n {4}\},/)
+  // 2026-12-04: submitPairing moved verbatim into the syncLanPairMethods mixin (size ratchet),
+  // where methods sit at the module-object 2-space indent — match that closing shape.
+  const submit = src.match(/async submitPairing \(\) \{[\s\S]*?\n {2}\}/)
   assert.ok(submit, 'submitPairing method present')
   // Without the fix the chain ended `.catch(() => ...pairFailMsg)` — reason discarded.
   assert.doesNotMatch(submit[0], /catch\(\(\) =>/, 'must not discard the error object')
@@ -268,7 +294,8 @@ test('conflict backup list renders originalKey (entity:id), not the raw metaConf
 
 test('conflict backup Restore goes through the destructive-action confirm dialog (regression)', () => {
   assert.doesNotMatch(src, /@click="restoreConflict\(b\)"/, 'single-click restore must be gone')
-  assert.match(src, /@click="askRestoreConflict\(b\)"/)
+  assert.match(src, /@click="\$emit\('restore-conflict', b\)"/, 'drawer button emits restore-conflict')
+  assert.match(src, /@restore-conflict="askRestoreConflict"/, 'parent routes restore-conflict to confirm dialog')
   const ask = src.match(/askRestoreConflict \(b\) \{[\s\S]*?\n {4}\},/)
   assert.ok(ask, 'askRestoreConflict method present')
   assert.match(ask[0], /askConfirm\('sync\.conflictRestoreTitle', 'sync\.conflictRestoreConfirm'/,
@@ -309,7 +336,7 @@ test('peerFlushStalled: pure helper matches peerState flush-stalled only', () =>
   assert.equal(peerFlushStalled(null), false)
 })
 
-test('flush-stalled notice renders distinctly on the peer card (2026-10-10: via the structured mapper)', () => {
+test('flush-stalled notice renders distinctly on the peer card (via the structured mapper)', () => {
   // work-package C replaced the isUnpairedByRemote/isFlushStalled/lastError template chain
   // with one peerStatusLabel(p) line reading peerState — the mapper must still give
   // flush-stalled its dedicated copy and dot.

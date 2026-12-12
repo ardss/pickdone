@@ -94,7 +94,7 @@ npm run dev        # 开发模式（用 npm run app:dev 可隔离数据目录，
 npm run check      # ESLint + 单元测试 + CLI 冒烟
 ```
 
-**技术栈**:Electron 39 · Vue 3.5 · Element Plus · better-sqlite3(加密)· Node 内置测试框架
+**技术栈**:Electron 39 · Vue 3.5 · Element Plus · better-sqlite3(加密)· Vitest + Playwright
 
 数据存储在 `%APPDATA%/pickdone/todos.db`(SQLite,加密),自动备份默认位于 `%APPDATA%/pickdone-backups/`(与数据目录分离,位置可配置);卸载应用不会删除数据目录。
 

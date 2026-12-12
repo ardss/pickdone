@@ -109,7 +109,7 @@ export default {
     // w19-family (P3): wall-clock reactivity — matchTasks cuts its date windows with an inline
     // start-of-day constant that has no reactive dependency, so a page left mounted across
     // midnight kept serving yesterday's frozen last7/last30 slices. `tick` bumps when the day
-    // flips and matchTasks reads it (same pattern as TodayXView.settledTotal's `void this.tick`).
+    // flips and matchTasks reads it (a read of the tick keeps the slice reactive to the day flip).
     return { qText: '', tick: 0 } // day-flip watcher fields (_dayCheckTimer/_lastSeenDay) are non-reactive instance fields, like _qTimer
   },
   created () {
@@ -213,10 +213,13 @@ export default {
       let fromTs = null; let toTs = null
       const today = +dayjs().startOf('day')
       switch (range) {
-        case 'last7': fromTs = +dayjs(today).subtract(7, 'days').startOf('day'); toTs = +dayjs(today).endOf('day'); break
-        case 'last30': fromTs = +dayjs(today).subtract(30, 'days').startOf('day'); toTs = +dayjs(today).endOf('day'); break
-        case 'halfYear': fromTs = +dayjs(today).subtract(180, 'days').startOf('day'); toTs = +dayjs(today).endOf('day'); break
-        case 'year': fromTs = +dayjs(today).subtract(365, 'days').startOf('day'); toTs = +dayjs(today).endOf('day'); break
+        // W80-F2 P2: "last N days including today" = subtract(N-1) — the old subtract(N) with
+        // toTs = end-of-today spanned N+1 calendar days (last7 covered 8), dishonest vs the UI
+        // label (statsC.Search.last7 = "最近7天" etc.). Labels stay; windows are now exact.
+        case 'last7': fromTs = +dayjs(today).subtract(6, 'days').startOf('day'); toTs = +dayjs(today).endOf('day'); break
+        case 'last30': fromTs = +dayjs(today).subtract(29, 'days').startOf('day'); toTs = +dayjs(today).endOf('day'); break
+        case 'halfYear': fromTs = +dayjs(today).subtract(179, 'days').startOf('day'); toTs = +dayjs(today).endOf('day'); break
+        case 'year': fromTs = +dayjs(today).subtract(364, 'days').startOf('day'); toTs = +dayjs(today).endOf('day'); break
         default: break
       }
       let undated = 0
@@ -234,7 +237,10 @@ export default {
       })
       // Sort unconditionally: empty-keyword browse (filters only) must keep the same newest-first
       // order as keyword search, otherwise ticking a filter reorders the whole list unexpectedly
-      list.sort((a, b) => b.todoTime - a.todoTime) // reference: sort((a,b)=>b.todoTime-a.todoTime)
+      // [W51-F1] numOr guard + createTime tiebreaker (FilterView.vue:114 shape): a row without
+      // todoTime made the bare subtraction NaN and Array.sort then shuffled the row order.
+      const numOr = (v, fb) => (typeof v === 'number' && Number.isFinite(v)) ? v : fb
+      list.sort((a, b) => (numOr(b.todoTime, 0) - numOr(a.todoTime, 0)) || (numOr(a.createTime, 0) - numOr(b.createTime, 0)))
       return { list, undatedHidden: undated }
     },
     hl (t) { return highlightHTML(t, this.q) },
@@ -252,6 +258,10 @@ export default {
     // F-C6 clear button: bypass the debounce — clearing must take effect immediately
     clearQ () {
       clearTimeout(this._qTimer); this._qTimer = null
+      // [w33] echo write: the store is committed to '' right below, so the qText assignment that
+      // follows must mark the echo flag — otherwise the watcher schedules a redundant 180ms
+      // same-value setSearch (the exact redundant commit the echo guard exists to prevent).
+      this._qEcho = true
       this.qText = ''
       this.$store.commit('todo/setSearch', '')
     }

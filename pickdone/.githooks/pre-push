@@ -1,0 +1,18 @@
+#!/bin/sh
+# The slow tier: checks that read the whole tree, then both Vitest tiers. A push is the unit of
+# risk, so unit and integration run in full; a red here means CI would be red too.
+# Install once with: npm run setup:hooks
+cd "$(git rev-parse --show-toplevel)/pickdone" || { echo "  ✗ pickdone directory not found"; exit 1; }
+
+echo "[pre-push] 1/2 whole-tree checks"
+node cli/check-version-consistency.cjs || exit 1
+node cli/check-tokens.js || exit 1
+node cli/check-css-freeze.mjs || exit 1
+node cli/check-boot-order.cjs || exit 1
+node cli/check-esm-graph.cjs || exit 1
+node cli/check-commit-identity.js --head || exit 1
+
+echo "[pre-push] 2/2 unit + integration tests (Vitest)"
+npm test || exit 1
+
+echo "[pre-push] all stages passed ✓"

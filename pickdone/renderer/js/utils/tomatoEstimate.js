@@ -140,7 +140,16 @@ const fetched = new Set()
 let fetchInflight = new Map()
 let cacheEpoch = 0
 const epochOf = new Map()
-export function invalidateEstimateCache () { fetched.clear(); fetchInflight = new Map(); epochOf.clear(); cacheEpoch++ }
+// [W43-F1 fix4] user-write epoch: setEstimate is the local authority — a user write that happens
+// AFTER a cold fetch was launched must not be overwritten by the fetch's (stale) DB read.
+// [W85 F1] the guard is PER-ID now: the old single global writeSeq counter meant editing task B
+// while task A's cold fetch was in flight made A's fetchStartSeq snapshot look "stale", so A's
+// freshly returned DB value was dropped AND A was memoized into fetched/epochOf — getEstimate(A)
+// then read a permanent 0 until the next bulk cache invalidation. writeSeqOf counts writes per id;
+// flushCold drops a fetched value only when THAT id was written after its fetch started.
+const writeSeqOf = new Map()
+const fetchStartSeq = new Map()
+export function invalidateEstimateCache () { fetched.clear(); fetchInflight = new Map(); epochOf.clear(); fetchStartSeq.clear(); cacheEpoch++ }
 
 // ---- microtask-batched cold-id queue ----
 let pendingCold = new Map() // taskId -> resolve fn
@@ -163,6 +172,16 @@ async function flushCold () {
   let touched = false
   for (let i = 0; i < ids.length; i++) {
     const id = ids[i]
+    // [W43-F1 fix4 / W85 F1] the user wrote THIS id while the IPC roundtrip was in flight — the
+    // local write is authoritative (setEstimate already persisted it); the just-returned fetch
+    // value is stale relative to that write, so drop it. The skip path must NOT memoize the id
+    // into fetched/epochOf: a dropped fetch leaves the id cold so a later read re-fetches the
+    // current DB value instead of latching a permanent 0.
+    if ((writeSeqOf.get(id) || 0) > (fetchStartSeq.get(id) || 0)) {
+      const resolveEarly = batch.get(id)
+      if (resolveEarly) resolveEarly()
+      continue
+    }
     fetched.add(id) // memoized even on failure: a flaky read must not turn into an infinite retry loop
     epochOf.set(id, cacheEpoch)
     try {
@@ -203,12 +222,18 @@ export function ensureEstimate (taskId) {
   if (state[taskId] !== undefined && epochOf.get(taskId) === cacheEpoch) { fetched.add(taskId); return }
   if (fetchInflight.has(taskId)) return fetchInflight.get(taskId)
   const p = queueColdFetch(taskId)
+  fetchStartSeq.set(taskId, writeSeqOf.get(taskId) || 0) // [W43-F1 fix4] per-id write epoch at fetch launch
   fetchInflight.set(taskId, p)
   p.finally(() => fetchInflight.delete(taskId))
   return p
 }
 
-export function getEstimate (taskId) { return state[taskId] || 0 }
+export function getEstimate (taskId) {
+  if (taskId && !fetched.has(taskId) && typeof window !== 'undefined' && window.todoAPI && window.todoAPI.dbCall) {
+    ensureEstimate(taskId)
+  }
+  return state[taskId] || 0
+}
 
 /** [D18-DOM3] Pure workload tiering for the list views' colored bar (TodoBoxView / FilterView).
  *  0 = unset (no bar rendered — a full level-1 bar used to make "no estimate" look like 1-2
@@ -279,6 +304,7 @@ function trimToCapacity () {
 
 export function setEstimate (taskId, n) {
   if (!taskId) return
+  writeSeqOf.set(taskId, (writeSeqOf.get(taskId) || 0) + 1) // [W43-F1 fix4 / W85 F1] per-id write epoch bump
   n = Math.max(MIN, Math.min(MAX, Math.round(n || 0)))
   if (n > 0) state[taskId] = n
   else delete state[taskId]

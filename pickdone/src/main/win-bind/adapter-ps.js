@@ -11,6 +11,8 @@
  *  Wire protocol (one JSON object per line, auto-incremented ids echoed back):
  *    request : {"id":1,"op":"ping"} | {"id":2,"op":"probe"} | {"id":3,"op":"enum"}
  *              | {"id":4,"op":"activate","hwnd":723854}
+ *              | {"id":5,"op":"page","hwnd":723854}                      (what a browser window shows)
+ *              | {"id":6,"op":"selecttab","hwnd":723854,"index":2,"name":"X"}
  *    response: {"id":1,"ok":true,"result":...} | {"id":1,"ok":false,"error":"..."}
  *  All responses are written by [Console]::Out.WriteLine (no ScriptBlock callbacks); the boot
  *  "pong" doubles as the compile-done barrier — Add-Type runs before the loop starts, so the
@@ -28,6 +30,7 @@
 const CSHARP_SOURCE = `
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -188,6 +191,113 @@ namespace WinBind {
         return "{XokX:false,XerrorX:".Replace('X', DQ) + JsonStr(e.Message) + "}";
       }
     }
+
+    // ---- Page level (workspace, 2026-12-06): the browser's own chrome tree through UI Automation ----
+    // Chromium keeps its accessibility tree off until a UIA client asks, then turns the whole thing
+    // on lazily (measured: Edge ~1s, Chrome ~5s on the first query, tens of ms after). The walk
+    // stays on CHILDREN and never enters a Document node, so the page content is not read: only the
+    // toolbar and the tab strip are. Field-probed shapes (Edge 159 / Chrome 159):
+    //   Window > BrowserRootView > NonClientView > TopContainerOverlayView > BrowserView >
+    //   TopContainerView > Tab(标签页栏) > Group(LocationBarView) > Edit(OmniboxViewViews)
+    // and, beside it, the tab strip's TabItem rows (name = page title + what the browser appends).
+    const int CT_EDIT = 50004;
+    const int CT_TABITEM = 50019;
+    const int CT_DOCUMENT = 50030;
+    // The omnibox name is the UI language's; the class name is stable across them.
+    static bool IsUrlBarName (string n) {
+      return n == "Address and search bar" || n == "地址和搜索栏" || n == "地址和搜索列" || n == "搜索或输入地址" || n == "Search or enter address";
+    }
+
+    static bool SameTab (string a, string b) {
+      if (a == null || b == null) return false;
+      if (a.Length < 4 || b.Length < 4) return a == b;
+      return a.StartsWith(b) || b.StartsWith(a);
+    }
+
+    static void WalkChrome (IntPtr h, List<string> edits, List<string> tabs, List<bool> selected, List<System.Windows.Automation.AutomationElement> tabEls) {
+      edits.Clear(); tabs.Clear(); selected.Clear(); tabEls.Clear();
+      System.Windows.Automation.AutomationElement root = System.Windows.Automation.AutomationElement.FromHandle(h);
+      System.Collections.Queue queue = new System.Collections.Queue();
+      queue.Enqueue(new object[] { root, 0 });
+      int n = 0;
+      while (queue.Count > 0 && n < 600) {
+        object[] item = (object[])queue.Dequeue();
+        int depth = (int)item[1];
+        System.Windows.Automation.AutomationElementCollection kids = ((System.Windows.Automation.AutomationElement)item[0]).FindAll(System.Windows.Automation.TreeScope.Children, System.Windows.Automation.Condition.TrueCondition);
+        foreach (System.Windows.Automation.AutomationElement k in kids) {
+          if (++n > 600) break;
+          int ct = -1;
+          string name = "";
+          string cls = "";
+          string val = null;
+          bool sel = false;
+          try {
+            ct = k.Current.ControlType.Id;
+            name = k.Current.Name;
+            if (name == null) name = "";
+            cls = k.Current.ClassName;
+            if (cls == null) cls = "";
+            object p = null;
+            if (ct == CT_EDIT && k.TryGetCurrentPattern(System.Windows.Automation.ValuePattern.Pattern, out p)) val = ((System.Windows.Automation.ValuePattern)p).Current.Value;
+            if (ct == CT_TABITEM && k.TryGetCurrentPattern(System.Windows.Automation.SelectionItemPattern.Pattern, out p)) sel = ((System.Windows.Automation.SelectionItemPattern)p).Current.IsSelected;
+          } catch { continue; }
+          if (ct == CT_EDIT && val != null && (cls == "OmniboxViewViews" || IsUrlBarName(name))) edits.Add(val);
+          if (ct == CT_TABITEM) { tabs.Add(name); selected.Add(sel); tabEls.Add(k); }
+          if (depth < 12 && ct != CT_DOCUMENT) queue.Enqueue(new object[] { k, depth + 1 });
+        }
+      }
+    }
+
+    // What a browser window shows right now: the address bar text and the tab strip.
+    public static string PageJson (long hwnd64) {
+      try {
+        List<string> edits = new List<string>(); List<string> tabs = new List<string>(); List<bool> sel = new List<bool>(); List<System.Windows.Automation.AutomationElement> tabEls = new List<System.Windows.Automation.AutomationElement>();
+        Stopwatch sw = Stopwatch.StartNew();
+        do {
+          WalkChrome(new IntPtr(hwnd64), edits, tabs, sel, tabEls);
+          if (edits.Count > 0) break;
+          Thread.Sleep(200);
+        } while (sw.ElapsedMilliseconds < 6000);
+        StringBuilder sb = new StringBuilder("{XokX:true,XresultX:{XurlTextX:".Replace('X', DQ));
+        sb.Append(JsonStr(edits.Count > 0 ? edits[0] : ""));
+        sb.Append(",XtabsX:[".Replace('X', DQ));
+        for (int i = 0; i < tabs.Count; i++) {
+          if (i > 0) sb.Append(',');
+          sb.Append("{XnameX:".Replace('X', DQ)).Append(JsonStr(tabs[i])).Append(",XselectedX:".Replace('X', DQ)).Append(sel[i] ? "true" : "false").Append('}');
+        }
+        sb.Append("]}}");
+        return sb.ToString();
+      } catch (Exception e) {
+        return "{XokX:false,XerrorX:".Replace('X', DQ) + JsonStr(e.Message) + "}";
+      }
+    }
+
+    // Select one tab of a browser window. index is the row's place in the strip as the caller
+    // last read it and name what it was called then; the name decides when the strip has moved.
+    public static string SelectTabJson (long hwnd64, int index, string name) {
+      try {
+        List<string> edits = new List<string>(); List<string> tabs = new List<string>(); List<bool> sel = new List<bool>(); List<System.Windows.Automation.AutomationElement> tabEls = new List<System.Windows.Automation.AutomationElement>();
+        Stopwatch sw = Stopwatch.StartNew();
+        do {
+          WalkChrome(new IntPtr(hwnd64), edits, tabs, sel, tabEls);
+          if (tabs.Count > 0) break;
+          Thread.Sleep(200);
+        } while (sw.ElapsedMilliseconds < 3000);
+        int pick = -1;
+        // The browser appends live text to a tab's name (Edge: "Title - 内存使用量 - 120 MB"), so
+        // names are compared the way the matcher does: one starts with the other.
+        if (index >= 0 && index < tabs.Count && SameTab(tabs[index], name)) pick = index;
+        if (pick < 0 && name != null) { for (int i = 0; i < tabs.Count; i++) { if (SameTab(tabs[i], name)) { pick = i; break; } } }
+        if (pick < 0) return "{XokX:false,XerrorX:Xtab not foundX}".Replace('X', DQ);
+        object p = null;
+        if (!tabEls[pick].TryGetCurrentPattern(System.Windows.Automation.SelectionItemPattern.Pattern, out p)) return "{XokX:false,XerrorX:Xtab cannot be selectedX}".Replace('X', DQ);
+        ((System.Windows.Automation.SelectionItemPattern)p).Select();
+        Thread.Sleep(150);
+        return ("{XokX:true,XresultX:{XindexX:" + pick + "}}").Replace('X', DQ);
+      } catch (Exception e) {
+        return "{XokX:false,XerrorX:".Replace('X', DQ) + JsonStr(e.Message) + "}";
+      }
+    }
   }
 }
 `
@@ -195,9 +305,10 @@ namespace WinBind {
 const PS_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
+try { [Console]::InputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 Add-Type -TypeDefinition @'
 __CSHARP__
-'@
+'@ -ReferencedAssemblies 'UIAutomationClient', 'UIAutomationTypes'
 
 function Resolve-Proc ([int]$procId) {
   $pn = ''; $exe = ''
@@ -249,10 +360,19 @@ while ($true) {
       'activate' {
         $r = [WinBind.Native]::ActivateJson([int64]$req.hwnd)
       }
+      'page' {
+        $r = [WinBind.Native]::PageJson([int64]$req.hwnd)
+      }
+      'selecttab' {
+        $r = [WinBind.Native]::SelectTabJson([int64]$req.hwnd, [int]$req.index, [string]$req.name)
+      }
       default { $r = '{"ok":false,"error":"unknown op"}' }
     }
   } catch {
-    $msg = [string]$_.Exception.Message -replace '[\\\\"]', ' '
+    # W73-F2 #2: a multi-line exception message used to split the newline-framed wire protocol —
+    # the response never parsed, the caller burned its 5s timeout and the respawn budget.
+    # Strip CR/LF/TAB along with backslash/quote before string-concatenating into the JSON line.
+    $msg = [string]$_.Exception.Message -replace '[\\\\"]', ' ' -replace '[\\r\\n\\t]', ' '
     $r = '{"ok":false,"error":"' + $msg + '"}'
   }
   $body = [string]$r
@@ -261,15 +381,22 @@ while ($true) {
 }
 `
 
-/** Build the spawn argv for the resident probe process. The script travels base64
- *  (UTF-16LE, -EncodedCommand) so no quoting layer can mangle the embedded C# source. */
-function buildPsCommand (powershellPath) {
-  const script = PS_SCRIPT.replace('__CSHARP__', CSHARP_SOURCE)
+/** The whole probe script (PowerShell host + embedded C# source). */
+function buildPsScript () { return PS_SCRIPT.replace('__CSHARP__', CSHARP_SOURCE) }
+
+/** Build the spawn argv for the resident probe process.
+ *  With a scriptFile the process runs that file (-File): the script outgrew the command line —
+ *  Windows caps a command line at 32767 characters and the base64 of a UTF-16 script is 2.7x its
+ *  length, so the page-level additions (2026-12-06) made the spawn fail with ENAMETOOLONG.
+ *  Without one it travels base64 (UTF-16LE, -EncodedCommand), for the QA debug tools; that form
+ *  only fits while the script stays under ~12000 characters.
+ *  Either way no quoting layer touches the embedded C# source. */
+function buildPsCommand (powershellPath, scriptFile) {
+  const script = buildPsScript()
+  const base = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass']
+  if (scriptFile) return { cmd: powershellPath || 'powershell.exe', args: base.concat(['-File', scriptFile]), script }
   const encoded = Buffer.from(script, 'utf16le').toString('base64')
-  return {
-    cmd: powershellPath || 'powershell.exe',
-    args: ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded]
-  }
+  return { cmd: powershellPath || 'powershell.exe', args: base.concat(['-EncodedCommand', encoded]), script }
 }
 
-module.exports = { buildPsCommand, PS_SCRIPT, CSHARP_SOURCE }
+module.exports = { buildPsCommand, buildPsScript, PS_SCRIPT, CSHARP_SOURCE }

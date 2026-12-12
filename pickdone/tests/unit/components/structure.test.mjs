@@ -1,12 +1,22 @@
 /**
- * Structural guard tests — locks the incidents that actually happened into regression checks:
- *   1. All component/view template strings have balanced tags (the settings modal failing to open was rooted in an unclosed div)
- *   2. Referenced local static assets actually exist (lessons from element font 404s / leftover hashed filenames)
- *   3. CSS forbids circularly self-referencing tokens (--brand: var(--brand) once caused white blocks on selected date cells)
- *   4. Both host index.html files reference identical local asset sets (Electron and browser debug host stay in sync)
+ * Structural guard tests over renderer, CSS, hosts and main process:
+ * 1. All component / view templates have balanced tags (an unclosed div makes a modal unopenable).
+ * 2. Referenced local static assets exist (Electron and browser debug hosts; CSS url() too); both
+ *    index.html files reference the same local vendor / css script sets; renderer-dist stays in
+ *    lockstep with the source entry.
+ * 3. CSS: no circularly self-referencing tokens, every referenced custom property is defined, no
+ *    raw control characters, theme-dark.css keeps its dark token block / rule-count floor / zero
+ *    light-theme pollution.
+ * 4. Framework contracts: Element Plus runtime in place, date / time pickers never bind @change,
+ *    zero Vue2 legacy APIs and transition class names.
+ * 5. Component contracts: every template-bound identifier is declared on the component; SFC style
+ *    blocks are never scoped; the settings Data Management tab is not duplicated.
+ * 6. Main process keeps stdout / stderr EPIPE tolerance and uncaughtException pipe-error filtering.
+ * Directory walkers fail closed: a missing or empty scan dir turns the guard red instead of
+ * asserting over zero files.
  * Run: npm test
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -19,8 +29,11 @@ const exists = p => fs.existsSync(rel(p))
 /* ---------- 1. template tag balance ---------- */
 
 // .vue SFC 拆解 helper(2026-09-05 SFC 迁移:模板从 JS 字符串迁入 .vue)
+// Fail-closed(W79-F3,门禁 fail-closed doctrine):扫描目录缺失=守卫空转假绿,
+// 必须显式爆红,而不是返回 [] 让所有断言空过。
 const walkVue = (dir, acc = []) => {
-  if (!fs.existsSync(rel(dir))) return acc
+  if (!fs.existsSync(rel(dir))) throw new Error(`walkVue: scan dir missing — ${dir} (vacuous guard, fail closed)`)
+  if (!acc.length && !fs.readdirSync(rel(dir)).length) throw new Error(`walkVue: scan dir empty — ${dir} (vacuous guard, fail closed)`)
   for (const f of fs.readdirSync(rel(dir))) {
     const p = dir + '/' + f
     if (fs.statSync(rel(p)).isDirectory()) walkVue(p, acc)
@@ -82,7 +95,7 @@ test('structure: all local assets in Electron renderer/index.html exist', () => 
 })
 
 test('structure: renderer-dist build output stays in lockstep with source entry (Vite hash 资产形态)', () => {
-  // check:all 在本测试前已跑 build:renderer;单独 npm test 无产物时按红计(SKIP=静默零断言绿=假绿红线,2026-09-05 审查)
+  // npm run ci 在本测试前已跑 build:renderer;单独 npm test 无产物时按红计(SKIP=静默零断言绿=假绿红线,2026-09-05 审查)
   if (!fs.existsSync(rel('renderer-dist/index.html'))) {
     assert.fail('renderer-dist/index.html 不存在——先运行 npm run build:renderer 再跑本门禁')
   }
@@ -129,7 +142,7 @@ test('structure: Element Plus runtime in place (icons are inline SVG, theme-chal
 /* ---------- 3a. CSS files contain no raw control characters ---------- */
 
 
-test('structure: CSS files contain no raw control characters (one stray control char made CSSOM silently swallow the whole .modal-container rule, 2026-09-01)', () => {
+test('structure: CSS files contain no raw control characters (a stray control char makes CSSOM silently swallow the whole rule)', () => {
   const bad = []
   const cssDir = rel('assets/css')
   const BS = String.fromCharCode(92) // single backslash so the \uXXXX escapes survive string concatenation into RegExp
@@ -146,7 +159,7 @@ test('structure: CSS files contain no raw control characters (one stray control 
 
 /* ---------- 3. CSS tokens must not self-reference circularly ---------- */
 
-test('structure: CSS has no --x: var(--x) circular self-reference (once broke --brand entirely)', () => {
+test('structure: CSS has no --x: var(--x) circular self-reference (it breaks the token entirely)', () => {
   const bad = []
   const cssDir2 = rel('assets/css')
   for (const f of fs.readdirSync(cssDir2)) {
@@ -160,7 +173,9 @@ test('structure: CSS has no --x: var(--x) circular self-reference (once broke --
 test('structure: every CSS custom property referenced is defined (:root or dark)', () => {
   const defined = new Set()
   const used = new Set()
-  for (const f of ['base.css', 'theme-dark.css']) {
+  // ui-system.css joined the scan: it is the third global stylesheet (imported last) and owns the
+  // control-grammar tokens --radius-ctl / --ctl-h / --ctl-h-lg in its :root block
+  for (const f of ['base.css', 'theme-dark.css', 'ui-system.css']) {
     const css = fs.readFileSync(path.join(rel('assets/css'), f), 'utf8')
     for (const m of css.matchAll(/(--[\w-]+)\s*:/g)) defined.add(m[1])
     for (const m of css.matchAll(/var\((--[\w-]+)/g)) used.add(m[1])
@@ -197,7 +212,7 @@ test('structure: both index.html files share the same local vendor/css script se
 
 /* ---------- 5. shape guards for known incidents ---------- */
 
-test('structure: settings modal Data Management tab not duplicated (parallel merges once produced twin panels)', () => {
+test('structure: settings modal Data Management tab not duplicated (no twin panels)', () => {
   // STRUCTURAL LOCK: twin-data-panel merge incident — refactor will false-red, real bugs stay green; candidate for
   // behavior conversion (needs a Vue mount harness; counting `tab==='data'` occurrences is the cheapest reliable guard)
   const src = fs.readFileSync(rel('renderer/js/components/SettingsModal.vue'), 'utf8')
@@ -211,7 +226,8 @@ test('structure: main process keeps stdout/stderr EPIPE tolerance and uncaughtEx
   // STRUCTURAL LOCK: 2026-08-30 EPIPE P0 (parent shell exit took the stdout pipe; electron-log writes raised uncaught
   // exceptions popping the main-process error dialog) — refactor will false-red, real bugs stay green; candidate for
   // behavior conversion (would require spawning the packaged Electron binary against a closed pipe; no such harness today)
-  const src = fs.readFileSync(rel('src/main/index.js'), 'utf8')
+  // W79 size-split: the guards now live in src/main/process-error-guards.js, required by index.js
+  const src = fs.readFileSync(rel('src/main/process-error-guards.js'), 'utf8')
   assert.ok(src.includes("stream.on('error'"), 'stdout/stderr missing error swallowing - a broken pipe will crash the main process')
   assert.ok(src.includes("uncaughtException"), 'missing uncaughtException filter')
   assert.ok(src.includes("e.code === 'EPIPE'"), 'uncaughtException does not filter EPIPE')
@@ -430,11 +446,33 @@ function mixinDeclared (file, script) {
   return out
 }
 
+/* [re-anchor] option-object SPREADS (`computed: { ...tomatoFloatComputed }`) declare template
+ * identifiers via the imported module's exported members — same silent-undefined risk class the
+ * mixin walk already covers (TomatoFloatPage float-computed extraction, lane4). Resolve every
+ * `...<name>` whose <name> is a RELATIVE import and merge that module's declared surface. */
+function spreadDeclared (file, script) {
+  const out = new Set()
+  const spec = new Map()
+  for (const m of script.matchAll(/import\s+(?:\{([^}]*)\}|(?:\*\s+as\s+)?(\w+))\s+from\s+['"]([^'"]+)['"]/g)) {
+    if (m[1]) m[1].split(',').forEach(x => { const n = x.trim().split(/\s+as\s+/).pop().trim(); if (n) spec.set(n, m[3]) })
+    if (m[2]) spec.set(m[2], m[3])
+  }
+  for (const m of script.matchAll(/\.\.\.([a-zA-Z_$][\w$]*)/g)) {
+    const target = spec.get(m[1])
+    if (!target || !target.startsWith('.')) continue
+    const abs = path.resolve(path.dirname(rel(file)), target)
+    if (!fs.existsSync(abs)) continue
+    for (const d of collectDeclared(fs.readFileSync(abs, 'utf8'))) out.add(d)
+  }
+  return out
+}
+
 test('structure: template bound identifiers all declared on the component (silent-undefined render guard)', () => {
   const broken = []
   for (const { file, tpl, script } of walkVue('renderer/js')) {
     const declared = collectDeclared(script)
     for (const d of mixinDeclared(file, script)) declared.add(d)
+    for (const d of spreadDeclared(file, script)) declared.add(d)
     const missing = [...collectUsed(tpl)].filter(u => !GLOBAL_TEMPLATE_OK.has(u) && !declared.has(u))
     if (missing.length) broken.push(`${file}: ${missing.join(', ')}`)
   }
@@ -459,4 +497,8 @@ test('structure: SFC style blocks must never be scoped (global cascade contract 
     }
   }
   assert.deepEqual(bad, [], '<style scoped> found (breaks global cascade contract):\n' + bad.join('\n'))
+})
+
+test('structure: template walker fails closed on a missing scan dir (a vanished renderer/js must turn the guard red, not green)', () => {
+  assert.throws(() => walkVue('renderer/js/does-not-exist-w79'), /vacuous guard, fail closed/)
 })

@@ -3,7 +3,7 @@
  * the settings date-range resolver. No behavior change — code moved verbatim.
  */
 import { commit as commitCommand } from '../../utils/commandBus.js'
-import { rangeDays } from '../../utils/core.js'
+import { rangeDays, dayjs } from '../../utils/core.js'
 
 // ---- DB write pending queue (mirrors tomato.js's _pendingLedger): a failed task upsert stays queued and replays on the next quit flush, so a transient IPC/db failure can't silently drop a task edit ----
 const _pendingUpserts = []
@@ -80,9 +80,12 @@ export function classifyReplayFailure (err, entry) {
  *  the durably-present winner via the same queryTodos filter addTodo uses, and adopt (or drop). */
 export async function adoptDuplicateWinnerRow (params) {
   if (!params || !params.repeatId) return null
+  // [W95] dayjs via the core.js module export (its own window/globalThis resolver), not the bare
+  // `window.dayjs` UMD read: in a window-less host the unique-violation flush path used to throw
+  // a ReferenceError here and the adoption logged a failure instead of resolving the winner row.
   const targetDay = params.dayStart != null && params.dayStart !== 0
     ? params.dayStart
-    : (params.todoTime ? +(window.dayjs(params.todoTime).startOf('day')) : 0)
+    : (params.todoTime ? +(dayjs(params.todoTime).startOf('day')) : 0)
   if (!targetDay) return null
   const existing = await window.todoAPI.dbCall('queryTodos', { deleted: 0, repeatId: params.repeatId, dayStartFrom: targetDay, dayStartTo: targetDay })
   return Array.isArray(existing) && existing.length ? existing[0] : null
@@ -132,7 +135,9 @@ export function supersedePendingRow (taskId) {
     const entry = _pendingUpserts[i]
     if (!entry) continue
     if (entry.op === 'upsert') {
-      if (entry.params && entry.params.taskId === taskId) _pendingUpserts.splice(i, 1)
+      // [W92 F3] set changed=true like the batch branches below — the splice used to leave the
+      // superseded entry in the localStorage mirror until a later queue mutation re-persisted.
+      if (entry.params && entry.params.taskId === taskId) _pendingUpserts.splice(i, 1), changed = true
     } else if (entry.op === 'upsertMany' || entry.op === 'commitSyncBatch') {
       const rows = entry.params && entry.params.rows !== undefined ? entry.params.rows : entry.params
       if (!Array.isArray(rows)) continue

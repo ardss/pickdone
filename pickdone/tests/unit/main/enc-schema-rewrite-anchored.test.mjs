@@ -1,12 +1,11 @@
 /**
- * 2026-10-10 (CTO sweep A#7): the encrypted-schema rewrite must touch ONLY real
- * CREATE TABLE/INDEX statements. The old unanchored `.replace(/CREATE TABLE IF NOT
- * EXISTS /g, ...)` also mangled any comment/trigger/view that merely CONTAINS the
- * substring — silent corruption waiting for the next DDL edit. Anchored now (^line,
- * multiline flag); this test pins both directions against the REAL SCHEMA constant.
+ * The encrypted-schema rewrite touches ONLY real CREATE TABLE/INDEX statements. The rewrite is
+ * anchored (^line, multiline flag): an unanchored global replace would also mangle any
+ * comment/trigger/view that merely CONTAINS the "CREATE TABLE IF NOT EXISTS " substring (silent
+ * corruption on the next DDL edit). Both directions are pinned against the REAL SCHEMA constant.
  * Run: node --test tests/unit/main/enc-schema-rewrite-anchored.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import path from 'node:path'

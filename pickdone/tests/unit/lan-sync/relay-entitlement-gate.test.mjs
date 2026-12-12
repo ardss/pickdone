@@ -1,6 +1,5 @@
 /**
- * 2026-10-10 — server-authoritative entitlement gate for the sync relay
- * (DEFAULT OFF; feature/syncv2-relay-entitlement).
+ * Server-authoritative entitlement gate for the sync relay (DEFAULT OFF).
  *
  * What is under test here (transport-agnostic, pure seam level):
  *   1. TrustResolver contract — ONLY a server-verified decision grants hosted
@@ -23,7 +22,7 @@
  *
  * Run: node --test tests/unit/lan-sync/relay-entitlement-gate.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
 import path from 'node:path'

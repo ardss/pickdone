@@ -9,8 +9,8 @@
       <template v-for="sc in shortcutDefs" :key="sc.key">
         <div class="form-item">
           <span class="form-item__label">{{ sc.label }}</span>
-          <div class="form-item__control">
-            <button type="button" class="sc-capture" :class="{listening: capturing===sc.key, conflict: hasConflict(sc.key)}"
+          <div class="form-item__control form-item__control--inline">
+            <button type="button" class="sc-capture" :class="{listening: capturing===sc.key, conflict: hasConflict(sc.key), 'is-unset': !shortcutForm[sc.key]}"
                     tabindex="0"
                     @click="startCapture(sc.key, $event)" @blur="onCaptureBlur">
               <span class="sc-kbd">{{ capturing===sc.key ? $t('statsE.SettingsModal.scPressKey') : (shortcutsLoaded ? formatShortcut(shortcutForm[sc.key]) : $t('statsE.SettingsModal.loadingPlaceholder')) }}</span>
@@ -19,17 +19,19 @@
           </div>
         </div>
       </template>
-      <div class="form-item" v-if="capturing"><span class="form-item__hint">{{ $t('statsE.SettingsModal.scCaptureHint') }} {{ $t('statsE.w7.scClearHint') }}</span></div>
-      <div class="form-item"><span class="form-item__label"></span>
-        <div class="form-item__control"><button class="primary mini-lg" :disabled="!shortcutsLoaded" @click="saveShortcuts">{{ $t('statsE.SettingsModal.saveShortcutBtn') }}</button></div></div>
-      <div class="form-item"><span class="form-item__label"></span>
-        <div class="form-item__control"><button class="mini" @click="resetShortcuts">{{ $t('statsE.SettingsModal.resetDefaultBtn') }}</button></div></div>
+      <div class="form-item form-item--bare" v-if="capturing"><span class="tip">{{ $t('statsE.SettingsModal.scCaptureHint') }} {{ $t('statsE.w7.scClearHint') }}</span></div>
+      <div class="form-item form-item--bare">
+        <div class="form-item__control form-item__control--inline form-item__control--actions">
+          <button type="button" class="mini" @click="resetShortcuts">{{ $t('statsE.SettingsModal.resetDefaultBtn') }}</button>
+          <button type="button" class="primary mini-lg" :disabled="!shortcutsLoaded" @click="saveShortcuts">{{ $t('statsE.SettingsModal.saveShortcutBtn') }}</button>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
 <script lang="ts">
-/** [component-fixes] pure-start — shortcut-capture pure helpers (unit-tested in tests/unit/components/d4-shortcuts-tab.test.mjs) */
+/** [component-fixes] pure-start — shortcut-capture pure helpers (unit-tested in tests/unit/components/shortcuts-capture-modifier-rules.test.mjs) */
 
 /** Build the stored combo string from a captured keydown. Meta (Cmd) used to be dropped —
  *  Cmd+X was recorded as plain "x". Modifier order: ctrl, alt, shift, cmd. */
@@ -62,9 +64,16 @@ function isCommittableCapture (e, k) {
   return /^f\d{1,2}$/.test(k) || k === ' ' || k === 'space' || k === 'delete'
 }
 
-/** Display form: stored tokens stay lowercase except cmd → ⌘ (meta was previously invisible). */
+/** Display form: stored lowercase tokens render as Title Case keycaps — ctrl+n -> Ctrl+N,
+ *  alt+shift+t -> Alt+Shift+T, f5 -> F5 — and cmd -> ⌘ (meta was previously invisible).
+ *  Lowercase keycaps read as a raw config dump; the UI is a keyboard legend. */
+function titleCaseKeycap (t) {
+  if (/^f\d{1,2}$/.test(t)) return t.toUpperCase()
+  return t.charAt(0).toUpperCase() + t.slice(1)
+}
 function formatShortcutText (v) {
-  return v ? String(v).replace(/(^|\+)cmd(?=\+|$)/g, '$1⌘') : ''
+  if (!v) return ''
+  return String(v).split('+').map(t => (t === 'cmd' ? '⌘' : titleCaseKeycap(t))).join('+')
 }
 // [component-fixes] pure-end
 
@@ -89,7 +98,7 @@ export default {
   },
   computed: {
     shortcutDefs () {
-      return [
+      const defs = [
         { key: 'toggleMainWindow', label: this.$t('statsE.SettingsModal.scToggleWin') },
         { key: 'quickAddGlobal', label: this.$t('statsE.SettingsModal.scQuickAddGlobal') },
         { key: 'addEvent', label: this.$t('statsE.SettingsModal.scAddEvent') },
@@ -100,10 +109,10 @@ export default {
         { key: 'startPomodoro', label: this.$t('statsE.SettingsModal.scPomodoro') },
         { key: 'sync', label: this.$t('statsE.SettingsModal.scSync') },
         { key: 'switchToDaytodo', label: this.$t('statsE.SettingsModal.scNavToday') },
-        { key: 'switchToRecentTodos', label: this.$t('statsE.SettingsModal.scNavRecent') },
         { key: 'switchToSchedule', label: this.$t('statsE.SettingsModal.scNavCalendar') },
         { key: 'switchToInbox', label: this.$t('statsE.SettingsModal.scNavInbox') }
       ]
+      return defs
     },
     shortcutDirty () {
       // Snapshot not yet resolved (getSettings pending/failed): there is no discardable state,
@@ -193,11 +202,8 @@ export default {
     },
     formatShortcut (v) { return formatShortcutText(v) || this.$t('statsE.SettingsModal.scEmpty') },
     resetShortcuts () {
-      // P2-3 (maint/dw 2026-09-23): restore now reads the SHARED factory table
-      // (shared/shortcut-defaults.mjs — the same map src/main/config-store.js ships). The old
-      // hand-copied literal had drifted by 5 keys: reset+save re-enabled 1 OS-level global hotkey
-      // (ctrl+alt+t) and 4 in-app shortcuts the factory ships empty.
       this.shortcutForm = { ...DEFAULT_SHORTCUTS }
+      if (this.$message && this.$t) this.$message.info(this.$t('statsE.SettingsModal.shortcutResetPendingMsg'))
     },
     async saveShortcuts () {
       // Same ledger as the parent's set(): go through the settings/update action in one hop so
@@ -228,3 +234,18 @@ export default {
   }
 }
 </script>
+
+<style>
+/* Local fallback (settings-ux lane B 2026-12-04): the generic .sc-capture base styles stay in
+   settings/settingsModal.css — only the keycap alignment + unset-state fallback live here.
+   Uniform 132px x 28px footprint so the right-hand "click to change" tip column aligns across
+   every row, and an unset binding renders clearly distinct (dashed, muted, italic) from the
+   solid bound keycap. `:not(.listening)` keeps the armed-capture highlight readable. */
+.sc-capture { min-width: 132px; height: 28px; }
+.sc-capture.is-unset:not(.listening) {
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-4, #c0c4cc);
+  font-style: italic;
+}
+</style>

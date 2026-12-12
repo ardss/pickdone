@@ -1,7 +1,7 @@
 /**
  * Extracted verbatim from components/EditPanel.vue (structure-size ratchet; was the
  * "[component-fixes] pure-start/end" block, unit-tested in
- * tests/unit/components/component-fixes-a11y.test.mjs).
+ * tests/unit/components/renderer-a11y-source-contracts.test.mjs).
  */
 
 /** True when the attachment url is still referenced by the task row's image/files JSON.

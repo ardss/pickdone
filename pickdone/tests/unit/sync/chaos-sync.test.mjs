@@ -1,6 +1,6 @@
 /**
- * Chaos convergence test for sync-core (design doc §9 P2 acceptance:
- * "1000 rounds of dual-instance random ops must end row-for-row equal").
+ * Chaos convergence test for sync-core: dual-instance random ops must end row-for-row
+ * equal.
  *
  * Convergence design: a seeded PRNG (mulberry32, fixed seed) generates op
  * sequences that two in-memory stores apply locally (some ops issued
@@ -12,8 +12,9 @@
  * same per-row maximum, which must equal a reference run of the same op
  * sequence applied to a single store in updatedAt order. 1200 rounds, fixed
  * seed => fully deterministic, no Date.now/Math.random anywhere.
+ * Run: node --test tests/live/sync/chaos-sync.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { applyRow } from '../../../shared/sync-core/merge.mjs'
 import { pack, unpack } from '../../../shared/sync-core/segment.mjs'

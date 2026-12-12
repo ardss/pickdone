@@ -1,9 +1,6 @@
 <template>
 
-  <div class="ui-titlebar">
-    <div class="ui-titletext">
-      <div class="ui-title-drag" @dblclick="onDblClick"></div>
-    </div>
+  <div class="ui-titlebar" @dblclick="onDblClick">
     <div class="ui-titlecontrols">
       <button class="ui-btn minimize" :title="$t('statsD.WinControls.minimize')" :aria-label="$t('statsD.WinControls.minimize')" @click="minimize">
         <svg viewBox="0 0 10.2 10.2"><path d="M0.6,5.1h9" stroke="var(--text-1, #333)" stroke-width="1" fill="none"/></svg>
@@ -24,8 +21,10 @@
 <script lang="ts">
 /**
  * Custom-drawn title bar controls (implemented item by item, referencing ui-titlebar / ui-titlecontrols)
- * Position: fixed at the window's top-right, 25px tall; double-click the drag area to maximize; the three button SVG paths come from the project baseline
- * Reference CSS: .ui-btn 38x25 / hover rgba(0,0,0,.1) / close hover #e81123 white icon / svg fill #333
+ * Owner decision 2026-12-05: the strip merges with the sidebar's top (brand) row into one full-width
+ * var(--titlebar-h) (32px) bar; the brand mark itself is rendered by SideNav inside this strip.
+ * Windows 11 caption geometry: buttons 46x32, 10px glyphs; double-click the drag strip to maximize;
+ * the three button SVG paths come from the project baseline.
  */
 export default {
   name: 'WinControls',
@@ -37,7 +36,9 @@ export default {
       window.todoAPI.isMaximized().then(v => { this.maxed = !!v }).catch(() => {})
     },
     close () { window.todoAPI.closeRequest() },
-    onDblClick () { this.toggleMax() },
+    /* Whole-strip drag area: double-click toggles maximize, but a double click landing on a
+       caption button must stay a no-op (Windows caption-button behaviour) */
+    onDblClick (e) { if (e.target && e.target.closest && e.target.closest('.ui-btn')) return; this.toggleMax() },
     /* Coalesce resize bursts: window dragging/resizing fires `resize` dozens of times per second and
        each one used to cost a full async isMaximized IPC round-trip just to toggle a cosmetic
        max/restore icon. One trailing poll per ~150ms burst is visually indistinguishable. */
@@ -77,29 +78,35 @@ export default {
 }
 </script>
 <style>/* ============ 无边框窗口自绘标题栏（设计稿 ui-titlebar/ui-titlecontrols） ============ */
+/* Owner decision 2026-12-05: one full-width var(--titlebar-h) strip merged with the sidebar's
+   brand row — the brand mark is drawn by SideNav on top of this strip's left section, so the
+   left area here stays free (flex spacer). Whole strip is a drag region; buttons opt out. */
 .ui-titlebar {
   position: fixed; top: 0; right: 0; left: 0; z-index: var(--z-titlebar);
-  display: flex; height: 25px; cursor: pointer;
-
+  display: flex; align-items: center; height: var(--titlebar-h);
+  background: var(--panel, #fff); border-bottom: 1px solid var(--line);
+  -webkit-app-region: drag; cursor: default;
 }
-.ui-titletext { position: relative; flex: 1; color: #fff; font: 12px/20px "Segoe UI", Arial, sans-serif; text-indent: 10px; }
-.ui-title-drag { position: absolute; top: 2px; right: 0; bottom: 0; left: 4px; -webkit-app-region: drag; }
-.ui-titlecontrols { display: flex; flex-shrink: 0; -webkit-app-region: no-drag; }
+.ui-titlecontrols { display: flex; flex-shrink: 0; height: 100%; margin-left: auto; -webkit-app-region: no-drag; }
 .ui-btn {
-  width: 38px; height: 25px; margin: 0; padding: 0; background: transparent;
+  width: 46px; height: 32px; margin: 0; padding: 0; background: transparent;
   border: 0; outline: 0; display: flex; align-items: center; justify-content: center;
 }
-/* 用户反馈原 10px 过小，放大到 13px（viewBox 等比缩放，笔画同步加粗） */
-.ui-btn svg { width: 13px; height: 13px; }
+/* Windows 11 caption glyph metrics: 10px in a 46x32 button */
+.ui-btn svg { width: 10px; height: 10px; }
 /* 跟随主题变量：深色模式下标题栏常悬浮在深色表面上，固定 #333 会不可见 */
 .ui-btn svg path, .ui-btn svg polygon, .ui-btn svg rect { fill: var(--text-1, #333); }
 /* 最小化为直线描边（fill 画不出零面积直线的轮廓），跟随主题色 */
 .ui-btn svg path[stroke] { fill: none; stroke: var(--text-1, #333); }
-.ui-btn:hover { background: rgba(0,0,0,.1); }
+.ui-btn:hover { background: rgba(0,0,0,.08); }
+/* [W69-F1] dark theme: the titlebar floats on the near-black --bg, so the black hover film is
+   invisible (same failure the .sn-account-gear dark override fixed). White film in dark; the
+   close button keeps its #c42b1c hover regardless of theme. */
+html[data-theme="dark"] .ui-btn:hover { background: rgba(255,255,255,.08); }
 /* 窗口镶边按钮的键盘焦点指示:默认抑制(启动首帧初始焦点常落在最小化钮上,凭空亮框),
    键盘输入(Tab/方向键)把根节点切到 data-focus-mode="key" 后给品牌色 1px 替代 outline */
 .ui-btn:focus-visible { outline: none; }
 .ui-titlebar[data-focus-mode="key"] .ui-btn:focus-visible { outline: 1px solid var(--brand, #0f9d8f); outline-offset: -1px; }
-.ui-btn.close:hover { background: #e81123; }
+.ui-btn.close:hover { background: #c42b1c; }
 .ui-btn.close:hover svg path, .ui-btn.close:hover svg polygon, .ui-btn.close:hover svg rect { fill: #fff; }
 </style>

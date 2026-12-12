@@ -1,9 +1,9 @@
 /** New-feature module unit tests — habit streaks/countdown math/priority/Eisenheim quadrant placement/time-block positioning (pure logic; localStorage and window mocked) */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
-import { todayMidnight, dayKeyOf } from '../../lib/clock.mjs'
+import { todayMidnight, dayKeyOf } from '../../support/clock.mjs'
 
 // Lets store/habits.js run under Node (it uses localStorage/Date internally)
 const store = {}
@@ -14,7 +14,7 @@ globalThis.localStorage = {
 }
 const { default: habitsStore } = await import('../../../renderer/js/store/habits.js')
 
-const dayKey = (offset = 0) => dayKeyOf(offset) // D4 clock determinism: noon-anchored via tests/lib/clock.mjs
+const dayKey = (offset = 0) => dayKeyOf(offset) // D4 clock determinism: noon-anchored via tests/support/clock.mjs
 
 test('habits: create and check in today', () => {
   const s = habitsStore.state()

@@ -8,12 +8,48 @@ const fs = require('fs')
 const { crashRelaunchDecision, CRASH_RELAUNCH_CAP, openExternalSafely } = require('./handlers/shared')
 
 /* ---- D10 (2026-09-27): persisted renderer-crash relaunch counter ----
- * crashReloadCount is in-memory and resets on did-finish-load AND on every app.relaunch(), so a
+ * crashReloadCount is in-memory and (W52 F2b) resets only after a FULL health window of stable
+ * uptime (did-finish-load merely re-arms that timer) AND on every app.relaunch(), so a
  * deterministic startup crash looped crash→3 reloads→relaunch forever. A marker file in userData
  * persists consecutive RELAUNCHES; the health window (60s alive after did-finish-load) clears it.
  * Past CRASH_RELAUNCH_CAP the app gives up with a fatal-error dialog instead. */
 const CRASH_MARKER_FILE = 'renderer-crash-relaunch-count.json'
 const CRASH_HEALTH_WINDOW_MS = 60_000
+/* W52 F2b: pure seam for the in-memory crash-reload streak. The count resets ONLY when the
+ * health timer fires (a full health window of stable uptime after a load); did-finish-load
+ * merely (re-)arms that timer. Pure + injectable timers so plain-node tests can simulate a
+ * load-then-crash determinism loop without Electron. */
+function createCrashReloadCounter ({ healthWindowMs = CRASH_HEALTH_WINDOW_MS, setTimeout: setT = setTimeout, clearTimeout: clearT = clearTimeout } = {}) {
+  let count = 0
+  let healthTimer = null
+  return {
+    onLoad () { clearT(healthTimer); healthTimer = setT(() => { count = 0 }, healthWindowMs) },
+    onCrash () { return ++count },
+    get count () { return count },
+    dispose () { clearT(healthTimer); healthTimer = null }
+  }
+}
+/* W79 F2: crash reload scheduling seam. The 300ms reload timer used to re-check the window/webContents
+ * at fire time but NOT isQuitting() — a crash just before a confirmed quit armed a reload that fired
+ * INSIDE the will-quit flush window: the reloaded renderer never acks the quit token (waits out the
+ * 2s cap) and its debounced writes could land after dbm.close(). Fire-time guard precedent:
+ * security-lock.js rebuild timer re-checks the quit state when it FIRES, not only when armed.
+ * Injectable timers/log so plain-node tests can simulate crash-then-quit deterministically. */
+function createCrashReloadTimer ({ isQuitting = () => false, delayMs = 300, setTimeout: setT = setTimeout, clearTimeout: clearT = clearTimeout, log: logFn = null } = {}) {
+  let timer = null
+  return {
+    /** fire() is the caller's liveness-checked reload closure (captured webContents etc.). */
+    schedule (fire) {
+      if (timer) clearT(timer)
+      timer = setT(() => {
+        timer = null
+        if (isQuitting()) { if (logFn) logFn.warn('[Crash] reload timer hit the quit window — dropping reload'); return }
+        try { fire() } catch (e) { if (logFn) logFn.warn('[Crash] reload failed', e) }
+      }, delayMs)
+    },
+    cancel () { if (timer) { clearT(timer); timer = null } }
+  }
+}
 function crashMarkerPath () { return path.join(app.getPath('userData'), CRASH_MARKER_FILE) }
 function readCrashRelaunchCount () {
   try { return Number(JSON.parse(fs.readFileSync(crashMarkerPath(), 'utf8')).count) || 0 } catch { return 0 }
@@ -64,6 +100,9 @@ function createWindowManager (ctx) {  const {
     tomatoTaskbar, updater, applyShortcuts, shortcuts, scheduler,
     isLocked, lockAppNow, showMainOrLock,
   isQuitting, getState, getTray,
+  /** W73-F2 #1: true while the quit-confirm dialog is open (quitFromTrayGuard.busy) — a second X
+   *  click during that window must not resolve to the 'close' intent and destroy the window. */
+  isQuitConfirmBusy,
   /** F1 (2026-10-22): index.js's guarded user-quit chain (quitFromTray) — exit-mode X routes here */
   requestUserQuit,
   /** D10 (2026-09-27): index.js hook — clears the tomato countdown lease when the renderer dies. */
@@ -161,7 +200,14 @@ function createWindowManager (ctx) {  const {
             const b = document.createElement('div')
             b.id = 'test-env-badge'
             b.textContent = 'TEST'
-            b.style.cssText = 'position:fixed;top:0;left:0;z-index:99999;background:#f2a63b;color:#fff;font:bold 11px/1 sans-serif;padding:4px 8px;border-radius:0 0 6px 0;pointer-events:none;letter-spacing:1px'
+            // The caption row holds the window buttons only (owner decision 2026-12-05), so the
+            // TEST badge sits at the bottom-left corner above the focus bar, over the sidebar's
+            // lower list — never in the caption row and never over the edit panel.
+            b.style.cssText = 'position:fixed;left:6px;bottom:84px;display:flex;align-items:center;z-index:99999;background:#f2a63b;color:#fff;font:bold 11px/1 sans-serif;padding:4px 8px;border-radius:6px;pointer-events:none;letter-spacing:1px'
+            const st = document.createElement('style')
+            st.id = 'test-env-badge-style'
+            st.textContent = ''
+            document.head.appendChild(st)
             document.body.appendChild(b)
           }
           document.title = ${JSON.stringify(i18n.mt('appName'))} + ${JSON.stringify(' [TEST]' + multiSuffix)}
@@ -209,6 +255,14 @@ function createWindowManager (ctx) {  const {
         if (readConfig().enableSecurityLock && !isLocked()) {
           log.warn('[SecurityLock] 主窗加载彻底失败,按锁定态兜底')
           try { lockAppNow() } catch (e) { log.error('[SecurityLock] fallback lock failed', e) }
+        } else {
+          // W53 F2b: the exhaustion branch used to serve ONLY the security-lock fallback — a
+          // non-locked user was left on a permanent error-page white window (the relaunch path
+          // covers crashes, not load failures). Align with the aux-load-guard contract
+          // (aux-load-guard.js): destroy the dead window; 'closed' clears the retry/crash
+          // timers and the next show() lazily recreates a fresh window via showMainOrLock.
+          log.error('[Window] 主窗加载重试耗尽,销毁窗口等待下次唤起重建')
+          try { if (win && !win.isDestroyed()) win.destroy() } catch (e) { /* already gone */ }
         }
         return
       }
@@ -238,14 +292,25 @@ function createWindowManager (ctx) {  const {
     // + self-heal (2026-09-09): a non-clean renderer crash used to leave a dead/blank main window forever.
     // Reload up to 3 times (counter resets on each successful did-finish-load); beyond the cap, relaunch the app —
     // a relaunched instance is strictly better than a zombie window the user must kill by hand.
-    let crashReloadCount = 0
+    // W52 F2b: the in-memory crash counter is owned by a pure gate whose count resets ONLY
+    // via the health timer (a full CRASH_HEALTH_WINDOW_MS of stable uptime after a load).
+    // The old code zeroed it synchronously in did-finish-load, so a renderer that loads and
+    // then deterministically crashes seconds later never accumulated to the reload cap —
+    // infinite load→crash→reload loop, persisted relaunch/dialog fallback unreachable.
+    const crashGate = createCrashReloadCounter({ healthWindowMs: CRASH_HEALTH_WINDOW_MS })
     let crashHealthTimer = null
     // QC 2026-10-09 (D21 parity): the crash-reload timer below was the last untracked window
     // timer — track it so the 'closed' handler can clear it like _resizeTimer/crashHealthTimer/
     // loadRetryTimer (a timer armed by a window must die with that window).
-    let crashReloadTimer = null
+    // W79 F2: the reload timer lives behind the createCrashReloadTimer seam, which re-checks
+    // isQuitting() at FIRE time (the crash-time check above only sees pre-quit crashes; the
+    // quit can be confirmed during the 300ms delay).
+    const crashReload = createCrashReloadTimer({ isQuitting, log })
     win.webContents.on('did-finish-load', () => {
-      crashReloadCount = 0
+      // W52 F2b: schedule the in-memory counter reset via the health window (NOT synchronously
+      // — that let a deterministic post-load crash loop forever). Only a full stable window
+      // clears the streak.
+      crashGate.onLoad()
       // D10 (2026-09-27): health window — if the renderer stays alive 60s past a successful load,
       // the crash streak is over; clear the persisted relaunch counter.
       clearTimeout(crashHealthTimer)
@@ -258,23 +323,19 @@ function createWindowManager (ctx) {  const {
       if (isQuitting()) return // a quit in progress kills renderers as a side effect; do not fight it
       const reason = details && details.reason
       if (!reason || reason === 'clean-exit') return
-      if (crashReloadCount < 3) {
-        crashReloadCount++
-        log.warn('[Crash] 渲染进程崩溃,自动重载', crashReloadCount, '/3')
+      const crashSeq = crashGate.onCrash()
+      if (crashSeq <= 3) {
+        log.warn('[Crash] 渲染进程崩溃,自动重载', crashSeq, '/3')
         // Stale-window parity with did-fail-load (fix 2026-10-06): the timer used to resolve
         // getMainWindow() at FIRE time, so a window destroyed and recreated inside the 300ms
         // delay reloaded the WRONG (new) window mid-load. Capture the exact webContents and
         // reload only if it is still the live one of the still-current window.
         const wcAtCrash = win.webContents
-        if (crashReloadTimer) clearTimeout(crashReloadTimer)
-        crashReloadTimer = setTimeout(() => {
-          crashReloadTimer = null
-          try {
-            if (win && !win.isDestroyed() && win.webContents === wcAtCrash && !wcAtCrash.isDestroyed()) {
-              wcAtCrash.reload()
-            }
-          } catch (e2) { log.warn('[Crash] reload failed', e2) }
-        }, 300)
+        crashReload.schedule(() => {
+          if (win && !win.isDestroyed() && win.webContents === wcAtCrash && !wcAtCrash.isDestroyed()) {
+            wcAtCrash.reload()
+          }
+        })
       } else {
         // D10 (2026-09-27): gate the relaunch on the PERSISTED counter. The in-memory counter
         // resets on every relaunch, so the old code looped forever on a deterministic startup
@@ -311,7 +372,25 @@ function createWindowManager (ctx) {  const {
       const s = readConfig().hideMainWindowOnStartup
       if (!s || process.argv.includes('--dev')) showMainOrLock()
     })
+    // Reclaim GPU compositor resources while hidden to tray or minimized: keeping
+    // backgroundThrottling=false while hidden prevents Chromium from releasing D3D11
+    // surfaces and causes multi-GB gpu-process growth on long-running Windows sessions.
+    const setThrottle = (on) => {
+      try { if (win && !win.isDestroyed()) win.webContents.setBackgroundThrottling(on) } catch {}
+    }
+    win.on('hide', () => setThrottle(true))
+    win.on('minimize', () => setThrottle(true))
+    win.on('show', () => setThrottle(false))
+    win.on('restore', () => setThrottle(false))
     win.on('close', e => {
+      // W73-F2 #1: while the quit-confirm dialog is in flight (quitFromTrayGuard.busy) a second X
+      // click resolved to the 'close' intent (quitByUser=true) and DESTROYED the window — a Cancel
+      // in that dialog then left a windowless resident app (no window, tray still up, process alive).
+      // During the in-flight confirm the pending quit decision owns the window: ignore additional
+      // close events entirely. A COMMITTED quit is unaffected — the guard releases in quitFromTray's
+      // finally right after app.quit() is issued, so the quit's own window-close re-enters this
+      // handler with busy=false and closes cleanly (bounds persist path unchanged).
+      if (isQuitConfirmBusy && isQuitConfirmBusy()) { e.preventDefault(); return }
       // F1 (2026-10-22 window-chrome review): the intent is a named three-way decision
       // (close-behavior.closeIntent) instead of an inline boolean — exit mode (closeActionMinimize
       // =false) must QUIT (the promise written by onboarding step 4 / Settings→General), not
@@ -371,8 +450,8 @@ function createWindowManager (ctx) {  const {
     // writeCrashRelaunchCount(0) surviving a close-then-tray recreation would clear the
     // persisted relaunch counter before the crash streak was actually confirmed stable.
     // D21: the did-fail-load backoff retry timer (loadRetryTimer) clears here too.
-    // QC 2026-10-09: and the render-process-gone crash-reload timer (crashReloadTimer).
-    win.on('closed', () => { clearTimeout(_resizeTimer); _resizeTimer = null; if (crashHealthTimer) { clearTimeout(crashHealthTimer); crashHealthTimer = null } if (loadRetryTimer) { clearTimeout(loadRetryTimer); loadRetryTimer = null } if (crashReloadTimer) { clearTimeout(crashReloadTimer); crashReloadTimer = null } })
+    // QC 2026-10-09: and the render-process-gone crash-reload timer (crashReload.cancel).
+    win.on('closed', () => { clearTimeout(_resizeTimer); _resizeTimer = null; if (crashHealthTimer) { clearTimeout(crashHealthTimer); crashHealthTimer = null } if (loadRetryTimer) { clearTimeout(loadRetryTimer); loadRetryTimer = null } crashReload.cancel(); if (crashGate) crashGate.dispose() })
     // Clamp the window back onto a visible screen on restore/show (fixes the "disappeared" window after multi-monitor changes/power loss)
     // [F4 #4]: the on-screen test is the pure windowBoundsVisible above — center OR any corner on
     // some workArea — so a half-off-screen window (monitor unplugged) clamps back too.
@@ -428,4 +507,8 @@ module.exports = {
   // D10 test seam: crash-counter marker round-trip (plain-node tests stub electron's app.getPath)
   __crashCounter: { read: readCrashRelaunchCount, write: writeCrashRelaunchCount },
   CRASH_RELAUNCH_CAP, CRASH_HEALTH_WINDOW_MS,
+  /** W52 F2b test seam: pure crash-reload streak gate (no Electron). */
+  __createCrashReloadCounter: createCrashReloadCounter,
+  /** W79 F2 test seam: crash reload scheduling with the fire-time quit guard (no Electron). */
+  __createCrashReloadTimer: createCrashReloadTimer,
 }

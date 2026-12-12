@@ -42,6 +42,11 @@ export function periodBounds (period, customRange, nowTick, t) {
       const e = +now.startOf('month')
       return { start: s, end: e, label: t(T + 'period_lastMonth') }
     }
+    // [W75-F1 doc] "last7"/"last30" deliberately cover 8/31 calendar days: start = D-7/D-30 at
+    // 00:00, end = now (exclusive upper bound). The label's "7"/"30" means "7/30 days BEFORE
+    // today, plus today" — today is always fully included. Do NOT "fix" this to exactly 7/30
+    // days without checking metrics.js, whose day-bucket loop compensates with +1; changing
+    // one side alone breaks the label/KPI/trend agreement.
     case 'last7': return { start: +now.subtract(7, 'day').startOf('day'), end: +now, label: t(T + 'period_last7') }
     case 'last30': return { start: +now.subtract(30, 'day').startOf('day'), end: +now, label: t(T + 'period_last30') }
     case 'custom': {
@@ -87,7 +92,10 @@ export function buildHeatmap ({ todos, records, weeks, nowTick }) {
     if (!k) return // [w14] endTime missing/0: skip instead of 'Invalid Date'/1970 key (silent loss)
     focusByDay.set(k, (focusByDay.get(k) || 0) + (r.focusDuration || 0))
   })
-  const maxDone = Math.max(1, ...doneByDay.values())
+  // [W75-F1] maxDone is computed from the WINDOWED cells (second pass below), not from the
+  // global doneByDay map: doneByDay is built from ALL history, so a single old spike used to
+  // flatten every visible cell to level 1-2 forever, and deleting that old task retroactively
+  // recolored current cells. Levels now depend only on what is actually rendered.
   const cells = []
   let ts = start
   for (let i = 0; ts <= end; i++, ts = +dayShift(ts, 1)) { // calendar-day step: DST-safe (ms stepping lands 23:00 on fall-back days)
@@ -95,13 +103,18 @@ export function buildHeatmap ({ todos, records, weeks, nowTick }) {
     const k = d.format(FMT.date)
     const done = doneByDay.get(k) || 0
     const focus = focusByDay.get(k) || 0
+    cells.push({ key: k, date: d.format(FMT.cnFull), done, focus, level: 0,
+      col: Math.floor(i / 7), dow: (d.day() + 6) % 7 })
+  }
+  const maxDone = Math.max(1, ...cells.map(c => c.done))
+  for (const c of cells) {
+    const done = c.done; const focus = c.focus
     let level = 0
     if (done > 0) level = 1
     if (done >= maxDone * 0.34 || (done > 0 && focus >= 25)) level = 2
     if (done >= maxDone * 0.67 || (done > 0 && focus >= 50)) level = 3
     if (done >= maxDone || (done > 0 && focus >= 100)) level = 4
-    cells.push({ key: k, date: d.format(FMT.cnFull), done, focus, level,
-      col: Math.floor(i / 7), dow: (d.day() + 6) % 7 })
+    c.level = level
   }
   const totalDone = cells.reduce((s, c) => s + c.done, 0)
   const streak = (() => {
@@ -249,7 +262,15 @@ export function buildTimelineRows ({ records, todos, t, now = Date.now() }) {
           title, focus: r.focus || '' }
         segs.push(seg)
         if (bandCursor && uLeft - (bandCursor.left + bandCursor.width) <= GAP) {
-          bandCursor.width = Math.max(bandCursor.width, uLeft + uWidth - bandCursor.left)
+          // [W43-F1 fix3] union expansion on BOTH edges: records are sorted by endTime, but a long
+          // pomodoro ending right after a short one can START earlier (fStart = end - focusMs),
+          // so the merged band's left edge can move left. The old merge only extended the right
+          // edge — band.left stayed above the new unit's left, putting the child segment outside
+          // its band (negative-percentage sliver) and the band hover reporting a too-late start.
+          const right = Math.max(bandCursor.left + bandCursor.width, uLeft + uWidth)
+          bandCursor.left = Math.min(bandCursor.left, uLeft)
+          bandCursor.width = right - bandCursor.left
+          bandCursor.startMin = Math.min(bandCursor.startMin, fStart)
           bandCursor.segs.push(seg)
           bandCursor.n += 1
           if (!bandCursor.tasks.includes(r.focus || '')) bandCursor.tasks.push(r.focus || '')

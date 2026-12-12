@@ -1,21 +1,20 @@
 /**
- * Renderer consistency round (sharp-review 2026-09-22) — regression guards.
- * Fixes covered:
- *   [R1] category softDelete vs recover undo-race: the delete-time project-meta backup
- *        (backupThenClearProjectMeta) is retained per victim id; recover awaits it before reading
- *        the backup key — an instant undo no longer loses deadline/milestones/status.
- *   [R3] SettingsDataTab: shared parseStampedSeg schemaV guard over ALL stamped segments
- *        (category/habits/filter/plan; todoState keeps its dedicated parseTodoState).
- *   [R4] categoryDelete resets settings via the settings/update action (config.json mirror).
- *   [R7] aux-window detection centralized in utils/auxWindow.js (isAuxWindow).
+ * Renderer consistency guards:
+ *   1. category softDelete vs recover undo-race: the delete-time project-meta backup
+ *      (backupThenClearProjectMeta) is retained per victim id; recover awaits it before reading the
+ *      backup key, so an instant undo still restores deadline/status/milestones.
+ *   2. SettingsDataTab: shared parseStampedSeg schemaV guard over ALL stamped segments
+ *      (category/habits/filter/plan; todoState keeps its dedicated parseTodoState).
+ *   3. categoryDelete resets settings via the settings/update action (config.json mirror).
+ *   4. aux-window detection is centralized in utils/auxWindow.js (isAuxWindow).
  * Run: node --test tests/unit/store/render-consistency.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import '../../setup.mjs' // window.dayjs / localStorage shims (must precede renderer imports)
+import '../../support/shims.mjs' // window.dayjs / localStorage shims (must precede renderer imports)
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const read = p => fs.readFileSync(path.join(ROOT, p), 'utf8')
@@ -66,7 +65,7 @@ function makeCategoryStore () {
   return new Vuex.createStore({ modules: { category } })
 }
 
-test('[R1] undo clicked inside the backup roundtrip still restores deadline/status/milestones', async () => {
+test('undo clicked inside the backup roundtrip still restores deadline/status/milestones', async () => {
   const store = makeCategoryStore()
   await store.dispatch('category/init')
   store.commit('category/setProjectIds', [CAT_ID])
@@ -95,7 +94,7 @@ test('[R1] undo clicked inside the backup roundtrip still restores deadline/stat
   assert.ok(store.state.category.projectIds.includes(CAT_ID), 'project flag re-enters projectIds')
 })
 
-test('[R1] recover without an in-flight backup still works (plain path unchanged)', async () => {
+test('recover without an in-flight backup still works (plain path unchanged)', async () => {
   const store = makeCategoryStore()
   await store.dispatch('category/init')
   store.commit('category/setProjectIds', [])
@@ -109,7 +108,7 @@ test('[R1] recover without an in-flight backup still works (plain path unchanged
 
 /* ---------- [R3/R4/R7] source anchors ---------- */
 
-test('[R3] SettingsDataTab guards schemaV over every stamped segment via a shared helper', () => {
+test('SettingsDataTab guards schemaV over every stamped segment via a shared helper', () => {
   const src = read('renderer/js/components/settings/SettingsDataTab.vue')
   assert.ok(src.includes('parseStampedSeg'), 'shared segment guard helper exists')
   // Named-import shape, not an exact literal: other members (e.g. describeDegradedSegments) may
@@ -124,14 +123,14 @@ test('[R3] SettingsDataTab guards schemaV over every stamped segment via a share
   assert.ok(/Number\(seg\.schemaV\) > SCHEMA_V/.test(body), 'helper refuses newer-schema segments')
 })
 
-test('[R4] categoryDelete resets settings through the settings/update action, not the raw mutation', () => {
+test('categoryDelete resets settings through the settings/update action, not the raw mutation', () => {
   const src = read('renderer/js/components/side-nav/categoryDelete.js')
   assert.ok(src.includes("dispatch('settings/update', reset)"), 'reset rides the update action (config.json mirror)')
   assert.ok(src.includes("dispatch('settings/update', preReset)"), 'undo restore rides the update action too')
   assert.ok(!src.includes("commit('settings/updateSettings'"), 'raw settings mutation is gone')
 })
 
-test('[R7] aux-window detection is centralized in utils/auxWindow.js', async () => {
+test('aux-window detection is centralized in utils/auxWindow.js', async () => {
   const { isAuxWindow } = await import('../../../renderer/js/utils/auxWindow.js')
   assert.equal(isAuxWindow(), false, 'main window hash is not aux')
   const prev = globalThis.window.location

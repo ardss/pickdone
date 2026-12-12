@@ -1,8 +1,8 @@
 {
   "name": "pickdone-vscode",
   "displayName": "PickDone",
-  "description": "Query PickDone tasks/projects, link workspace files and git commits as SourceRefs, and read WorkEpisode handoffs from the local PickDone desktop app.",
-  "version": "0.2.0",
+  "description": "Quick-capture tasks, query PickDone tasks and projects (including Project V2), link workspace files and git commits as SourceRefs, and read WorkEpisode handoffs from the local PickDone desktop app.",
+  "version": "0.3.0",
   "publisher": "pickdone",
   "license": "MIT",
   "engines": {
@@ -20,8 +20,16 @@
         "title": "PickDone: Set Access Key"
       },
       {
+        "command": "pickdone.connectDesktop",
+        "title": "PickDone: Connect to Desktop"
+      },
+      {
         "command": "pickdone.revokeKey",
         "title": "PickDone: Revoke Access Key"
+      },
+      {
+        "command": "pickdone.quickCapture",
+        "title": "PickDone: Quick Capture Task"
       },
       {
         "command": "pickdone.listTasks",
@@ -48,13 +56,25 @@
         "title": "PickDone: Open Task in PickDone (deep link)"
       }
     ],
+    "keybindings": [
+      {
+        "command": "pickdone.quickCapture",
+        "key": "ctrl+alt+shift+p",
+        "mac": "cmd+alt+shift+p"
+      }
+    ],
     "configuration": {
       "title": "PickDone",
       "properties": {
         "pickdone.endpoint": {
           "type": "string",
           "default": "http://127.0.0.1:7789",
-          "description": "Loopback capture door of the local PickDone desktop app (must stay loopback)."
+          "description": "Loopback capture door of the local PickDone desktop app (must stay loopback; ports 7789-7798 are probed automatically if the default port is occupied)."
+        },
+        "pickdone.doorFile": {
+          "type": "string",
+          "default": "",
+          "description": "Full path of the PickDone door file (capture-door.json) to import the access key from via 'PickDone: Connect to Desktop'. Empty = the conventional per-user location (%APPDATA%\\pickdone on Windows, ~/Library/Application Support/pickdone on macOS, ~/.config/pickdone on Linux)."
         },
         "pickdone.webBase": {
           "type": "string",
@@ -64,5 +84,8 @@
       }
     }
   },
-  "scripts": {}
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "pack": "node scripts/pack-check.mjs"
+  }
 }

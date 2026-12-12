@@ -25,7 +25,7 @@
 // TTL abandon in fix-util.tryForwardTomatoCmd, so all three consumers share one definition.
 const { seedSlotWatermark, isStaleSlotCmd } = require('./cli-slot-policy')
 
-function createSyncCmdHandler ({ dispatch, setMeta, log, getMeta, deleteMeta }) {
+function createSyncCmdHandler ({ dispatch, setMeta, log, getMeta, deleteMeta, isLocked = null }) {
   // Round-1 P0 (2026-09-21): lastSeq used to start at 0 per process, so a cliSyncCmd slot that
   // survived the previous app run (e.g. an old `unpair`) was REPLAYED on every restart — the
   // secret rotated and the peer silently dropped. Seed the watermark from the persisted
@@ -70,9 +70,28 @@ function createSyncCmdHandler ({ dispatch, setMeta, log, getMeta, deleteMeta }) 
   const respond = (seq, payload) => {
     try { setMeta('cliSyncState', JSON.stringify({ seq, at: Date.now(), ...payload })) } catch (e) { log.warn('[CLI] sync receipt write failed:', e.message) }
   }
+  // W72-F2 (2026-11-21): secret-minting / pairing-mutating CLI commands are gated on the security
+  // lock, same caliber as the tomato channel (fix-util.tryForwardTomatoCmd returns untouched while
+  // isLocked()). Read-only status (status / relay-status) stays OPEN per the documented headless-
+  // pairing rationale (external-db-watch.js: the lock only gates todo-db:call IPC and must not
+  // wedge monitoring of an idle machine). Locked behavior: consume the seq and write an explicit
+  // { ok:false, error:'app-locked' } receipt — the CLI's waitForSyncAck surfaces it and the user
+  // retries after unlocking (silently dropping the slot would hang the CLI forever).
+  // W95 FB (2026-12-05 P2): the lock gate covered only the pairing/secret-minting commands, but
+  // state-mutating transport actions escaped while locked: set-enabled (flips the LAN listener/
+  // mDNS/transport lifecycle — same caliber as relay-enable), relay-disable, relay-forget and
+  // relay-sync (pushes the whole DB on demand). The documented carve-out exempts READ-ONLY
+  // status queries only (status / relay-status stay open below); every mutating action is gated.
+  const LOCKED_BLOCKED_ACTIONS = new Set([
+    'pairing-code', 'pair', 'pair-respond', 'relay-enable', 'unpair',
+    'set-enabled', 'relay-disable', 'relay-forget', 'relay-sync',
+  ])
   async function handle (cmd) {
     const { action, seq } = cmd
     try {
+      if (LOCKED_BLOCKED_ACTIONS.has(action) && typeof isLocked === 'function' && isLocked()) {
+        return respond(seq, { ok: false, action, error: 'app-locked: unlock the App and retry' })
+      }
       if (action === 'status') return respond(seq, { ok: true, action, status: dispatch('syncGetStatus') })
       if (action === 'pairing-code') return respond(seq, { ok: true, action, code: dispatch('syncGetPairingCode') })
       if (action === 'pair') {

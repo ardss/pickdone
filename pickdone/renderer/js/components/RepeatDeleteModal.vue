@@ -33,6 +33,8 @@
 /** Recurring task delete confirmation -- three scopes (this event only / this event and after / entire group) */
 import dialogA11y from '../utils/dialogA11y.js'
 import { cleanupOrphanRepeatRule } from '../utils/repeat.js'
+import { undoLink } from '../utils/confirm.js'
+import { showUndoToast } from '../utils/undoToast.js'
 
 export default {
   name: 'RepeatDeleteModal',
@@ -111,13 +113,14 @@ export default {
             console.error('[repeat] undo failed:', e)
             this.$message.error(this.$t('statsH.main.actionFailedMsg') + ((e && e.message) || ''))
           })
-        this.$message({
-          type: 'success', duration: 5000,
-          message: this.$createElement('span', [
-            this.$t('statsJ.Confirm.deleted') + '　',
-            this.$createElement('a', { style: { color: 'var(--brand)', cursor: 'pointer' }, onClick: undo }, this.$t('statsJ.Confirm.undo'))
-          ])
-        })
+        // [W52 F1] the undo link was a bare styled <a> (color+cursor only, no role/tabindex/
+        // keydown) — the fourth undoLink-contract escape: the destructive whole-group delete's
+        // undo was unreachable by keyboard inside the 5s window. Same shared shape as
+        // confirm.js deleteWithUndo / removeWithUndo (showUndoToast + undoLink).
+        showUndoToast(this.$message.bind(this), [
+          this.$t('statsJ.Confirm.deleted') + '　',
+          undoLink(window.Vue.h, this.$t('statsJ.Confirm.undo'), undo)
+        ])
       }
       // Clean up the orphan rule (meta + localStorage) when no active instances remain in the group, preventing unbounded accumulation
       await this.cleanupOrphanRule(b.repeatId)

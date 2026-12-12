@@ -27,37 +27,30 @@ function canvas (size) {
   return { px, set }
 }
 
-/** Draw text on the canvas with the pixel font (scaled), with an optional halo color for a 1px outline so it stays readable on any background */
-function drawText (cv, size, text, cx, cy, scale, color, halo) {
+/** Draw text on the canvas with the pixel font (scaled), with an outline so it stays readable
+ *  on both a light and a dark taskbar. The outline is the glyph mask dilated OUTWARDS by
+ *  `outline` px. The old form stamped a 1px halo around every stroke pixel while a stroke is
+ *  `scale` px wide, so at scale 2 the outline was half the stroke and on a light taskbar the
+ *  white digits read as outlined blobs ("25", "12", "17" were illegible at 32px). A mask
+ *  dilation always wraps the whole glyph and never eats into it. */
+function drawText (cv, size, text, cx, cy, scale, color, halo, outline = scale) {
   const glyphW = 3 * scale
-  const totalW = text.length * glyphW + (text.length - 1) * scale
+  const totalW = text.length * glyphW + Math.max(0, text.length - 1) * scale
   const totalH = 5 * scale
-  let ox = Math.round(cx - totalW / 2)
   const oy = Math.round(cy - totalH / 2)
+  let ox = Math.round(cx - totalW / 2)
+  const mask = new Uint8Array(size * size)
+  const inb = (x, y) => x >= 0 && y >= 0 && x < size && y < size
   for (const ch of text) {
     const g = DIGITS[ch]
     if (g) {
       for (let r = 0; r < 5; r++) {
         for (let b = 0; b < 3; b++) {
-          if (g[r] & (4 >> b)) {
-            for (let dy = 0; dy < scale; dy++) {
-              for (let dx = 0; dx < scale; dx++) {
-                const x = ox + b * scale + dx
-                const y = oy + r * scale + dy
-                if (halo) {
-                  cv.set(x - 1, y, halo); cv.set(x + 1, y, halo)
-                  cv.set(x, y - 1, halo); cv.set(x, y + 1, halo)
-                }
-              }
-            }
-          }
-        }
-      }
-      for (let r = 0; r < 5; r++) {
-        for (let b = 0; b < 3; b++) {
-          if (g[r] & (4 >> b)) {
-            for (let dy = 0; dy < scale; dy++) {
-              for (let dx = 0; dx < scale; dx++) cv.set(ox + b * scale + dx, oy + r * scale + dy, color)
+          if (!(g[r] & (4 >> b))) continue
+          for (let dy = 0; dy < scale; dy++) {
+            for (let dx = 0; dx < scale; dx++) {
+              const x = ox + b * scale + dx; const y = oy + r * scale + dy
+              if (inb(x, y)) mask[y * size + x] = 1
             }
           }
         }
@@ -65,8 +58,21 @@ function drawText (cv, size, text, cx, cy, scale, color, halo) {
     }
     ox += glyphW + scale
   }
+  if (halo) {
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (!mask[y * size + x]) continue
+        for (let dy = -outline; dy <= outline; dy++) {
+          for (let dx = -outline; dx <= outline; dx++) {
+            const nx = x + dx; const ny = y + dy
+            if (inb(nx, ny) && !mask[ny * size + nx]) cv.set(nx, ny, halo)
+          }
+        }
+      }
+    }
+  }
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (mask[y * size + x]) cv.set(x, y, color)
 }
-
 
 /** Tray icon: progress ring + remaining minutes at the center (with outline, readable on both light and dark taskbars) */
 function drawTrayPixels (frac, minutes, color) {

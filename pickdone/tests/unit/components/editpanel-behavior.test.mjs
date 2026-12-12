@@ -1,14 +1,28 @@
 /**
- * EditPanel / renderer behavior regression batch (2026-09-25).
- *
- * The d1-editpanel-knives.test.mjs suite only anchors source shapes — that is exactly how the
- * bugs fixed here slipped through. These tests drive the REAL module code (imported ESM) against
- * mocked DOM/IPC and assert user-visible behavior.
- *
+ * EditPanel behaviour: drives the real edit-panel modules (imported ESM) against mocked
+ * DOM / IPC and asserts user-visible behaviour, complementing the source-shape anchors of
+ * editpanel-attachments-repeat-delegation.test.mjs.
+ * - Attachments: clipboard image paste does not throw on DataTransferItemList and runs
+ *   preventDefault; png is preferred over jpeg; multiple selection uploads strictly in order; dropped
+ *   non-image files land in the file list.
+ * - ui/openEdit snapshot carries deadlineTs / priority / important and keys ⊇ fingerprint keys ∪
+ *   every e.* field EditPanel reads.
+ * - Disk deletion fires only after the undo toast closes (onDismiss exactly once under Element Plus close
+ *   semantics); rows are resolved via __vueParentComponent + data-task-id.
+ * - Category dropdown closes when the header row is clicked; a failed group-count query resets
+ *   repeatCount to null and warns.
+ * - delSub / removeFile undo relocates by stable _key / reference, not a captured index.
+ * - Hydration dedup: same taskId + visible skips the second hydrate; close clears the key.
+ * - FilterView deletion failure surfaces $message.error and does not navigate away; a degraded host
+ *   (no todoAPI) reports ok=false from todoBackup.
+ * Shared DOM / Vue stubs are installed at the top before the modules are imported.
  * Run: node --test tests/unit/components/editpanel-behavior.test.mjs
  */
-import '../../setup.mjs'
-import { test, mock } from 'node:test'
+import '../../support/shims.mjs'
+import { test, vi, afterEach } from 'vitest'
+
+// fake timers never leak from one test into the next
+afterEach(() => vi.useRealTimers())
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -54,7 +68,7 @@ function pasteCtx () {
 }
 const pngFile = () => new File(['png-bytes'], 'clip.png', { type: 'image/png' })
 
-test('P0 paste: clipboard image paste no longer throws on DataTransferItemList, preventDefault runs, upload lands', async () => {
+test('paste: clipboard image paste no longer throws on DataTransferItemList, preventDefault runs, upload lands', async () => {
   const ctx = pasteCtx()
   let prevented = false
   const uploaded = []
@@ -69,7 +83,7 @@ test('P0 paste: clipboard image paste no longer throws on DataTransferItemList, 
   assert.equal(uploaded[0], 'clip.png')
 })
 
-test('P0 paste: png preferred over coexisting jpeg entries (no duplicate tiles)', async () => {
+test('paste: png preferred over coexisting jpeg entries (no duplicate tiles)', async () => {
   const ctx = pasteCtx()
   const mk = t => ({ type: t, getAsFile: () => new File(['x'], 'f.' + t.split('/')[1], { type: t }) })
   globalThis.window.todoAPI = { uploadAttachment: async ({ name }) => ({ url: 'att://' + name, size: 1 }) }
@@ -82,7 +96,7 @@ test('P0 paste: png preferred over coexisting jpeg entries (no duplicate tiles)'
 })
 
 /* P0-2: openEdit snapshot fields — single source with the fingerprint vocabulary */
-test('P0 snapshot: openEdit carries deadlineTs/priority/important (deadline row + fingerprint vocabulary)', () => {
+test('snapshot: openEdit carries deadlineTs/priority/important (deadline row + fingerprint vocabulary)', () => {
   const s = UI.state()
   UI.mutations.openEdit(s, {
     taskId: 't2', taskContent: 'a', taskDescribe: 'b', todoTime: 111, reminderTime: 222,
@@ -94,13 +108,17 @@ test('P0 snapshot: openEdit carries deadlineTs/priority/important (deadline row 
   assert.equal(e.deadlineTs, 3333333, 'deadline pill / clear button used to be dead (v-if on e.deadlineTs)')
   assert.equal(e.priority, 3, 'prio buttons read task.priority')
   assert.equal(e.important, 1, 'quadrant importance ledger')
-  // the actual P0: own-save-echo fingerprint parity — panel snapshot and live row must agree
-  const row = { taskContent: 'a', taskDescribe: 'b', todoTime: 111, reminderTime: 222, deadlineTs: 3333333, priority: 3, important: 1, categoryId: 5, repeatId: 'r' } // repeatId joined the fingerprint vocabulary (uiux-2026-10-01 J3: the template stamp must re-hydrate the open panel), so the live-row side of the parity fixture carries it too
+  // the actual P0: own-save-echo fingerprint parity — panel snapshot and live row must agree.
+  // [contract update — w46 F1] list-style fields (subtasks/imgs/files/reminderOffsets/reminderExtra)
+  // joined the fingerprint via listFieldDigest: the store row carries JSON STRINGS (the raw db
+  // vocabulary) and the digest normalizes them onto the panel's parsed arrays, so the parity
+  // fixture now carries the same list payloads the store row would.
+  const row = { taskContent: 'a', taskDescribe: 'b', todoTime: 111, reminderTime: 222, deadlineTs: 3333333, priority: 3, important: 1, categoryId: 5, repeatId: 'r', subtasks: '[{"text":"s","checked":false}]', image: '["i1"]', files: '["f1"]', reminderOffsets: [1], reminderExtra: [2] } // repeatId joined the fingerprint vocabulary (uiux-2026-10-01 J3: the template stamp must re-hydrate the open panel), so the live-row side of the parity fixture carries it too
   assert.equal(RMS.contentFingerprint(e), RMS.contentFingerprint(row),
     'panel-side fingerprint must equal the DB-row-side fingerprint, or shouldRefreshRemote cry-wolves')
 })
 
-test('P0 snapshot shape: openEdit keys ⊇ fingerprint keys ∪ every e.* field EditPanel reads', () => {
+test('snapshot shape: openEdit keys ⊇ fingerprint keys ∪ every e.* field EditPanel reads', () => {
   const s = UI.state()
   UI.mutations.openEdit(s, { taskId: 'x' })
   const snapKeys = Object.keys(s.rightSidebarTodoEdit)
@@ -110,7 +128,11 @@ test('P0 snapshot shape: openEdit keys ⊇ fingerprint keys ∪ every e.* field 
   const consumed = new Set()
   for (const m of src.matchAll(/\be\.([A-Za-z_$][\w$]*)/g)) consumed.add(m[1])
   // event-parameter fields and post-hydration-only fields are not snapshot vocabulary
-  const whitelist = new Set(['target', 'clipboardData', 'dataTransfer', 'preventDefault', 'predecessors', 'key', 'message']) // message: catch-block e.message
+  // [exp-modules fix 2026-12-03] predecessors LEFT the whitelist: it was mis-classified as an
+  // event-parameter field while EditPanel genuinely consumes e.predecessors (deps save path
+  // dirtyPatchFor 'preds'), and the missing snapshot key silently wiped real predecessors on
+  // any panel deps edit. PANEL_FIELD_MAP now carries it; the gate must keep enforcing that.
+  const whitelist = new Set(['target', 'clipboardData', 'dataTransfer', 'preventDefault', 'key', 'message']) // message: catch-block e.message
   const missing = [...consumed].filter(k => !whitelist.has(k) && !snapKeys.includes(k))
   assert.deepEqual(missing, [], 'EditPanel reads e.* fields the openEdit snapshot never provides')
 })
@@ -133,9 +155,8 @@ const clickUndo = msg => {
   link.props.onClick()
 }
 
-test('P1 disk-delete: deletion fires only after the toast closes; hover past the old 5.5s deadline still undoes losslessly', async () => {
-  const t = mock.timers
-  t.enable({ apis: ['setTimeout'] })
+test('disk-delete: deletion fires only after the toast closes; hover past the old 5.5s deadline still undoes losslessly', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     let deleted = 0
     const { msg, listeners, vm } = toastHost()
@@ -145,25 +166,24 @@ test('P1 disk-delete: deletion fires only after the toast closes; hover past the
       () => { undone = true },
       { onDismiss: () => { if (!undone) deleted++ } })
     // user hovers the toast (timer paused) for a long time — past the old 5.5s disk deadline
-    t.tick(2000)
+    vi.advanceTimersByTime(2000)
     listeners.mouseenter()
-    t.tick(10_000)
+    vi.advanceTimersByTime(10_000)
     // clicks 撤销 while still hovering, then leaves
     clickUndo(msg)
     assert.equal(undone, true, 'undo callback ran')
     listeners.mouseleave()
-    t.tick(5_000) // toast finally expires — onDismiss fires but the undone flag guards the disk
+    vi.advanceTimersByTime(5_000) // toast finally expires — onDismiss fires but the undone flag guards the disk
     assert.equal(deleted, 0, 'hover >5.5s then undo must NOT lose the file (old bug: fixed 5.5s setTimeout already deleted it)')
-  } finally { t.reset() }
+  } finally { vi.useRealTimers() }
 })
 
-test('P1 disk-delete: without undo, onDismiss fires exactly once under REAL Element Plus close semantics', async () => {
+test('disk-delete: without undo, onDismiss fires exactly once under REAL Element Plus close semantics', async () => {
   // Review-fix (2026-09-25): the previous mock never dispatched EP's onClose, so the double
   // channel (patched close → unregister, then EP teardown → props.onClose → unregister again)
   // passed vacuously. This host replicates EP: close() → patched unregister → origClose →
   // props.onClose (see element-plus.full.min.js: onClose&&d.component.exposed.onClose()).
-  const t = mock.timers
-  t.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     let dismissed = 0
     let onCloseCb = null
@@ -173,9 +193,9 @@ test('P1 disk-delete: without undo, onDismiss fires exactly once under REAL Elem
     }
     const vm = { $message (opts) { msg.opts = opts; onCloseCb = opts.onClose; return msg } }
     CONFIRM.removeWithUndo(vm, () => {}, () => {}, { onDismiss: () => { dismissed++ } })
-    t.tick(5_000) // owned timer fires: arm() → msg.close() → unregister + EP onClose
+    vi.advanceTimersByTime(5_000) // owned timer fires: arm() → msg.close() → unregister + EP onClose
     assert.equal(dismissed, 1, 'deletion happens after the toast closes (not on a parallel fixed timer)')
-    t.tick(60_000)
+    vi.advanceTimersByTime(60_000)
     assert.equal(dismissed, 1, 'never twice — even though the close path converges from two channels')
     // explicit ✕ close on a second toast: patched close + EP onClose both fire
     dismissed = 0
@@ -184,11 +204,11 @@ test('P1 disk-delete: without undo, onDismiss fires exactly once under REAL Elem
     CONFIRM.removeWithUndo(vm2, () => {}, () => {}, { onDismiss: () => { dismissed++ } })
     msg.close()
     assert.equal(dismissed, 1, '✕ close (patched close + EP onClose) still fires onDismiss exactly once')
-  } finally { t.reset() }
+  } finally { vi.useRealTimers() }
 })
 
 /* P1-4: refocusRow locator — Vue3 channel + data attribute */
-test('P1 refocus: findTaskRowEl resolves rows via __vueParentComponent (Vue3) and data-task-id', () => {
+test('refocus: findTaskRowEl resolves rows via __vueParentComponent (Vue3) and data-task-id', () => {
   const row = { __vue__: null, __vueParentComponent: { ctx: { todo: { taskId: 't9' } } } }
   globalThis.document.querySelector = sel => (sel.includes('data-task-id="t9"') ? null : null) // fast path misses
   globalThis.document.querySelectorAll = () => [row]
@@ -202,7 +222,7 @@ test('P1 refocus: findTaskRowEl resolves rows via __vueParentComponent (Vue3) an
 })
 
 /* P2 batch */
-test('P2 cat dropdown: clicking the header row closes the pop (mousedown-close no longer re-toggles)', () => {
+test('cat dropdown: clicking the header row closes the pop (mousedown-close no longer re-toggles)', () => {
   const header = { contains: t => t === 'header-target' }
   const ctxOpen = { $el: { querySelector: sel => sel === '.ep-cat-row' ? header : null }, catOpen: true }
   INTER.catOutsideClose(ctxOpen, { target: 'header-target' })
@@ -214,7 +234,7 @@ test('P2 cat dropdown: clicking the header row closes the pop (mousedown-close n
   assert.equal(ctxClosed.catOpen, false, 'closed pop stays closed on header hover-mousedown')
 })
 
-test('P2 repeat: failed group query resets repeatCount to null (no stale count from the previous task) and warns', async () => {
+test('repeat: failed group query resets repeatCount to null (no stale count from the previous task) and warns', async () => {
   const warns = []
   const origWarn = console.warn
   console.warn = (...a) => warns.push(a.join(' '))
@@ -227,7 +247,7 @@ test('P2 repeat: failed group query resets repeatCount to null (no stale count f
   assert.ok(warns.length === 1 && /repeatGroupInfo/.test(warns[0]), 'failure is no longer silent')
 })
 
-test('P2 pickFiles: multiple selection uploads strictly in order (await between uploadOne calls)', async () => {
+test('pickFiles: multiple selection uploads strictly in order (await between uploadOne calls)', async () => {
   const events = []
   globalThis.window.todoAPI = {
     uploadAttachment: async ({ name }) => {
@@ -252,7 +272,7 @@ test('P2 pickFiles: multiple selection uploads strictly in order (await between 
   } finally { /* real timers */ }
 })
 
-test('P2 drop: non-image files land in the file list instead of being silently swallowed', async () => {
+test('drop: non-image files land in the file list instead of being silently swallowed', async () => {
   const ctx = pasteCtx()
   globalThis.window.todoAPI = { uploadAttachment: async ({ name }) => ({ url: 'att://' + name, size: 1 }) }
   const png = new File(['p'], 'pic.png', { type: 'image/png' })
@@ -263,33 +283,40 @@ test('P2 drop: non-image files land in the file list instead of being silently s
   assert.equal(ctx.fileList[0].name, 'notes.txt')
 })
 
-test('P2 undo placement: delSub/removeFile undo relocates by stable _key/reference, not a captured index', () => {
-  const src = read('renderer/js/components/EditPanel.vue')
-  // [W26] delSub now receives the row object from EpSubtasks and locates it by the stable `_key`
+test('undo placement: delSub/removeFile undo relocates by stable _key/reference, not a captured index', () => {
+  // [re-anchor] delSub/moveSub bodies moved to editpanel/subtaskOps.js and removeFile to
+  // edit-panel/attachments.js (structure-size ratchet); the parent delegates one-line each.
+  const ops = read('renderer/js/components/editpanel/subtaskOps.js')
+  // [W26] delSub receives the row object from EpSubtasks and locates it by the stable `_key`
   // (stronger than object-reference indexOf: survives a LAN re-hydrate that rebuilds every row)
-  const delSub = src.slice(src.indexOf('delSub (sub)'), src.indexOf('moveSub (sub, dir)'))
-  assert.match(delSub, /_subIndexByKey\(sub\)/, 'undo must locate the row by stable _key')
+  const delSub = ops.slice(ops.indexOf('delSubWithUndo'), ops.indexOf('moveSubInList'))
+  assert.match(delSub, /subIndexByKey\(vm, sub\)/, 'undo must locate the row by stable _key')
   assert.ok(!/splice\(i,/.test(delSub), 'captured index splices misplace out-of-order undos')
-  const rm = src.slice(src.indexOf('removeFile (arrName, idx)'), src.indexOf('delTask ()'))
-  assert.match(rm, /this\[arrName\]\.indexOf\(item\)/, 'attachment undo must locate by reference too')
+  const rm = read('renderer/js/components/edit-panel/attachments.js')
+  assert.match(rm, /ctx\[arrName\]\.indexOf\(item\)/, 'attachment undo must locate by reference too')
 })
 
-test('P2 hydrate dedup: same taskId+visible skips the second hydrate; close clears the key; internal refresh forces', () => {
+test('hydrate dedup: same taskId+visible skips the second hydrate; close clears the key; internal refresh forces', () => {
   const src = read('renderer/js/components/EditPanel.vue')
   assert.match(src, /hydrate \(force\) \{[\s\S]*?if \(!force && this\._hydKey === key\) return/, 'dedup guard present')
   assert.match(src, /this\._hydKey = null/, 'panel close forgets the key (reopen re-hydrates)')
   assert.match(src, /refreshFromStore \(\) \{[\s\S]*?this\.hydrate\(true\)/, 'manual refresh forces past the dedup')
-  assert.match(src, /this\.hydrate\(true\) \/\/ pristine/, 'silent peer-adoption hydrate forces past the dedup')
+  // [re-anchor] the silent peer-adoption re-hydrate moved to editpanel/remoteGuard.js
+  assert.match(read('renderer/js/components/editpanel/remoteGuard.js'), /ctx\.hydrate\(true\)[^\n]*pristine/, 'silent peer-adoption hydrate forces past the dedup')
 })
 
-test('P2 FilterView: filter deletion failure surfaces $message.error and does not navigate away', () => {
+test('FilterView: filter deletion failure surfaces $message.error and does not navigate away', () => {
   const src = read('renderer/js/views/FilterView.vue')
   const fn = src.slice(src.indexOf('async delFilter ()'), src.indexOf('saved (id)'))
   assert.match(fn, /try \{[\s\S]*?filters\/remove[\s\S]*?\} catch \(e\) \{[\s\S]*?\$message\.error/)
-  assert.match(fn, /return\s*\}\s*this\.\$router\.replace/, 'navigation only on success')
+  // [UX-B 2026-12-04] delFilter is now undoable-tier (no confirm; snapshot + 5s undo toast).
+  // The failure contract is unchanged: the catch returns early so navigation only happens on
+  // success — the router.replace sits AFTER the undo-toast block instead of directly after the catch.
+  assert.match(fn, /\$message\.error[\s\S]*?return[\s\S]*?\}[\s\S]*?showUndoToast[\s\S]*?filters\/save/, 'failure keeps the editor in place; success path arms the undo toast')
+  assert.match(fn, /this\.\$router\.replace\(\{ name: 'todo-list-today' \}\)/, 'navigation only on success (after the undo toast is armed)')
 })
 
-test('P2 todoBackup: degraded host (no todoAPI) reports ok=false instead of a bare undefined', async () => {
+test('todoBackup: degraded host (no todoAPI) reports ok=false instead of a bare undefined', async () => {
   const saved = globalThis.window.todoAPI
   delete globalThis.window.todoAPI
   try {
@@ -298,7 +325,7 @@ test('P2 todoBackup: degraded host (no todoAPI) reports ok=false instead of a ba
   } finally { globalThis.window.todoAPI = saved }
 })
 
-test('P2 template wiring: cat pop uses the guarded outside handler; locator import present', () => {
+test('template wiring: cat pop uses the guarded outside handler; locator import present', () => {
   const src = read('renderer/js/components/EditPanel.vue')
   assert.match(src, /v-click-outside="onCatOutside"/)
   assert.match(src, /import \{ findTaskRowEl \} from '\.\.\/utils\/todoRowEl\.js'/)

@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-/* ESM import/export matching gate — SFC+Vite 形态(2026-09-05 重写适配):
- * 历史锚点:noisePlayer.js 只有命名导出而 main.js 默认导入 → 整链白屏(4fddf5f 修复后立此门禁)。
- * 检查:
- *   1. 每条 import 目标文件存在(含 Windows 大小写核对)
- *   2. 命名导入存在于目标导出集;默认导入要求目标有 export default
- *   3. 动态 import() 目标存在(逃逸 renderer/js 的目标按白名单)
- * SFC 适配:.vue 取 <script> 体,经 typescript.transpileModule 剥掉类型注解再交 acorn;
- * 'vue'/'solarlunar' 裸名是 vite.config 的合法别名(编译期解析,运行时由 Vite 产物保证)。
+/* ESM import/export matching gate — SFC + Vite layout:
+ * A default import from a module that only has named exports blanks the whole render chain at
+ * boot; a broken import edge is a white screen, so every edge is checked statically.
+ * Checks:
+ *   1. Every import target file exists (including Windows case check)
+ *   2. Named imports exist in the target's export set; a default import requires export default
+ *   3. Dynamic import() targets exist (targets escaping renderer/js go through the alias list)
+ * SFC handling: for .vue the <script> body is taken, type annotations are stripped with
+ * typescript.transpileModule, then handed to acorn; 'vue'/'solarlunar' bare names are legal
+ * vite.config aliases (resolved at build time, guaranteed at runtime by the Vite output).
  */
 const fs = require('fs')
 const path = require('path')
@@ -16,28 +18,26 @@ const ts = require('typescript')
 const ROOT = process.env.GATE_ROOT || path.resolve(__dirname, '..') // GATE_ROOT: golden-fixture self-tests point the gate at a temp tree
 const SRC = path.join(ROOT, 'renderer', 'js')
 const ENTRY = path.join(SRC, 'main.js')
-// Dynamic imports may escape renderer/js only as BARE specifiers (W28: existence escape is
-// `!spec.startsWith('.')` — the old EXTERNAL_PREFIXES substring list made relative paths
-// containing "node_modules" dodge the existence check)
+// Dynamic imports may escape renderer/js only as BARE specifiers (existence escape is
+// `!spec.startsWith('.')` — a substring list would let relative paths containing
+// "node_modules" dodge the existence check)
 const ALIAS_BARE = new Set(['vue', 'solarlunar'])
 
 const errors = []
 const visited = new Set()
 
-// shared walker (lib-filescan.cjs): the old hand-rolled copy had NO directory exclusions and
-// missed .cjs/.mjs, and its bare statSync crashed when a file vanished mid-walk (withFileTypes
-// in the shared walker skips vanished entries instead)
+// shared walker (lib-filescan.cjs): shared directory exclusions and extension set
+// (.js/.vue/.cjs/.mjs); withFileTypes skips entries that vanish mid-walk instead of crashing
 const { listFiles } = require('./lib-filescan.cjs')
 
 function vueScript (file, src) {
   if (!file.endsWith('.vue')) return src
-  // W18 fix: the old regex required a newline right after `<script ...>`, so a
-  // single-line script SFC (`<script>import ... </script>` on one line) matched
-  // nothing and the WHOLE file silently fell out of the graph (0 edges checked).
-  // Relax to any-body capture; an empty body after trim keeps the old behavior
-  // (no script → no edges → nothing to check).
-  const m = src.match(/<script[^>]*>([\s\S]*?)<\/script>/)
-  return m ? m[1].trim() : ''
+  // Every <script> block is taken (a two-script SFC — setup + options — is legal under
+  // @vitejs/plugin-vue) and joined; the regex must not require a newline after `<script ...>`
+  // (a single-line `<script>import ... </script>` is legal too). An empty body means no script
+  // -> no edges -> nothing to check.
+  const blocks = [...src.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1].trim()).filter(Boolean)
+  return blocks.join('\n')
 }
 
 /** Resolve an import specifier to an absolute path (tries .js/.vue completion); returns null when missing */
@@ -46,26 +46,32 @@ function resolveImport (fromFile, spec) {
   if (!spec.startsWith('.')) return { external: true } // bare specifier (should be zero under this architecture; any occurrence is reported)
   const base = path.resolve(path.dirname(fromFile), spec)
   const candidates = [base, base + '.js', base + '.vue', path.join(base, 'index.js')]
+  // statSync alone inside try/catch: a throw (including a target vanishing between an
+  // existsSync probe and the stat) means a missing target and falls through to the { file: null }
+  // red path — it must not crash the gate with a raw stack trace.
   for (const c of candidates) {
-    if (fs.existsSync(c) && fs.statSync(c).isFile()) return { file: c }
+    try { if (fs.statSync(c).isFile()) return { file: c } } catch { /* vanished mid-gate → treat as missing */ }
   }
   return { file: null }
 }
 
-/** W33 (#3): bare-name resolvability for DYNAMIC imports — extract the package name (scoped
- *  @a/b aware) and require it to exist under node_modules. This is the minimum existence bar:
- *  the real bundler resolution (vite) may still differ, but a name with no node_modules entry
- *  can never resolve. */
+/** Bare-name resolvability for DYNAMIC imports — extract the package name (scoped @a/b aware)
+ *  and require it to exist under node_modules. This is the minimum existence bar: the real
+ *  bundler resolution (vite) may still differ, but a name with no node_modules entry can never
+ *  resolve. */
 function bareResolvable (spec) {
   const m = spec.match(/^(@[^/]+\/[^/]+|[^/.@][^/]*)/)
   if (!m) return false
   return fs.existsSync(path.join(ROOT, 'node_modules', m[1]))
 }
 
-/** Windows case check: compare each path segment against the real on-disk directory entry */
+/** Windows case check: compare each path segment against the real on-disk directory entry.
+ *  Only the segments below ROOT: how the machine spells the folders above the project is not
+ *  the project's doing (a runner's temp dir can be an 8.3 short name such as RUNNER~1, which
+ *  never equals the real directory entry). */
 function caseMatches (file) {
-  let cur = path.parse(file).root
-  const segs = file.slice(cur.length).split(path.sep)
+  let cur = ROOT
+  const segs = path.relative(ROOT, file).split(path.sep)
   for (const seg of segs) {
     const real = fs.readdirSync(cur).find(s => s === seg)
     if (real !== seg) return false
@@ -74,8 +80,8 @@ function caseMatches (file) {
   return true
 }
 
-// W17 fix: collectExports is called per import edge; cache per file so the new star-export
-// bookkeeping is computed once and stays consistent between the default/named checks below.
+// collectExports is called per import edge; cache per file so the star-export bookkeeping is
+// computed once and stays consistent between the default/named checks below.
 const exportCache = new Map()
 
 function collectExports (file) {
@@ -87,14 +93,14 @@ function collectExports (file) {
   for (const node of parse(file, src)) {
     if (node.type === 'ExportDefaultDeclaration') hasDefault = true
     else if (node.type === 'ExportAllDeclaration') {
-      // W17 fix (false-red): `export * from` is a legal re-export form — the star surface is
-      // unknown here, so named-import existence checks against this module must be skipped
-      // (see checkFile). The edge itself still gets existence/case-checked at the re-export
-      // target via the module's own ImportDeclaration-equivalent below.
+      // `export * from` is a legal re-export form — the star surface is unknown here, so
+      // named-import existence checks against this module must be skipped (see checkFile). The
+      // edge itself still gets existence/case-checked at the re-export target via the module's
+      // own ImportDeclaration-equivalent below.
       hasStarExport = true
     } else if (node.type === 'ExportNamedDeclaration') {
       for (const s of node.specifiers) {
-        // W17 fix (false-red): `export { x as default }` is a legal default export form.
+        // `export { x as default }` is a legal default export form.
         const exported = s.exported.name || s.exported.value
         if (exported === 'default') hasDefault = true
         else names.add(exported)
@@ -106,7 +112,7 @@ function collectExports (file) {
       }
     }
   }
-  // .vue 模块由 @vitejs/plugin-vue 隐式提供组件默认导出
+  // A .vue module gets its component default export implicitly from @vitejs/plugin-vue.
   if (file.endsWith('.vue')) hasDefault = true
   const exp = { names, hasDefault, hasStarExport }
   exportCache.set(file, exp)
@@ -120,13 +126,12 @@ function walkNames (id, set) {
   else if (id.type === 'ArrayPattern') for (const el of id.elements) walkNames(el, set)
 }
 
-// W33 fix: the old dynamic-import collection only matched top-level body nodes (and, after W28,
-// one hand-unwrapped ExpressionStatement shape) — a dynamic import NESTED inside a function or
-// arrow body (defineAsyncComponent(() => import('./X.vue')), .then(m => ...) chains inside
-// handlers) never produced a graph edge at all. Walk every node reachable from the top-level
-// body and collect ALL ImportExpressions (string-literal sources only; non-literal sources
-// cannot be statically resolved). A node is visited once per file — the top-level loop no
-// longer handles ImportExpression itself, so there is no double-count.
+// Walk every node reachable from the top-level body and collect ALL ImportExpressions (string-
+// literal sources only; non-literal sources cannot be statically resolved). Top-level matching
+// alone would miss a dynamic import NESTED inside a function or arrow body
+// (defineAsyncComponent(() => import('./X.vue')), .then(m => ...) chains inside handlers).
+// A node is visited once per file — the top-level loop does not handle ImportExpression itself,
+// so there is no double-count.
 function collectImportExpressions (node, out, seen) {
   if (!node || typeof node !== 'object' || seen.has(node)) return
   seen.add(node)
@@ -164,14 +169,22 @@ function checkFile (file) {
     if (node.type === 'ImportDeclaration') spec = node.source.value
     else if (node.type === 'ExportAllDeclaration' && typeof node.source.value === 'string') spec = node.source.value // `export * from './x'` — check the re-export edge too
     else if (node.type === 'ExportNamedDeclaration' && node.source && typeof node.source.value === 'string') {
-      // W18 fix: `export { x } from './y'` named re-exports previously created NO
-      // graph edge at all — the target's existence/case and the re-exported name's
-      // existence in the target were all unchecked (a broken spec here is the same
-      // white-screen shape as a broken import). Give the edge import-equal treatment.
+      // `export { x } from './y'` named re-exports get import-equal treatment: the target's
+      // existence/case and the re-exported name's existence in the target are all checked (a
+      // broken spec here is the same white-screen shape as a broken import).
       spec = node.source.value
       isReexport = true
     }
     if (!spec) continue
+    // Side-effect style imports (`import './ui-system.css'`) are bundler stylesheet assets, not
+    // JS modules: they have no export surface and cannot be acorn-parsed. Existence is still
+    // checked (a missing stylesheet is a silent style loss), the edge just ends there.
+    if (/\.(css|s[ac]ss|less)(\?.*)?$/.test(spec)) {
+      if (!resolveImport(file, spec).external && !resolveImport(file, spec).file) {
+        errors.push(`${path.relative(ROOT, file)}: 样式表导入目标不存在 "${spec}"`)
+      }
+      continue
+    }
     const r = resolveImport(file, spec)
     if (r.external) {
       // STATIC bare imports still need the alias (no bundler in this architecture).
@@ -188,9 +201,8 @@ function checkFile (file) {
     // (dynamic imports are handled below — collected from the whole file, nested bodies included)
     const exp = collectExports(r.file)
     if (isReexport) {
-      // W18 fix: named re-export `export { local as exported } from './y'` — the
-      // LOCAL name must exist in the target's export set (mirrors the import check;
-      // star surfaces stay skipped per the false-red rule below).
+      // named re-export `export { local as exported } from './y'` — the LOCAL name must exist
+      // in the target's export set (mirrors the import check; star surfaces stay skipped).
       for (const s of node.specifiers) {
         if (exp.hasStarExport) continue
         const want = s.local && (s.local.name || s.local.value)
@@ -209,12 +221,12 @@ function checkFile (file) {
         // for star surfaces.
         errors.push(`${path.relative(ROOT, file)}: 默认导入 "${spec}" 但目标无 export default（白屏级）`)
       } else if (imp.type === 'ImportSpecifier') {
-        // W17 fix (false-red): a module that `export * from`s has a NON-enumerable export
-        // surface here — its names may come from the star target, unknown to this static
-        // gate. Skip the named-existence check (existence/case of the re-export chain is
-        // still checked); enumerating the full star closure would duplicate the runtime
-        // resolution Vite already guarantees, and a wrong "not exported" verdict is exactly
-        // the white-screen-class false alarm this gate must not raise on legal code.
+        // A module that `export * from`s has a NON-enumerable export surface here — its
+        // names may come from the star target, unknown to this static gate. Skip the
+        // named-existence check (existence/case of the re-export chain is still checked);
+        // enumerating the full star closure would duplicate the runtime resolution Vite
+        // already guarantees, and a wrong "not exported" verdict is a white-screen-class
+        // false alarm on legal code.
         if (exp.hasStarExport) continue
         const want = imp.imported.name || imp.imported.value
         if (!exp.names.has(want)) errors.push(`${path.relative(ROOT, file)}: 命名导入 { ${want} } 不在 "${spec}" 的导出中（白屏级）`)
@@ -223,10 +235,10 @@ function checkFile (file) {
     checkFile(r.file)
   }
 
-  // W33 fix (#2): dynamic imports collected from the WHOLE file — nested inside function/arrow
-  // bodies (defineAsyncComponent(() => import('./X.vue')), promise chains in handlers, awaited
-  // imports in store actions) all used to escape the old top-level-only scan. Existence and
-  // Windows-case are checked; export surfaces are not (dynamic imports stay existence-only).
+  // Dynamic imports are collected from the WHOLE file — nested inside function/arrow bodies
+  // (defineAsyncComponent(() => import('./X.vue')), promise chains in handlers, awaited
+  // imports in store actions). Existence and Windows-case are checked; export surfaces are not
+  // (dynamic imports stay existence-only).
   const dyn = []
   collectImportExpressions({ type: 'Program', body }, dyn, new Set())
   for (const node of dyn) {
@@ -234,19 +246,18 @@ function checkFile (file) {
     const spec = node.source.value
     const r = resolveImport(file, spec)
     if (r.external) {
-      // W33 fix (#3): dynamic BARE names are no longer unconditionally exempt. The old
-      // `!spec.startsWith('.')` escape never verified existence; a bare name must now resolve
-      // against the vite alias set OR node_modules — anything else is a guaranteed runtime
-      // import failure (same white-screen class as a missing relative target).
+      // dynamic BARE names are not unconditionally exempt: a bare name must resolve against
+      // the vite alias set OR node_modules — anything else is a guaranteed runtime import
+      // failure (same white-screen class as a missing relative target).
       if (!ALIAS_BARE.has(spec) && !bareResolvable(spec)) {
         errors.push(`${path.relative(ROOT, file)}: 动态裸名导入 "${spec}" 无法解析（不在别名表且 node_modules 中不存在）`)
       }
       continue
     }
     if (!r.file) {
-      // Relative specs are always in-graph and must exist on disk (W28 fix stays in force:
-      // a relative path containing "node_modules" is NOT an external escape hatch — it is
-      // checked like any other relative target).
+      // Relative specs are always in-graph and must exist on disk (a relative path containing
+      // "node_modules" is NOT an external escape hatch — it is checked like any other relative
+      // target).
       errors.push(`${path.relative(ROOT, file)}: import 目标不存在 "${spec}"`)
       continue
     }

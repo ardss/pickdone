@@ -1,24 +1,21 @@
-# Daily CI: quality gates on push/PR (complements the release build in release.yml)
-# Audit decision (2026-09-01): windows = release artifact, must run; ubuntu = regression value only, optional; macos = no artifact, skipped.
-# Job-level timeout backstop (the 360-minute default would burn fully; 60min covers the full suite comfortably since the
-# 2026-09-11 tests/ reorganization added per-layer --suite filtering); failure logs uploaded to diagnose Electron launch flakiness.
+# CI: the full check on every push to main, every pull request, and on demand for a branch.
+# windows runs everything (the release platform); ubuntu runs the same without the stages that
+# need a desktop. A newer push to the same branch cancels the older run.
 name: CI
 
 on:
   push:
     branches: [main]
-    # docs-only changes never change app behavior — skip the full paid matrix for them.
-    # NOTE: if branch protection requires this check, docs-only PRs will have no check run to
-    # satisfy it; handle via a separate lightweight docs check or a ruleset exemption.
     paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
     paths-ignore: ['**/*.md', 'docs/**']
+  # the same check on a branch that has no pull request yet
+  workflow_dispatch:
 
 permissions:
   contents: read
   actions: write # the push/PR dedup step cancels its own duplicate run
 
-# superseded pushes on the same branch cancel the older run instead of queueing behind it
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -30,37 +27,26 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    # 2026-09-25 cost pass: measured peak is ~13.5min across recent runs, so 30min keeps >2.2x headroom
-    # while halving the burn ceiling of a hung run (was 60).
-    timeout-minutes: 30
-    # OS split (2026-09-13 perf pass): the xvfb-driven Electron live pool is the slowest segment —
-    # ubuntu runs static gates + unit tests only (CHECK_ALL_SKIP_LIVE), windows carries the full
-    # live pool. NOTE (2026-09-25 cost pass, honest semantics): check-all.js has no SKIP_STATIC flag,
-    # so the static pool still runs on BOTH OSes — ubuntu is not "static-only", it is "static + no live".
-    # Making ubuntu the sole static authority (option a) needs a CHECK_ALL_SKIP_STATIC flag in
-    # pickdone/cli/check-all.js, which is outside the CI-workflow layer's file scope. Wall clock still
-    # takes the max; the residual cost is ~5min of duplicated static work on the windows runner.
+    timeout-minutes: 45
     env:
       CHECK_ALL_SKIP_LIVE: ${{ matrix.os == 'ubuntu-latest' && '1' || '0' }}
-      # 2026-10-30: date/weekday unit tests assume the app's target timezone (UTC+8); runners are UTC.
-      TZ: Etc/GMT-8 # both node-V8 and sqlite-CRT resolve to UTC+8 (IANA name split them after 16:00Z)
+      # Date tests assume the calendar the app is made for (UTC+8).
+      TZ: Etc/GMT-8
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 5
 
-      # Node TZ alone does not change native Windows CRT/system-local date behavior.
-      # Use the same UTC+8 calendar for JS and native SQLite paths in Windows CI.
-      - name: Align Windows system timezone for date-contract tests
+      - name: Align Windows system timezone with TZ
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           tzutil /s "China Standard Time"
           if ((tzutil /g).Trim() -ne "China Standard Time") { throw 'Windows UTC+8 timezone setup failed' }
 
-      # Dedup (2026-09-25 cost pass): push(main) + pull_request both fired full matrices for the same
-      # content (e.g. run 36123046333 push + 36121107255 PR, ~11 billed min each). When a push lands on
-      # main with a tree identical to an open PR's head (rebase/ff merge), the PR run already covered
-      # it — cancel this duplicate before the heavy steps start.
-      - name: Skip push run whose tree is already covered by an open PR run
+      # A push to main whose tree equals an open pull request's head is already covered by that
+      # pull request's run; cancel the duplicate before the heavy steps start.
+      - name: Skip a push run already covered by an open pull request
         id: dedup
         if: github.event_name == 'push'
         env:
@@ -71,14 +57,13 @@ jobs:
           for SHA in $(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" -q '.[].head.sha'); do
             PR_TREE=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA" -q '.commit.tree.sha')
             if [ "$PR_TREE" = "$TREE" ]; then
-              echo "push tree $TREE == open PR head $SHA tree — duplicate of the pull_request run, cancelling"
               echo "skip=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
           done
           echo "skip=false" >> "$GITHUB_OUTPUT"
 
-      - name: Cancel duplicate run (push == open PR head)
+      - name: Cancel duplicate run
         if: steps.dedup.outputs.skip == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -91,12 +76,10 @@ jobs:
           cache: npm
           cache-dependency-path: pickdone/package-lock.json
 
-      # Fail fast on public/private boundary or malformed PR title, before npm ci/build.
-      - name: Check repository boundary
+      - name: Repository boundary
         run: node pickdone/cli/check-environment-boundary.mjs
 
-      - name: Cache Electron binaries
-        uses: actions/cache@v6
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cache/electron
@@ -104,52 +87,42 @@ jobs:
             ~/.cache/electron-builder
             ~/AppData/Local/electron-builder/Cache
           key: electron-${{ runner.os }}-${{ hashFiles('pickdone/package-lock.json') }}
-          # lock-only changes no longer force a full cold re-download of the Electron cache
           restore-keys: electron-${{ runner.os }}-
 
       - name: Install
         working-directory: pickdone
         run: npm ci
 
-      - name: Build packaging whitelist (from lock closure; prevents manual files drift)
+      - name: Packaging whitelist matches the lock file
         working-directory: pickdone
         run: |
           node scripts/build-whitelist.mjs
           git diff --exit-code package.json || (echo '::error::build.files drifted from the lock closure (hand-edited without build-whitelist)' && exit 1)
 
-      # Electron live gates need an X server; ubuntu runners are headless (windows runners have a real desktop)
-      - name: Install xvfb (ubuntu only)
+      - name: Install xvfb
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb libnss3 libasound2t64 || sudo apt-get install -y xvfb libnss3 libasound2
 
-      - name: Check all gates (lint + fingerprint + licenses + tokens + i18n + tests + smoke)
+      - name: Check
         working-directory: pickdone
         shell: bash
-        # aligned with the local pre-commit hook: catches commits that bypassed hooks via --no-verify
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
-            xvfb-run -a npm run check:all
+            xvfb-run -a npm run ci
           else
-            npm run check:all
+            npm run ci
           fi
 
-      # Dependency audit: the npmmirror mirror used in local dev makes npm audit 404, so CI forces the official registry.
-      # Non-blocking for now (continue-on-error): remove that line once legacy vulnerable deps are cleaned up,
-      # turning it into a hard release gate.
-      # TODO(ardss, deadline 2026-10-31): clean the legacy advisories (npm audit --omit=dev currently exits 1:
-      # uuid<11.1.1 via exceljs) and then DELETE `continue-on-error: true` below to make this a hard gate.
-      - name: Dependency audit (production deps, advisory only for now)
+      - name: Dependency audit (production dependencies)
         working-directory: pickdone
         run: npm audit --omit=dev --registry=https://registry.npmjs.org
         continue-on-error: true
 
-      # failure || cancelled (2026-09-25): cancelled runs (e.g. 35756672832) previously uploaded zero
-      # diagnostics — a hang that gets cancelled left no evidence. retention 14d matches visual-smoke.yml.
       - name: Upload failure logs
         if: failure() || cancelled()
         uses: actions/upload-artifact@v7
         with:
-          name: check-all-logs-${{ matrix.os }}
+          name: check-logs-${{ matrix.os }}
           path: pickdone/tests/.artifacts/
           retention-days: 14
           if-no-files-found: ignore

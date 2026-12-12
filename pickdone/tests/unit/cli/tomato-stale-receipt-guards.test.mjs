@@ -1,16 +1,15 @@
-/** CLI tomato stale-command guards (originating from the round-4-review 2026-09-11 pre-release audit;
- *  renamed 2026-09-24 from r4-review-guards.test.mjs to a domain name and grouped under cli/): a P1 fix
- *  that previously had NO test — reverting it used to leave the suite green.
- *  Coverage: CLI tomato expired receipt (tomatoShared.js isStaleTomatoCmd / expiredTomatoReceipt,
- *  consumed by renderer main.js onCliTomatoCmd) — TTL boundary + receipt shape the CLI's
- *  waitForTomatoAck needs. (The two main-process r4 guards live in
- *  tests/unit/main/watch-resync-quitack-guards.test.mjs.)
+/**
+ * CLI tomato stale-command guards (tomatoShared.js isStaleTomatoCmd / expiredTomatoReceipt,
+ * consumed by renderer main.js onCliTomatoCmd): the TTL boundary (exactly at the edge is fresh,
+ * one ms past is stale, a missing `at` or command is stale), the expired receipt keeps the command
+ * seq so the CLI's waitForTomatoAck can unblock, and main.js writes the receipt on stale commands
+ * (source anchor). No DB.
  * Run: node --test tests/unit/cli/tomato-stale-receipt-guards.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { readAnchor } from '../../lib/source-anchors.mjs'
+import { readAnchor } from '../../support/source-anchors.mjs'
 
 const require_ = createRequire(import.meta.url)
 

@@ -4,8 +4,8 @@
  * entry (no negatives, no NaN, no fractional minutes ever reach state).
  * Run: node --test tests/unit/renderer/tomato-estimate2.test.mjs
  */
-import '../../setup.mjs'
-import { test, beforeEach } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeEach } from 'vitest'
 
 const flushMicro = () => new Promise(r => setTimeout(r, 5))
 import assert from 'node:assert/strict'

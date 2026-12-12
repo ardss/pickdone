@@ -29,7 +29,7 @@
           <div v-if="c.overdue.length" class="pd-day-deck__overdue-label">{{ $t('statsE.TodayView.deckOverdue', { n: c.overdue.length }) }}<span v-if="c.overdue.length > c.overdueShown.length" class="pd-day-deck__overdue-more" aria-hidden="true">+{{ c.overdue.length - c.overdueShown.length }}</span></div>
           <ul v-if="c.overdue.length" class="pd-day-deck__list pd-day-deck__list--overdue">
             <li v-for="t in c.overdueShown" :key="t.taskId" class="overdue"
-                tabindex="0" draggable="true" @dragstart="onDragStart(t, $event)"
+                tabindex="0" :draggable="!t.complete" @dragstart="onDragStart(t, $event)" @dragend="onRowDragEnd"
                 @contextmenu="taskContextMenu(t, $event)"
                 @keydown.shift.delete.prevent.stop="del(t)">
               <span class="pd-day-deck__chk td-check" :class="{on: t.complete}" :style="chkStyleOf(t)" role="checkbox" :aria-checked="t.complete ? 'true' : 'false'"
@@ -57,7 +57,7 @@
           <li v-for="t in c.all" :key="t.taskId"
               :class="{ done: t.complete }"
               tabindex="0"
-              draggable="true" @dragstart="onDragStart(t, $event)"
+              :draggable="!t.complete" @dragstart="onDragStart(t, $event)" @dragend="onRowDragEnd"
               @contextmenu="taskContextMenu(t, $event)"
               @keydown.shift.delete.prevent.stop="del(t)">
             <span class="pd-day-deck__chk td-check" :class="{on: t.complete}" :style="chkStyleOf(t)" role="checkbox" :aria-checked="t.complete ? 'true' : 'false'"
@@ -110,7 +110,7 @@ const dayjs = window.dayjs
 const SPAN = DECK_SPAN_DAYS // [w16-deck] base window ±30 days (was ±7); extends to cover the selected day, capped in dayWindow.js
 const VISIBLE = 3 // Number of layers revealed on each side of the center
 
-// [navgate-fix] pure-start (extracted by tests/unit-navgate-fix-ui.test.mjs)
+// [navgate-fix] pure-start (extracted by tests/views-navgate-ui-behaviour.test.mjs)
 /** Source list for card bucketing: only a real array (pre-filtered by the parent view, e.g. the
  *  today page's project filter) overrides the store list; anything else falls back so standalone
  *  usages keep reading the store unchanged */
@@ -308,14 +308,45 @@ export default {
       e.dataTransfer.effectAllowed = 'move'
       // dataTransfer.getData is protected during dragover, so remember the id for the guard below
       this._dragTaskId = t.taskId
+      // [W54 F1] drags started here must also arm the cross-view id so OTHER views' dragover
+      // guards (which cannot read dataTransfer mid-drag) resolve the dragged task the same way
+      // onDrop does; dataTransfer id remains the drop-time source of truth.
+      if (typeof window !== 'undefined') window.__pdDragTaskId = t.taskId
+      // [W62 F1] cache the dragged ROW reference for the ~60Hz dragover hot path: onDragOver used
+      // to run a full todoList.find on every event (2000+ rows = dropped frames while dragging).
+      // Caching the row OBJECT (not its dayStart) keeps the same-day guard honest — row updates
+      // mutate fields in place (upsertLocal Object.assign), so a re-read is never needed.
+      if (typeof window !== 'undefined') window.__pdDragRow = t
     },
     onDragOver (idx, e) {
       // [D19] a drop on the task's own day silently no-ops in onDrop; do not arm the drop-ok
       // outline for that case — the outline promised a move that would never happen
-      const dragged = this.$store.state.todo.todoList.find(x => x.taskId === this._dragTaskId)
+      // [W54 F1] resolve the dragged id the same way onDrop does: _dragTaskId only exists for
+      // drags started in THIS view; drags started elsewhere (list rows) reach us with it
+      // undefined, which used to disarm the same-day guard entirely and light drop-ok outlines
+      // on targets where the drop would silently no-op. dataTransfer.getData is protected during
+      // dragover, so fall back to the cross-view id the drag source recorded on window.
+      // [W62 F1] the full-table find runs at most once per drag id: the resolved row reference is
+      // cached on window at dragstart (drags started here) or on this first dragover (cross-view
+      // drags), and cleared at dragend/drop.
+      const dragId = this._dragTaskId != null ? this._dragTaskId : (typeof window !== 'undefined' ? window.__pdDragTaskId : undefined)
+      let dragged = (typeof window !== 'undefined' && window.__pdDragRow && window.__pdDragRow.taskId === dragId) ? window.__pdDragRow : null
+      if (!dragged && this.$store && this.$store.state) {
+        dragged = this.$store.state.todo.todoList.find(x => x.taskId === dragId)
+        if (typeof window !== 'undefined') window.__pdDragRow = dragged || null
+      }
       if (dragged && dayStart(dragged.dayStart || 0) === this.days[idx]) return
       if (this.dropHover !== idx) this.dropHover = idx
       e.dataTransfer.dropEffect = 'move'
+    },
+    /* [W62 F1] drag session over (drop/cancel both fire dragend): release the hot-path row cache */
+    onRowDragEnd () {
+      // [W73 F1] release the drag-session state together with the hot-path row cache: the stale
+      // _dragTaskId used to survive into the NEXT drag (before its dragstart ran), so onDragOver's
+      // same-day outline guard resolved the wrong task and armed drop-ok outlines for a move that
+      // would never happen (same contract as onDrop clearing window.__pdDragRow).
+      this._dragTaskId = null
+      if (typeof window !== 'undefined') window.__pdDragRow = null
     },
     /* [fix 2026-10-27] dragleave fires when the pointer crosses onto a CHILD element (task rows,
        progress bar) inside the card; the old inline `dropHover=null` killed the drop-ok outline
@@ -327,9 +358,14 @@ export default {
     },
     onDrop (idx, e) {
       this.dropHover = null
+      // [W62 F1] the row may move here — a stale cached reference would misarm the next drag's guard
+      if (typeof window !== 'undefined') window.__pdDragRow = null
       const id = e.dataTransfer.getData('text/plain')
       const t = this.$store.state.todo.todoList.find(x => x.taskId === id)
       if (!t) return
+      // [W54 F1] c-wave contract "completed tasks are immovable": same guard as TodoItem.onDrop —
+      // a done card must not be reschedulable by dropping it onto another day's deck card.
+      if (t.complete) return
       const ts = this.days[idx]
       if (+dayjs(t.dayStart || 0).startOf('day') === ts) return
       // [maint-0924 A2] shared cross-day rules (utils/crossDayMove.js, same as list drag / batch
@@ -442,9 +478,8 @@ export default {
 .sn-fixed { flex-shrink: 0; }
 /* ===== 自 base.css 迁入（EditPanel ep-，内容逐字未改；置于头部以保持原级联顺序 base < 本文件）===== */
 
-/* ============ 三栏骨架 ============ */
-/* position:relative：窄窗下绝对定位的 .edit-panel / .ep-rail 以此锚定（位于 25px 标题栏之下） */
-.app-shell { position: relative; display: flex; height: calc(100vh - 25px); margin-top: 25px; background: var(--bg, #fff); overflow-x: auto; overflow-y: hidden; }
+/* [W69-F1] the global .app-shell skeleton rule that used to live here moved to layout.vue's own
+   <style> block — layout owns .app-shell's markup, DayDeck was just its accidental cascade host */
 /* --- 卡片堆叠日程视图（DayDeck）：中心对齐轮播,侧卡露 1/3 --- */
 .pd-day-deck { position: relative; padding: 4px 0 0; overflow: clip; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 /* 后排卡扇形偏移禁止越出主列,否则侧边栏折叠时压到把手区 */
@@ -490,6 +525,6 @@ export default {
 .pd-day-deck__list--overdue .pd-day-deck__title { color: var(--danger, #f56c6c); }
 /* 逾期行内的原定日期徽标：回答「这是哪天拖下来的」 */
 .pd-day-deck__overdue-date { flex-shrink: 0; font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; color: var(--danger, #f56c6c); background: var(--danger-soft, #fdf1f1); border-radius: 4px; padding: 1px 5px; opacity: .85; }
-/* 番茄目标 input-number 纳入 110px 档位（压过 base.css 的 .modal 100px 孤值） */
-.modal--settings .el-input-number--small { width: 110px; }
+/* [W69-F1] the .modal--settings input-number width rule that used to live here moved into
+   SettingsModal.vue's own <style> block (the modal owns that selector, not this view) */
 </style>

@@ -43,17 +43,17 @@ function bridgeIpcHandlers (ctx) {
       return statusNow()
     },
 
-    'crossplatform:set-enabled': async (e, { enabled } = {}) => {
+    'crossplatform:set-enabled': async (e, { enabled, lan } = {}) => {
       assertMainSender(e)
       const dbCall = getDbCall()
       const on = !!enabled
-      bootstrap.setBridgeEnabled(dbCall, on)
+      bootstrap.setBridgeEnabled(dbCall, on, typeof lan === 'boolean' ? { lan } : undefined)
       if (!on) {
         await bootstrap.stopCrossPlatformBridge()
         log && log.info('[crossplatform] bridge disabled from settings')
         return statusNow()
       }
-      // enable: boot the listener (bind decided by the LAN flag; loopback by default)
+      // enable: boot the listener (bind decided by the LAN flag; loopback by default unless caller passes lan:true)
       const r = await bootstrap.startCrossPlatformBridge(() => dbCall)
       if (!r.started) throw new Error(r.reason || 'bridge failed to start')
       return statusNow()
@@ -70,19 +70,39 @@ function bridgeIpcHandlers (ctx) {
       return statusNow()
     },
 
-    'crossplatform:pair-issue': (e, { deviceId, scope } = {}) => {
+    'crossplatform:pair-issue': (e, { deviceId, label, scope } = {}) => {
       assertMainSender(e)
-      if (!deviceId || typeof deviceId !== 'string' || deviceId.length > 64) {
-        throw new Error('deviceId (string, <=64 chars) required')
+      if (deviceId != null) {
+        if (typeof deviceId !== 'string' || !deviceId || deviceId.length > 64) {
+          throw new Error('deviceId (string, <=64 chars) required')
+        }
+        const ch = bootstrap.issuePairing(deviceId, { scope, label: label || deviceId, generateId: false })
+        return { challengeId: ch.challengeId, code: ch.code, expiresAt: ch.expiresAt, scope: ch.scope, deviceId: ch.deviceId, label: ch.label }
       }
-      const ch = bootstrap.issuePairing(deviceId, scope ? { scope } : undefined)
-      return { challengeId: ch.challengeId, code: ch.code, expiresAt: ch.expiresAt, scope: ch.scope }
+      const clean = label && typeof label === 'string' ? label.trim().slice(0, 40) : ''
+      const ch = bootstrap.issuePairing(clean, { scope, generateId: true })
+      return { challengeId: ch.challengeId, code: ch.code, expiresAt: ch.expiresAt, scope: ch.scope, deviceId: ch.deviceId, label: ch.label }
+    },
+
+    // change a paired phone/browser's permission without making the user disconnect and re-pair
+    'crossplatform:set-scope': (e, { deviceId, scope } = {}) => {
+      assertMainSender(e)
+      if (!deviceId || typeof deviceId !== 'string') throw new Error('deviceId required')
+      bootstrap.setDeviceScope(deviceId, scope, getDbCall())
+      return statusNow()
+    },
+
+    'crossplatform:set-label': (e, { deviceId, label } = {}) => {
+      assertMainSender(e)
+      if (!deviceId || typeof deviceId !== 'string') throw new Error('deviceId required')
+      bootstrap.setDeviceLabel(deviceId, label, getDbCall())
+      return statusNow()
     },
 
     'crossplatform:revoke': (e, { deviceId } = {}) => {
       assertMainSender(e)
       if (!deviceId || typeof deviceId !== 'string') throw new Error('deviceId required')
-      bootstrap.revokeDevice(deviceId)
+      bootstrap.revokeDevice(deviceId, getDbCall())
       return statusNow()
     },
 

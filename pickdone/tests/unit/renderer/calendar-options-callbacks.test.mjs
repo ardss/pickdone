@@ -1,12 +1,13 @@
 /**
- * Wave-4 reconciliation: function-level coverage for views/calendarOptions.js — the FullCalendar
- * option-callback closures were previously only exercised inside UI boots (no unit coverage), and
- * the coverage ratchet's function baseline regressed when the wave added new covered code elsewhere.
- * These drive every callback with mock self/info objects — pure wiring assertions, no FullCalendar.
+ * views/calendarOptions.js — the FullCalendar option-callback closures, driven function by
+ * function. Each callback is exercised with mock self/info objects: pure wiring assertions, no
+ * FullCalendar mount (the closures are otherwise only reached inside a UI boot). Pins
+ * wdLabel, buildCalendarOptions, datesSet, moreLinkClick, the mount/click a11y wiring, drag-state
+ * bookkeeping + listener cleanup, dayCellContent and the events feeder.
  * Run: node --test tests/unit/renderer/calendar-options-callbacks.test.mjs
  */
-import '../../setup.mjs'
-import { test } from 'node:test'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 globalThis.localStorage = globalThis.localStorage || {
@@ -48,10 +49,10 @@ const mkSelf = (over = {}) => Object.assign({
 }, over)
 function dayStart (x) { const d = globalThis.window.dayjs(x); return +d.startOf('day') }
 
-test('wdLabel maps dayjs day() (Sun=0) onto the Monday-first wd0..wd6 key family', () => {
-  assert.equal(wdLabel(k => k, 0), 'statsJ.CalendarView.wd6', 'Sunday -> wd6 (last slot, Monday-first)')
-  assert.equal(wdLabel(k => k, 1), 'statsJ.CalendarView.wd0', 'Monday -> wd0')
-  assert.equal(wdLabel(k => k, 6), 'statsJ.CalendarView.wd5')
+test('wdLabel maps dayjs day() (Sun=0) onto the Sunday-first wd0..wd6 locale key family', () => {
+  assert.equal(wdLabel(k => k, 0), 'statsJ.CalendarView.wd0', 'Sunday -> wd0')
+  assert.equal(wdLabel(k => k, 1), 'statsJ.CalendarView.wd1', 'Monday -> wd1')
+  assert.equal(wdLabel(k => k, 6), 'statsJ.CalendarView.wd6', 'Saturday -> wd6')
 })
 
 test('buildCalendarOptions: static option shape + locale branch', () => {

@@ -8,6 +8,8 @@
  * onDescPaste/onDescDrop invoke it via ctx exactly as before.
  */
 import { reportError } from '../../utils/core.js'
+import { removeWithUndo } from '../../utils/confirm.js'
+import { attachmentUrlPresent } from '../../utils/attachmentRefs.js'
 
 export function pickFiles (ctx, kind) {
   const input = document.createElement('input')
@@ -112,4 +114,57 @@ async function _uploadOne (ctx, kind, f, ownerTaskId) {
   if (kind === 'img') { ctx.imgList.push(item); ctx.markDirty('imgs') } else { ctx.fileList.push(item); ctx.markDirty('files') }
   ctx.queueSave({})
   return true
+}
+
+/** Recycle-safe attachment removal (moved verbatim from EditPanel.vue removeFile, structure-size
+ *  ratchet). Deletion is deferred to the undo toast's dismiss hook — the undo timer PAUSES ON
+ *  HOVER, so a fixed 5.5s setTimeout deleted the disk file while the list entry could still be
+ *  revived (P1 fix 2026-09-25). */
+export function removeFileWithUndo (ctx, arrName, idx) {
+  const item = ctx[arrName][idx]
+  if (!item) return
+  let undone = false
+  // [w56 F1] capture the OWNER task at delete time: the undo closure fires up to 5s later.
+  // If the panel switched to another task in between, an unguarded undo spliced task A's
+  // attachment object into task B's list (indexOf misses -> appended at the end) and
+  // queueSave persisted it onto B's row — same cross-task corruption class as the w28
+  // attachments ownerTaskId contract / EpReminders sameTask guard.
+  const ownerTaskId = ctx.e && ctx.e.taskId
+  const sameTask = () => !!(ctx.e && ctx.e.taskId) && ctx.e.taskId === ownerTaskId
+  const deleteFromDisk = () => {
+    if (undone || !item.url) return
+    // Data-safety guard: re-check the latest task row in the store before touching the disk. If the JSON update never landed (save failed / panel unmounted mid-write), the row still references the url — deleting the file then would corrupt the task's attachments. [w16 P2 fix] the recycleList counts too: with the undo toast pending, the task can be whole-deleted into the bin — there the todoList lookup misses, the guard passed, and the physical file was deleted anyway (a later bin restore revived a row whose attachment 404'd).
+    const row = ctx.$store.state.todo.todoList.concat(ctx.$store.state.todo.recycleList).find(t => t.taskId === ownerTaskId)
+    if (attachmentUrlPresent(row, item.url)) return
+    // .catch: delete-file now surfaces structured errors instead of swallowing them (2026-09-11); this call is a fire-and-forget sweep — a failure must not become an unhandled rejection.
+    // [maint-0925 D] the old catch(() => {}) discarded the structured error entirely: log it via the
+    // shared reportError path (main's contract expects the error to surface; no toast — the row
+    // removal already committed, only the disk sweep can fail here).
+    window.todoAPI.deleteFile(item.url).catch(err => reportError('delete-file:' + (item && item.url), err))
+  }
+  // Review-fix (2026-09-25): when the toast can't be shown (no $message / no Vue — removeWithUndo
+  // early-returns BEFORE arming any dismissal), onDismiss would never fire and the disk file
+  // would leak forever. Fall back to the old fixed-delay deletion (same store-row guard).
+  if (!removeWithUndo(ctx,
+    () => {
+      if (!sameTask()) return // [w56 F1] task switched mid-window: dropping is correct — the removal already lives on the owner's row
+      const at = ctx[arrName].indexOf(item) // P2: indexOf — a captured idx goes stale when an earlier row is removed first (out-of-order undos)
+      ctx[arrName].splice(at < 0 ? ctx[arrName].length : at, 1)
+      ctx.markDirty(arrName === 'imgList' ? 'imgs' : 'files')
+      ctx.queueSave({})
+    },
+    () => {
+      // [w56 F1] task switched mid-window: do NOT splice the old task's attachment into the
+      // new task's list (it landed at the end and was persisted by queueSave) — abandon and
+      // tell the user why.
+      if (!sameTask()) { ctx.$message.warning(ctx.$t('statsJ.EditPanel.undoStaleTaskMsg')); return }
+      undone = true
+      const at = ctx[arrName].indexOf(item)
+      ctx[arrName].splice(at < 0 ? ctx[arrName].length : at, 0, item)
+      ctx.markDirty(arrName === 'imgList' ? 'imgs' : 'files')
+      ctx.queueSave({})
+    },
+    { onDismiss: deleteFromDisk })) {
+    setTimeout(deleteFromDisk, 5500)
+  }
 }

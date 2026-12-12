@@ -3,14 +3,12 @@
   <div class="ep-row ep-remind" role="button" tabindex="0" :aria-expanded="remindOpen ? 'true' : 'false'"
        @click="toggleRemind" @keydown.enter.prevent="toggleRemind">
     <span class="ep-remind-main">
-      <img class="ep-ico" src="app://app/assets/img/icon-clock.svg">
+      <app-icon name="clock" :size="16" class="ep-ico"/>
       <span class="ep-remind-label" :class="{'ep-remind-label--active': task.remindTs>0}">{{task.remindTs? remindMainLabel : $t('statsJ.EditPanel.addReminder')}}</span>
     </span>
     <span class="ml-auto"></span>
-    <transition name="fade">
-      <b v-if="task.remindTs>0" class="ep-remind-clear close-x close-x--sm" :title="$t('statsJ.EditPanel.clearReminder')" role="button" tabindex="0"
-         :aria-label="$t('statsJ.EditPanel.clearReminder')" @click.stop="clearRemind" @keydown.enter.prevent.stop="clearRemind"></b>
-    </transition>
+    <b class="ep-remind-clear close-x close-x--sm" :class="{ ghost: !(task.remindTs>0) }" :title="$t('statsJ.EditPanel.clearReminder')" role="button" :tabindex="task.remindTs>0 ? 0 : -1" :aria-hidden="task.remindTs>0 ? null : 'true'"
+       :aria-label="$t('statsJ.EditPanel.clearReminder')" @click.stop="clearRemind" @keydown.enter.prevent.stop="clearRemind"></b>
   </div>
   <transition name="collapse">
     <div v-show="remindOpen" class="ep-remind-pop" @click.stop>
@@ -114,9 +112,15 @@ export default {
       // New rows default to the task's date (empty if undated); the time is staggered 30 minutes after the previous row to avoid collisions
       const last = this.remindRows[this.remindRows.length - 1]
       const [h, m] = String((last && last.time) || this.defaultRemindTime((last && last.date) || this.task.dateTs)).split(':').map(Number)
-      const nm = (h * 60 + m + 30) % 1440
+      const pm = h * 60 + m
+      const nm = (pm + 30) % 1440
+      // [W84-F1 P2] a wrap past midnight must move the DATE forward one day: the old code kept
+      // the previous row's date after the %1440 wrap, so a 23:30 row's "+ add" produced
+      // 00:00 on the SAME day — a reminder 24h in the past that expired before it could fire.
+      let date = (last && last.date) || (this.task.dateTs || null)
+      if (date != null && nm < pm) date = +dayjs(date).add(1, 'day')
       // nm is already in 0..1439, so mmToHHmm's clamping is a no-op here (behavior-equivalent)
-      this.remindRows.push({ _id: ++this.remindRowSeq, date: (last && last.date) || (this.task.dateTs || null), time: mmToHHmm(nm) })
+      this.remindRows.push({ _id: ++this.remindRowSeq, date, time: mmToHHmm(nm) })
     },
     removeRemindRow (i) {
       const row = this.remindRows[i]
@@ -206,7 +210,19 @@ export default {
         return
       }
       list.sort((a, b) => a - b)
-      this.$emit('commit', list[0], list.slice(1))
+      // W74-F1: dedupe at commit time, mirroring the db-rows.js read invariant (main reminder +
+      // strictly-deduped extras). A duplicate date+time row used to emit reminderExtra ===
+      // reminderTime (double in-session notification); duplicates within extras fared the same
+      // until reload, where db-rows stripping silently dropped them.
+      const main = list[0]
+      const seen = new Set()
+      const extras = []
+      for (const ts of list.slice(1)) {
+        if (ts === main || seen.has(ts)) continue
+        seen.add(ts)
+        extras.push(ts)
+      }
+      this.$emit('commit', main, extras)
     },
     clearRemind () {
       this.remindOpen = false
@@ -215,7 +231,7 @@ export default {
     /* Multiple reminders: offsets are relative to the main reminder (negative = earlier), inherited automatically on recurrence renewal.
      * [P2 2026-10-08] The {v: 0, "on time"} preset is GONE, deliberately: an offset of 0 means
      * "same instant as the main reminder", which is exactly what the main reminder row already
-     * expresses — and src/main/db-rows.js normOffsets/packReminders strip 0 on persist, so the
+     * expresses — and src/main/db/rows.js normOffsets/packReminders strip 0 on persist, so the
      * chip used to highlight, "persist", and silently flip back off on reload (a dead toggle).
      * "On time" is the absence of offsets, not a stored 0. */
     offsetPresetsList (): Array<{ v: number, l: string }> {
@@ -272,7 +288,7 @@ export default {
 /* 提醒行主体按钮铺满剩余宽度，行尾清除键为兄弟节点（无 ARIA 嵌套） */
 .ep-remind-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; cursor: pointer; }
 /* .ep-remind-label 基础态在 EditPanel.vue（重复/截止行共用），这里只保留提醒行自身的 hover 联动 */
-.ep-remind:hover .ep-remind-label { color: #919191; }
+.ep-remind:hover .ep-remind-label { color: var(--text-3); }
 .ep-remind:hover .ep-remind-label--active { color: var(--brand-hover); }
 .ep-remind:hover .ep-remind-clear { opacity: 1; }
 </style>

@@ -7,11 +7,10 @@ import { dayStart } from '../utils/todayBounds.js'
 import { wouldCycle, isTaskReady } from '../utils/deps.js'
 import { nextRepeatInstance, isLastRepeatInstance, renewalCarryFields } from '../utils/repeat.js'
 import { removeRenewedInstance } from '../utils/repeatUndo.js'
-import { setEstimate, pruneEstimatesForPurged } from '../utils/tomatoEstimate.js'
+import { isRepeatTask } from '../utils/confirm.js'
+import { setEstimate } from '../utils/tomatoEstimate.js'
 // D15-B2 (2026-10-03): renewal estimate semantics come from the SHARED estimate core (same clamp the CLI twin enforces).
 import { clampEstimate } from '../../../shared/estimate-core.mjs'
-import { clearSnapshot } from '../utils/dayPlans.js'
-import { scrubMilestonesForPurged } from '../utils/milestones.js'
 // Cross-cutting concerns, physically split out of this module (pure relocation — the store's action
 // semantics are unchanged; the actions/mutations below delegate to these extracted implementations):
 import { enqueueChipSync, rowChipSync, planSnapshotRowSync, snapshotForDelete, snapshotForDeleteMany, restoreSnapshot } from './helpers/planChips.js'
@@ -21,6 +20,7 @@ import { commit as commitCommand } from "../utils/commandBus.js"
 import { safeUpsert, flushPendingUpserts, queuePendingUpsert, pendingUpserts, supersedePendingRow, adoptDuplicateWinnerRow } from './helpers/todoPendingUpserts.js'
 import { deproxyRows } from './helpers/todoViews.js'
 import { snapshotString } from './helpers/snapshotString.js'
+import { purgeIdsCore, purgeAllRecycleCore, purgeExpiredRecycleCore, dropStaleProjectMembership, stripRestoreDependencyCycle } from './helpers/todoPurge.js'
 // View-computation + sync cores (pure relocation, structure-size ratchet — actions below are thin wrappers)
 import { buildViews } from './helpers/todoComputeViews.js'
 import { syncTodosCore } from './helpers/todoSync.js'
@@ -29,6 +29,16 @@ import { countTags } from '../utils/search.js'
 export { safeUpsert, flushPendingUpserts }
 // planSnapshotRowSync stays a named export of this module (tests import it from here)
 export { planSnapshotRowSync }
+/* [W62 F1] render-layer perf. byCategory used to run a fresh O(N) filter (plus a fresh result
+   array) on EVERY call — ProjectOverviewView's projects computed calls it once per project
+   (O(P×N) allocations), SnManageCategoriesModal three times per row. The factory now buckets the
+   list once and reuses the bucket arrays. Validity: rows are edited IN PLACE (upsertLocal
+   Object.assign keeps both the array and the row references), so a pure "todoList reference
+   changed?" check would serve stale buckets after an in-place categoryId move. The per-row
+   catMemo below detects exactly that: validation re-reads each row's categoryId against the last
+   value seen, and any drift (or a new todoList array) rebuilds the buckets. Semantics unchanged:
+   a filtered array per id (empty array for unknown ids, same as the old filter result). */
+const EMPTY_ROWS = []
 export default {
   namespaced: true,
   state: () => ({
@@ -69,15 +79,41 @@ export default {
     yesterdayTodoList: (_s, g) => g.views.yesterdayTodoList,
     /* Wave-5 dedup: tag count aggregation was kept verbatim in THREE components (SideNav /
        SnTagPanel / SnManageTagsModal). Pure derivation from state; Vuex caches it for free.
-       The counting core lives in utils/search.js countTags (next to extractTags). */
+       The counting core lives in utils/search.js countTags (next to extractTags).
+       [W62 F1] the per-row memo inside countTags (utils/search.js) removes the full-table tag
+       regex re-run per reactive change; this getter stays a transparent passthrough. */
     tagCounts: (s, _g, rootState) =>
       countTags(s.todoList, (rootState && rootState.ui && rootState.ui.userTags)),
     /* D2 dedup: the two most-repeated filter predicates, shared across views (DepView /
        TagAllView / TodayView for activeList; SnManageCategoriesModal / ProjectView /
        ProjectOverviewView for byCategory). Same derivation as the private views precompute
-       above, but as cached getters. */
+       above, but as cached getters. [W62 F1] bucket memoization — see the block comment above
+       EMPTY_ROWS. */
     activeList: s => s.todoList.filter(t => !t.delete),
-    byCategory: s => id => s.todoList.filter(t => t.categoryId === id)
+    byCategory (s) {
+      const catMemo = new WeakMap() // row -> categoryId last seen (per store instance)
+      let cacheList = null
+      let buckets = null
+      return (id) => {
+        let fresh = cacheList === s.todoList
+        if (fresh) {
+          for (const t of s.todoList) {
+            if (catMemo.get(t) !== t.categoryId) { fresh = false; break }
+          }
+        }
+        if (!fresh) {
+          buckets = new Map()
+          for (const t of s.todoList) {
+            catMemo.set(t, t.categoryId)
+            const arr = buckets.get(t.categoryId)
+            if (arr) arr.push(t)
+            else buckets.set(t.categoryId, [t])
+          }
+          cacheList = s.todoList
+        }
+        return buckets.get(id) || EMPTY_ROWS
+      }
+    }
   },
   mutations: {
     setLoaded: (s, v) => { s.loaded = v; if (v) s.initError = null }, setInitError: (s, v) => { s.initError = v },
@@ -374,7 +410,7 @@ export default {
         } catch { /* skip the cascade when subtask JSON is malformed */ }
       }
       const r = await dispatch('updateTodoFields', { taskId: todo.taskId, patch })
-      if (target && todo.repeatId && r && !r.notFound) /* M: renewal only after the completion write landed; the old pre-await order minted a ghost instance on notFound */ dispatch('ensureNextRepeatInstance', { ...todo, complete: true })
+      if (target && isRepeatTask(todo) && r && !r.notFound) /* W90 F1: isRepeatTask — the legacy 'null' string sentinel used to pass the truthy repeatId check and mint a ghost renewal; M: renewal only after the completion write landed (old pre-await order minted a ghost on notFound) */ dispatch('ensureNextRepeatInstance', { ...todo, complete: true })
       if (!target) {
         await removeRenewedInstance({ todo, state, commit, dispatch, safeUpsert, snapshotForDelete })
       }
@@ -564,7 +600,8 @@ export default {
       return ids
     },
 
-    async restoreFromRecycle ({ commit, dispatch }, todo) {
+    async restoreFromRecycle (ctx, todo) {
+      const { commit, dispatch } = ctx
       // [F2 2026-10-17 restore twin guard] the schema-v9 partial UNIQUE index idx_todos_repeat_day
       // (recurGroupId + scheduledDay, live rows only) rejects a restore whose repeat group ALREADY
       // has a live instance on the same day (peer/CLI renewed the chain while this instance sat in
@@ -601,6 +638,12 @@ export default {
       // gets the chip snapshot restore, the deletedAt reset and the B5 dangling-repeatId guard —
       // the bin view used to dispatch bare updateTodoFields and silently skipped all three.
       const r = await dispatch('updateTodoFields', { taskId: todo.taskId, patch: { delete: false, deletedAt: 0, status: 'update', ...((todo && todo.dayPatch) || {}) } })
+      // [W71-F1] resolveForEdit's structured {notFound:true} is a truthy OBJECT — the bare `if (r)`
+      // treated it as success: the one-shot chip snapshot was consumed (restoreSnapshot empties the
+      // meta as a side effect, permanently losing it) and the caller showed a fake "Restored" toast.
+      // Align with toggleComplete's `r && !r.notFound` discipline: surface notFound as a rejection
+      // so every dispatch site (RecycleBinView / confirm.js / ui.js) lands on its error toast.
+      if (r && r.notFound) throw new Error(`restore failed: task ${todo && todo.taskId} no longer exists (notFound)`)
       if (r) {
         // D14-B4: a re-dating restore (dayPatch from RecycleBinView's restore-to-today / pick-date)
         // must re-home the snapshot chips onto the NEW day — verbatim restore used to resurrect
@@ -624,151 +667,24 @@ export default {
           console.warn('[todo] restored task', todo.taskId, 'had a dangling repeatId (rule meta GCed) — restored as a non-repeating task')
         }
       }
-      // [F2 2026-10-17 post-restore dependency-cycle re-validation] the write-time guard in
-      // updateTodoFields (wouldCycle) only sees LIVE rows — while this task sat in the recycle bin
-      // a peer could close a cycle through it (x → t1 → x), and restoring then produced a live
-      // cycle the guard would have rejected at write time. Re-validate the restored row once and
-      // strip its predecessors when they now close a loop; the restore itself is NOT rolled back
-      // (stripping a dep edge is the least destructive resolution and the row content is intact).
+      // [F2 2026-10-17 + W80-F4] post-restore re-validation (helpers in todoPurge.js, W80 size-split):
+      // a recycled row is invisible to the write-time guards, so once it comes back we re-check it —
+      // predecessors that now close a dependency cycle are stripped (restore NOT rolled back), and a
+      // membership key pointing at a since-deleted project is dropped (ghost-membership guard).
       let depCycleStripped = false
       if (r && !r.notFound) {
-        try {
-          const preds = parsePredecessors(r.predecessors)
-          if (preds.length && wouldCycle(this.state.todo.todoList, todo.taskId, preds)) {
-            await dispatch('updateTodoFields', { taskId: todo.taskId, patch: { predecessors: null, status: 'update' } })
-            depCycleStripped = true
-            console.warn('[todo] restored task', todo.taskId, 'closed a dependency cycle — predecessors stripped (the recycled row was invisible to the write-time guard)')
-          }
-        } catch (e) { console.warn('[todo] dependency re-validation failed after restore:', e) }
+        depCycleStripped = await stripRestoreDependencyCycle({ dispatch, state: this.state }, todo.taskId, r)
+        await dropStaleProjectMembership(todo.taskId, k => window.todoAPI.dbCall('getMeta', k))
       }
       // Discrete op: break the 400ms undo merge so a following edit doesn't fuse into the restore step
       commit('historyBreakMerge')
       return depCycleStripped ? Object.assign({}, r, { _depCycleStripped: true }) : r
     },
 
-    async purgeIds ({ commit, dispatch, rootState, state }, ids) {
-      // Discrete op: break the 400ms undo merge so following edits don't fuse into the purge step
-      commit('historyBreakMerge')
-      // F3 (dw wave6 2026-09-24): a failed pre-purge snapshot is logged + stamped into runtimeState
-      // instead of vanishing; the purge itself still proceeds (never block a destructive command on backup IO).
-      if (ids.length && !(await dispatch('writeEventBackup', 'purge'))) console.error('[todo] purge proceeded WITHOUT its pre-delete event snapshot (see eventBackupLastError)') // snapshot before permanent deletion
-      // Permanently deleted tasks still bound by focus: detach (same as deleteTodo)
-      const at = rootState.tomato && rootState.tomato.attachTodo
-      if (at && ids.includes(at.taskId)) dispatch('tomato/attach', null, { root: true })
-      // Delete per id and remove locally only the successful ones (failed ids used to "revive" after restart).
-      // Perf (purge batch): one hardDeleteMany commit — bulk op returns only the PHYSICALLY deleted ids;
-      // on a wholesale rejection fall back to the per-id loop to keep the failure isolation.
-      let done = []
-      try {
-        const deleted = await commitCommand("todo", "hardDeleteMany", ids)
-        if (!Array.isArray(deleted)) throw new Error('hardDeleteMany returned no per-id result — falling back to per-id hardDelete')
-        done = deleted.map(String)
-        for (const id of done) clearSnapshot(id)
-      } catch (err) {
-        reportError('hardDeleteMany', err)
-        for (const id of ids) {
-          try { await commitCommand("todo", "hardDelete", id); done.push(id); clearSnapshot(id) } catch (e) { reportError('hardDelete', e) }
-        }
-      }
-      // [C15 fix] attachment-cleanup failures are logged like the adjacent hardDelete failures (rows are gone either way).
-      // Perf (purge batch): ONE delete-todo-files-many IPC for the whole batch instead of a per-id readdir+unlink IPC each.
-      try { if (done.length && window.todoAPI.deleteTodoFilesMany) await window.todoAPI.deleteTodoFilesMany(done) } catch (err) { reportError('deleteTodoFilesMany', err) }
-      // Drop the purged tasks' pomodoro-estimate meta keys from the renderer mirror: hardDeleteMany owns the DB keys
-      // server-side; the id-based prune drops the local mirror so a recycled numeric id cannot resurrect a stale estimate (review M-C5).
-      try { if (done.length) pruneEstimatesForPurged(done) } catch {}
-      if (done.length) {
-        // D17: scrub across ALL live categories, not just the purged rows' own ones — a milestone of
-        // ANOTHER project category may link the purged id (CLI parity: cli/lib.js scans every key).
-        const purgedCatIds = [...new Set((((rootState && rootState.category) || {}).list || []).filter(c => c && !c.delete).map(c => c.categoryId))]
-        commit('hardRemove', done)
-        // D5 (2026-09-20): scrub the purged ids from `projectMilestones:<catId>` taskIds (shared with purgeAllRecycle).
-        await scrubMilestonesForPurged(purgedCatIds, done)
-        // F2 2026-10-19: purge must not leave dangling predecessors — surviving rows (incl. bin rows,
-        // which restore verbatim) referencing a purged id get that entry stripped via updateTodoFields.
-        await stripPurgedPredecessors({ dispatch, state }, done)
-        // Rows are physically gone (hardDelete + attachment files + chip snapshot meta): undo must not
-        // resurrect them. [TL-6] historyBarrier instead of historyClear: the barrier bumps the reload
-        // epoch and re-baselines the post-purge table, which invalidates exactly the stale pre-purge
-        // baselines — the whole user history stays reachable, and the purged-generation guard in
-        // persistSnapshotDiffCore (durable-existence read) makes replaying even a stale baseline safe.
-        commit('historyBarrier')
-      }
-      dispatch('writeCriticalBackup')
-      // QC r1: return what actually succeeded so views can converge their toasts on reality
-      // (purgeIds swallows per-id failures by design — the return value is the only failure signal)
-      return { done, failed: ids.filter(id => !done.includes(id)) }
-    },
-    async purgeAllRecycle ({ commit, dispatch, rootState, state }) {
-      const ids = state.recycleList.map(t => t.taskId)
-      if (!ids.length) return true // QC r3: empty bin = nothing to purge = success (a falsy return read as "purge failed" in SettingsDataTab when the bin drained during the confirm dialogs)
-      // Discrete op: break the 400ms undo merge so following edits don't fuse into the purge step
-      commit('historyBreakMerge')
-      // F3 (dw wave6): same honest-failure handling as purgeIds — a failed pre-purge snapshot is logged + stamped, not swallowed
-      if (!(await dispatch('writeEventBackup', 'purge-all'))) console.error('[todo] purge-all proceeded WITHOUT its pre-delete event snapshot (see eventBackupLastError)')
-      // Round-3 P1 (parity with purgeIds): permanently deleted tasks still bound by focus detach first
-      const at = rootState && rootState.tomato && rootState.tomato.attachTodo
-      if (at && ids.includes(at.taskId)) dispatch('tomato/attach', null, { root: true })
-      // DB rows first, then files; converge only on success — a failed purge IPC keeps the local rows (they would revive on restart)
-      let purged = false
-      try {
-        const res = await window.todoAPI.purgeRecycleBin()
-        // [J15 2026-10-22] main returns the PURGED IDS ARRAY (live j14b/j14c), never `true` — any array (incl. empty) is an ACK; only a rejection is failure
-        purged = res === true || Array.isArray(res)
-      } catch (err) { reportError('purgeRecycleBin', err) }
-      if (!purged) return false
-      // Attachment cleanup aligned with per-item permanent deletion (main's purgeRecycleBin deletes rows only, not files);
-      // [C15, same class as purgeIds] cleanup failures are logged, not swallowed
-      // Perf (purge batch): ONE delete-todo-files-many IPC for the whole bin instead of a per-id readdir+unlink IPC each.
-      try { if (window.todoAPI.deleteTodoFilesMany) await window.todoAPI.deleteTodoFilesMany(ids) } catch (err) { reportError('deleteTodoFilesMany', err) }
-      // Drop the pre-delete chip snapshot meta too (rows are gone, the snapshot can never be restored)
-      for (const id of ids) clearSnapshot(id)
-      // maint-d7: parity with purgeIds/review M-C5/CLI purge — drop the purged rows' estimate meta keys (local mirror; DB keys are purged server-side per row).
-      try { pruneEstimatesForPurged(ids) } catch {}
-      // Round-3 P1/D17: the bulk path once skipped the milestone scrub — ALL live categories (cross-category links), CLI parity.
-      const purgedCatIds = [...new Set((((rootState && rootState.category) || {}).list || []).filter(c => c && !c.delete).map(c => c.categoryId))]
-      commit('hardRemove', ids)
-      await scrubMilestonesForPurged(purgedCatIds, ids)
-      // F2 2026-10-19: same dangling-predecessor strip as purgeIds (survivors = live rows only here).
-      await stripPurgedPredecessors({ dispatch, state }, ids)
-      // Same resurrect guard as purgeIds: rows + files + snapshots are gone, undo must not cross this
-      // generation. [TL-6] historyBarrier (see purgeIds): targeted re-baseline instead of a whole-stack wipe.
-      commit('historyBarrier')
-      dispatch('writeCriticalBackup')
-      return true // QC r1: boolean success flag — RecycleBinView.clearAll toasts error instead of false success
-    },
-    /** Recycle bin auto-expiry purge: deleted rows past N days by their deletedAt are permanently deleted (N=0 never).
-        Clock sanity check: when the system clock jumps back/forward more than 48h (BIOS battery loss, manual change), skip this round of auto purge,
-        preventing the accident of "clock set to the future → startup hard-deletes the whole recycle bin" (finalized in the 2026-08-29 release review). */
-    async purgeExpiredRecycle ({ state, rootState, dispatch }, { force = false } = {}) {
-      const days = rootState.settings.recycleBinAutoDeleteDays
-      if (!days) return
-      const now = Date.now()
-      let lastPurgeAt = 0
-      try { lastPurgeAt = parseInt(localStorage.getItem('recycleLastPurgeAt') || '0', 10) || 0 } catch { /* no record */ }
-      // Only guards against "the clock being set into the past" (rolling back shrinks cutoff which is tolerable, but the real risk is a forward jump mass-hard-deleting:
-      // now < lastPurgeAt means the clock was rolled back, skip this round); long forward gaps (days away without opening the app) are normal, not blocked
-      if (lastPurgeAt && now < lastPurgeAt - 60000) {
-        console.warn('[todo] system clock rollback detected, skipping trash auto-purge this round')
-        return
-      }
-      // U-8 (2026-09-20) same-day dedupe: computeViews dispatches this on every rebuild, so one day used
-      // to run the cutoff scan (and the pre-attempt stamp) many times. Once per LOCAL CALENDAR DAY is the
-      // semantic (not a 24h interval); `force` bypasses it for tests/manual triggers.
-      if (!force && lastPurgeAt && dayjs(lastPurgeAt).isSame(dayjs(), 'day')) return
-      // Calendar-day basis: roll back N days from today at midnight, avoiding boundary drift from "deleted at an arbitrary moment"
-      // [F2 2026-10-19] cutoff trusts ONLY deletedAt: legacy rows without it (fallback updateTime)
-      // were indefinitely renewed by bin auto-save bumps — such rows now opt OUT of auto-purge.
-      const cutoff = +dayjs().startOf('day').subtract(days, 'day')
-      const ids = state.recycleList.filter(t => (Number(t.deletedAt) || 0) > 0 && t.deletedAt < cutoff).map(t => t.taskId)
-      try {
-        if (ids.length) await dispatch('purgeIds', ids)
-      } finally {
-        // U-8: the stamp moved AFTER the purge attempt — stamping up front meant a failed attempt (hardDelete
-        // errors) was recorded as done for the rest of the day and never retried. The attempt has now
-        // completed (success or its logged per-id failures), so the day is consumed either way.
-        try { localStorage.setItem('recycleLastPurgeAt', String(now)) } catch { /* ignore */ }
-      }
-    },
+    /* Recycle-bin purge cores live in helpers/todoPurge.js (structure-size ratchet). */
+    async purgeIds (ctx, ids) { return purgeIdsCore(ctx, ids) },
+    async purgeAllRecycle (ctx) { return purgeAllRecycleCore(ctx) },
+    async purgeExpiredRecycle (ctx, opts) { return purgeExpiredRecycleCore(ctx, opts) },
 
     /* ---------- Undo/redo ---------- */
     async undo (ctx) { return undoStep(ctx) },
@@ -786,7 +702,13 @@ export default {
         grouping basis and purge expired recycle-bin rows. The groups themselves are a getter, so
         this no longer computes or stores anything — call sites that only wanted a fresh `views`
         can be deleted outright (the day tick still calls it). */
-    async computeViews ({ commit, dispatch }) { commit('setTodayTs', Date.now()); dispatch('purgeExpiredRecycle') },
+    async computeViews ({ commit, state, dispatch }) {
+      commit('setTodayTs', Date.now())
+      // Cross-midnight fix (2026-11-24): bump the explicit invalidation token (viewEpoch, the
+      // getter's designed belt-and-braces channel) so `views` re-derives after a quiet day rollover.
+      commit('bumpViewEpoch')
+      dispatch('purgeExpiredRecycle')
+    },
 
     /** Trigger a "cloud sync" action — offline implementation: increment the local version and mark everything sync.
         Implementation extracted verbatim to helpers/todoSync.js (structure-size ratchet). */
@@ -803,20 +725,6 @@ export default {
 /* Small helper for reading root settings (module-internal access) */
 function root_getCompleteWithSub (rootState) { return rootState && rootState.settings ? rootState.settings.isCompleteWithSubtasks !== false : true }
 
-/** [F2 2026-10-19 purge-preds fix] strip purged ids from survivors' predecessors via the normal update
- *  channel (updateTodoFields — durable write + views/reminders follow). Removing edges can never close a
- *  cycle (the write-time wouldCycle guard stays silent); bin rows are covered too — a restore hands their
- *  predecessors back to the live table verbatim. */
-async function stripPurgedPredecessors (ctx, done) {
-  const dead = new Set(done)
-  const st = ctx.state || {}
-  for (const t of [...(st.todoList || []), ...(st.recycleList || [])]) {
-    let preds
-    try { preds = parsePredecessors(t.predecessors) } catch { continue }
-    if (!preds.some(p => dead.has(p))) continue
-    try { await ctx.dispatch('updateTodoFields', { taskId: t.taskId, patch: { predecessors: preds.filter(p => !dead.has(p)), status: 'update' } }) } catch (e) { reportError('purge:stripPredecessors', e) }
-  }
-}
 
 /** D15 (TL-5): durable-store existence authority for renderer write actions — ONE choke point.
  *  Previously every write action treated the in-memory table as the existence authority: on a  memory miss (the window between a peer/CLI write and the todos-changed broadcast reload —  docs/sync-matrix.md:60) updateTodoFields/deleteTodo/reorderTodos/deleteTodosMany silently
@@ -832,5 +740,5 @@ async function resolveForEdit (state, taskId) {
   return { notFound: true, taskId }
 }
 
-/** Test seams (unit-tested in tests/store-fixes-domain.test.mjs): pending-write requeue and the de-proxy round-trip */
+/** Test seams (unit-tested in tests/todo-helpers-deproxy-history-records-backfill.test.mjs): pending-write requeue and the de-proxy round-trip */
 export const _testInternals = { pendingUpserts: pendingUpserts(), safeUpsert, flushPendingUpserts, deproxyRows }

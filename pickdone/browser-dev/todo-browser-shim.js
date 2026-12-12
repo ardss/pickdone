@@ -51,7 +51,13 @@
   let todos = load()
   if (!todos) {
     const now = Date.now()
-    const startOfDay = n => +window.dayjs().add(n, 'day').startOf('day')
+    const startOfDay = n => {
+      if (typeof window.dayjs === 'function') return +window.dayjs().add(n, 'day').startOf('day')
+      const d = new Date()
+      d.setHours(0, 0, 0, 0)
+      d.setDate(d.getDate() + n)
+      return d.getTime()
+    }
     let seq = 0
     // 字段命名与渲染层一致（camelCase，同主进程蛇形→驼峰转换后的结果）
     // 分类 ID 与 store/category.js 初始示例一致：工作100001 学习100002 生活100003，0=未分类
@@ -126,11 +132,13 @@
     save(todos)
   }
 
-  // 开发注入:?seed=today 用真实今日任务面(取自 2026-09-06 真库)覆盖 localStorage,并配几段
-  // 今日番茄事实块,便于调试时间轴/账目/复盘。任意浏览器访问 http://localhost:5175/?seed=today 即得一致数据。
+  // Dev seed: ?seed=today hydrates localStorage with a clean, generic daily task set and
+  // yesterday's completed pomodoro blocks so timeline, ledger, and review views stay deterministic.
   if (new URLSearchParams(location.search).get('seed') === 'today') {
     const now = Date.now()
     const day0 = +window.dayjs().startOf('day')
+    let isEnSeed = false
+    try { isEnSeed = localStorage.getItem('appLocale') === 'en-US' } catch {}
     let q = 0
     const smk = (over) => Object.assign({
       taskId: 'seed_today_' + (++q), userId: 840001, taskDescribe: '', complete: false, delete: false,
@@ -138,20 +146,28 @@
       todoTime: day0, dayStart: day0, reminderTime: 0, taskSort: q * 10,
       estimate: 0, difficulty: null, repeatId: '', subtasks: '', image: '', files: '', categoryId: 100001, status: 'sync'
     }, over)
-    todos = [
-      smk({ taskContent: '小红书备用图第二波发布 #D+3 #小红书 #拾事', taskDescribe: '素材任务里已配5张图,D+3发第二波(深色主题+四象限角度)' }),
-      smk({ taskContent: '发布第2条《为什么越在乎越容易搞砸》到抖音', taskDescribe: '竖版1080x1920已就绪：视频/第02条' }),
-      smk({ taskContent: '发布准备：定标题/封面/话题标签', taskDescribe: '候选标题见 竞品拆解/GGBond小课堂-头部拆解' }),
-      smk({ taskContent: '发布后1小时：回评论+记录数据', taskDescribe: '赞/评/转/完播率,填进竞品拆解文档对比表' }),
-      smk({ taskContent: '深度研究：GGBond 23条全量声学+句式拆解写档', taskDescribe: 'AI任务', categoryId: 100002 }),
-      smk({ taskContent: '发掘金：单日25亿token实测——多代理流水线消耗全记录' }),
-      smk({ taskContent: '晨间站会与今日排期同步', complete: true })
-    ]
+    todos = isEnSeed
+      ? [
+          smk({ taskContent: 'Prepare Q3 client presentation deck', taskDescribe: 'Finalize key metrics slides and talking points', estimate: 3 }),
+          smk({ taskContent: 'Review quarterly budget summary', taskDescribe: 'Verify department breakdown before afternoon sync', estimate: 2 }),
+          smk({ taskContent: 'Outline weekly team agenda', taskDescribe: 'Collect priorities and blockers from teammates', estimate: 1 }),
+          smk({ taskContent: 'Reply to partner follow-up emails', taskDescribe: 'Confirm timeline and next milestone dates', estimate: 1 }),
+          smk({ taskContent: 'Read system design chapter notes', taskDescribe: 'Summarize takeaways into study log', categoryId: 100002, estimate: 2 }),
+          smk({ taskContent: 'Write weekly focus retrospective', taskDescribe: 'Compare planned vs completed workload', estimate: 2 }),
+          smk({ taskContent: 'Morning standup and daily plan', complete: true, estimate: 1 })
+        ]
+      : [
+          smk({ taskContent: '完成季度客户演示方案初稿', taskDescribe: '补充核心数据页与讲解提纲', estimate: 3 }),
+          smk({ taskContent: '核对本季度预算与进度汇总', taskDescribe: '会前确认各模块关键里程碑', estimate: 2 }),
+          smk({ taskContent: '整理本周团队例会议题', taskDescribe: '汇总阻塞项与下周排期重点', estimate: 1 }),
+          smk({ taskContent: '集中回复合作伙伴跟进邮件', taskDescribe: '确认交付时间与下一阶段节点', estimate: 1 }),
+          smk({ taskContent: '精读系统设计章节并整理笔记', taskDescribe: '归档核心要点到学习目录', categoryId: 100002, estimate: 2 }),
+          smk({ taskContent: '撰写本周专注复盘与工作量校准', taskDescribe: '对比预估与实际番茄消耗', estimate: 2 }),
+          smk({ taskContent: '晨间站会与今日排期同步', complete: true, estimate: 1 })
+        ]
     save(todos)
-    // 番茄事实块锚定「昨天」同一钟点(2026-09-07 视觉门禁实锤:锚今天则凌晨跑门禁时记录全在
-    // 未来→统计聚合 0 分钟,白天记录逐个「成熟」→统计页数字随时间漂移,0.4% 阈值必破;
-    // 昨天的记录在任何时刻都已完全成熟,当日任意时刻聚合恒定)。上午两个关联任务的专注番茄
-    // + 下午自由专注一段 + 一段放弃(覆盖复盘/时间轴各形态)
+    // Anchor seed pomodoro blocks to yesterday so aggregated stats remain deterministic regardless
+    // of the time of day when visual regression runs.
     const dk = window.dayjs().subtract(1, 'day').format('YYYY-MM-DD')
     const at = (h, m) => day0 - 86400000 + h * 3600000 + m * 60000
     const rec = (id, h0, m0, h1, m1, over) => Object.assign({
@@ -166,12 +182,12 @@
       rec('a', 9, 10, 9, 35, { taskId: 'seed_today_6', focusTaskId: 'seed_today_6' }),
       rec('b', 9, 40, 10, 5, { taskId: 'seed_today_6', focusTaskId: 'seed_today_6' }),
       rec('c', 10, 20, 10, 45, { taskId: 'seed_today_3', focusTaskId: 'seed_today_3' }),
-      rec('d', 11, 0, 11, 25, { taskId: 'seed_today_5', focusTaskId: 'seed_today_5', succeed: false, abandonReason: '切换去做发布素材' }),
+      rec('d', 11, 0, 11, 25, { taskId: 'seed_today_5', focusTaskId: 'seed_today_5', succeed: false, abandonReason: isEnSeed ? 'Switched to urgent meeting' : '临时切换处理紧急会议' }),
       rec('e', 14, 5, 14, 30, { taskId: 'seed_today_2', focusTaskId: 'seed_today_2' }),
       rec('f', 15, 10, 15, 35, {})
     ]
     try { localStorage.setItem(META_KEY, JSON.stringify(m)) } catch {}
-    console.log('[appBrowserShim] ?seed=today 已注入今日任务', todos.length, '条 + 番茄', m.__shimTomatoRecords.length, '段')
+    console.log('[appBrowserShim] ?seed=today loaded', todos.length, 'tasks and', m.__shimTomatoRecords.length, 'focus blocks')
   }
 
   const clone = v => JSON.parse(JSON.stringify(v))
@@ -185,7 +201,7 @@
 
   // 分类（camelCase 结构与渲染端 category store 一致；localStorage 持久化）
   // 每次读写都直接走 localStorage(多标签页并存时,解析期缓存的内存副本会把别的页写入的分类覆盖掉)
-  const CAT_KEY = (() => { try { var o = localStorage.getItem('appShimCategories'); if (o) return 'appShimCategories'; var e = localStorage.getItem('eveShimCategories'); if (e) { localStorage.setItem('appShimCategories', e); return 'appShimCategories' } } catch (_) {} return 'appShimCategories' })()
+  const CAT_KEY = (() => { try { const o = localStorage.getItem('appShimCategories'); if (o) return 'appShimCategories'; const e = localStorage.getItem('eveShimCategories'); if (e) { localStorage.setItem('appShimCategories', e); return 'appShimCategories' } } catch (_) {} return 'appShimCategories' })()
   const readCategories = () => { try { return JSON.parse(localStorage.getItem(CAT_KEY) || '[]') } catch { return [] } }
   let categories = readCategories()
   const saveCategories = () => { try { localStorage.setItem(CAT_KEY, JSON.stringify(categories)) } catch {} }
@@ -508,7 +524,9 @@
          刷新不丢;预置 2 台模拟设备让设备中心开箱即"活"(用户说"创建几个假设备")。
          明确标注 mock:deviceId 带 -mock 后缀,不会与真实局域网语义混淆。 */
       case 'syncGetSettings': {
-        let name = '浏览器调试设备'
+        let isEn = false
+        try { isEn = localStorage.getItem('appLocale') === 'en-US' } catch {}
+        let name = isEn ? 'Browser Debug Device' : '浏览器调试设备'
         try { name = localStorage.getItem('appBrowserShim.syncDeviceName') || name } catch {}
         let on = false
         try { on = localStorage.getItem('appBrowserShim.syncEnabled') === '1' } catch {}
@@ -538,11 +556,18 @@
           { deviceId: 'dev-near-a-mock', deviceName: '客厅笔记本', host: '192.0.2.42', port: 58471, lastSeen: Date.now() - 5_000 },
           { deviceId: 'dev-near-b-mock', deviceName: 'NAS 工作机', host: '192.0.2.50', port: 58471, lastSeen: Date.now() - 12_000 },
         ] : []
-        return { enabled: on, deviceId: 'browser-shim', deviceName: '浏览器调试设备', listening: on, port: on ? 58471 : 0, peers, discovered, lastRoundAt: on ? Date.now() - 65_000 : 0, lastError: null }
+        let isEn = false
+        try { isEn = localStorage.getItem('appLocale') === 'en-US' } catch {}
+        const fallbackDevName = isEn ? 'Browser Debug Device' : '浏览器调试设备'
+        let devName = fallbackDevName
+        try { devName = localStorage.getItem('appBrowserShim.syncDeviceName') || fallbackDevName } catch {}
+        return { enabled: on, deviceId: 'browser-shim', deviceName: devName, listening: on, port: on ? 58471 : 0, peers, discovered, lastRoundAt: on ? Date.now() - 65_000 : 0, lastError: null }
       }
       case 'syncSetEnabled': {
         try { localStorage.setItem('appBrowserShim.syncEnabled', params && params.enabled ? '1' : '0') } catch {}
-        let name = '浏览器调试设备'
+        let isEn = false
+        try { isEn = localStorage.getItem('appLocale') === 'en-US' } catch {}
+        let name = isEn ? 'Browser Debug Device' : '浏览器调试设备'
         try { name = localStorage.getItem('appBrowserShim.syncDeviceName') || name } catch {}
         return { enabled: !!(params && params.enabled), deviceId: 'browser-shim', deviceName: name, hasPairingSecret: false }
       }
@@ -624,13 +649,26 @@
   function broadcast() { const payload = { reason: 'local', at: Date.now() }; listeners.forEach(fn => { try { fn(payload) } catch (e) { console.error(e) } }) }
 
   window.todoAPI = {
-    version: '0.1.0-browser-shim', // 与 package.json 同步,仅调试宿主展示用
+    version: '0.4.0-browser-shim',
     dbCall,
 
     // 对齐桌面语义(主进程读config.json):5175读LS里的settingsState,快捷键等设置与渲染端持久化一致,不再回残缺硬编码
     // In the browser-only demo there is no native backup directory. Settings
     // expects this read-only bridge method; without it, opening Settings fails.
     getDefaultBackupDir: async () => '',
+    getMetaMany: async keys => {
+      const out = []
+      for (const k of (Array.isArray(keys) ? keys : [])) {
+        const val = await dbCall('getMeta', k)
+        if (val != null) out.push({ key: k, value: String(val) })
+      }
+      return out
+    },
+    winBindList: async () => [],
+    getDataLocationInfo: async () => ({ dir: '(browser localStorage)', redirected: false }),
+    onWinBindChanged: () => () => {},
+    onReminderOpenTask: () => () => {},
+    onMigrateProgress: () => () => {},
     getSettings: async () => {
       try { return JSON.parse(localStorage.getItem('settingsState') || '{}') || {} } catch { return {} }
     },
@@ -689,7 +727,77 @@
     onOpenSettings: () => () => {},
     onSecurityLock: () => () => {},
     onTodosChanged: fn => { listeners.push(fn); return () => { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1) } },
-    onWidgetBackground: () => () => {}
+    onWidgetBackground: () => () => {},
+
+    // AI integration (Settings -> AI) browser-host state backed by localStorage
+    aiGetStatus: async () => {
+      const defaults = { aiAllowWrite: false, installed: { claude: false, codex: false, cursor: false, opencode: false, zcode: false, agents: false } }
+      let st = defaults
+      try { st = { ...defaults, ...JSON.parse(localStorage.getItem('appBrowserShim.ai') || '{}') } } catch {}
+      const meta = [
+        ['claude', 'Claude Code', '~/.claude/skills/pickdone/SKILL.md', true],
+        ['codex', 'Codex', '~/.codex/skills/pickdone/SKILL.md', true],
+        ['cursor', 'Cursor', '~/.cursor/skills/pickdone/SKILL.md', false],
+        ['opencode', 'OpenCode', '~/.config/opencode/skills/pickdone/SKILL.md', true],
+        ['zcode', 'ZCode', '~/.zcode/skills/pickdone/SKILL.md', false],
+        ['agents', 'Agent Skills (.agents)', '~/.agents/skills/pickdone/SKILL.md', false]
+      ]
+      return {
+        aiAllowWrite: st.aiAllowWrite === true,
+        skill: {
+          source: 'cli/SKILL.md',
+          sourceAvailable: true,
+          homeAvailable: true,
+          targets: meta.map(([id, label, dest, detected]) => ({
+            id, label, dest, detected, installed: !!(st.installed && st.installed[id]), upToDate: !!(st.installed && st.installed[id])
+          }))
+        }
+      }
+    },
+    aiSetWritePolicy: async allow => {
+      let st = { aiAllowWrite: false, installed: {} }
+      try { st = { ...st, ...JSON.parse(localStorage.getItem('appBrowserShim.ai') || '{}') } } catch {}
+      st.aiAllowWrite = allow === true
+      try { localStorage.setItem('appBrowserShim.ai', JSON.stringify(st)) } catch {}
+      return { aiAllowWrite: st.aiAllowWrite }
+    },
+    aiSkillInstall: async targets => {
+      let st = { aiAllowWrite: false, installed: {} }
+      try { st = { ...st, ...JSON.parse(localStorage.getItem('appBrowserShim.ai') || '{}') } } catch {}
+      st.installed = st.installed || {}
+      const ids = Array.isArray(targets) ? targets : (targets ? String(targets).split(',') : ['claude', 'codex', 'cursor', 'opencode', 'zcode', 'agents'])
+      const results = ids.map(id => { st.installed[id] = true; return { id, label: id, dest: `~/.${id}/skills/pickdone/SKILL.md`, installed: true } })
+      try { localStorage.setItem('appBrowserShim.ai', JSON.stringify(st)) } catch {}
+      return { ok: true, results }
+    },
+    aiSkillUninstall: async targets => {
+      let st = { aiAllowWrite: false, installed: {} }
+      try { st = { ...st, ...JSON.parse(localStorage.getItem('appBrowserShim.ai') || '{}') } } catch {}
+      st.installed = st.installed || {}
+      const ids = Array.isArray(targets) ? targets : (targets ? String(targets).split(',') : ['claude', 'codex', 'cursor', 'opencode', 'zcode', 'agents'])
+      const results = ids.map(id => { st.installed[id] = false; return { id, label: id, dest: `~/.${id}/skills/pickdone/SKILL.md`, removed: true } })
+      try { localStorage.setItem('appBrowserShim.ai', JSON.stringify(st)) } catch {}
+      return { ok: true, results }
+    },
+    aiMcpConfig: async (client, allowWrites) => {
+      const serverPath = '<PickDone>/resources/cli/mcp-server.mjs'
+      const env = allowWrites ? { MCP_ALLOW_WRITES: '1' } : undefined
+      if (client === 'codex') {
+        const lines = ['[mcp_servers.pickdone]', 'command = "node"', `args = ["${serverPath}"]`]
+        if (allowWrites) lines.push('', '[mcp_servers.pickdone.env]', 'MCP_ALLOW_WRITES = "1"')
+        return { client: 'codex', fileHint: '~/.codex/config.toml', toml: lines.join('\n'), config: { mcp_servers: { pickdone: { command: 'node', args: [serverPath], ...(env ? { env } : {}) } } } }
+      }
+      if (client === 'opencode') {
+        return { client: 'opencode', fileHint: 'opencode.json', config: { mcp: { pickdone: { type: 'local', command: ['node', serverPath], enabled: true, ...(env ? { environment: env } : {}) } } } }
+      }
+      const hints = { claude: 'claude_desktop_config.json / ~/.claude.json', cursor: '~/.cursor/mcp.json', zcode: '~/.zcode/cli/config.json' }
+      return { client: client || 'claude', fileHint: hints[client] || hints.claude, config: { mcpServers: { pickdone: { command: 'node', args: [serverPath], ...(env ? { env } : {}) } } } }
+    },
+    aiAuditLog: async () => {
+      let entries = []
+      try { entries = JSON.parse(localStorage.getItem('appBrowserShim.aiAudit') || '[]') } catch {}
+      return { entries }
+    }
   }
   console.log('%c[appBrowserShim] 浏览器降级 API 已启用（localStorage 存储）', 'color:#67c23a')
   // 能力差异清单:防「5175上跑不出桌面行为」被误判为功能bug(历史:日志文件/自动备份/更新器均为此类)
@@ -726,7 +834,7 @@
     // 番茄浮窗/任务栏:纯窗口 UI,5175 无窗口面
     'showTomatoFloat', 'hideTomatoFloat', 'flushTomatoFloat', 'tomatoFloatPanel', 'tomatoFloatShown',
     'setTomatoFloatBounds', 'startTomatoFloatDrag', 'stopTomatoFloatDrag', 'showMainFromFloat',
-    'pushTomatoTaskbar'
+    'pushTomatoTaskbar', 'tomatoRunningSession', 'tomatoRunAnnounce', 'tomatoRunAnnounces'
   ])
   window.todoAPI = new Proxy(window.todoAPI || {}, {
     get (t, k) {
@@ -741,4 +849,87 @@
       return () => Promise.reject(new Error('[appBrowserShim] todoAPI.' + String(k) + ' 未实现(浏览器调试宿主)'))
     }
   })
+
+  // Unified Phone/Web Companion bridge demo stub (persisted in localStorage so the Settings -> Sync
+  // wizard and connected-devices list work cleanly in browser demos without throwing).
+  if (!window.crossPlatformAPI) {
+    const CP_KEY = 'appBrowserShim.crossPlatform.v1'
+    const loadCp = () => {
+      try {
+        const s = JSON.parse(localStorage.getItem(CP_KEY) || 'null')
+        if (s && typeof s === 'object') return s
+      } catch {}
+      return {
+        enabled: false,
+        running: false,
+        locked: false,
+        lanEnabled: true,
+        lanReachable: true,
+        lanAddresses: ['198.51.100.10'],
+        port: 52119,
+        devices: [],
+        challenge: null,
+        lastError: null
+      }
+    }
+    const saveCp = s => { try { localStorage.setItem(CP_KEY, JSON.stringify(s)) } catch {} }
+    window.crossPlatformAPI = {
+      status: async () => loadCp(),
+      setEnabled: async (enabled, opts) => {
+        const s = loadCp()
+        s.enabled = !!enabled
+        s.running = !!enabled
+        if (opts && typeof opts === 'object' && 'lan' in opts) s.lanEnabled = !!opts.lan
+        s.lanReachable = !!(s.running && s.lanEnabled)
+        saveCp(s)
+        return s
+      },
+      setLan: async (lan) => {
+        const s = loadCp()
+        s.lanEnabled = !!lan
+        s.lanReachable = !!(s.running && s.lanEnabled)
+        saveCp(s)
+        return s
+      },
+      issuePairing: async (label, scope) => {
+        const s = loadCp()
+        const code = String(Math.floor(100000 + Math.random() * 900000))
+        const deviceId = 'd-demo-' + Math.random().toString(36).slice(2, 8)
+        const challengeId = 'ch-demo-' + Math.random().toString(36).slice(2, 8)
+        const expiresAt = Date.now() + 5 * 60 * 1000
+        s.challenge = { challengeId, deviceId, label: label || deviceId, scope: scope || 'WRITE', expiresAt, state: 'pending' }
+        saveCp(s)
+        return { challengeId, code, deviceId, label: label || deviceId, scope: scope || 'WRITE', expiresAt }
+      },
+      setScope: async (deviceId, scope) => {
+        const s = loadCp()
+        const d = (s.devices || []).find(x => x.deviceId === deviceId)
+        if (d) d.scope = scope === 'READ' ? 'READ' : 'WRITE'
+        saveCp(s)
+        return s
+      },
+      setLabel: async (deviceId, label) => {
+        const s = loadCp()
+        const d = (s.devices || []).find(x => x.deviceId === deviceId)
+        if (d) d.label = String(label || '').trim() || d.deviceId
+        saveCp(s)
+        return s
+      },
+      revoke: async (deviceId) => {
+        const s = loadCp()
+        const d = (s.devices || []).find(x => x.deviceId === deviceId)
+        if (d) d.revokedAt = Date.now()
+        saveCp(s)
+        return s
+      },
+      revokeDevice: async (deviceId) => {
+        const s = loadCp()
+        const d = (s.devices || []).find(x => x.deviceId === deviceId)
+        if (d) d.revokedAt = Date.now()
+        saveCp(s)
+        return s
+      },
+      setAllowedOrigins: async () => loadCp()
+    }
+  }
 })()

@@ -21,14 +21,17 @@ const msg = (key, params, hlKey, hlParams) => ({
 /** Significance threshold: below this magnitude counts as "about the same as usual" and produces no insight (avoids noise) */
 const SIG = 15
 
+/** Scale a daily-average baseline metric to the current period's day count (mirrors reviewRows.js / csv.js) */
+const baseOf = (m, key) => (m.baseline && m.baseline[key] != null ? m.baseline[key] * (m.days || 1) : null)
+
 const RULES = [
   {
     id: 'focus-delta', kind: 'insight', prio: 1,
-    when: m => m.baseline.hasHistory && pctDiff(m.focusMins, m.baseline.focus) != null &&
-      Math.abs(pctDiff(m.focusMins, m.baseline.focus)) >= SIG,
-    weight: m => Math.abs(pctDiff(m.focusMins, m.baseline.focus)),
+    when: m => m.baseline.hasHistory && pctDiff(m.focusMins, baseOf(m, 'focus')) != null &&
+      Math.abs(pctDiff(m.focusMins, baseOf(m, 'focus'))) >= SIG,
+    weight: m => Math.abs(pctDiff(m.focusMins, baseOf(m, 'focus'))),
     text: m => {
-      const d = pctDiff(m.focusMins, m.baseline.focus)
+      const d = pctDiff(m.focusMins, baseOf(m, 'focus'))
       // |d| >= SIG is guaranteed by when: d >= SIG means up, otherwise a genuine significant down
       return d >= SIG
         ? msg('focusDeltaUp', { d }, 'hlPct', { d })
@@ -37,11 +40,11 @@ const RULES = [
   },
   {
     id: 'done-delta', kind: 'insight', prio: 2,
-    when: m => m.baseline.hasHistory && pctDiff(m.done, m.baseline.done) != null && m.done > 0 &&
-      Math.abs(pctDiff(m.done, m.baseline.done)) >= SIG,
-    weight: m => Math.abs(pctDiff(m.done, m.baseline.done)),
+    when: m => m.baseline.hasHistory && pctDiff(m.done, baseOf(m, 'done')) != null && m.done > 0 &&
+      Math.abs(pctDiff(m.done, baseOf(m, 'done'))) >= SIG,
+    weight: m => Math.abs(pctDiff(m.done, baseOf(m, 'done'))),
     text: m => {
-      const d = pctDiff(m.done, m.baseline.done)
+      const d = pctDiff(m.done, baseOf(m, 'done'))
       // Same guard as the headline: only significant deltas enter the rule; pick copy by sign
       return d >= SIG
         ? msg('doneDeltaUp', { d }, 'hlPct', { d })
@@ -67,8 +70,8 @@ const RULES = [
   },
   {
     id: 'giveup-spike', kind: 'insight', prio: 3,
-    when: m => m.baseline.hasHistory && m.giveUps >= 2 && pctDiff(m.giveUps, m.baseline.giveUps) >= 50,
-    weight: m => pctDiff(m.giveUps, m.baseline.giveUps),
+    when: m => m.baseline.hasHistory && m.giveUps >= 2 && pctDiff(m.giveUps, baseOf(m, 'giveUps')) >= 50,
+    weight: m => pctDiff(m.giveUps, baseOf(m, 'giveUps')),
     text: m => msg('giveupSpike', { n: m.giveUps }, 'hlCount', { n: m.giveUps })
   },
   {
@@ -139,7 +142,7 @@ const RULES = [
 
 /** Headline verdict relative to the baseline: focus as the primary axis, completion as the secondary (returns key+params, resolved by the component via $t) */
 function headline (m) {
-  const fd = m.baseline.hasHistory ? pctDiff(m.focusMins, m.baseline.focus) : null
+  const fd = m.baseline.hasHistory ? pctDiff(m.focusMins, baseOf(m, 'focus')) : null
   const base = { key: K + 'headline', params: { label: m.label, done: m.done }, focusMins: m.focusMins }
   if (m.done === 0 && m.focusMins === 0) return { ...base, toneKey: K + 'headlineRest' }
   // No valid baseline or not significant: state the facts only, no empty talk like "about the same as baseline"

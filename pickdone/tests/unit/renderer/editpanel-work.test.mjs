@@ -1,25 +1,27 @@
 /**
- * [pd20 S3] EditPanel '继续工作' (Continue-work / work-episode) folded section — RED-first pins.
+ * EditPanel '继续工作' (Continue-work / work-episode) folded section.
  *
  * User-visible contract:
- *  - The section is gated by the INDEPENDENT settings switch workEpisode.enabled (experiment
- *    boundary: default OFF, never exposed to daily users). Switch OFF (default) → the panel
- *    renders exactly as today: no section, and zero extra dbCall('queryEpisodesByTask').
+ *  - The section is gated by the INDEPENDENT settings switch workEpisode (plain boolean,
+ *    default ON, no developerMode requirement). Switch OFF → no section and zero extra
+ *    dbCall('queryEpisodesByTask').
  *  - Switch ON → the section shows the four blocks (现状 / 工作历程 / 关联资源 / 继续工作) and its
  *    data arrives via globalThis.window.todoAPI.dbCall('queryEpisodesByTask', taskId).
- *  - Clicking '复制 Handoff' writes buildHandoff's output (the S2 pure function, injected here as
- *    a mock) to the clipboard — the clipboard payload IS the pure function's return value.
+ *  - Clicking '复制 Handoff' writes buildHandoff's output (the pure handoff builder, injected
+ *    here as a mock) to the clipboard — the clipboard payload IS the pure function's return value.
+ *  - Write paths: episode.put (new / edit keep the SAME id + startedAt), episode.removeIds,
+ *    source.put then tasksource.put, tasksource.remove / source.removeByIds; a rejected commit
+ *    surfaces a clean localized failure line without raw error text and does NOT reset the form.
  *
- * NOTE on the runner: the ask names @vue/test-utils, but @vue/test-utils is NOT a declared
- * dependency of pickdone/package.json (adding it would touch package.json — outside this
- * slice's allowed paths). The repo's unit layer runs node --test; this file mounts the REAL
- * EditPanel.vue / EditPanelWork.vue SFCs (compiled with the installed @vue/compiler-sfc)
- * through the vue runtime in jsdom, which exercises the same user-visible render path.
+ * Harness: @vue/test-utils is NOT a declared dependency of pickdone/package.json. The repo's
+ * unit layer runs node --test; this file mounts the REAL EditPanel.vue / EditPanelWork.vue SFCs
+ * (compiled with the installed @vue/compiler-sfc) through the vue runtime in jsdom, which
+ * exercises the same user-visible render path.
  *
  * Run: node --test tests/unit/renderer/editpanel-work.test.mjs
  */
-import '../../setup.mjs'
-import { test, before, after } from 'node:test'
+import '../../support/shims.mjs'
+import { test, beforeAll, afterAll } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -32,20 +34,37 @@ const PANEL_SFC = path.join(ROOT, 'renderer/js/components/EditPanel.vue')
 const WORK_SFC = path.join(ROOT, 'renderer/js/components/editpanel/EditPanelWork.vue')
 
 const I18N = {
-  'statsJ.EditPanel.workEpisodeTitle': '继续工作',
+  'statsJ.EditPanel.workEpisodeTitle': '工作续接',
+  'statsJ.EditPanel.workEpisodeCountSummary': '{n} 条进度记录',
+  'statsJ.EditPanel.workEpisodeAddHint': '添加进度记录',
+  'statsJ.EditPanel.workEpisodeAdvanced': '高级协作记录',
   'statsJ.EditPanel.workEpisodeCurrent': '现状',
-  'statsJ.EditPanel.workEpisodeHistory': '工作历程',
+  'statsJ.EditPanel.workEpisodeHistory': '进度记录',
   'statsJ.EditPanel.workEpisodeResources': '关联资源',
-  'statsJ.EditPanel.workEpisodeHandoff': '继续工作',
-  'statsJ.EditPanel.workEpisodeCopyHandoff': '复制 Handoff',
-  'statsJ.EditPanel.workEpisodeCopyHandoffJson': '复制 Handoff（JSON）',
+  'statsJ.EditPanel.workEpisodeHandoff': '交接摘要',
+  'statsJ.EditPanel.workEpisodeCopyHandoff': '复制交接摘要',
+  'statsJ.EditPanel.workEpisodeCopyHandoffJson': '复制结构化数据 (JSON)',
   'statsJ.EditPanel.workEpisodeCopyOk': '已复制到剪贴板',
   'statsJ.EditPanel.workEpisodeCopyFail': '复制失败',
-  'statsJ.EditPanel.workEpisodeEmpty': '暂无工作记录',
-  'statsJ.EditPanel.workEpisodeRecordTitle': '记录工作轮次',
+  'statsJ.EditPanel.workEpisodeEmpty': '暂无进度记录',
+  'statsJ.EditPanel.workEpisodeRecordTitle': '记一笔',
   'statsJ.EditPanel.workEpisodeGoal': '目标',
-  'statsJ.EditPanel.workEpisodeOutcome': '成果',
+  'statsJ.EditPanel.workEpisodeOutcome': '结果',
   'statsJ.EditPanel.workEpisodeNext': '下一步',
+  'statsJ.EditPanel.workEpisodeRole': '记录角色',
+  'statsJ.EditPanel.workRoleHuman': '人工',
+  'statsJ.EditPanel.workRoleAgent': 'AI 助手',
+  'statsJ.EditPanel.workRoleQa': '测试',
+  'statsJ.EditPanel.workConfHigh': '高',
+  'statsJ.EditPanel.workConfMedium': '中',
+  'statsJ.EditPanel.workConfLow': '低',
+  'statsJ.EditPanel.workLevelObserved': '已实测',
+  'statsJ.EditPanel.workLevelInferred': '推断',
+  'statsJ.EditPanel.workLevelSpeculation': '待验证',
+  'statsJ.EditPanel.workProviderManual': '手动',
+  'statsJ.EditPanel.workProviderFile': '文件',
+  'statsJ.EditPanel.workProviderGithub': 'GitHub',
+  'statsJ.EditPanel.workDecisionSuperseded': '已取代',
   'statsJ.EditPanel.workEpisodeSave': '保存',
   'statsJ.EditPanel.workEpisodeUpdate': '更新',
   'statsJ.EditPanel.workEpisodeCancel': '取消',
@@ -63,11 +82,11 @@ const I18N = {
 }
 
 let cleanupGlobals = () => {}
-const mountedApps = [] // drained in after(): leftover transition timers must not outlive the jsdom window
-const pendingTimers = new Set() // pd20 fix: tracked node timers cleared in after() — the panel's persist-probe/save-queue retries used to fire after cleanupGlobals and hit "window is not defined" (file-level async leak)
+const mountedApps = [] // drained in afterAll(): leftover transition timers must not outlive the jsdom window
+const pendingTimers = new Set() // pd20 fix: tracked node timers cleared in afterAll() — the panel's persist-probe/save-queue retries used to fire after cleanupGlobals and hit "window is not defined" (file-level async leak)
 
 /* Strip the SFC <script> block's imports + TS type annotations, keep the option object.
- * Same convention as tests/unit/components/j4-tag-title-dedup.test.mjs. */
+ * Same convention as tests/unit/components/todoitem-title-strips-tag-tokens.test.mjs. */
 function loadScript (sfcPath, deps) {
   const src = fs.readFileSync(sfcPath, 'utf8')
   const m = src.match(/<script[^>]*>([\s\S]*?)<\/script>/)
@@ -93,7 +112,7 @@ function templateOf (sfcPath) {
   return src.slice(start + '<template>'.length, end)
 }
 
-before(async () => {
+beforeAll(async () => {
   const { JSDOM } = require('jsdom')
   const g = globalThis
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
@@ -111,7 +130,7 @@ before(async () => {
     Document: w.Document, Event: w.Event, MouseEvent: w.MouseEvent,
     requestAnimationFrame: (cb) => setTimeout(() => cb(Date.now()), 0), cancelAnimationFrame: (id) => clearTimeout(id)
   })) setGlobal(k, v)
-  // Track every timer scheduled while the jsdom window is installed so after() can cancel the
+  // Track every timer scheduled while the jsdom window is installed so afterAll() can cancel the
   // stragglers (persist probe backoff, save-queue retries) BEFORE window is torn down.
   const rawSetTimeout = g.setTimeout
   const rawSetInterval = g.setInterval
@@ -139,7 +158,7 @@ before(async () => {
   }
 })
 
-after(async () => {
+afterAll(async () => {
   for (const app of mountedApps) { try { app.unmount() } catch { /* already gone */ } }
   await new Promise(r => setTimeout(r, 30)) // let scheduled transition rAF/timers settle while window is alive
   cleanupGlobals()
@@ -161,7 +180,7 @@ function mountPanel ({ settings = {}, episodes = EPISODES, sources = [], commitI
     return Promise.resolve('minted-' + commitCalls.length)
   }
   // The S2 pure function arrives via EditPanel's provide (deps-injected here as a mock; production
-  // wires the real one from utils/handoff.js). Real signature: buildHandoff(episodes, sources, task)
+  // wires the real one from shared/handoff.mjs, moved from renderer/js/utils/handoff.js). Real signature: buildHandoff(episodes, sources, task)
   // → { text, json } — the clipboard gets `.text`.
   const handoffCalls = []
   const buildHandoff = (eps, srcs, task) => {
@@ -210,8 +229,7 @@ function mountPanel ({ settings = {}, episodes = EPISODES, sources = [], commitI
       EpTags: { name: 'EpTags', template: '<div class="stub-tags"/>' },
       attachments: { pickFiles () {}, onDescPaste () {}, onDescDrop () {}, uploadOne () {} },
       repeat: { repeatGroupInfo () { return Promise.resolve() }, askRepeatEdit () {}, askRepeatDelete () {} },
-      subtaskOps: { initSubSortable () {}, toggleSub () {} },
-      panelSetup: { runEditpanelTour () {}, disableSpellcheck () {}, dynamicSpellcheckGuard () { return null } },
+      subtaskOps: { initSubSortable () {}, toggleSub () {}, subIndexByKey () { return -1 }, delSubWithUndo () {}, moveSubInList () {}, renameSubInList () {} },
       reminderOps: { onRemindersCommit () {}, onRemindersClear () {}, onRemindersOffsets () {} },
       deleteWithUndo: () => Promise.resolve(true),
       removeWithUndo: () => true,
@@ -226,7 +244,20 @@ function mountPanel ({ settings = {}, episodes = EPISODES, sources = [], commitI
       }
     }
 
+    // structure-size ratchet: EditPanel.vue now delegates to these domain modules — inject the REAL
+    // ones (same convention as the other deps; pure ctx-taking functions, no store of their own)
+    const panelSetup = await import('../../../renderer/js/components/editpanel/panelSetup.js')
+    const remoteGuard = await import('../../../renderer/js/components/editpanel/remoteGuard.js')
+    const binRestore = await import('../../../renderer/js/components/editpanel/binRestore.js')
+    const hydrate = await import('../../../renderer/js/components/editpanel/hydrate.js')
+    const dateShift = await import('../../../renderer/js/components/edit-panel/dateShift.js')
+    const tags = await import('../../../renderer/js/components/edit-panel/tags.js')
     const panelOption = loadScript(PANEL_SFC, {
+      panelSetup, remoteGuard, binRestore,
+      buildPanelSnapshot: hydrate.buildPanelSnapshot,
+      computeDateChange: dateShift.computeDateChange,
+      titleWithTag: tags.titleWithTag,
+      removeTagWithUndo: tags.removeTagWithUndo,
       dayjs: core.dayjs, FMT: core.FMT, reportError: () => {},
       getLocale: () => 'zh-CN',
       extractTags: search.extractTags,
@@ -248,6 +279,7 @@ function mountPanel ({ settings = {}, episodes = EPISODES, sources = [], commitI
       EpSaveHint: { name: 'EpSaveHint', props: ['show'], emits: ['retry'], template: '<div class="stub-savehint"/>' },
       EpWork: workOption,
       buildHandoff, // pd20 fix: EditPanel provides the injected formatter to EpWork
+      isRepeatTask: (await import('../../../renderer/js/utils/confirm.js')).isRepeatTask, // W83-F1: isRepeat reads the shared predicate
       ...stubs
     })
     panelOption.template = templateOf(PANEL_SFC)
@@ -255,7 +287,7 @@ function mountPanel ({ settings = {}, episodes = EPISODES, sources = [], commitI
     const { reactive, nextTick } = Vue
     const state = reactive({
       settings: { developerMode: true, ...settings },
-      todo: { todoList: [{ taskId: 42, title: '写周报', subtasks: '[]', image: '[]', files: '[]', updateTime: 1, deleted: 0 }], recycleList: [], todayTimestamp: 1700000000000 },
+      todo: { todoList: [{ taskId: 42, title: 'Weekly report', subtasks: '[]', image: '[]', files: '[]', updateTime: 1, deleted: 0 }], recycleList: [], todayTimestamp: 1700000000000 },
       ui: { rightSidebarTodoEdit: { visible: false, taskId: 42, collapsed: false } }
     })
     const store = {
@@ -266,7 +298,13 @@ function mountPanel ({ settings = {}, episodes = EPISODES, sources = [], commitI
 
     const app = Vue.createApp(panelOption)
     app.config.globalProperties.$store = store
-    app.config.globalProperties.$t = (k) => I18N[k] || k
+    app.config.globalProperties.$t = (k, params) => {
+      let s = I18N[k] || k
+      if (params && typeof params === 'object') {
+        for (const [pk, pv] of Object.entries(params)) s = s.replaceAll('{' + pk + '}', String(pv))
+      }
+      return s
+    }
     app.config.globalProperties.$message = { success () {}, error () {} }
     app.config.globalProperties.$announce = () => {}
     app.component('el-input', { props: ['modelValue', 'type', 'placeholder', 'autosize', 'maxlength'], emits: ['input', 'update:modelValue'], template: '<textarea class="stub-el-input"/>' })
@@ -308,48 +346,64 @@ function mountPanel ({ settings = {}, episodes = EPISODES, sources = [], commitI
         await new Promise(r => setTimeout(r, 0))
         await nextTick()
       },
+      async expand () {
+        const head = root.querySelector('.ep-work-head')
+        assert.ok(head, 'work section header not found')
+        if (head.getAttribute('aria-expanded') !== 'true') await this.click('.ep-work-head')
+      },
       copyBtn: () => root.querySelector('.ep-work-copy'),
       section: () => root.querySelector('.ep-work-section')
     }
   })()
 }
 
-test('S3 OFF (default): switch off renders the panel exactly as today — no 继续工作 section, zero queryEpisodesByTask dbCall', async () => {
+test('switch off renders the panel exactly as before — no 继续工作 section, zero queryEpisodesByTask dbCall', async () => {
   const h = await mountPanel({ settings: {} })
-  assert.equal(h.section(), null, 'the work-episode section must not render when workEpisode.enabled is unset (default off)')
+  assert.equal(h.section(), null, 'the work-episode section must not render when workEpisode is unset/false (explicit opt-out honored)')
   assert.equal(h.dbCalls.filter(c => c.op === 'queryEpisodesByTask').length, 0, 'switch off must not issue any queryEpisodesByTask dbCall')
   // and the rest of the panel is still there (renders as today)
   assert.ok(h.root.querySelector('.ep-title'), 'the edit panel itself still renders')
 })
 
-test('S3 ON: the section renders the four blocks (现状/工作历程/关联资源/继续工作) and reads via dbCall(queryEpisodesByTask, taskId)', async () => {
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } } })
-  assert.ok(h.section(), 'the work-episode section renders when workEpisode.enabled is on')
+test('defaults collapsed with summary, expands into focused blocks plus collapsed advanced details', async () => {
+  const h = await mountPanel({ settings: { workEpisode: true } })
+  assert.ok(h.section(), 'the work-episode section renders when workEpisode is on')
   const call = h.dbCalls.find(c => c.op === 'queryEpisodesByTask')
   assert.ok(call, 'section data is read via dbCall("queryEpisodesByTask")')
   assert.equal(call.params, 42, 'the query carries the open task id')
+  assert.equal(h.root.querySelector('.ep-work-head').getAttribute('aria-expanded'), 'false', 'section defaults collapsed')
+  assert.equal(h.root.querySelector('.ep-work-body'), null, 'body stays hidden until expanded')
+  assert.ok(h.root.querySelector('.ep-work-summary').textContent.includes('2 条进度记录'), 'collapsed header shows episode count summary')
+  await h.expand()
   const labels = Array.from(h.root.querySelectorAll('.ep-work-label')).map(el => el.textContent.trim())
-  for (const want of ['现状', '工作历程', '关联资源', '继续工作']) {
+  for (const want of ['现状', '进度记录', '记一笔', '关联资源']) {
     assert.ok(labels.includes(want), `block label 「${want}」 present (got: ${labels.join('/')})`)
   }
+  assert.ok(!labels.includes('继续工作'), 'duplicate 继续工作 heading is gone')
+  const adv = h.root.querySelector('details.ep-work-advanced')
+  assert.ok(adv && !adv.open, 'heavy collaboration schemas live inside a collapsed details block')
+  assert.equal(h.root.querySelector('[data-episode-id="1"] .ep-work-row-role').textContent.trim(), '人工', 'role badge is localized')
   assert.ok(h.section().textContent.includes('晚上补了回归'), 'the work-history block shows episode data from dbCall')
 })
 
-test('S3 ON: clicking 复制 Handoff writes buildHandoff(payload) to the clipboard', async () => {
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } } })
+test('clicking Copy Summary writes buildHandoff(payload) to the clipboard', async () => {
+  const h = await mountPanel({ settings: { workEpisode: true } })
+  await h.expand()
   const btn = h.copyBtn()
-  assert.ok(btn, 'the copy-Handoff button renders in the handoff block')
+  assert.ok(btn, 'the copy summary button renders in the handoff block')
   btn.click()
   await h.flushAsync()
   assert.equal(h.clipboardWrites.length, 1, 'one clipboard write')
-  assert.equal(h.clipboardWrites[0], 'HANDOFF:写周报:2', 'clipboard content === buildHandoff output (S2 pure function, mocked)')
+  assert.equal(h.clipboardWrites[0], 'HANDOFF:Weekly report:2', 'clipboard content === buildHandoff output (S2 pure function, mocked)')
   assert.equal(h.handoffCalls.length, 1, 'buildHandoff called once with the assembled payload')
 })
 
 // ---- pd20 write path: the section's ONLY mutation door is the command-bus facade ----
 
-test('pd20 write: filling the episode form and saving commits episode.put with the taskId and the round-trip note, then shows the persisted state line', async () => {
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } }, episodes: [] })
+test('filling the episode form and saving commits episode.put with the taskId and the round-trip note, then shows the persisted state line', async () => {
+  const h = await mountPanel({ settings: { workEpisode: true }, episodes: [] })
+  assert.ok(h.root.querySelector('.ep-work-summary').textContent.includes('添加进度记录'), 'empty collapsed summary invites adding a note')
+  await h.expand()
   await h.typeInto('[data-input="new-goal"]', 'Finish the draft')
   await h.typeInto('[data-input="outcome"]', 'Outline done')
   await h.typeInto('[data-input="next-action"]', 'Send to review')
@@ -369,16 +423,18 @@ test('pd20 write: filling the episode form and saving commits episode.put with t
   assert.ok(h.dbCalls.filter(c => c.op === 'queryEpisodesByTask').length >= 2, 'the list reloads after a successful commit')
 })
 
-test('pd20 write: plain goal-only save keeps the note plain (CLI-written notes stay legible)', async () => {
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } }, episodes: [] })
+test('plain goal-only save keeps the note plain (CLI-written notes stay legible)', async () => {
+  const h = await mountPanel({ settings: { workEpisode: true }, episodes: [] })
+  await h.expand()
   await h.typeInto('[data-input="new-goal"]', 'Just a goal')
   await h.click('.ep-work-save-episode')
   const ep = h.commitCalls.find(c => c.entity === 'episode' && c.verb === 'put')
   assert.equal(ep.payload.note, 'Just a goal', 'no field lines → the note IS the goal (plain round-trip)')
 })
 
-test('pd20 edit: clicking a history row fills the form, and saving commits episode.put with the SAME id and preserved startedAt', async () => {
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } } })
+test('clicking a history row fills the form, and saving commits episode.put with the SAME id and preserved startedAt', async () => {
+  const h = await mountPanel({ settings: { workEpisode: true } })
+  await h.expand()
   const row = h.root.querySelector('[data-episode-id="1"]')
   assert.ok(row, 'the history row renders with its episode id')
   await h.click('[data-episode-id="1"] .ep-work-edit')
@@ -392,16 +448,18 @@ test('pd20 edit: clicking a history row fills the form, and saving commits episo
   assert.equal(ep.payload.startedAt, EPISODES[0].startedAt, 'the original startedAt is preserved')
 })
 
-test('pd20 delete: the row delete button commits episode.removeIds with the tombstone id', async () => {
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } } })
+test('the row delete button commits episode.removeIds with the tombstone id', async () => {
+  const h = await mountPanel({ settings: { workEpisode: true } })
+  await h.expand()
   await h.click('[data-episode-id="2"] .ep-work-del')
   const rm = h.commitCalls.find(c => c.entity === 'episode' && c.verb === 'removeIds')
   assert.ok(rm, 'episode.removeIds committed through the bus facade')
   assert.deepEqual(rm.payload, [2], 'the tombstone carries exactly the deleted episode id')
 })
 
-test('pd20 source: binding commits source.put FIRST then tasksource.put with the minted refId (no optimistic state line)', async () => {
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } }, episodes: [] })
+test('binding commits source.put FIRST then tasksource.put with the minted refId (no optimistic state line)', async () => {
+  const h = await mountPanel({ settings: { workEpisode: true }, episodes: [] })
+  await h.expand()
   await h.typeInto('[data-input="provider"]', 'github')
   await h.typeInto('[data-input="external-id"]', 'org/repo#123')
   await h.typeInto('[data-input="source-title"]', 'The PR')
@@ -418,9 +476,10 @@ test('pd20 source: binding commits source.put FIRST then tasksource.put with the
   assert.ok(state && state.textContent.includes('已保存'), 'the source state line shows success only after BOTH commits resolved')
 })
 
-test('pd20 source: unlink commits tasksource.remove with the linkId; delete commits source.removeByIds with the refId', async () => {
+test('unlink commits tasksource.remove with the linkId; delete commits source.removeByIds with the refId', async () => {
   const sources = [{ linkId: 7, sourceRefId: 3, providerId: 'manual', externalId: 'x', level: 'L0', canonicalUri: 'manual://x', title: 'X' }]
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } }, episodes: [], sources })
+  const h = await mountPanel({ settings: { workEpisode: true }, episodes: [], sources })
+  await h.expand()
   await h.click('.ep-work-unbind')
   assert.ok(h.commitCalls.some(c => c.entity === 'tasksource' && c.verb === 'remove' && String(c.payload) === String([7])),
     'unlink tombstones the link row by linkId')
@@ -429,28 +488,30 @@ test('pd20 source: unlink commits tasksource.remove with the linkId; delete comm
     'delete tombstones the source ref by refId')
 })
 
-test('pd20 failure: a rejected commit surfaces the failure state line and does NOT reset the form', async () => {
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } }, episodes: [],
+test('a rejected commit surfaces a clean localized failure line without raw error text and does NOT reset the form', async () => {
+  const h = await mountPanel({ settings: { workEpisode: true }, episodes: [],
     commitImpl: () => Promise.reject(new Error('db locked')) })
+  await h.expand()
   await h.typeInto('[data-input="new-goal"]', 'Will fail')
   await h.click('.ep-work-save-episode')
   await new Promise(r => setTimeout(r, 0))
   const state = h.root.querySelector('[data-state="episode"]')
   assert.ok(state, 'the state line renders on failure too')
-  assert.ok(state.textContent.includes('保存失败'), 'the failure is user-visible')
-  assert.ok(state.textContent.includes('db locked'), 'the failure message carries the cause')
+  assert.equal(state.textContent.trim(), '保存失败', 'clean localized failure message shown')
+  assert.ok(!state.textContent.includes('db locked'), 'raw exception message is never leaked into UI text')
   assert.equal(h.root.querySelector('[data-input="edit-goal"]') ? 1 : h.root.querySelector('[data-input="new-goal"]').value, 'Will fail',
     'the form is NOT reset on failure (the user keeps their input)')
 })
 
-test('pd20 preview defaults OFF, while Copy-Handoff JSON remains available after opt-in', async () => {
-  // default-on: the declared setting flips the old silent default (undeclared key → undefined → OFF)
+test('Copy-Handoff JSON is available inside advanced details (workEpisode defaults ON)', async () => {
+  // pd20 promotion (2026-12-04): the declared setting defaults ON (previously OFF-by-default)
   const { DEFAULT_SETTINGS } = require('../../../renderer/js/store/settings-schema.js')
-  assert.equal(DEFAULT_SETTINGS.workEpisode && DEFAULT_SETTINGS.workEpisode.enabled, false,
-    'DEFAULT_SETTINGS.workEpisode.enabled must be false (preview hidden by default)')
-  // JSON export: the second copy button writes buildHandoff's .json (previously built and dropped)
-  const h = await mountPanel({ settings: { workEpisode: { enabled: true } } })
-  assert.ok(h.root.querySelector('.ep-work-copy-json'), 'the JSON copy button renders alongside the markdown one')
+  assert.equal(DEFAULT_SETTINGS.workEpisode, true,
+    'DEFAULT_SETTINGS.workEpisode must be true (promoted 2026-12-04)')
+  // JSON export lives inside the collapsed advanced details section
+  const h = await mountPanel({ settings: { workEpisode: true } })
+  await h.expand()
+  assert.ok(h.root.querySelector('details.ep-work-advanced .ep-work-copy-json'), 'the JSON copy button lives in the advanced details block')
   await h.click('.ep-work-copy-json')
   await h.flushAsync()
   assert.equal(h.clipboardWrites.length, 1, 'one clipboard write')

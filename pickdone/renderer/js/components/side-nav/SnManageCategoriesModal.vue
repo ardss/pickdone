@@ -51,6 +51,7 @@
 <script lang="ts">
 import { defineComponent } from 'vue'
 import { deleteCategoryWithUndo } from './categoryDelete.js'
+import { reorderWithRollback } from './sideNavHandlers.js' // [W57 F1] awaited reorder + rollback/toast
 
 export default defineComponent({
   name: 'SnManageCategoriesModal',
@@ -99,7 +100,9 @@ export default defineComponent({
           ? this.$t('statsG.SideNav.setProject', { name: c.categoryName })
           : this.$t('statsG.SideNav.unsetProject', { name: c.categoryName }))
       } catch (e) {
-        this.$message.error(this.$t('statsH.main.actionFailedMsg') + ': ' + (e && e.message ? e.message : e))
+        // [UX-E 2026-12-04] prefix-only toast; the raw exception stays in the console
+        console.error('[sn-cats] toggle project failed:', e)
+        this.$message.error(this.$t('statsH.main.actionFailedMsg'))
       }
     },
     startMgrEdit (c) {
@@ -178,15 +181,16 @@ export default defineComponent({
       e.dataTransfer.effectAllowed = 'move'
       e.dataTransfer.setData('text/plain', String(c.categoryId))
     },
-    /** Keyboard reorder (Alt+ArrowUp/Down on the drag handle): same category/reorder commit the
-     *  drag path uses — one shared store mutation, no second write channel. */
+    /** Keyboard reorder (Alt+ArrowUp/Down on the drag handle): same reorder channel the drag
+     *  path uses — one shared store write, no second channel. [W57 F1] awaited
+     *  reorderCategories action (commit discards persist's boolean) + rollback/toast on failure. */
     mgrMove (c, dir) {
       const ids = this.categories.map(x => x.categoryId)
       const i = ids.indexOf(c.categoryId)
       const j = i + dir
       if (i < 0 || j < 0 || j >= ids.length) return
       const tmp = ids[i]; ids[i] = ids[j]; ids[j] = tmp
-      this.$store.commit('category/reorder', ids)
+      reorderWithRollback(this, ids, this.categories.map(x => x.categoryId))
     },
     dragMgrOver (c, e) {
       if (this.mgrDragId == null || this.mgrDragId === c.categoryId) return
@@ -208,7 +212,7 @@ export default defineComponent({
       ids.splice(fi, 1)
       if (fi < ti) ti -= 1 // remove before inserting; the drop index is corrected for the visual position
       ids.splice(pos === 'after' ? ti + 1 : ti, 0, from)
-      this.$store.commit('category/reorder', ids)
+      reorderWithRollback(this, ids, this.categories.map(x => x.categoryId))
     },
     /** Category content preview: first 5 incomplete task titles */
     previewOf (id) {

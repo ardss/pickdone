@@ -46,7 +46,7 @@ export const PLANS = {
     sellable: true,
     hostedSync: true,
     maxDevices: 5,
-    storageQuotaBytes: 1 * GIB,
+    storageQuotaBytes: Number(GIB),
     price: {
       monthly: { amountMinor: 499, currency: CURRENCY },
       annual: { amountMinor: 4999, currency: CURRENCY },

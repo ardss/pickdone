@@ -1,18 +1,18 @@
 /**
- * round3-startup-perf-15: pinyinCache / _subtasksCache in renderer/js/utils/core.js must
- * evict LRU (oldest-inserted) at the 5000 cap instead of wholesale clear().
+ * pinyinCache / _subtasksCache in renderer/js/utils/core.js evict LRU (oldest-inserted) at
+ * the 5000 cap instead of wholesale clear().
  *
  * Why it matters: SearchView's `matched` computed calls matchText -> toPinyinLower per
- * Chinese field for the ENTIRE todoList on every keystroke. With the old clear(), the first
- * distinct string past the cap dropped all ~5000 hot entries, so the following keystroke
- * synchronously recomputed every conversion on the UI thread (repeating jank cliff).
+ * Chinese field for the ENTIRE todoList on every keystroke. A wholesale clear would drop
+ * every hot entry at the first distinct string past the cap, so the following keystroke
+ * synchronously recomputes every conversion on the UI thread.
  *
  * Behavior-preservation contract: toPinyinLower output for every key is IDENTICAL before and
  * after eviction; only the eviction victim changes (and re-queried keys stay cached).
  * Run: node --test tests/unit/utils/lru-cache-eviction.test.mjs
  */
-import '../../setup.mjs'
-import { test } from '../../pilot/runner-shim.mjs'
+import '../../support/shims.mjs'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 // Wrap the pinyin-pro UMD global BEFORE importing core.js — core.js captures the function

@@ -53,7 +53,9 @@ export function buildAttentionRows (m, t) {
   const unit = useFocus ? t(T + 'unitMinutes') : t(T + 'unitCount')
   return list.slice(0, 6).map(i => ({
     label: i.label, valueText: t(T + 'attValue', { v: i.value, unit }),
-    pct: Math.max(4, Math.round(i.value / total * 100)), raw: i.value
+    // [W75-F1] 4% floor for visibility, but CEILING at 100 too: with many tiny categories the
+    // floors used to stack past 100% and the bars overflowed the track.
+    pct: Math.min(100, Math.max(4, Math.round(i.value / total * 100))), raw: i.value
   }))
 }
 
@@ -70,7 +72,8 @@ export function buildTaskFocusRows (m, todos, t) {
     return {
       label,
       valueText: t(T + 'attValue', { v: i.value, unit: t(T + 'unitMinutes') }),
-      pct: Math.max(4, Math.round(i.value / m.focusMins * 100))
+      // [W75-F1] same 4% floor + 100% ceiling as buildAttentionRows
+      pct: Math.min(100, Math.max(4, Math.round(i.value / m.focusMins * 100)))
     }
   })
 }

@@ -150,7 +150,7 @@ export async function bootJourney ({ cdpPort, seedConfig, urlFilter, dataDir: re
   const cdpBase = 'http://127.0.0.1:' + cdpPort
   const kill = () => { try { if (child.exitCode === null) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }) } catch { /* best-effort */ } }
   try {
-    const { wsUrl, cdp } = await waitInteractiveMain(cdpBase, { urlFilter })
+    const { cdp } = await waitInteractiveMain(cdpBase, { urlFilter })
     return {
       dataDir, dbDir, child, cdpBase,
       /** Evaluate in the MAIN shell page. NOTE (probe-shape trap, bitten 3x): eval awaits the

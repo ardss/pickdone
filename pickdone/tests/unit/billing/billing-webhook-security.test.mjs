@@ -1,4 +1,4 @@
-import test from 'node:test'
+import { test, onTestFinished } from 'vitest'
 import assert from 'node:assert/strict'
 
 // Webhook security gate (in-process processWebhook �?HTTP transport covered in
@@ -23,7 +23,7 @@ async function kit (t, now = Date.now) {
     const e = provider.emitEvent({ orderId: order.orderId, type, amountMinor: order.amountMinor, currency: order.currency })
     return processWebhook({ store, provider, ledger, rawBody: e.body, headers: e.headers })
   }
-  t.after(() => store.close())
+  onTestFinished(() => store.close())
   return { store, provider, ledger, mkOrder, settle, deliver: e => processWebhook({ store, provider, ledger, rawBody: e.body, headers: e.headers }) }
 }
 test('webhook: unsigned / forged / stale / tampered deliveries are hard 401 with zero effects', async t => {

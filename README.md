@@ -86,7 +86,7 @@ npm run dev        # dev mode (npm run app:dev isolates the data dir so a dev in
 npm run check      # ESLint + unit tests + CLI smoke
 ```
 
-**Stack**: Electron 39 · Vue 3.5 · Element Plus · better-sqlite3 (encrypted) · Node built-in test runner
+**Stack**: Electron 39 · Vue 3.5 · Element Plus · better-sqlite3 (encrypted) · Vitest + Playwright
 
 Data lives in `%APPDATA%/pickdone/todos.db` (encrypted SQLite); automatic backups default to `%APPDATA%/pickdone-backups/` (kept outside the data directory, location configurable). Uninstalling the app never deletes the data directory.
 

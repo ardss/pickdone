@@ -17,7 +17,7 @@
 1. **CHANGELOG.md**: `[Unreleased]` 内容整理成 `## [x.y.z] - YYYY-MM-DD` 段落(Added/Changed/Fixed 三段式,用户语言,不写内部术语);`[Unreleased]` 清空。
 2. **package.json**: `version` 字段与目标 tag **严格一致**(release.yml 第一步会校验 `v$version == tag`,不一致直接红)。
 3. **缓存戳**:凡动了 `assets/css/**` 或 index.html 直引资源,`npm run bump` 且与 css 改动同笔提交(check-cache-stamp 门禁)。
-4. **全量门禁**:`npm run check:all` 本机全绿(②③ 两池 + 本机专属的视觉回归第④组;门禁数量随池内条目演进,以脚本输出汇总为准)。
+4. **全量门禁**:`npm run ci` 本机全绿(构建 + 静态门禁 + Vitest 单测与集成 + Playwright Electron 桌面 E2E + 本机视觉回归;门禁数量以脚本输出汇总为准)。
 5. **实验功能口径**:新增/变更的实验功能在 CHANGELOG 标注 `(experimental, off by default)`,默认值必须为关。
 6. **工作区干净**:`git status --short` 无未提交变更。
 
@@ -31,7 +31,7 @@ npm run release:tag X.Y.Z   # 只允许从与 origin/main 一致的 main 打 tag
 
 不得在发布脚本中 `git push origin main` 或在未合并的分支打 tag。发布候选 PR 不代表已交付，Draft 不是公开 Publish；公开发布必须用户单独 GO。
 
-3. 盯 Actions:**Release** 工作流链 = 版本校验 → `check:all`(CI 自适应降道;视觉第④组 CI 自动跳过) → electron-builder 打包 → 打包产物活体验证(verify:packaged) → 上传 **Draft** Release。全程约 10 分钟。
+3. 盯 Actions:**Release** 工作流链 = 版本校验 → `npm run ci`(视觉组 CI 自动跳过) → electron-builder 打包 → 打包产物活体验证(verify:packaged) → 上传 **Draft** Release。全程约 10 分钟。
 4. 失败处理：**不得删除或重指已有 tag 作为默认重试方法**。在隔离分支修复、通过 PR 门禁再合并；检查 tag 与 Draft 的当前状态后，依据故障证据恢复，不执行未授权 Publish。
 5. 构建成功后 **Draft Release 已自动挂产物**——Windows 五件(Setup/Portable/latest.yml/blockmap/SHA256SUMS.txt)+ Linux 六件(AppImage x64/arm64 + deb + latest-linux.yml/latest-linux-arm64.yml + SHA256SUMS-linux.txt,详见 SOP-11 §5)。发布前人工三查:
    - 正文不为空(空正文=丑闻,从 CHANGELOG 对应段落填入 `gh release edit vX.Y.Z --notes-file ...`);
@@ -47,8 +47,8 @@ npm run release:tag X.Y.Z   # 只允许从与 origin/main 一致的 main 打 tag
 
 ## 4. 已知边界(记录在案,勿当作 bug 反复报)
 
-- **视觉回归第④组是本机门禁**:基线为 gitignored 的机器本地文件(`tests/.artifacts/visual-web/`)且依赖本机 agent-browser;CI 自动跳过并打印说明。视觉护航责任在发版人本机的 `check:all`。
-- **ui-smoke --launch 隔离守卫**:本机 9333 端口被活体应用占用时,该测试的守卫分支不可达(环境性假绿);CI 无此面。发版前关掉本机 Electron 实例即可。
+- **视觉回归组是本机门禁**:基线为 gitignored 的机器本地文件(`tests/.artifacts/visual-web/`)且依赖本机 agent-browser;CI 自动跳过并打印说明。视觉护航责任在发版人本机的 `npm run ci`。
+- **桌面 E2E 隔离性**:Playwright Electron 套件(`npm run test:e2e`)每条用例在临时隔离目录启动独立 Electron 实例，不依赖固定调试端口，也不触碰真实用户数据。
 - 0.1.x 的 dependabot 已停(手动控依赖)。
 
 ## 5. 跨平台现状(0.3.0 候选,截至 2026-09-07)

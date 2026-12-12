@@ -5,6 +5,17 @@
 
 完整规范见仓库根 `../docs/开发规范.md`（相对本文件，即 `<repo>/docs/开发规范.md`）；本文件是给人和 AI 的最小铁律集。与规范冲突时以该规范为准。
 
+**Dual pointer:** the repo-root `../AGENTS.md` is the repository-wide entry point. Its **Four Iron Laws** section applies to every change in this package too — the two files must stay in sync (edit both or neither).
+
+## Four Iron Laws (mirrored from root AGENTS.md, keep identical)
+
+1. **No wave-test files** — never create `wXX-*` wave-numbered test files; new tests join the tiered suites with behavior-descriptive names.
+2. **No source-regex tests** — never assert on source code via regex/string matching; test observable behavior.
+3. **No size-gate gaming** — never squash lines/minify or create flat parasitic files to duck the 800-line structural gate; split by real responsibility or record the debt.
+4. **Parallel-lane magnet-file freeze** — never touch the 7 magnet files (CHANGELOG.md, CHANGELOG.zh.md, pickdone/package.json, pickdone/package-lock.json, pickdone/cli/structure-baseline.json, pickdone/tests/dualwrite-ledger.json, pickdone/renderer/index.html / pickdone/browser-dev/index.html); lane notes go to `docs/changelog.d/lane-<N>.md`.
+
+Architecture boundary: Core Tier (desktop Electron + SQLite + AI CLI/MCP) vs frozen Quarantine Tier — see `../docs/ARCHITECTURE-BOUNDARIES.md`.
+
 ## 工程形态（2026-09-05 起）
 
 - 渲染端 = 真实 `.vue` SFC（`<script lang="ts">` options API）+ Vite 构建（`npm run build:renderer` → `renderer-dist/`，gitignored）。
@@ -29,6 +40,6 @@
 
 ## 体检
 
-- `npm run check:all`（全维度）是唯一合入门槛；a11y 加 `--a11y`；UI 实测用隔离实例（`TODO_USER_DATA_DIR`）。
+- 日常三命令：`npm test`（Vitest 单元 + 集成）、`npm run test:e2e`（Playwright Electron 桌面旅程，每条用例一个隔离临时实例）、`npm run ci`（唯一合入门槛：构建 + 全部静态门禁 + 全部测试套件 + 桌面 E2E）。
 - **CLI 写命令必须带隔离**（2026-09-25 结构性门禁）：CLI 的 add/edit/done/delete 等一切写命令在无 `TODO_DB_DIR`/`TODO_USER_DATA_DIR` 时直接拒绝（默认落 `%APPDATA%\pickdone` 真库）；确要写真实库须显式 `--yes-i-know`。开发/测试一律 `TODO_DB_DIR=<隔离目录>`；勿裸 `electron .`（用 `scripts/app-dev.mjs`）。
 - **旅程审计（第 4 路挖掘，2026-10-10）**：代码级审查发现不了"每层都对、拼起来不成立"的断裂（discovered[] 丢失事故）。动了某个功能，就按 `docs/journey-audit.md` 的清单走一遍该功能的用户旅程；有自动化的一定要跑——同步是 `node cli/journey-sync.cjs`（需先 `npm run pack`，双真实实例 8 步全流程）+ `tests/unit/lan-sync/status-payload-contract.test.mjs`（状态载荷三层交接契约，UI/CLI 新读的字段载荷没提供会直接红灯）。

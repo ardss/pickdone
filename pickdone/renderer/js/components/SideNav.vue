@@ -13,7 +13,7 @@
         <div class="sn-brand__en">PickDone</div>
       </div>
       <div class="sn-collapse-btn" aria-hidden="true">
-        <span>{{ collapsed ? '»' : '«' }}</span>
+        <app-icon :name="collapsed ? 'chevron-right' : 'chevron-left'" :size="13"/>
       </div>
     </div>
     <weather-widget class="sn-weather"/>
@@ -34,12 +34,12 @@
     </div>
 
     <nav class="sn-navs">
-      <div v-for="n in filteredNavOrder" :key="n" class="sn-nav-item" role="link" tabindex="0" :title="collapsed ? navLabel(n) : navHint(n)"
+      <div v-for="n in filteredNavOrder" :key="n" class="sn-nav-item" :data-nav="n" role="link" tabindex="0" :title="collapsed ? navLabel(n) : navHint(n)"
            :aria-label="navAria(n)"
            :class="{active: $route.name===n || (n==='todo-list-projects' && $route.name==='todo-list-project')}"
            :aria-current="$route.name===n ? 'page' : null"
            @click="go(n)" @keydown.enter.prevent="go(n)">
-        <img class="sn-nav-ico" :src="NAV_ICON[n]" alt="">
+        <app-icon v-if="NAV_ICON[n] && NAV_ICON[n].startsWith('app-icon:')" class="sn-nav-ico sn-nav-ico--svg" :name="NAV_ICON[n].slice(9)" :size="18"/>
         <span>{{ navLabel(n) }}</span>
         <em v-if="n==='todo-list-todo-box' && todoBoxCount" class="sn-badge">{{todoBoxCount}}</em>
         <em v-if="n==='todo-list-projects' && projectWarn" class="sn-badge warn" :title="$t('statsG.SideNav.projectWarnTip')">{{projectWarn}}</em>
@@ -138,7 +138,6 @@
     <div class="sn-account">
       <span class="sn-avatar" :style="avatarStyle" aria-hidden="true">{{avatarChar}}</span>
       <span class="sn-username" :title="userNameMasked">{{userNameMasked}}</span>
-      <span class="ml-auto"></span>
       <sn-foot-actions :spinning="spinning" :sync-done="syncDone"
                        :drag-ready="catDragId!=null" :trash-hot="trashHot"
                        :recycle-count="recycleCount" :update-ready="$store.state.ui.updateReady"
@@ -260,8 +259,9 @@ export default {
     },
     user () { return this.$store.state.auth.user },
     todoBoxCount () { return this.$store.getters['todo/views'].todoBoxCount },
-    /* Recycle bin badge: count of soft-deleted entries (the original footer button migrated to the account row, user-finalized) */
-    recycleCount () { return this.$store.state.todo.todoList.filter(t => t.delete).length },
+    /* Recycle bin badge: count of soft-deleted entries (the original footer button migrated to the account row, user-finalized)
+       [W49-F1] count the recycleList bucket — setAllRows/upsertLocal move delete rows out of todoList, so a todoList delete-filter was always 0 */
+    recycleCount () { return this.$store.state.todo.recycleList.length },
 
     /* Category list dual-getter mapping (the computed was previously missing; template/new-category relied on undefined and the list never rendered = "new category was simply broken") */
     hierarchical () { return this.$store.getters['category/hierarchical'] },
@@ -414,38 +414,36 @@ export default {
   border-radius: var(--radius-md); cursor: pointer; color: var(--text-1); font-size: var(--fs-md); transition: background var(--dur-fast);
 }
 .sn-nav-item:hover { background: var(--gray-bg); }
-.sn-nav-item.active { background: var(--brand-light); color: var(--brand); font-weight: 600; }
+.sn-nav-item.active { background: var(--brand-light); color: var(--brand-dark); font-weight: 600; }
 .sn-nav-ico { width: 18px; height: 18px; }
+.sn-nav-ico--svg { color: var(--brand); flex-shrink: 0; }
 .sn-nav-item.active .sn-badge { color: inherit; font-weight: 600; }
-.sn-cat-add {
-  width: 46px; border: 0; background: none; text-align: right; font-size: var(--fs-md); color: var(--brand);
-}
-.sn-cat-add::placeholder { color: var(--brand); }
 .sn-cat-item {
   /* 左 14 + 点 10 + 间距 16：圆点中心对齐导航图标中心(19)，文字起点对齐导航文字(40) */
   display: flex; align-items: center; gap: var(--space-4); height: 36px; padding: 0 12px 0 14px;
   border-radius: var(--radius-md); cursor: pointer; font-size: var(--fs-md); color: var(--text-1);
 }
 .sn-cat-item:hover { background: var(--gray-bg); }
-.sn-cat-item.active { background: var(--brand-light); color: var(--brand); }
+.sn-cat-item.active { background: var(--brand-light); color: var(--brand-dark); font-weight: 600; }
 .sn-cat-edit { border: 0; border-bottom: 1px solid var(--brand); background: none; flex: 1; font-size: var(--fs-md); }
 /* 回收站：常态保持灰，hover 才高亮红（危险语义） */
 /* 账户卡片（底部）：头像 + 用户名 + 同步 + 设置，替代原顶部用户行与三点菜单 */
 .sn-account {
-  display: flex; align-items: center; gap: var(--space-2);
-  margin-top: 10px; padding: 6px 8px; border-radius: var(--radius-lg);
+  display: flex; align-items: center; gap: 4px;
+  margin-top: 10px; padding: 6px; border-radius: var(--radius-lg);
   background: var(--gray-bg);
 }
 .sn-account .ml-auto { margin-left: auto; }
 .sn-account .sn-username {
-  font-size: var(--fs-md); font-weight: 600; color: var(--text-1);
-  max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 1 1 auto; min-width: 0;
+  font-size: var(--fs-sm); font-weight: 600; color: var(--text-1);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* 主题按钮共用外观，但不共用 .sn-account-gear 身份类（活体 UI 测试靠它认"设置"）。 */
 .sn-account-gear, .sn-theme-toggle {
   position: relative;
   display: flex; align-items: center; justify-content: center;
-  width: 26px; height: 26px; border: 0; border-radius: var(--radius-md); padding: 0;
+  width: 22px; height: 24px; border: 0; border-radius: var(--radius-md); padding: 0;
   background: none; color: var(--text-3); cursor: pointer;
   transition: background-color var(--dur-mid), color var(--dur-mid);
 }
@@ -477,11 +475,12 @@ export default {
 .side-nav--collapsed .sn-weather .w-temp,
 .side-nav--collapsed .sn-weather .w-desc,
 .side-nav--collapsed .sn-weather .w-shape,
+.side-nav--collapsed .sn-weather .w-stale-chip,
 .side-nav--collapsed .sn-weather .w-city { display: none; }
 .side-nav--collapsed .sn-search input,
 .side-nav--collapsed .sn-search .main-nav-search__clear { display: none; }
 /* 收起/展开整行可点（用户定稿）：品牌行任意位置点击都切换折叠，「»/«」只作视觉指示 */
-.sn-brand { cursor: pointer; border-radius: var(--radius-md); transition: background var(--dur-fast); }
+.sn-brand { cursor: pointer; border-radius: var(--radius-md); }
 .sn-brand:hover { background: var(--hover-bg); }
 .sn-brand:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .sn-brand .sn-collapse-btn {
@@ -495,8 +494,9 @@ export default {
 .side-nav--collapsed .sn-brand__text { display: none; }
 .side-nav--collapsed .sn-collapse-btn { display: none; }
 /* ==================== 侧边栏品牌头部（拾事 PickDone） ==================== */
+/* Owner decision 2026-12-05 (revised): the window-caption row holds the caption buttons only —
+   no brand, no other controls. The brand row is back in the sidebar's flow as its first row. */
 .sn-brand { display: flex; align-items: center; gap: 10px; padding: 14px 12px 10px 0; }
-/* 左0=导航图标公共列(x=10)：展开态品牌标/天气/搜索/导航同列 */
 /* 用户定稿：图标本体直接展示（30px 满幅），不再垫蓝色底块 */
 .sn-brand__mark {
   width: 30px; height: 30px; flex-shrink: 0;
@@ -505,12 +505,10 @@ export default {
 .sn-brand__name { font-size: var(--fs-lg); font-weight: 700; color: var(--text-1); line-height: 1.2; }
 .sn-brand__en { font-size: var(--fs-2xs); letter-spacing: 2.5px; text-transform: uppercase; color: var(--text-3); }
 /* ==================== 折叠态退化（搜索→纯图标 / 天气→纯图标 / 底部⚙设置） ==================== */
-/* 折叠态统一图标格：栏内边距收窄到 4px，品牌/天气/搜索/导航项/底部齿轮均为 40×40 正方形格（用户定稿：hover 高亮必须是方形，不允许异形长条） */
-/* padding-top 与展开态(12px)对齐 + sn-navs 补 17px：品牌行展开 55px/折叠 40px 的高度差不再让导航图标列整体上浮（用户反馈折叠后图标偏高）。
-   注意 sn-fixed 是普通块容器，此 margin 与搜索框的 10px 下边距折叠取较大者，故净补偿 = 17-10 = 7px */
+/* 折叠态统一图标格：栏内边距收窄到 4px，天气/搜索/导航项/底部齿轮均为 40×40 正方形格（用户定稿：hover 高亮必须是方形）；品牌行是侧栏第一行，折叠时在 48px rail 内居中 */
 .side-nav--collapsed { display: flex; flex-direction: column; padding: 12px 4px 10px; }
-.side-nav--collapsed .sn-navs { margin-top: 17px; }
 .side-nav--collapsed .sn-brand { height: 40px; padding: 0; justify-content: center; margin-bottom: var(--space-2); }
+.side-nav--collapsed .sn-navs { margin-top: 17px; }
 .side-nav--collapsed .sn-weather { height: 40px; padding: 0; justify-content: center; margin-bottom: var(--space-2); }
 /* 8px 与品牌行下距同节奏(2026-08-31 用户反馈两段间距不一) */
 
@@ -548,11 +546,11 @@ export default {
 .main-scroll::-webkit-scrollbar-track, .page__main::-webkit-scrollbar-track,
 .sn-scrollable::-webkit-scrollbar-track, .ep-inner::-webkit-scrollbar-track { background: transparent; }
 /* ============ 交互控件禁选（连点/双击不再拉出选区；任务标题/描述等内容区不受影响） ============ */
-.sn-nav-item, .sn-cat-item, .sn-sec-head, .sn-sec-tools, .sn-user-row, .sn-section,
-.tg-head, .grp-toggle-btn, .todo-list-item-group-head,
-.day-strip, .ds-day, .ds-arrow, .ds-label, .ds-today-ico, .ds-cal-pop,
+.sn-nav-item, .sn-cat-item, .sn-sec-head, .sn-sec-tools, .sn-section,
+.tg-head, .grp-toggle-btn,
+.day-strip, .ds-day, .ds-arrow, .ds-label, .ds-today-btn, .ds-cal-pop,
 .ep-row, .ep-cat-row, .ep-tags-row, .ep-date-chip, .ep-tag-chip, .ep-collapse-btn, .ep-done-row,
-.td-subs, .td-meta, .td-sub, .td-sub-check,
+.td-subs, .td-meta, .td-sub, .td-sub-check { user-select: none; }
 
 /* 滚动到边界不再带动父级/整页（滚动链穿透） */
 .sn-scrollable, .main-scroll, .ep-inner, .ds-cal-pop, .cal-more-pop__body { overscroll-behavior: contain; }
@@ -564,8 +562,8 @@ export default {
       185x36 padding-left:39px 字号13px 底#f5f4f5 边1px #e7e7e7 圆角5px focus 边var(--brand) —— */
 .main-nav-search.sn-search {
   width: 100%; margin: 0 0 10px;
-  background-color: #f5f4f5;
-  border: 1px solid #e7e7e7;
+  background-color: var(--gray-bg);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   transition: border-color var(--dur-mid) cubic-bezier(.645,.045,.355,1);
 }
@@ -616,10 +614,11 @@ export default {
 }
 /* 分类行对齐导航几何（含容器自带 10px 缩进）：圆点中心对齐导航图标中心(19)，文字起点对齐导航文字(40) */
 .sn-cat-item { padding-left: var(--space-1); gap: var(--space-4); }
-.sn-nav-item:hover { background-color: rgba(233,237,237,.5); }
-.sn-cat-item:hover { background-color: rgba(233,237,237,.5); }
+.sn-nav-item:hover { background-color: var(--hover-bg); }
+.sn-cat-item:hover { background-color: var(--hover-bg); }
+/* Unify light & dark active nav styling with brand-tinted highlight matching Settings nav */
 .side-nav .sn-nav-item.active,
-.side-nav .sn-cat-item.active { background-color: #e9eded; color: var(--text-1); font-weight: 400; }
+.side-nav .sn-cat-item.active { background-color: var(--brand-light); color: var(--brand-dark); font-weight: 600; }
 /* ============ 分类文件夹层级（设计稿 todo-category__folder 族） ============ */
 .sn-cat-folder { font-weight: 500; position: relative; }
 .sn-cat-folder .folder-toggle-icon {
@@ -629,14 +628,6 @@ export default {
 .sn-cat-child { margin-left: 0; padding-left: 25px; font-size: var(--fs-sm); color: var(--text-2); }
 .sn-cat-child:hover { background-color: rgba(233,237,237,.3); }
 .sn-cat-child .sn-dot { width: 8px; height: 8px; }
-/* ============ 分类「＋新建」「⚙管理」行（设计稿） ============ */
-.sn-cat-action { color: var(--text-2); font-size: var(--fs-md); }
-.sn-cat-action .sn-action-ico {
-  width: 20px; height: 20px; margin: 0 0 0 8px; display: inline-flex; align-items: center;
-  justify-content: center; font-style: normal; font-size: var(--fs-md); color: var(--text-3);
-}
-.sn-cat-action .sn-action-ico.plus { color: var(--brand); font-weight: 700; }
-.sn-cat-action:hover { color: var(--brand); }
 .sn-account-trash.drag-over, .sn-cog-btn.drag-over { animation: trash-pulse .6s ease-in-out infinite; }
 /* 分类名溢出保护：长名不顶飞绝对定位的删除按钮 */
 .sn-cat-item .sn-cat-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -657,7 +648,7 @@ html[data-theme="dark"] .sn-nav-item:hover,
 html[data-theme="dark"] .sn-cat-item:hover { background-color: rgba(255,255,255,.06); }
 html[data-theme="dark"] .side-nav .sn-nav-item.active,
 html[data-theme="dark"] .side-nav .sn-cat-item.active {
-  background-color: var(--brand-light); color: var(--brand-bright, #35c2ae);
+  background-color: var(--brand-light); color: var(--brand-bright, #35c2ae); font-weight: 600;
 }
 /* 侧栏用户菜单 */
 
@@ -671,7 +662,7 @@ html[data-theme="dark"] .side-nav--collapsed .sn-weather { background: transpare
 .main-nav-search{position:relative;display:flex;align-items:center;justify-content:center;width:185px;height:36px;margin:0 0 8px}
 /* 搜索页单一对齐轴：标题/搜索框/结果行同左缘(容器缘,原 12px 标题内缩与 4px 行内缩已清) */
 .search-page .main-nav-search{margin:0}
-.main-nav-search__input{box-sizing:border-box;width:185px;height:36px;padding:0;padding-right:26px;padding-left:39px;font-weight:400;font-size: var(--fs-md);background-color:#f5f4f5;border:1px solid #e7e7e7;border-radius: var(--radius-sm);outline:none;opacity:1;transition:border-color var(--dur-mid) cubic-bezier(.645,.045,.355,1)}
+.main-nav-search__input{box-sizing:border-box;width:185px;height:36px;padding:0;padding-right:26px;padding-left:39px;font-weight:400;font-size: var(--fs-md);background-color:var(--gray-bg);border:1px solid var(--line-strong);border-radius: var(--radius-sm);outline:none;opacity:1;transition:border-color var(--dur-mid) cubic-bezier(.645,.045,.355,1)}
 .main-nav-search__input::placeholder{color:var(--text-4)}
 .main-nav-search__input:focus{border-color:var(--brand)}
 .main-nav-search__icon{position:absolute;top:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;width:20px;height:20px;margin:auto 10px auto 10px}
@@ -766,14 +757,14 @@ html[data-theme="dark"] .main-nav-search__input:focus { border-color: var(--bran
   background: var(--danger-strong); box-shadow: 0 0 0 2px var(--panel, #fff); pointer-events: none; }
 /* 放大镜字形画在视框左上角，折叠态无输入框衬托时视觉偏左，向中心补偿 */
 .sn-collapsed-foot { margin-top: auto; display: none; padding: 8px 0 10px; }
-.sn-expand-hint { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 18px; height: 44px;
+.sn-expand-hint { position: absolute; right: 0; top: 64px; width: 18px; height: 34px;
   border: 0; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;
-  color: var(--text-2); background: var(--gray-bg, #f5f5f5); border-radius: var(--radius-pill) 0 0 var(--radius-pill); /* 圆弧朝栏体内(用户定稿：与展开态把手互为翻转) */
+  color: var(--text-2); background: var(--gray-bg, #f5f5f5); border-radius: var(--radius-pill) 0 0 var(--radius-pill);
   opacity: 0; transition: opacity var(--dur-fast), background var(--dur-fast), color var(--dur-fast); z-index: 5; }
 .sn-expand-hint:hover { background: var(--brand-light, #e2f4f1); color: var(--brand); }
-.sn-collapse-hint { position: absolute; right: 0; top: 50%; transform: translateY(-50%); width: 18px; height: 44px;
+.sn-collapse-hint { position: absolute; right: 0; top: 22px; width: 18px; height: 34px;
   border: 0; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;
-  color: var(--text-2); background: var(--gray-bg, #f5f5f5); border-radius: var(--radius-pill) 0 0 var(--radius-pill); /* 高亮区左右翻转(用户定稿)：与折叠态把手同向 */
+  color: var(--text-2); background: var(--gray-bg, #f5f5f5); border-radius: var(--radius-pill) 0 0 var(--radius-pill);
   opacity: 0; transition: opacity var(--dur-fast), background var(--dur-fast), color var(--dur-fast); z-index: 5; }
 .sn-collapse-hint:hover { background: var(--brand-light, #e2f4f1); color: var(--brand); }
 /* 缺 align-items 时 svg 顶格，高亮格与图标错位 12px */

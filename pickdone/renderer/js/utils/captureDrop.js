@@ -51,7 +51,7 @@ export async function captureUrlThroughBus ({ commitCommand = commit, getMeta, p
   if (!p) throw new Error('payload required')
   const fp = p.dedupeFingerprint
   if (getMeta && fp) {
-    const existing = getMeta(META_TASK_LINK_PREFIX + fp)
+    const existing = await getMeta(META_TASK_LINK_PREFIX + fp)
     if (existing) {
       try {
         const linked = JSON.parse(existing)
@@ -63,7 +63,7 @@ export async function captureUrlThroughBus ({ commitCommand = commit, getMeta, p
   // uses 'cap-' + sha256(idSeed=fp).slice(0,16) — the SAME grammar here, or the two paths
   // would mint different ids for the same capture (a parallel DB by another name).
   const taskId = 'cap-' + await sha256Hex(fp).then(h => h.slice(0, 16))
-  commitCommand('todo', 'put', {
+  await commitCommand('todo', 'put', {
     taskId,
     taskContent: p.content,
     userId: null,
@@ -87,8 +87,10 @@ export async function captureUrlThroughBus ({ commitCommand = commit, getMeta, p
     throw new Error('source.put returned no usable row id: ' + JSON.stringify(raw ?? null).slice(0, 160))
   }
   const refId = String(sourceRefId)
-  commitCommand('tasksource', 'put', { taskId, sourceRefId: refId })
-  if (fp) commitCommand('capture', 'ingest', [[META_TASK_LINK_PREFIX + fp, JSON.stringify({ taskId, sourceRefId: refId })]])
+  await commitCommand('tasksource', 'put', { taskId, sourceRefId: refId })
+  // Renderer writes the dedupe-index meta row via the whitelisted meta.put command
+  // (capture.ingest is main-process-only / internal:true for the HTTP capture door).
+  if (fp) await commitCommand('meta', 'put', [META_TASK_LINK_PREFIX + fp, JSON.stringify({ taskId, sourceRefId: refId })])
   return { taskId, duplicate: false }
 }
 
@@ -112,7 +114,10 @@ export function installCaptureDrop (target = window) {
     try {
       // captureUrlPayload is async (Web Crypto fingerprint): await it — committing the
       // Promise itself would ship a broken row through the IPC bridge.
-      const r = await captureUrlThroughBus({ payload: await captureUrlPayload(url) })
+      const getMeta = typeof target?.todoAPI?.dbCall === 'function'
+        ? k => target.todoAPI.dbCall('getMeta', k)
+        : undefined
+      const r = await captureUrlThroughBus({ getMeta, payload: await captureUrlPayload(url) })
       target.dispatchEvent(new CustomEvent('pd-capture-drop', { detail: r }))
     } catch { /* user-visible failure surfaces via the capture-drop error event */
       target.dispatchEvent(new CustomEvent('pd-capture-drop-error', { detail: { url } }))

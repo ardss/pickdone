@@ -10,7 +10,7 @@
         <span>{{ col.title }}</span>
         <em class="proj-board__count">{{ col.items.length }}</em>
       </div>
-      <empty-state v-if="!col.items.length"><template #text>{{ col.emptyKey }}</template></empty-state>
+      <empty-state v-if="!col.items.length"><template #text>{{ $t(col.emptyKey) }}</template></empty-state>
       <div v-else class="proj-board__cards">
         <div v-for="t in col.items" :key="t.taskId" class="proj-board__card" role="button" tabindex="0"
              :data-task-id="t.taskId"

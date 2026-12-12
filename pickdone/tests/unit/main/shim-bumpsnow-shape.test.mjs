@@ -1,16 +1,17 @@
 /* browser shim bumpSnow contract (browser-dev/todo-browser-shim.js), aligned with src/main/db.js
-   bumpSnow: 600-minute storage clamp (shared/limits.mjs FOCUS_MAX_MINUTES), dedupKey idempotency
-   ({ ok:true, minutes:0, deduped:true } on replay), landing on todos.focusMinutes (used to go to a
-   meta-only bucket — stats always read 0), and structured { ok:false, reason:'missing'|'deleted' }.
-   Isolated vm sandbox like the pre-2026-09-28 version of this file.
-   Run: node --test tests/unit/main/shim-bumpsnow-shape.test.mjs */
-import { test } from 'node:test'
+    bumpSnow: 600-minute storage clamp (shared/limits.mjs FOCUS_MAX_MINUTES), dedupKey idempotency
+    ({ ok:true, minutes:0, deduped:true } on replay), landing on todos.focusMinutes (so stats read
+    it), and structured { ok:false, reason:'missing'|'deleted' }. Also pins updateSettings
+    persisting to the settingsState LS key and that an unimplemented dbCall op throws.
+    Isolated vm sandbox.
+    Run: node --test tests/unit/main/shim-bumpsnow-shape.test.mjs */
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
 import { createRequire } from 'module'
-import { ANCHORS, REPO_ROOT } from '../../lib/source-anchors.mjs'
+import { ANCHORS, REPO_ROOT } from '../../support/source-anchors.mjs'
 
 async function makeShim () {
   const require_ = createRequire(import.meta.url)

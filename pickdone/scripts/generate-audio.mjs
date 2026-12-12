@@ -33,7 +33,7 @@ function writeWav (name, samples) {
   console.log('  ', name, (buf.length / 1024).toFixed(0) + 'KB')
 }
 
-const rand = (() => { let s = 1234567; return () => (s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff * 2 - 1 })()
+const rand = (() => { let s = 1234567; return () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff * 2 - 1 } })()
 
 /** 无缝循环：把结尾 cross 长度与开头做等功率交叉 */
 function seamless (x, crossSec = 1.5) {
@@ -62,7 +62,6 @@ function normalize (x, peak = 0.72) {
 }
 
 const LEN = sec(14)
-const libs = {}
 const N = noise(LEN + sec(2)) // 原料池（比目标长，便于低通相位稳定）
 
 /** 雨：白噪高频为主 + 随机雨滴瞬态 */
@@ -129,7 +128,7 @@ function genFire () {
 /** 森林：风过树梢（低噪起伏）+ 鸟鸣两三声 */
 function genForest () {
   const x = lowpass(N, 0.12)
-  let y = modulate(x, t => 0.5 + 0.5 * (0.5 + 0.5 * Math.sin(t * Math.PI * 2 / 7)))
+  const y = modulate(x, t => 0.5 + 0.5 * (0.5 + 0.5 * Math.sin(t * Math.PI * 2 / 7)))
   const bird = (p, f0) => { for (let j = 0; j < sec(0.5); j++) { const t = j / SR; const f = f0 + Math.sin(t * 40) * 300 + t * 900; if (p + j < LEN) y[p + j] += Math.sin(f * t * 2 * Math.PI) * 0.16 * Math.exp(-t / 0.22) * Math.sin(Math.PI * Math.min(1, t / 0.5)) } }
   bird(sec(2.2), 2600); bird(sec(6.4), 3100); bird(sec(10.1), 2300)
   return seamless(normalize(y))

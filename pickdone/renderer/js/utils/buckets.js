@@ -41,13 +41,21 @@ export function buildCompletedBuckets (list, today = +dayjs().startOf('day'), ra
   ]
   const buckets = defs.map(d => ({ ...d, todos: [] }))
   for (const t of list) {
+    // Bucketing contract (pinned as-is, do not change behavior): `completedAt || updateTime` is
+    // the intended fallback by design. Editing an old completed todo refreshes updateTime, so the item
+    // re-buckets into "today" — a known, accepted trade-off, not a bug to fix here.
     const doneTs = t.completedAt || t.updateTime || 0
     if (!doneTs) continue
     // dayjs calendar-diff to compute day distance: millisecond division on a DST switch day (only 23h) would count yesterday's completions into today's bucket
     const agoDays = dayjs(today).startOf('day').diff(dayjs(doneTs).startOf('day'), 'day')
     if (agoDays > range) continue
-    const b = buckets.find(x => agoDays >= x.min && agoDays < x.max)
-    if (b) b.todos.push(t)
+    // [W38-F1] clock-skew backstop: a completion timestamped in the future (device clock offset)
+    // yields a NEGATIVE agoDays that misses every bucket (all mins are >= 0), silently vanishing
+    // the item and breaking the exactly-one-group invariant — fold it into the "today" bucket.
+    const bi = agoDays < 0
+      ? 0
+      : defs.findIndex(x => agoDays >= x.min && agoDays < x.max)
+    if (bi >= 0) buckets[bi].todos.push(t)
   }
   return buckets.filter(b => b.todos.length)
 }

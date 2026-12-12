@@ -65,6 +65,7 @@
    Changing "actual" = posting — add/remove/modify entries (vouchers) here and the total follows automatically. Ledger integrity is non-negotiable, yet no detour to the timeline is needed.
    The empty state teaches: users opening it for the first time learn the "actual" semantics right here. */
 import { FMT, dayjs } from '../utils/core.js'
+import { confirmDangerous } from '../utils/confirm.js' // [UX-B 2026-12-04] cancel-focused dangerous confirms (discard-unsaved / record delete)
 import { splitRecordStart } from '../utils/recordAnchor.js'
 import { FOCUS_MAX_MINUTES } from '../utils/limits.js'
 import dialogA11y from '../utils/dialogA11y.js'
@@ -120,8 +121,11 @@ export default {
     taskId () { return this.$store.state.ui.accountTaskId },
     task () { return this.$store.state.todo.todoList.find(t => t.taskId === this.taskId) || null },
     records () {
+      // [W85 F1] rows without a usable endTime are skipped outright (same !endTs caliber as
+      // metrics.js/chartModels.js): they used to poison the DESC sort with NaN comparisons and
+      // rendered as "Invalid Date" ledger rows.
       return (this.$store.state.tomato.tomatoRecordList || [])
-        .filter(r => r && r.focusTaskId === this.taskId)
+        .filter(r => r && r.focusTaskId === this.taskId && Number(r.endTime))
         .map(r => {
           const dur = Number(r.focusDuration || 0)
           const rest = r.succeed === false ? 0 : Number(r.restDuration || 0)
@@ -138,11 +142,24 @@ export default {
   methods: {
     // [w7] Esc/backdrop/X close now guards an unsaved draft: a dirty draft is confirmed before
     // the modal closes instead of being silently dropped.
+    // [UX-B 2026-12-04] discard is NOT undoable: the shared confirmDangerous helper parks the
+    // default focus on 继续编辑 (cancel), the confirm button names the outcome (放弃修改), and
+    // the title names the object (番茄账 · <task>).
     requestClose () {
       if (!this.draftDirty()) { this.close(); return }
-      this.$confirm(this.$t('statsE.w7.accountDiscardConfirm'), this.$t('statsK.TomatoAccount.title', { name: this.task ? this.task.taskContent : '' }), { type: 'warning' })
+      confirmDangerous(this, this.$t('statsE.w7.accountDiscardConfirm'), this.$t('statsK.TomatoAccount.title', { name: this.task ? this.task.taskContent : '' }), {
+        type: 'warning',
+        confirmButtonText: this.$t('statsJ.Confirm.discardChanges'),
+        cancelButtonText: this.$t('statsJ.Confirm.keepEditing')
+      })
         .then(() => this.close())
-        .catch((e) => { if (e !== 'cancel' && e !== 'close') this.$message.error(this.$t('statsH.main.actionFailedMsg') + ((e && e.message) || '')) })
+        .catch((e) => {
+          // [UX-E 2026-12-04] prefix-only failure toast; the raw error goes to the console.
+          if (e !== 'cancel' && e !== 'close') {
+            console.error('[task-account] close discard failed:', e)
+            this.$message.error(this.$t('statsH.main.actionFailedMsg'))
+          }
+        })
     },
     // [w7] dirty contract for requestClose: a manual-add draft is always unsaved; an edit draft
     // is compared to its live record with the same rounding the draft was seeded with.
@@ -151,8 +168,12 @@ export default {
       if (!d) return false
       if (d.create) return true
       const orig = this.records.find(x => x.tomatoId === d.tomatoId)
-      if (!orig) return false
-      return !(Math.round(orig.startMin) === d.startMin && orig.dur === d.dur && orig.rest === d.rest && orig.abandoned === d.abandoned)
+      // [W48 F1] an edit draft whose record was deleted OUTSIDE the modal (other window / CLI)
+      // used to read as clean here — requestClose() then dropped the unsaved edits silently.
+      // Missing original = the draft no longer matches anything saveable: treat as dirty so the
+      // discard confirmation still guards it.
+      if (!orig) return true
+      return !(Math.round(orig.startMin) === Math.round(d.startMin) && orig.dur === d.dur && orig.rest === d.rest && orig.abandoned === d.abandoned)
     },
     // [w7] overlap guard shared by the edit confirm and the manual-add path: two records of the
     // same task anchored on the same day may not book the same minutes-of-day interval.
@@ -184,12 +205,22 @@ export default {
       // W13 (2026-10-26): an open manual-add draft is always unsaved (draftDirty() returns true for
       // d.create), yet commitDraftIfDirty early-returns for it — clicking a ledger row used to
       // silently destroy the add draft. Run the SAME discard-confirm flow requestClose uses
-      // (same i18n keys, same 'cancel'/'close' catch); on confirm the row edit proceeds through
-      // the normal dirty-commit path, on cancel the create draft stays open.
+      // (same i18n keys, same cancel-focused helper and 'cancel'/'close' catch); on confirm the
+      // row edit proceeds through the normal dirty-commit path, on cancel the create draft stays open.
       if (this.draft && this.draft.create) {
-        this.$confirm(this.$t('statsE.w7.accountDiscardConfirm'), this.$t('statsK.TomatoAccount.title', { name: this.task ? this.task.taskContent : '' }), { type: 'warning' })
+        confirmDangerous(this, this.$t('statsE.w7.accountDiscardConfirm'), this.$t('statsK.TomatoAccount.title', { name: this.task ? this.task.taskContent : '' }), {
+          type: 'warning',
+          confirmButtonText: this.$t('statsJ.Confirm.discardChanges'),
+          cancelButtonText: this.$t('statsJ.Confirm.keepEditing')
+        })
           .then(() => this.openRowEdit(r))
-          .catch((e) => { if (e !== 'cancel' && e !== 'close') this.$message.error(this.$t('statsH.main.actionFailedMsg') + ((e && e.message) || '')) })
+          .catch((e) => {
+            // [UX-E 2026-12-04] prefix-only failure toast; the raw error goes to the console.
+            if (e !== 'cancel' && e !== 'close') {
+              console.error('[task-account] row-switch discard failed:', e)
+              this.$message.error(this.$t('statsH.main.actionFailedMsg'))
+            }
+          })
         return
       }
       // [maint/d23 FIX-3b] switching rows must not silently discard the previous row's unsaved
@@ -262,13 +293,21 @@ export default {
       return true
     },
     delRecord (r) {
-      this.$confirm(this.$t('statsK.TomatoAccount.deleteConfirm'), this.$t('statsK.TomatoAccount.delete'), { type: 'warning' })
+      // [UX-B 2026-12-04] record delete is irreversible: cancel-focused dialog via the shared
+      // helper, confirm button names the outcome (删除记录). Message unified with the sibling
+      // modals through the one shared key (statsJ.Confirm.focusRecordDeleteConfirm) — the two
+      // former wordings ("此操作不可恢复" / "实际收成会随之减少") said different things about
+      // the same destruction.
+      confirmDangerous(this, this.$t('statsJ.Confirm.focusRecordDeleteConfirm'), this.$t('statsK.TomatoAccount.delete'), { confirmButtonText: this.$t('statsK.TomatoAccount.delete') })
         .then(() => {
           this.$store.commit('tomato/removeRecord', r.tomatoId)
           this.$message.success(this.$t('statsK.TomatoAccount.deleted'))
         }).catch((e) => {
           // Element confirm 以 'cancel'/'close' 字符串拒绝表示用户取消 —— 仅静默这两种,其余异常要报出来
-          if (e !== 'cancel' && e !== 'close') this.$message.error(this.$t('statsK.TomatoAccount.deleteFailed'))
+          if (e !== 'cancel' && e !== 'close') {
+            console.error('[task-account] record delete failed:', e)
+            this.$message.error(this.$t('statsK.TomatoAccount.deleteFailed'))
+          }
         })
     },
     // Manual-add draft anchored at "now": the old Math.max(25, minutes-of-day) floor booked a
@@ -284,12 +323,17 @@ export default {
       const now = new Date()
       const { startMin, dur } = this.manualDraft(now.getHours(), now.getMinutes())
       this.editingId = null
-      this.draft = { create: true, startMin, dur, rest: 5, abandoned: false }
+      // [W44-F2] anchor the draft to the day it was OPENED: the save path and the overlap guard
+      // below must not re-read dayjs() at save time — a draft opened at 23:45 and saved at 00:05
+      // would otherwise land on the next day and be rejected by the future-booking guard.
+      // Same anchor-day contract as the edit channel (d21-A4: the DB derives dateKey from
+      // endTime; startMin here is minutes-of-day of the draft's anchor day).
+      this.draft = { create: true, day0: dayjs().startOf('day').valueOf(), startMin, dur, rest: 5, abandoned: false }
     },
     saveCreate () {
       const d = this.draft
       if (!d || !d.create) return
-      const startTs = dayjs().startOf('day').valueOf() + d.startMin * 60000
+      const startTs = d.day0 + d.startMin * 60000
       // [d21-A4] dateKey must derive from endTime, not startTs: the DB layer unconditionally
       // re-derives dateKey from endTime (see taskMenu.js's backfill), so a record straddling
       // midnight (endTime past 00:00) landed on the PREVIOUS day here and diverged from the DB.
@@ -302,7 +346,9 @@ export default {
       }
       // [w7] same overlap guard as the edit channel: a manual backfill may not stack onto an
       // existing same-day record of this task. Keep the form open for correction.
-      const today0 = dayjs().startOf('day').valueOf()
+      // [W44-F2] today0 is the DRAFT's anchor day (fixed at openAdd), not a freshly-read today —
+      // a draft opened 23:45 and saved 00:05 must overlap-check against the day it was seeded on.
+      const today0 = d.day0
       if (this.overlapsExisting(d, today0, null)) {
         this.$message.error(this.$t('statsE.w7.accountTimeOverlap'))
         return
@@ -320,6 +366,13 @@ export default {
     },
     minToDate (m) { const d = new Date(); d.setHours(0, 0, 0, 0); d.setMinutes(Math.max(0, Math.min(1439, Math.round(m)))); return d },
     dateToMin (d) { if (!(d instanceof Date)) return 0; return d.getHours() * 60 + d.getMinutes() }
+  },
+  // [W44-F2] this modal is permanently mounted (layout.vue) with a v-if inner root: at mount
+  // time $el is a comment node, so the a11y mixin's mounted-time root resolution finds nothing.
+  // Each open (taskId becoming truthy) re-resolves the dialog root once the DOM exists —
+  // restores the Tab focus trap and initial focus without changing the shared mixin's semantics.
+  watch: {
+    taskId (v) { if (v) this.$nextTick(() => this.ensureDlgRoot()) }
   },
   mounted () { injectStyle() },
 

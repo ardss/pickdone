@@ -1,15 +1,15 @@
 /**
- * ANCHOR_SETS negative + equivalence tests (GPT-adjudicated P1 green-light criteria):
- * missing key, empty set, duplicate entries, path escapes, dangling file, and
- * byte-for-byte equivalence with the legacy hand-built concatenation.
- * All fault fixtures are injected into the live ANCHOR_SETS object and reverted in
- * finally — nothing here touches real anchors or real files.
+ * ANCHOR_SETS negative tests (tests/support/source-anchors.mjs): missing key, empty set, duplicate entries,
+ * absolute paths / .. escapes and a dangling file each throw a named error.
+ * Fault fixtures are injected into the live ANCHOR_SETS object and reverted in finally: nothing here
+ * touches real anchors or real files.
+ * Run: node --test tests/unit/meta/anchor-sets-negative.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { ANCHOR_SETS, REPO_ROOT, anchorSetPaths, readAnchorSet } from '../../lib/source-anchors.mjs'
+import { ANCHOR_SETS, REPO_ROOT, anchorSetPaths, readAnchorSet } from '../../support/source-anchors.mjs'
 
 /** Inject a bad set, run fn, always revert. */
 function withBadSet (key, value, fn) {

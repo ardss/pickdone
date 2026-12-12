@@ -8,12 +8,14 @@
       <button class="mini" @click="openFloatWindow" :title="$t('statsD.TomatoPanel.floatTitle')">{{ $t('statsD.TomatoPanel.float') }}</button>
       <button class="mini close-x" :aria-label="$t('statsE.SettingsModal.closeBtn')" @click="closePanel"></button>
     </header>
-    <!-- Remote running focus (LAN sync announce, display-only): click opens the linked todo -->
+    <!-- Remote running focus (LAN sync announce, display-only): click opens the linked todo.
+         [UX-audit] a missing deviceName used to leak the raw deviceId into the chip; a neutral
+         label key renders instead (statsD.TomatoPanel.unknownDevice — pending locale entry). -->
     <div v-if="remoteRun" class="tp-remote" role="button" tabindex="0"
          :title="$t('statsD.TomatoPanel.remoteRunningTip')"
          @click="openRemoteTodo" @keydown="onRemoteKey">
       <i class="ico" style="--ico:url('app://app/assets/img/icon-tomato-timer2.svg');width:12px;height:12px"></i>
-      {{ $t('statsD.TomatoPanel.remoteRunning', { name: remoteRun.deviceName || remoteRun.deviceId, time: remoteClock }) }}
+      {{ $t('statsD.TomatoPanel.remoteRunning', { name: remoteRun.deviceName || $t('statsD.TomatoPanel.unknownDevice'), time: remoteClock }) }}
     </div>
     <div class="ring-wrap">
       <svg viewBox="0 0 120 120" class="ring">

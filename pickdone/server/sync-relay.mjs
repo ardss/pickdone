@@ -28,11 +28,43 @@
 import { createServer as createHttpServer } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { readFileSync, renameSync, mkdirSync, existsSync } from 'node:fs'
+import { readFileSync, renameSync, mkdirSync, existsSync, openSync, writeFileSync, fchmodSync, fsyncSync, closeSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-// D22 (P2 2026-10-02): the shared durable atomic-write helper (tmp -> fsync -> rename).
-// Plain Node, no electron — importable from this ESM module.
-import { writeFileDurable } from '../src/main/durable-fs.js'
+// D22 (P2 2026-10-02): load the shared durable atomic-write helper (tmp -> fsync -> rename)
+// when present in the full repository, with an equivalent built-in durable fallback so the
+// self-host relay can also run standalone inside a minimal container built from server/.
+const requireCjs = createRequire(import.meta.url)
+let writeFileDurable
+try {
+  ({ writeFileDurable } = requireCjs('../src/main/durable-fs.js'))
+} catch {
+  let dtmpSeq = 0
+  writeFileDurable = (file, data) => {
+    mkdirSync(dirname(file), { recursive: true })
+    const tmp = `${file}.${process.pid}.${Date.now()}.${++dtmpSeq}.dtmp`
+    let fd = null
+    try {
+      fd = openSync(tmp, 'w')
+      writeFileSync(fd, data)
+      try { fchmodSync(fd, 0o600) } catch { /* best-effort tighten */ }
+      fsyncSync(fd)
+      closeSync(fd)
+      fd = null
+      renameSync(tmp, file)
+    } catch (e) {
+      try { rmSync(tmp, { force: true }) } catch { /* best-effort */ }
+      throw e
+    } finally {
+      if (fd !== null) { try { closeSync(fd) } catch { /* already closed */ } }
+    }
+    try {
+      const dirFd = openSync(dirname(file), 'r')
+      try { fsyncSync(dirFd) } finally { closeSync(dirFd) }
+    } catch { /* platform without directory fsync */ }
+    return tmp
+  }
+}
 // 2026-10-10 (feature/syncv2-relay-entitlement): DEFAULT-OFF server-authoritative
 // entitlement hooks (subscription freeze / device limit / byte quota 413).
 // Passing `entitlements` (a gate from ./sync-relay-entitlement.mjs) to
@@ -368,6 +400,7 @@ export function createRegisterLimiter({ limit = 10, windowMs = 60_000, cap = REG
 
 export function startRelayServer(relay, { port = 0, host = '127.0.0.1', tls = null } = {}) {
   const MAX_BODY_BYTES = 8 * 1024 * 1024
+  const startedAt = Date.now()
   // 2026-10-10 (CTO sweep B#1/B#5): the open-registration door gets two cheap guards.
   // (a) per-IP register rate limit — an unauthenticated flood previously grew the device
   //     map without bound; (b) optional enrollment secret — when the operator sets one
@@ -375,7 +408,7 @@ export function startRelayServer(relay, { port = 0, host = '127.0.0.1', tls = nu
   //     closing the guess-an-account takeover path. Clients are unaffected when unset.
   const REGISTER_LIMIT = 10
   const REGISTER_WINDOW_MS = 60_000
-  const registerHits = createRegisterLimiter({})
+  const registerHits = createRegisterLimiter({ limit: REGISTER_LIMIT, windowMs: REGISTER_WINDOW_MS })
   const registrationAllowed = ip => registerHits.allow(ip)
   const enrollmentOk = (body, header) => {
     if (!relay.enrollment) return true
@@ -390,6 +423,18 @@ export function startRelayServer(relay, { port = 0, host = '127.0.0.1', tls = nu
   // limits and entitlement gate are byte-identical on both schemes. Bearer
   // secrets on the wire stay confidential end-to-end without a proxy hop.
   const handler = (req, res) => {
+    const reqPath = (req.url || '').split('?')[0]
+    if (reqPath === '/v1/healthz') {
+      if (req.method !== 'GET') {
+        res.writeHead(405, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+        res.end(JSON.stringify({ error: 'GET only' }))
+        return
+      }
+      const uptimeSec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000))
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      res.end(JSON.stringify({ ok: true, service: 'pickdone-sync-relay', uptimeSec }))
+      return
+    }
     const chunks = []
     let total = 0
     let responded = false
@@ -559,16 +604,23 @@ export async function main(argv = process.argv.slice(2)) {
     const i = argv.indexOf(`--${name}`)
     return i >= 0 ? argv[i + 1] : fallback
   }
-  const port = Number(arg('port', 58480))
+  const port = Number(arg('port', process.env.PORT || 58480))
   // self-host must accept LAN/WAN peers: loopback default would make the relay
   // unreachable from every other device (first real deployment caught this)
-  const host = arg('host', '0.0.0.0')
-  const data = arg('data', null)
+  const host = arg('host', process.env.HOST || '0.0.0.0')
+  const data = arg('data', process.env.RELAY_DATA_DIR || null)
+  const storeMode = arg('store', arg('storage', 'auto'))
   let store
-  if (arg('storage', 'auto') === 'sqlite') {
+  if (storeMode === 'sqlite') {
     const { sqliteStore } = await import('./sync-relay-sqlite.mjs')
     store = sqliteStore(join(data || '.', 'relay.db'))
-  } else store = data ? fileStore(data) : memoryStore()
+  } else if (storeMode === 'memory') {
+    store = memoryStore()
+  } else if (storeMode === 'file') {
+    store = fileStore(data || './relay-data')
+  } else {
+    store = data ? fileStore(data) : memoryStore()
+  }
   const enrollment = arg('enrollment', process.env.RELAY_ENROLLMENT_SECRET || '')
 
   // 2026-10-11 (production gap closure): `--hosted <billingDataDir>` wires the

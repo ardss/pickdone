@@ -1,15 +1,17 @@
-/* G3 fix regression (2026-09-14): milestoneState must not treat every past-dated milestone as 'done'.
- * A past date with linked unfinished tasks is 'overdue' (red ✗ on the timeline, red ring, overdue-days
- * tag); 'done' only when all linked tasks are complete — or when the milestone carries no (surviving)
- * linked tasks, where the legacy date-driven contract applies (see milestones.js docstring).
- * Omitting `tasks` keeps the legacy behavior for old callers. No electron required.
+/*
+ * milestoneState must not treat every past-dated milestone as 'done': a past date with linked
+ * unfinished tasks is 'overdue' (red mark on the timeline, red ring, overdue-days tag); 'done' only
+ * when all linked tasks are complete, or when the milestone carries no surviving linked tasks, where
+ * the legacy date-driven contract applies (see milestones.js docstring). Omitting `tasks` keeps the
+ * legacy behavior for old callers. No electron required.
+ * Run: node --test tests/unit/store/milestone-overdue-state.test.mjs
  */
-import test from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 
 const TODAY = 1700000000000 // any instant; caller supplies today0 explicitly (no dayjs dependency)
 
-// milestones.js → core.js → i18n needs a window shim before the dynamic import (same as f6-milestones.test.mjs)
+// milestones.js → core.js → i18n needs a window shim before the dynamic import (same as milestones-load-filter-and-save-failure.test.mjs)
 globalThis.window = { todoAPI: { dbCall: async () => null } }
 
 const mod = await import('../../../renderer/js/utils/milestones.js')

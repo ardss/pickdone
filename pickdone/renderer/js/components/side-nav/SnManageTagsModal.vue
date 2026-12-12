@@ -28,6 +28,8 @@ import { defineComponent } from 'vue'
 import { extractTags } from '../../utils/search.js'
 import { isValidTagName } from '../../../../shared/tag-name.mjs' // F2 fix: rename-target legality, single source with the CLI's lib-tags.cjs
 import { showUndoToast } from '../../utils/undoToast.js'
+// [W50 F1] shared undo-link contract (confirm.js: "One helper, all call sites")
+import { undoLink, confirmDangerous } from '../../utils/confirm.js'
 
 export default defineComponent({
 
@@ -97,8 +99,12 @@ export default defineComponent({
        ui/removeUserTag undispatched — a half-deleted tag. On the first failure the loop stops, the
        failure is toasted, and the tag bookkeeping (ui/renameUserTag|ui/removeUserTag) only runs
        when every rewrite succeeded. */
-    async rewriteTagTodos (t, buildPatch) {
-      const todos = this.tagTodos(t.name)
+    async rewriteTagTodos (t, buildPatch, list) {
+      // [W50 F1] optional explicit corpus: removeTag passes the SAME post-confirm query result its
+      // undo snapshot took, so a task tagged while the confirm dialog was open is rewritten AND
+      // recoverable (previously the rewrite re-queried — the new hit was rewritten but absent
+      // from the snapshot, unrecoverable; same-shape precedent: FilterView.delFilter).
+      const todos = Array.isArray(list) ? list : this.tagTodos(t.name)
       let done = 0
       for (const todo of todos) {
         const patch = buildPatch(todo)
@@ -106,10 +112,13 @@ export default defineComponent({
           try {
             await this.$store.dispatch('todo/updateTodoFields', { taskId: todo.taskId, patch })
             done++
-          } catch {
+          } catch (e) {
             const failed = todos.length - done
-            // syncFailMsg stays in the SideNav shard (w5 key-placement guard)
-            this.$message.error(this.$t('statsG.SideNav.syncFailMsg') + ` (${done}/${todos.length})`)
+            // [UX-B 2026-12-04] the old "数据保存出现问题，请重试 (2/5)" never said what the
+            // numbers meant or that the untouched rows were left intact. New key says both;
+            // the raw rejection goes to the console (UX-E: no exception text in toasts).
+            console.error('[sn-tags] tag rewrite failed at', todo.taskId, ':', e)
+            this.$message.error(this.$t('statsG.SideNav.tagRewritePartial', { done, total: todos.length }))
             return { ok: false, done, failed }
           }
         }
@@ -170,24 +179,23 @@ export default defineComponent({
       // already folded the renamed text keeps it (no sync channel for the undo).
       showUndoToast(this.$message.bind(this), [
         this.$t('statsG.SideNav.tagRenamed', { name: next }) + '　',
-        window.Vue.h('a', {
-          style: { color: 'var(--brand)', cursor: 'pointer' },
-          onClick: () => {
-            Promise.all(snapshot.map(snap => {
-              const patch: any = {}
-              if (snap.taskContent != null) patch.taskContent = snap.taskContent
-              if (snap.taskDescribe != null) patch.taskDescribe = snap.taskDescribe
-              return this.$store.dispatch('todo/updateTodoFields', { taskId: snap.taskId, patch })
-            })).then(() => {
-              return this.$store.dispatch('ui/renameUserTag', { from: next, to: t.name })
-            }).then(() => {
-              this.$message.closeAll()
-            }).catch(e => {
-              console.error('[sn-tags] tag-rename undo failed:', e)
-              this.$message.error(this.$t('statsG.SideNav.syncFailMsg'))
-            })
-          }
-        }, this.$t('statsA.core.undo'))
+        // [W50 F1] shared undoLink contract: the bare styled <a> was keyboard-dead (no
+        // role/tabindex/keydown) — same helper as deleteWithUndo / categoryDelete.
+        undoLink(window.Vue.h, this.$t('statsA.core.undo'), () => {
+          Promise.all(snapshot.map(snap => {
+            const patch: any = {}
+            if (snap.taskContent != null) patch.taskContent = snap.taskContent
+            if (snap.taskDescribe != null) patch.taskDescribe = snap.taskDescribe
+            return this.$store.dispatch('todo/updateTodoFields', { taskId: snap.taskId, patch })
+          })).then(() => {
+            return this.$store.dispatch('ui/renameUserTag', { from: next, to: t.name })
+          }).then(() => {
+            this.$message.closeAll()
+          }).catch(e => {
+            console.error('[sn-tags] tag-rename undo failed:', e)
+            this.$message.error(this.$t('statsG.SideNav.syncFailMsg'))
+          })
+        })
       ])
     },
     async removeTag (t) {
@@ -195,12 +203,21 @@ export default defineComponent({
       try {
         // [F2 fix] the default "OK" button understated a destructive op that rewrites N task
         // titles/descriptions — name the button after the action (i18n, both locales).
-        await this.$confirm(this.$t('statsG.SideNav.delTagConfirm', { name: t.name, count: targets.length }), this.$t('statsE.SideNav.tipTitle'), { type: 'warning', confirmButtonText: this.$t('statsG.SideNav.tagDeleteConfirmBtn') })
+        // [UX-B 2026-12-04] the generic "提示" title became an object-naming one
+        // (statsG.SideNav.tagDeleteTitle 删除标签) and the shared helper parks the default
+        // focus on 取消 — Enter can no longer launch the bulk rewrite by accident.
+        await confirmDangerous(this, this.$t('statsG.SideNav.delTagConfirm', { name: t.name, count: targets.length }), this.$t('statsG.SideNav.tagDeleteTitle'), { type: 'warning', confirmButtonText: this.$t('statsG.SideNav.tagDeleteConfirmBtn') })
       } catch { return }
       // [D15-A8] snapshot before the destructive rewrite so the confirm can be UNDONE via the
       // app-wide undo toast (same contract as habit delete / task completion) — a tag delete
       // rewrites N task titles and was previously unrecoverable.
-      const snapshot = targets.map(todo => ({ taskId: todo.taskId, taskContent: todo.taskContent, taskDescribe: todo.taskDescribe }))
+      // [W50 F1] the snapshot used to come from the PRE-confirm query (`targets`): while the
+      // confirm dialog was open, a newly tagged task was rewritten by the loop (which re-queried)
+      // but was absent from the snapshot — rewritten and unrecoverable. Re-query AFTER the
+      // confirm and let the rewrite consume the SAME list (no third query, no drift window;
+      // same-shape precedent: FilterView.delFilter's post-confirm re-query comment).
+      const fresh = this.tagTodos(t.name)
+      const snapshot = fresh.map(todo => ({ taskId: todo.taskId, taskContent: todo.taskContent, taskDescribe: todo.taskDescribe }))
       const re = this.tagRewriteRe(t.name, { consume: true })
       const r = await this.rewriteTagTodos(t, todo => {
         const patch: any = {}
@@ -213,7 +230,7 @@ export default defineComponent({
           if (v !== todo.taskDescribe) patch.taskDescribe = v
         }
         return patch
-      })
+      }, fresh)
       if (!r.ok) return // half-deleted: the placeholder tag must survive until every rewrite succeeded
       try {
         await this.$store.dispatch('ui/removeUserTag', t.name)
@@ -231,9 +248,8 @@ export default defineComponent({
       // reinstated in the 'userTags' meta below so it is visible again too.
       showUndoToast(this.$message.bind(this), [
         this.$t('statsG.SideNav.tagDeleted', { name: t.name }) + '　',
-        window.Vue.h('a', {
-          style: { color: 'var(--brand)', cursor: 'pointer' },
-          onClick: () => {
+        // [W50 F1] shared undoLink contract (keyboard-reachable), same as renameTag above.
+        undoLink(window.Vue.h, this.$t('statsA.core.undo'), () => {
             Promise.all(snapshot.map(snap => {
               const patch: any = {}
               if (snap.taskContent != null) patch.taskContent = snap.taskContent
@@ -253,11 +269,10 @@ export default defineComponent({
               }
               this.$message.closeAll()
             }).catch(e => {
-              console.error('[sn-tags] tag-delete undo failed:', e)
-              this.$message.error(this.$t('statsG.SideNav.syncFailMsg'))
-            })
-          }
-        }, this.$t('statsA.core.undo'))
+            console.error('[sn-tags] tag-delete undo failed:', e)
+            this.$message.error(this.$t('statsG.SideNav.syncFailMsg'))
+          })
+        })
       ])
     }
   }

@@ -10,6 +10,12 @@ import { SETTINGS_MANIFEST, SECRET_KEYS } from '../../../shared/settings-manifes
 export const SETTINGS_SCHEMA_V = 1
 
 export const DEFAULT_SETTINGS = {
+  // [W79-F4] dead-key removal (2026-11-23): showCompleteNoDate, isDefaultSubTaskFolded,
+  // showTodoCheckboxOrder, isCalendarBackgroundUserSelected and showHolidayMarkers were
+  // persisted/synced/sanitized but read by NOTHING in the renderer (consumer scan; the first
+  // four sat on the orphan backlog since the 2026-09-25 scan, showHolidayMarkers was already
+  // self-documented dead by the B5 control removal). Dropped from this table and the CLI
+  // manifest whitelist; load() strips them from stored blobs so synced/legacy copies shed them.
   foldedTodoList: ['today-done', 'day-done'], // folded group keys (completed groups folded by default, finalized by users 2026-08-30)
   isCompleteWithSubtasks: true,
   isTodoEditModalCloseAutoSave: true,
@@ -19,44 +25,55 @@ export const DEFAULT_SETTINGS = {
   enableHardwareAcceleration: true,
   maxRepeat: '2',
   showNoDate: true,
-  showCompleteNoDate: true,
   showComplete: true,
-  developerMode: false, // developer mode: master gate for unfinished/structural experiments (today-x, habit, deps)
-  showTodayXModule: false, // today experimental view (two-layer gate: developerMode && this)
+  developerMode: false, // developer mode: switches unfinished/structural extras (repeat-group cap, edit-panel category wrap)
+  showTodayXModule: false, // retired 2026-12-06 (owner: the Today (Lab) view is gone); nothing reads it, kept so stored blobs still validate
   autoDownloadUpdates: true, // Auto-update: download in background when a new version is found (off = notify only; manual download on the settings page)
-  showHabitModule: false, // habit check-in module (two-layer gate: developerMode && this)
+  // [settings-ux lane B 2026-12-04] habit tracking PROMOTED off the developer-mode master gate
+  // (cross-platform habit sync is complete): the sidebar entry rides showHabitModule alone
+  // (nav-gate.js). The default stays FALSE — an opt-in Feature toggle (General → Features) so
+  // the habit entry does not clutter the sidebar for users who do not use it. An explicit
+  // stored value is never overridden by this default.
+  showHabitModule: false, // habit check-in module (own switch alone since promotion; no developerMode requirement)
   // [pd20 lane B 2026-11-07] graduated: projects rides its own switch alone (nav-gate.js) and
   // defaults ON so a cold-start new user sees the entry. Existing blobs that persist false keep
   // it hidden (an explicit preference is never force-overridden). The CLI mirror in
   // shared/settings-manifest.mjs defaults was kept in lockstep (its settingsEffective reports
   // what the App runs with — a stale false there would contradict the visible entry).
   showProjectsModule: true, // projects module (own switch alone since graduation; no developerMode requirement)
-  showDepsModule: false, // dependency view (two-layer gate: developerMode && this; today deps mode + project deps tab)
-  // Work continuity stays a developer-only preview until its drawer UX is approved.
+  // [pd20 lane B 2026-12-04 graduation] dependency view GRADUATED off the developer-mode master
+  // gate: it rides its own switch alone and defaults ON, so a cold-start new user gets the today
+  // deps mode and the project deps tab. Existing blobs that persist false keep it hidden (an
+  // explicit preference is never force-overridden). The CLI mirror in shared/settings-manifest.mjs
+  // defaults was kept in lockstep (its settingsEffective reports what the App runs with).
+  showDepsModule: true, // dependency view (own switch alone since graduation; today deps mode + project deps tab)
+  // [pd20 work-episode graduation 2026-12-03] the continue-work feature shipped its settings-page
+  // switch. The key collapsed from the legacy object shape {enabled:boolean} to a plain boolean so
+  // it can join the shared manifest's boolean family (CLI `settings set` + sanitize typing);
+  // load() and sanitizeSettingsPatch collapse historical {enabled:x} blobs.
+  // [pd20 promotion 2026-12-04] GRADUATED off the developer-mode master gate: rides its own switch
+  // alone and defaults ON (same graduation convention as showProjectsModule 2026-11-07). Existing
+  // blobs that persist false keep it off — an explicit preference is never force-overridden.
   // Do not delete or rewrite existing episodes/sources when hiding the UI.
-  workEpisode: { enabled: false },
+  workEpisode: true,
   calendarBackground: 'list', // list|theme|system
-  isCalendarBackgroundUserSelected: false,
   enableSecurityLock: false,
   securityLockPassword: '',
   isShowSubTask: true,
   isCalendarDimUncompleted: true,
   isShowCalendarPrivacyMode: false,
   isShowCalendarCompleted: false, // maint-d7: read/written by CalendarView + ViewMoreMenu — was undeclared, so updateExternal/inbound sync silently stripped it (LAN sync / machine change = lost toggle)
-  isDefaultSubTaskFolded: false,
   calendarFontSize: 'medium', // small|medium|large
   weekStartDay: 'mon', // mon|sun
   newTodoDefaultSort: 'top', // top|bottom
   dailyTomatoTarget: 8, // daily tomato target (user-changeable; the product doesn't bake in a "normal amount" judgment)
   dailyLoadWarnThreshold: 10, // per-day planned-tomato load warning (0 = off); consumed by the Today capacity band and project-panel load badges
-  showHolidayMarkers: true,
   todoDescriptionDisplayLineNumber: 3,
   notificationTimeoutInterval: 300000,
   calendarCategory: 0,
   searchDateRange: '',
   searchComplete: '',
   searchCategory: '',
-  showTodoCheckboxOrder: true,
   newTodoCategoryId: 0,
   calendarFontColor: 'white', // white|black
   whiteNoiseAudio: '',
@@ -226,6 +243,14 @@ export function sanitizeSettingsPatch (patch, current) {
       continue
     }
     if (v === undefined) continue
+    // [pd20 graduation 2026-12-03] legacy shape compat: workEpisode used to be the object
+    // {enabled:boolean}. Inbound patches (LAN sync / CLI blob restore / backup restore) carrying
+    // the old shape collapse to the plain boolean the key declares now, instead of being dropped
+    // as a type mismatch; anything else object-shaped still falls through to the normal gates.
+    if (k === 'workEpisode' && v && typeof v === 'object' && !Array.isArray(v) && typeof v.enabled === 'boolean') {
+      out[k] = v.enabled
+      continue
+    }
     if (typeof def === 'number' && typeof v === 'string') {
       // CLI legacy numeric-string shape: coerce exactly like coerceNumericSettings, drop non-numeric strings
       const n = Number(v)

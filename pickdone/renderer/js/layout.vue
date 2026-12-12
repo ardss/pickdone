@@ -2,13 +2,16 @@
 
   <main style="display:contents">
     <h1 class="sr-only">{{ $t('app.name') }}</h1>
-  <div class="app-shell">
+  <div class="app-shell" :class="{'app-shell--tomato': tomatoVisible}">
     <div class="sr-only" aria-live="polite" role="status">{{ announce }}</div>
     <win-controls/>
     <side-nav/>
     <section class="main-col">
-      <div class="view-head" v-if="showQuickAdd">
-        <quick-add class="qa-wrap"/>
+      <!-- Owner report 2026-12-05: on the Today page the time rail runs the full height of the
+           column, so quick add belongs to the list column next to it (rendered by TodayView). The
+           shell row stays there only for the collapsed-edit-panel expand button. -->
+      <div class="view-head" v-if="showQuickAdd && (!isToday || (editVisible && editCollapsed))">
+        <quick-add v-if="!isToday" class="qa-wrap"/>
         <!-- Right-panel expand button (the old collapsed thin strip ep-rail moved here; Notion/Linear-style top-right panel toggle) -->
         <button v-if="editVisible && editCollapsed" class="view-more-btn ep-expand" :title="$t('statsH.layout.expandEditPanel')" :aria-label="$t('statsH.layout.expandEditPanel')" @click="$store.commit('ui/expandEdit')">
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3.5 L5 8 L10 12.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -67,17 +70,27 @@ export default {
       this.$nextTick(() => { this.announce = m })
     },
     // [w7] resize tracking while the panel is visible — _preEditWidth follows the LATEST
-    // pre-open width so closing the panel never undoes a manual resize made while it was open
+    // pre-open width so closing the panel never undoes a manual resize made while it was open.
+    // [W41-F1] skip tracking while inside the auto-widen settle window (_isSelfWidenWindow):
+    // ensureWindowWidth's own resize events used to overwrite _preEditWidth with the WIDENED
+    // width, so the close-restore hit the main process as a no-op (window stayed widened).
     _attachPreWidthResize () {
       if (!this._onPreWidthResize) {
         this._onPreWidthResize = () => {
           clearTimeout(this._preWidthTimer)
           this._preWidthTimer = setTimeout(() => {
-            if (this._preEditWidth != null) this._preEditWidth = window.innerWidth
+            if (this._preEditWidth == null) return
+            if (this._isSelfWidenWindow()) return
+            this._preEditWidth = window.innerWidth
           }, 150)
         }
       }
       window.addEventListener('resize', this._onPreWidthResize)
+    },
+    // [W41-F1] the auto-widen settle window (armed by the visible watcher around ensureWindowWidth):
+    // a resize landing inside it is the app's own widening, not the user's.
+    _isSelfWidenWindow () {
+      return Date.now() < (this._widenGuardUntil || 0)
     },
     _detachPreWidthResize () {
       clearTimeout(this._preWidthTimer)
@@ -93,18 +106,20 @@ export default {
       return navKeyOfRoute(name) || ''
     },
     showQuickAdd () {
-      // Reference: list views have a quick-add bar on top; stats/search/calendar pages don't. The filter page also hides it: creation results can't be guaranteed to match the filter conditions — a context-free entry
-      return !['statistics', 'calendar', 'search', 'filter'].includes(this.routeNav)
+      // Reference: list views have a quick-add bar on top; stats/search/calendar pages don't. The filter page also hides it: creation results can't be guaranteed to match the filter conditions — a context-free entry.
+      // [UX-audit row 1] completed / recycle-bin / habit hide it too: a quick-added task lands on
+      // "today + uncategorized" (utils/quickAddDate.js), which none of those pages display — the
+      // bar there read as a broken no-op ("created nothing"). Project pages keep it (the entry is
+      // assigned to the open project), category/tag/todo-box keep it (the task is visible there).
+      return !['statistics', 'calendar', 'search', 'filter', 'completed', 'recycleBin', 'habit'].includes(this.routeNav)
     },
     editVisible () { return this.$store.state.ui.rightSidebarTodoEdit.visible },
     editCollapsed () { return this.$store.state.ui.rightSidebarTodoEdit.collapsed },
     isToday () { return this.$route.name === 'todo-list-today' },
-    tomatoVisible () {
-      const st = this.$store.state.tomato
-      // Design-finalized: the full tomato bar only on Today's todos (focus's home ground); other views show a narrow strip only while focus/rest is running (TomatoBar decides its render form internally)
-      if (st.status && st.status !== 'default') return true
-      return this.routeNav === 'today'
-    }
+    /** The bottom focus bar is a permanent shell element (owner decision 2026-12-05): it renders
+     *  on every route in the same full 72px form — no per-route/slim variants any more. Kept as a
+     *  computed so the template bindings (.app-shell--tomato / v-if) stay valid. */
+    tomatoVisible () { return true }
   },
 
   watch: {
@@ -125,7 +140,11 @@ export default {
         if (this._preEditWidth == null) this._preEditWidth = window.innerWidth
         this._attachPreWidthResize()
         window.todoAPI.ensureWindowWidth(1225)
+        // [W41-F1] arm the auto-widen settle window: the resize events the ensure call fires are
+        // the app's own widening — the tracker must not adopt the widened width as _preEditWidth
+        this._widenGuardUntil = Date.now() + 1500
       } else {
+        this._widenGuardUntil = 0
         this._detachPreWidthResize()
         if (this._preEditWidth != null) {
           const w = this._preEditWidth
@@ -150,6 +169,13 @@ export default {
       if (e.target.closest && e.target.closest('.edit-panel')) return
       // Clicks inside dialogs (repeat rules/settings/tomato records etc.) don't count as "outside the panel" — canceling/generating after setting a repeat shouldn't also collapse the edit panel
       if (e.target.closest && e.target.closest('.modal-container')) return
+      // [W38-F1] Element Plus teleports its popper layers (date/time picker panels, select/time
+      // dropdowns, tooltips) to document.body, so they are NOT inside .edit-panel in the DOM —
+      // a mousedown on one of them collapsed the panel mid-pick. Same selector set the Esc
+      // channel already exempts (EditPanel.vue: .el-picker-panel, .ds-cal-pop) plus the generic
+      // .el-popper form and the custom .ctx-menu.
+      const POPPER_EXEMPT = '.el-picker-panel, .ds-cal-pop, .el-popper, .ctx-menu'
+      if (e.target.closest && e.target.closest(POPPER_EXEMPT)) return
       // D6-F1: cleanup-aware collapse — an unnamed inline-created (calendar) task is removed instead
       this.$store.dispatch('ui/collapseEditCleanup')
     }
@@ -178,3 +204,13 @@ export default {
   }
 }
 </script>
+<style>
+/* ============ 三栏骨架 ============ */
+/* [W69-F1] moved here verbatim from DayDeck.vue's unscoped <style> block: layout owns the
+   .app-shell markup, so its skeleton rule belongs in layout's own stylesheet — it previously
+   only worked because DayDeck happened to be loaded in the same cascade.
+   position:relative：窄窗下绝对定位的 .edit-panel / .ep-rail 以此锚定（位于标题栏之下）。
+   The shell hangs below the custom title bar via --titlebar-h (defined by the title-bar owner;
+   32px fallback keeps the geometry sane if the variable is not defined yet). */
+.app-shell { position: relative; display: flex; height: calc(100vh - var(--titlebar-h, 32px)); margin-top: var(--titlebar-h, 32px); background: var(--bg, #fff); overflow-x: auto; overflow-y: hidden; }
+</style>

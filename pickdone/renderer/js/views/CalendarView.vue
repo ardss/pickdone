@@ -4,21 +4,21 @@
     <div class="toolbar cal-toolbar">
       <!-- Left group: navigation and movement -->
       <span class="cal-nav-group">
-        <button class="mini" @click="nav(-1)" :title="$t('statsE.CalendarView.prevPageBtn')" :aria-label="$t('statsE.CalendarView.prevPageBtn')">‹</button>
+        <button class="mini" @click="nav(-1)" :title="$t('statsE.CalendarView.prevPageBtn')" :aria-label="$t('statsE.CalendarView.prevPageBtn')"><app-icon name="chevron-left" :size="12"/></button>
         <button class="cal-title-btn" @click.stop="toggleMonthPop" :aria-expanded="monthPop ? 'true' : 'false'"
                 :title="$t('statsE.CalendarView.pickMonthBtn')" aria-haspopup="dialog">
           <h3 class="cal-title" style="display:inline">{{ rangeText() }}</h3>
           <app-icon name="chevron-down" :size="11"/>
         </button>
-        <button class="mini" @click="nav(1)" :title="$t('statsE.CalendarView.nextPageBtn')" :aria-label="$t('statsE.CalendarView.nextPageBtn')">›</button>
+        <button class="mini" @click="nav(1)" :title="$t('statsE.CalendarView.nextPageBtn')" :aria-label="$t('statsE.CalendarView.nextPageBtn')"><app-icon name="chevron-right" :size="12"/></button>
         <!-- Year-month direct-jump panel anchored to the nav group itself (was a hardcoded left:251px from
              the page edge, which drifted right whenever sidebar width/page padding differed) -->
         <transition name="fade">
           <div v-if="monthPop" v-click-outside="() => monthPop = false" class="cal-month-pop" role="dialog" tabindex="-1" ref="monthPopEl" :aria-label="$t('statsE.CalendarView.pickMonthBtn')" @click.stop @keydown.esc.stop="monthPop = false">
             <div class="ds-cal-head">
-              <button @click="popNav(-1)" :aria-label="$t('statsE.CalendarView.prevYearBtn')">‹</button>
+              <button @click="popNav(-1)" :aria-label="$t('statsE.CalendarView.prevYearBtn')"><app-icon name="chevron-left" :size="12"/></button>
               <b>{{ $t('statsJ.CalendarView.yearN', { y: popYear }) }}</b>
-              <button @click="popNav(1)" :aria-label="$t('statsE.CalendarView.nextYearBtn')">›</button>
+              <button @click="popNav(1)" :aria-label="$t('statsE.CalendarView.nextYearBtn')"><app-icon name="chevron-right" :size="12"/></button>
             </div>
             <div class="cal-month-grid">
               <button v-for="m in 12" :key="m" class="cal-month-cell"
@@ -36,8 +36,8 @@
         <button :class="{on:view==='timeblock'}" @click="setView('timeblock')">{{ $t('statsE.CalendarView.timeBlocksViewLabel') }}</button>
       </span>
       <label class="chk"><input type="checkbox" :checked="settings.isShowCalendarCompleted" @change="$store.commit('settings/updateSettings',{isShowCalendarCompleted:$event.target.checked})">{{ $t('statsE.CalendarView.showCompletedToggle') }}</label>
-      <!-- Blur schedule moved behind developer-mode gating (decided 2026-09-01: the toggle causes layout jumps; treat as experimental and hide by default) -->
-      <label v-if="settings.developerMode" class="chk"><input type="checkbox" :checked="settings.isShowCalendarPrivacyMode" @change="$store.commit('settings/updateSettings',{isShowCalendarPrivacyMode:$event.target.checked})">{{ $t('statsE.CalendarView.blurScheduleToggle') }}</label>
+      <!-- Blur schedule: a regular control since 2026-12-06 (owner graduated the calendar page; it was developer-only from 2026-09-01) -->
+      <label class="chk"><input type="checkbox" :checked="settings.isShowCalendarPrivacyMode" @change="$store.commit('settings/updateSettings',{isShowCalendarPrivacyMode:$event.target.checked})">{{ $t('statsE.CalendarView.blurScheduleToggle') }}</label>
       <!-- Back to today: icon button at the right edge, always fully visible.
            Two earlier treatments both failed user acceptance: v-if removal caused toolbar width jumps,
            ghost dimming (opacity .35) made the icon effectively invisible — users read it as "no button".
@@ -95,10 +95,13 @@
  * Calendar overview —— built on the FullCalendar library (@fullcalendar/core+daygrid+interaction, v6 IIFE global)
  * Month/week view switching, events = category-colored task chips, today highlight, privacy blur, completion strikethrough, lunar/festival badges
  */
-import {dayjs, safeSet, FMT } from '../utils/core.js'
+import { dayjs, safeSet, FMT } from '../utils/core.js'
 import { taskContextMenu } from '../utils/taskMenu.js'
 import { moveWithUndo } from '../utils/confirm.js'
 import { crossDayMovePatch, crossDayRevertPatch } from '../utils/crossDayMove.js' // [R4] shared reminder re-anchoring invariant
+import * as dayPlans from '../utils/dayPlans.js'
+import { enqueueChipSync } from '../store/helpers/planChips.js'
+import { localDayKey } from '../../../shared/date-key.mjs'
 import { ensureFullCalendar } from '../utils/lazy-script.js'
 // Locale-aware format helpers + FullCalendar options builder (extracted verbatim — structure-size ratchet)
 import { fmtMonth, fmtDate, fmtFull, wdLabel, buildCalendarOptions } from './calendarOptions.js'
@@ -106,8 +109,8 @@ import { fmtMonth, fmtDate, fmtFull, wdLabel, buildCalendarOptions } from './cal
 import { weekGridStart } from '../utils/weekGrid.js'
 import { today0, dayStart, dayShift } from '../utils/todayBounds.js'
 // Perf (domain-5, 2026-09-23): O(1) time-block bucket lookups + task index + cursor-window
-// event trimming. Pure helpers, equivalence-guarded by tests/unit/renderer/dw5-calendar-perf.test.mjs
-import { buildTbBuckets, tbBucketGet, indexById, inCursorWindow, TB_HOURS } from '../utils/calendarBuckets.js'
+// event trimming. Pure helpers, equivalence-guarded by tests/unit/renderer/calendar-buckets-equivalence.test.mjs
+import { buildTbBuckets, tbBucketGet, tbSlotTs, indexById, inCursorWindow, TB_HOURS } from '../utils/calendarBuckets.js'
 // solarlunar → FullCalendar adapter lives in utils/lunarAdapter.js (structure-size ratchet)
 import LUNAR from '../utils/lunarAdapter.js'
 import { roleButtonActivate } from '../utils/roleButtonKey.js' // [D18-DOM3] Space+Enter button activation
@@ -145,9 +148,17 @@ export default {
     tbPool () {
       const start = this.tbWeekAnchor
       const end = dayShift(start, 7)
+      // [W84-F1 P2] drift-row admission: a timed row is pool-eligible when it has no todoTime,
+      // or its todoTime's OWN day (toDayTs caliber, same as buildTbBuckets) falls outside the
+      // visible week. The old `todoTime === dayStart` equality diverged from the bucketing
+      // caliber: a row with dayStart inside the week but todoTime drifted onto another day was
+      // rejected by the pool AND bucketed onto a day outside the rendered grid — invisible on
+      // both sides for the whole week.
       return this.$store.state.todo.todoList.filter(t => {
         if (t.complete || t.delete || !t.dayStart || t.dayStart < start || t.dayStart >= end) return false
-        return !t.todoTime || t.todoTime === t.dayStart
+        if (!t.todoTime || t.todoTime === t.dayStart) return true
+        const todoDay = dayStart(t.todoTime)
+        return todoDay < start || todoDay >= end
       })
     },
     settings () { return this.$store.state.settings },
@@ -197,7 +208,7 @@ export default {
   },
   methods: {
     taskContextMenu (t, e) { taskContextMenu(this, t, e) },
-    wd (d) { return this.$t('statsJ.CalendarView.wd' + ((d + 6) % 7)) },
+    wd (d) { return this.$t('statsJ.CalendarView.wd' + (((d % 7) + 7) % 7)) },
     /** 直接在该日创建「未命名」事件并打开编辑(格子角标 + / 键盘 Enter 共用) */
     /* [maint/d23 FIX-3b] shared double-submit guard across all three inline-create paths
        (createAt / tbCreate / the container keydown proxy, which now delegates to createAt):
@@ -219,21 +230,22 @@ export default {
       // Fallback must not use DEFAULT_CAT_COLOR (brand cyan; white contrast 3.36 fails): use the same-family deep teal as --brand-text, white contrast 5.9
       return c ? c.categoryColor : '#0a6f62'
     },
-    async loadLunarMap () {
+    async loadLunarMap (anchorTs) {
       try {
+        // [w49 F1] the mounted snapshot froze: lazily merge the missing ranges so lunarMap always covers cursor ±2 months
+        const month0 = dayjs(anchorTs || undefined).startOf('month'); const winStart = month0.subtract(2, 'month'); const winEnd = month0.add(2, 'month').endOf('month')
+        const covered = d => this._lunarWinStart && this._lunarWinEnd && !d.isBefore(this._lunarWinStart) && !d.isAfter(this._lunarWinEnd)
+        if (covered(winStart) && covered(winEnd)) return
         const mod: any = await LUNAR()
         const cal = mod.calendar || mod.default || mod
-        const m = {}
-        const first = dayjs().startOf('month').subtract(2, 'month')
-        for (let i = 0; i < 150; i++) {
-          const d = first.add(i, 'day')
+        const m = this.lunarMap || {} // merge into the existing map (incremental, never clobber)
+        for (let d = winStart; !d.isAfter(winEnd); d = d.add(1, 'day')) {
+          if (covered(d)) continue // previously covered range: keep the merged entry
           const r = cal.solar2lunar(d.year(), d.month() + 1, d.date())
-          if (r) {
-            m[d.format(FMT.date)] = r.festival || r.lunarFestival || r.Term ||
-              (r.IDayCn === '初一' ? r.IMonthCn : r.IDayCn)
-          }
+          if (r) m[d.format(FMT.date)] = r.festival || r.lunarFestival || r.Term || (r.IDayCn === '初一' ? r.IMonthCn : r.IDayCn)
         }
         this.lunarMap = m
+        this._lunarWinStart = winStart; this._lunarWinEnd = winEnd
         if (this.cal) this.cal.render()
       } catch (e) { /* lunar calendar is optional */ }
     },
@@ -313,8 +325,12 @@ export default {
       if (v === 'timeblock') {
         if (this.cal) { this.cal.destroy(); this.cal = null }
       } else if (wasTb || !this.cal) {
-        const d = this.cal ? dayStart(this.cal.getDate()) : 0
-        this.$nextTick(() => this.renderCalendar(d))
+        // [W89 F1] rebuild at the cursor month, not today: after a timeblock round-trip this.cal
+        // is ALWAYS null (destroyed on entry), so the `this.cal ? ... : 0` branch collapsed to 0
+        // and the grid jumped back to today even when the user had paged away. cursorTs is
+        // maintained by datesSet and survives the destroy — same pattern as the
+        // isShowCalendarCompleted watcher and the $i18n.locale watcher below.
+        this.$nextTick(() => this.renderCalendar(+this.cursorTs || undefined))
       } else {
         this.cal.changeView(v)
       }
@@ -347,7 +363,12 @@ export default {
         if (id) t = this.taskById.get(id)
       }
       if (!t) return
-      const ts = dayTs + hour * 3600000
+      // [W73 F1] "completed tasks are immovable" — same W54 F1 / W53 F1 contract as DayDeck.onDrop
+      // and the list-row drag guard: the row can flip complete mid-drag, and a done row must not
+      // be reschedulable by dropping it into a time-block cell.
+      if (t.complete) return
+      // [W84-F1 P2] calendar-primitive slot ts (DST-safe — see calendarBuckets.tbSlotTs)
+      const ts = tbSlotTs(dayTs, hour)
       // [R4] reminder re-anchoring rides the shared crossDayMovePatch invariant (same root fix as
       // TodoItem drag / DayDeck drop / TodoBoxView batch-today): a reminder anchored to the old day
       // must move to the new day keeping its time-of-day — the old hand-rolled {dayStart, todoTime}
@@ -358,17 +379,81 @@ export default {
       const patch = crossDayMovePatch(t, dayTs, startOf)
       patch.todoTime = ts
       const revert = crossDayRevertPatch(t, patch)
+      const dayKey = localDayKey(dayTs)
+      const origDayKey = t.dayStart ? localDayKey(t.dayStart) : null
+      const mm = String(hour).padStart(2, '0') + ':00'
+      let chipUndo = null
+      const preDays = new Map()
+      const snapPreMoveChips = async () => {
+        try {
+          const all = await dayPlans.allPlans()
+          for (const [d, byTask] of Object.entries(all || {})) {
+            const arr = byTask && byTask[t.taskId]
+            if (!Array.isArray(arr)) continue
+            for (const c of arr) { if (c && c.id) preDays.set(c.id, c.day || d) }
+          }
+        } catch { /* best-effort pre-move day capture */ }
+      }
+      const syncChip = () => enqueueChipSync(t.taskId, async () => {
+        try {
+          const all = await dayPlans.allPlans()
+          const targetMap = all && all[dayKey]
+          let existing = targetMap && Array.isArray(targetMap[t.taskId]) && targetMap[t.taskId][0]
+          let foundDay = dayKey
+          if (!(existing && existing.id) && origDayKey && origDayKey !== dayKey) {
+            const origMap = all && all[origDayKey]
+            const origExisting = origMap && Array.isArray(origMap[t.taskId]) && origMap[t.taskId][0]
+            if (origExisting && origExisting.id) { existing = origExisting; foundDay = origDayKey }
+          }
+          if (existing && existing.id) {
+            const preDay = existing.day || preDays.get(existing.id) || (foundDay !== dayKey ? foundDay : (origDayKey || dayKey))
+            chipUndo = { kind: 'update', id: existing.id, day: preDay, mm: existing.mm }
+            await dayPlans.updateChip(existing.id, dayKey, mm)
+          } else {
+            const newId = 'cal_' + t.taskId + '_' + Date.now().toString(36)
+            chipUndo = { kind: 'remove', id: newId }
+            await dayPlans.addChips([{ id: newId, day: dayKey, taskId: t.taskId, mm }])
+          }
+          window.dispatchEvent(new Event('day-plans-changed'))
+        } catch { /* best-effort day rail mirror */ }
+      })
+      const revertChip = () => enqueueChipSync(t.taskId, async () => {
+        if (!chipUndo) return
+        try {
+          if (chipUndo.kind === 'remove' && typeof dayPlans.removeChips === 'function') {
+            await dayPlans.removeChips([chipUndo.id])
+          } else if (chipUndo.kind === 'update' && (revert.dayStart || preDays.has(chipUndo.id)) && typeof dayPlans.updateChip === 'function') {
+            await dayPlans.updateChip(chipUndo.id, chipUndo.day, chipUndo.mm)
+          }
+          window.dispatchEvent(new Event('day-plans-changed'))
+        } catch { /* best-effort rollback */ }
+      })
+      let applyReady = Promise.resolve()
       moveWithUndo(this, {
         label: this.$t('statsJ.CalendarView.movedTo', { d: fmtDate(dayjs(ts)) + ' ' + dayjs(ts).format('HH:mm') }),
-        apply: () => this.$store.dispatch('todo/updateTodoFields', { taskId: t.taskId, patch }),
-        revert: () => this.$store.dispatch('todo/updateTodoFields', { taskId: t.taskId, patch: revert })
+        apply: () => {
+          applyReady = (async () => {
+            await enqueueChipSync(t.taskId, snapPreMoveChips)
+            const r = await this.$store.dispatch('todo/updateTodoFields', { taskId: t.taskId, patch })
+            await syncChip()
+            return r
+          })()
+          return applyReady
+        },
+        revert: async () => {
+          await applyReady.catch(() => {})
+          const r = await this.$store.dispatch('todo/updateTodoFields', { taskId: t.taskId, patch: revert })
+          await revertChip()
+          return r
+        }
       })
     },
     tbCreate (dayTs, hour) {
       // [maint/d23 FIX-3b] same shared double-submit guard as createAt (see its comment)
       if (this._createBusy) return
       this._createBusy = true
-      const ts = dayTs + hour * 3600000
+      // [W84-F1 P2] calendar-primitive slot ts (DST-safe — see calendarBuckets.tbSlotTs)
+      const ts = tbSlotTs(dayTs, hour)
       // D6-F1: same inline-create marking as createAt
       this.$store.dispatch('todo/addTodo', { todoContent: '', todoDate: dayTs, todoTime: ts })
         .then(t => { this.$store.commit('ui/openEdit', t); this.$store.commit('ui/markInlineCreate', t && t.taskId) })
@@ -428,6 +513,11 @@ export default {
       if (this.cal) this.cal.gotoDate(`${this.popYear}-${String(m).padStart(2, '0')}-01`)
     },
     rangeText () {
+      if (this.view === 'timeblock') {
+        const start = this.tbWeekAnchor
+        const end = dayShift(start, 6)
+        return fmtDate(dayjs(start)) + ' – ' + fmtDate(dayjs(end))
+      }
       if (!this.cursorTs) return ''
       const d = dayjs(this.cursorTs)
       if (this.view === 'dayGridWeek') return fmtFull(d) + ' · ' + wdLabel(this.$t.bind(this), d.day())
@@ -463,14 +553,16 @@ export default {
       const host = this.$refs.fcEl
       if (!host) return
       const hr = host.getBoundingClientRect()
+      const pageRect = (this.$el && this.$el.getBoundingClientRect) ? this.$el.getBoundingClientRect() : hr // [w49 F1] single base = .cal-page root: it also holds the toolbar above fcEl
       const dr = (dayEl && dayEl.getBoundingClientRect) ? dayEl.getBoundingClientRect() : null
-      const anchorX = dr ? dr.left + dr.width / 2 : hr.left + hr.width / 2
-      const anchorY = dr ? dr.top + 20 : hr.top + 40
+      const anchorX = dr ? dr.left + dr.width / 2 : pageRect.left + pageRect.width / 2
+      const anchorY = dr ? dr.top + 20 : pageRect.top + 40
       this.morePop = {
         date: ts,
-        events: this.fcEvents.filter(ev => ev.start === ts),
-        left: Math.min(Math.max(8, anchorX - hr.left - 110), Math.max(8, hr.width - 228)),
-        top: Math.min(Math.max(8, anchorY - hr.top), Math.max(8, hr.height - 120))
+        // [w34 F1.2] normalized day matching (DayDateStrip [w18] caliber): drifted/ISO-string starts never matched `ts` under strict ===
+        events: this.fcEvents.filter(ev => dayStart(ev.start) === dayStart(ts)),
+        left: Math.min(Math.max(8, anchorX - pageRect.left - 110), Math.max(8, pageRect.width - 228)),
+        top: Math.min(Math.max(8, anchorY - pageRect.top), Math.max(8, pageRect.height - 120))
       }
       // [D18-DOM3] the popup is a role=dialog: move keyboard focus into it on open (Esc is bound on
       // the container itself, so focus must land there for the close key to be reachable)
@@ -526,8 +618,28 @@ export default {
     this.$watch(() => this.settings.isShowCalendarCompleted, () => {
       this.$nextTick(() => this.renderCalendar(+this.cursorTs))
     })
+    this.$watch(() => this.settings.weekStartDay, v => {
+      if (this.tbWeekStart) {
+        this.tbWeekStart = weekGridStart(this.tbWeekStart, v === 'sun')
+      }
+      if (this.cal) {
+        // Full rebuild ensures FullCalendar v6 repaints weekday column headers immediately on firstDay change
+        this.$nextTick(() => this.renderCalendar(+this.cursorTs || undefined))
+      }
+    })
   },
   watch: {
+    // [w46 F1 P3] grid language froze at build time: buildCalendarOptions evaluates getLocale()
+    // once, so a SettingsModal language switch left the FullCalendar headers/weekday cells in
+    // the OLD language until the view was left and re-entered. Rebuild the instance in place,
+    // keeping the user's current month (cursorTs is maintained by datesSet). The timeblock view
+    // needs no rebuild — its weekday labels run through reactive $t (tbDays computed).
+    '$i18n.locale' () {
+      if (this.view === 'timeblock' || !this.cal) return
+      this.$nextTick(() => this.renderCalendar(+this.cursorTs || undefined))
+    },
+    // [w49 F1] lazy lunar window: re-anchor on navigation so badges never fall out of the mounted snapshot
+    cursorTs (v) { this.loadLunarMap(+v || undefined) },
     fcEvents: {
       deep: false,
       handler (v) {
@@ -557,227 +669,6 @@ export default {
 }
 </script>
 <style>
-/* —— FullCalendar 关键皮肤参数（提取自 chunk-vendors 的 .fc 基础规则），套自绘网格 —— */
-.cal-fc{--fc-page-bg-color:#fff;--fc-border-color:#ddd;--fc-today-bg-color:rgba(255,220,40,.15);--fc-event-bg-color:#3788d8;--fc-event-text-color:#fff;display:flex;flex-direction:column;height:100%;font-size:1em;background:var(--fc-page-bg-color)}
-.cal-fc *,
-.cal-fc :after,
-.cal-fc :before{box-sizing:border-box}
-/* ============ FullCalendar 轮子皮肤（对齐设计稿 .fc 参数） ============ */
-.cal-fc.fc { font-family: inherit; }
-.cal-fc.fc .fc-toolbar.fc-header-toolbar { display: none; }
-.cal-fc.fc .fc-col-header-cell-cushion { color: var(--brand-dark); font-size: var(--fs-md); font-weight: 600; padding: 6px 0; text-decoration: none; }
-.cal-fc.fc .fc-daygrid-day { background: var(--panel, #fff); }
-.cal-fc.fc .fc-day-today { background: rgba(255, 220, 40, .15); }
-.cal-fc.fc .fc-daygrid-day-number { color: var(--text-1); font-size: var(--fs-sm); padding: 4px 6px; text-decoration: none; }
-.cal-fc.fc .fc-day-today .fc-daygrid-day-number { color: var(--brand); font-weight: 700; }
-.cal-fc.fc .fc-daygrid-day-frame { min-height: 88px; }
-.cal-fc.fc .fc-h-event { background: var(--brand); border: none; border-radius: var(--radius-sm); }
-.cal-fc.fc .fc-h-event .fc-event-main { color: #fff; font-size: var(--fs-xs); padding: 1px 4px; }
-.cal-fc.fc .fc-event.todo-cal-event { cursor: pointer; }
-.cal-fc.fc .fc-daygrid-event { margin: 1px 2px; }
-/* 芯片单行截断:长标题不撑宽;溢出事件在格子内滚动直读(用户定稿,弃折叠+弹窗) */
-.cal-fc.fc .fc-daygrid-event .fc-event-title,
-.cal-fc.fc .fc-daygrid-event .fc-event-title-container { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cal-fc.fc .fc-daygrid-day-events { overflow-y: auto; overflow-x: hidden; max-height: 140px; scrollbar-width: thin; scrollbar-color: var(--line, #d8dde2) transparent; overscroll-behavior: contain; }
-.cal-fc.fc .fc-daygrid-day-events::-webkit-scrollbar { width: 6px; }
-.cal-fc.fc .fc-daygrid-day-events::-webkit-scrollbar-thumb { background: var(--line, #d8dde2); border-radius: 3px; }
-.cal-fc.fc .fc-daygrid-day-events::-webkit-scrollbar-track { background: transparent; }
-/* FC 原生 more-popover 禁用(moreLinkClick 返回 false 拦不住):一律走自绘 cal-more-pop */
-.cal-fc.fc .fc-more-popover { display: none !important; }
-/* "+N 更多"折叠入口:弱化成文字链,悬浮可读 */
-.cal-fc.fc .fc-daygrid-more-link,
-.cal-fc.fc .fc-more-link { color: var(--text-2); font-size: var(--fs-xs); font-weight: 500; padding: 0 4px; }
-.cal-fc.fc .fc-daygrid-more-link:hover { color: var(--brand-text, #0a6f62); background: var(--gray-bg, #f5f7f7); border-radius: var(--radius-sm); }
-/* 浮层内已完成项弱化(浮层始终全量,含被折叠的) */
-.cal-more-pop__item.todo-pop-done { opacity: .55; }
-.cal-fc.fc .fc-daygrid-day-number .todo-daycell b { font-weight: 500; }
-/* 显示已完成=容器开关:不挂 show-done 时已完成事件直接 display:none(数据常驻,防 FC 重排抖动) */
-.cal-fc.fc:not(.show-done) .fc-event.todo-done-strike { display: none; }
-/* 未完成淡化改容器级:settings 开关不再重建 events(防 FC 重排抖动,同 blur) */
-.cal-fc.fc.dim .fc-event:not(.todo-done-strike) { filter: grayscale(1); opacity: .45; }
-/* 模糊日程:容器级滤镜(开关不再触发 FC 重排,见 CalendarView events classNames 注释) */
-.cal-fc.blur .fc-event, .cal-tb.blur .fc-event, .cal-tb.blur .tl-seg, .todo-privacy { filter: blur(3px); }
-/* 事件标题超长时省略号截断，不溢出格子；单格放不下由 dayMaxEvents 折叠进 +N more */
-.cal-fc.fc .fc-event-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cal-fc.fc .fc-daygrid-event { max-width: 100%; }
-.cal-fc.fc .fc-daygrid-event-harness { pointer-events: auto; }
-/* "+N more" 弹层：贴应用风格（圆角+阴影），关闭按钮可点 */
-.cal-fc.fc .fc-more-popover { border: none; border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); overflow: hidden; }
-.cal-fc.fc .fc-more-popover .fc-popover-header { background: var(--gray-bg, #f5f7f7); padding: var(--space-2) 10px; font-size: var(--fs-sm); color: var(--text-2); }
-.cal-fc.fc .fc-more-popover .fc-popover-close { cursor: pointer; opacity: .6; font-size: var(--fs-md); }
-.cal-fc.fc .fc-more-popover .fc-popover-close:hover { opacity: 1; }
-.cal-fc.fc .fc-more-popover .fc-popover-body { padding: var(--space-2) 10px; min-width: 160px; }
-.cal-fc.fc .fc-more-popover .fc-daygrid-event { margin: 3px 0; }
-/* 自绘 "+N more" 弹层（替代 FC 内置弹层，根除 offsetParent 崩溃） */
-.cal-fc { position: relative; }
-.cal-more-pop {
-  position: absolute; z-index: var(--z-pop-top); width: 220px;
-  background: var(--panel, #fff); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop);
-  overflow: hidden;
-}
-.cal-more-pop__head {
-  display: flex; align-items: center; justify-content: space-between;
-  background: var(--gray-bg, #f5f7f7); padding: var(--space-2) 10px; font-size: var(--fs-sm); color: var(--text-2);
-}
-.cal-more-pop__x { cursor: pointer; color: var(--text-3); font-size: var(--fs-sm); }
-.cal-more-pop__x:hover { color: var(--text-1); }
-.cal-more-pop__body { padding: 6px 8px; max-height: 200px; overflow-y: auto; }
-.cal-more-pop__item {
-  border-radius: var(--radius-sm); color: #fff; font-size: var(--fs-xs); padding: 3px 7px;
-  margin: 3px 0; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.cal-more-pop__item:hover { filter: brightness(.92); }
-/* 工具栏单行化：窄容器不再把开关挤到第二行(会被误读为弹层)，间距压缩保证 ~490px 下单行 */
-.cal-toolbar { flex-wrap: nowrap; gap: 6px; white-space: nowrap; }
-.cal-toolbar .chk { white-space: nowrap; }
-/* 跨月淡显(a11y):FC 自身的 other-month 灰 #c2c2c2/#d3d5d7 对比度 1.5 不达标,压到 text-3
-   须连 FC 挂色的宿主 A.fc-daygrid-day-number 一起压(axe 对比度按该宿主编造,只改内层不认账) */
-.cal-fc.fc .fc-day-other .fc-daygrid-day-number,
-.cal-fc.fc .fc-day-other .todo-daycell b,
-.cal-fc.fc .fc-day-other .todo-week,
-.cal-fc.fc .fc-day-other .todo-lunar { color: var(--text-3, #6d7278); }
-/* FC 自身把 other-month 的日期头压到 opacity .3(渲染合成后≈#d3d5d7,1.47:1)——颜色调多深都会被
-   这层透明度糊掉,必须摘掉透明度、淡显只交给上面的灰阶颜色承担 */
-.cal-fc.fc .fc-day-other .fc-daygrid-day-top { opacity: 1; }
-/* 今天格奶油底(#fffadf)上的品牌数字改用可读变体 */
-.cal-fc.fc .fc-day-today .todo-daycell b { color: var(--brand-text, #0a6f62); }
-/* 静态数字禁颜色过渡:否则 axe 采样会撞上 .3s 过渡中间帧(测得假低对比) */
-.cal-fc.fc .todo-daycell b,
-.cal-fc.fc .todo-daycell .todo-week,
-.cal-fc.fc .todo-daycell .todo-lunar { transition: none; }
-/* FullCalendar */
-html[data-theme="dark"] .cal-fc {
-  --fc-page-bg-color: var(--panel);
-  --fc-border-color: var(--line);
-}
-/* 今日格高亮暗色覆盖：亮色的黄底 (0,3,0 前景权重) 在暗色面板上过亮且与暗色 token 冲突，
-   用 theme-dark 的 today token（同 theme-dark.css .fc-day-today 值）覆盖；亮色保持不变 */
-html[data-theme="dark"] .cal-fc.fc .fc-day-today { background: rgba(147, 160, 245, .10); }
-
-.day-create-btn, .day-expand-btn {
-  width: 20px; height: 20px;
-  display: flex; align-items: center; justify-content: center;
-  border: none; border-radius: var(--radius-sm); cursor: pointer;
-  background: transparent; color: var(--text-3);
-}
-.day-create-btn:hover, .day-expand-btn:hover { background: var(--gray-bg, #f5f7f7); color: var(--brand-text, #0a6f62); }
-.day-create-btn svg, .day-expand-btn svg { display: block; }
-.cal-title-btn {
-  display: inline-flex; align-items: center; gap: var(--space-1); padding: 4px 10px;
-  border: 0; background: none; cursor: pointer; border-radius: var(--radius-md); transition: all var(--dur-fast);
-}
-.cal-title-btn:hover, .cal-title-btn[aria-expanded="true"] { background: var(--gray-bg); }
-.cal-title-btn:hover .cal-title, .cal-title-btn[aria-expanded="true"] .cal-title { color: var(--brand); }
-.cal-title-btn { padding: 4px 8px; }
-/* 日历格子展开钮(深色) */
-html[data-theme="dark"] .day-expand-btn { color: var(--text-3, #8a919c); }
-html[data-theme="dark"] .day-expand-btn:hover { background: var(--gray-bg, #22262e); color: var(--brand-text, var(--brand-bright, #35c2ae)); }
-/* 实现页容器（本应用布局壳）：占满内容区，顶栏为 page__top 等价物 */
-.cal-page{position:relative;padding:0;height:100%;display:flex;flex-direction:column}
-.cal-topbar{display:flex;align-items:center;gap:var(--space-2);padding:8px 12px;flex-shrink:0}
-.cal-scrollgrid{flex:1;display:flex;flex-direction:column;min-height:0;border:1px solid #ddd;border:1px solid var(--fc-border-color)}
-.fc-col-header-cell{border-right:1px solid var(--fc-border-color);text-align:center;background:var(--fc-page-bg-color)}
-.fc-col-header-cell:last-child{border-right:none}
-.fc-col-header-cell-cushion{display:inline-block;padding:2px 4px;text-decoration:none}
-.fc-daygrid-body{flex:1;display:flex;flex-direction:column;min-height:0}
-.cal-week-row{flex:1;display:grid;grid-template-columns:repeat(7,1fr);min-height:80px;border-bottom:1px solid var(--fc-border-color)}
-.cal-week-row:last-child{border-bottom:none}
-.fc-daygrid-day{position:relative;border-right:1px solid var(--fc-border-color);cursor:pointer}
-.fc-daygrid-day:last-child{border-right:none}
-.fc-day-today{background-color:rgba(255,220,40,.15);background-color:var(--fc-today-bg-color,rgba(255,220,40,.15))}
-.fc-highlight{background:none;border:1px solid #2cacab}
-.fc-daygrid-day-frame{position:relative;min-height:100%;display:flex;flex-direction:column}
-.fc-daygrid-day-top{display:flex;flex-direction:row-reverse}
-.fc-daygrid-day-events{flex:1;margin-top:2px;padding:0 3px 2px;overflow:hidden}
-.fc-daygrid-event-harness{position:relative;margin-top:1px}
-.fc-event-title-container{line-height:1;cursor:pointer}
-.fc-h-event .fc-event-title,
-.fc .fc-daygrid-day-bottom{font-size: var(--fs-2xs)}
-/* —— 日程事件 chip（vendors .fc-h-event/.fc-event-main/.fc-daygrid-event 参数）—— */
-.fc-event{cursor:pointer;text-decoration:none}
-.fc-daygrid-event{position:relative;white-space:nowrap;border-radius: var(--radius-xs);font-size:.85em;z-index: var(--z-float-base);margin-top:1px}
-.fc-h-event{display:block;border:1px solid var(--ev-color,var(--fc-event-bg-color));background-color:var(--ev-color,var(--fc-event-bg-color))}
-.fc-event-main{position:relative;z-index:2;color:var(--ev-text,#fff);height:100%;padding:1px 1px 0}
-.fc-event-title{margin:.5em;padding:1px;display:inline-block;vertical-align:top;max-width:100%;overflow:hidden;font-style:normal;flex-grow:1;flex-shrink:1;min-width:0}
-.fc-day-outside .fc-daygrid-day-number{opacity:.3}
-.fc-daygrid-day-bottom{color:var(--text-1);font-size: var(--fs-2xs);margin:2px 3px 0;cursor:pointer}
-.fc-daygrid-day-bottom:hover{color:var(--brand)}
-/* 格子右上角操作组(新建+/展开):锚定日期头行(视觉=格子右上角)。禁止给 .fc-daygrid-day 加 position:relative——
-   FC 用绝对定位 harness 排芯片,改它的包含块会在重渲染时把行高撑爆(2026-09-04 实测 1242px) */
-.fc-daygrid-day-top { position: relative; }
-.fc-daygrid-day:hover .day-cell-actions, .day-cell-actions:focus-within { opacity: 1; }
-/* 未勾选"显示已完成"：已完成淡化+删除线；勾选后（.cal-show-done）已完成恢复彩色，未完成降灰 */
-.todo-done-strike { opacity: .45; }
-.cal-page.cal-show-done .todo-done-strike { opacity: 1; }
-/* ============ 工具栏重排：左组(定位/移动) | 右组(视角/展示) ============ */
-.cal-nav-group { display: inline-flex; align-items: center; position: relative; }
-.cal-nav-group .mini { border-radius: 0; }
-.cal-nav-group .mini:first-child { border-radius: 6px 0 0 6px; }
-.cal-nav-group .mini:last-child { border-radius: 0 6px 6px 0; }
-.cal-today-btn { border: 1px solid var(--line); }
-.cal-today-btn:hover { border-color: var(--brand); color: var(--brand); }
-/* 月/周分段控件 */
-.cal-seg { display: inline-flex; margin-right: 10px; border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; }
-.cal-seg button {
-  border: 0; background: none; padding: 4px 14px; font-size: var(--fs-sm); color: var(--text-2); cursor: pointer;
-}
-.cal-seg button + button { border-left: 1px solid var(--line); }
-.cal-seg button.on { background: var(--brand); color: #fff; font-weight: 600; }
-.cal-seg button:not(.on):hover { background: var(--gray-bg); color: var(--text-1); }
-/* 年月直达面板 */
-/* 锚定在导航组自身下方(原先 left:251px 写死自页面左缘,侧边栏宽度/页边距变化即右漂) */
-.cal-month-pop {
-  position: absolute; top: calc(100% + 4px); left: 0; z-index: var(--z-pop); width: 236px;
-  background: var(--panel, #fff); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); overflow: hidden;
-}
-.cal-month-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; padding: 8px; }
-.cal-month-cell {
-  border: 0; background: none; border-radius: var(--radius-md); padding: 8px 0; font-size: var(--fs-sm);
-  color: var(--text-1); cursor: pointer;
-}
-.cal-month-cell:hover { background: var(--gray-bg); }
-.cal-month-cell.sel { background: var(--brand); color: #fff; font-weight: 600; }
-.cal-month-cell.today { color: var(--brand); font-weight: 600; }
-.cal-month-cell.sel.today { color: #fff; }
-.cal-seg button { padding: 4px 10px; }
-/* —— 设计稿对 .fc 的覆盖规则（chunk-common 沿用，剥 [data-v]）—— */
-.fc-scroller::-webkit-scrollbar{width:6px}
-.fc .fc-highlight{background:none;border:1px solid #2cacab}
-.fc .fc-daygrid-day-number{display:flex;flex-direction:row-reverse;justify-content:flex-end;width:100%;padding:2px 2px 1px;font-size: var(--fs-md);line-height:1;text-decoration:none}
-.fc .fc-daygrid-day-number .lunar{margin-left:5px;color:var(--text-3, #9b9b9b);font-size:inherit}
-.fc .fc-daygrid-day-number .holiday{color:#fff;background:var(--brand)}
-.fc .fc-daygrid-day-number .work{color:#016d6e;background:#c7e4e4}
-/* 调休班徽标暗色:半透明品牌色(同09-18 #f5fafb 修法) */ html[data-theme="dark"] .fc .fc-daygrid-day-number .work{color:var(--brand-bright, #35c2ae);background:rgba(15, 157, 143, .18)}
-.fc .fc-col-header-cell-cushion{color:var(--brand-dark);font-weight:400;font-size: var(--fs-base);padding:8px}
-.fc .fc-daygrid-more-link{display:block}
-.fc .fc-popover{position:fixed!important;z-index:var(--z-fc-popover)!important}
-.fc .fc-popover-title{font-size: var(--fs-base)}
-.fc .fc-more-popover .fc-popover-body{padding:5px}
-.fc .fc-scrollgrid-section-sticky>*{z-index:1}
-.fc .fc-col-header-cell-cushion{font-size: var(--fs-md)}
-.day-cell-actions {
-  position: absolute; top: 0; right: 0; z-index: var(--z-row);
-  display: flex; align-items: center; gap: 1px; opacity: 0; transition: opacity var(--dur-fast) ease;
-}
-.todo-week { display: block; font-size: var(--fs-2xs); color: var(--text-3); line-height: 1.2; }
-.todo-lunar { font-size: var(--fs-2xs); color: var(--text-3); margin-left: 3px; }
-.todo-lunar.todo-festival { color: #f56c6c; }
-.todo-done-strike .fc-event-title { text-decoration: line-through; }
-/* 日历单击选中待建态：虚线品牌色描边 */
-/* 顶部开关胶囊化：替代裸 checkbox */
-.chk { padding: 4px 10px; border-radius: 13px; background: var(--gray-bg, #f2f2f2); cursor: pointer; transition: all var(--dur-fast); }
-.chk:hover { color: var(--brand, #0c8172); }
-.chk input[type="checkbox"] { accent-color: var(--brand, #0c8172); width: 13px; height: 13px; margin: 0; cursor: pointer; }
-.hr { height: 1px; background-color: var(--line); margin: var(--space-2) 0; border: none; }
-/* 限定到番茄钟控制区：裸 .btn 会波及回收站/待办箱的工具按钮 */
-.tomato__control .btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 5px;
-  font-size: 16px;
-  cursor: pointer;
-  background: none;
-  border: none;
-}
+/* Global (unscoped) styles extracted verbatim to calendarView.css (structure-size ratchet) */
+@import "./calendarView.css";
 </style>

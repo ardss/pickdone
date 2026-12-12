@@ -7,7 +7,12 @@ const path = require('path')
 const log = require('electron-log')
 require('./log-isolation') // test isolation: redirect electron-log file transport into TODO_DB_DIR/TODO_USER_DATA_DIR
 const { attachLoadGuard } = require('./aux-load-guard')
+const { createFloatReopenGuard, REOPEN_DELAY_MS } = require('./float-reopen-guard')
+const { isInsideHit, clampDrag: clampDragGeom, workAreaUnion } = require('./tomato-float-geometry')
 const db = require('./db')
+// W52 F2a: meta writes for the closed-marker go through the command bus (hooks visible to
+// undo-barrier / ls-mirror / watch resync) instead of raw db.call setMeta/deleteMeta.
+const bus = require('./command-bus')
 
 const W = 240
 const H = 320 // Fixed-height window: 240×86 card docked at the bottom, upper space reserved for the ⋮ menu/♪ noise/abandon-confirm expansion (2026-09-02 second decision: back to constant height)
@@ -131,6 +136,11 @@ function reportRecoveryExhausted (code) {
  *  handler but consumes the SAME windowed budget via crashRebuild). Destroy → delayed reopen: the
  *  500ms gap lets 'closed' reset the module state before reopen() lazily recreates a fresh window
  *  (same shape as the crash path). */
+/* W79 F2: shared quit-guarded destroy+delayed-reopen tail for BOTH rebuild paths (handshake
+ * failure + render-process-gone) — see float-reopen-guard.js for the why (both paths used to
+ * schedule reopen() with NO quit guard). index.js threads `() => quitting` via setQuitProbe. */
+const floatReopen = createFloatReopenGuard({ getWindow: () => win, reopen: () => module.exports.reopen(), log })
+
 function rebuildAfterHandshakeFailure (code) {
   stopDrag()
   stopHitPoll()
@@ -150,8 +160,8 @@ function rebuildAfterHandshakeFailure (code) {
   }
   if (!crashRebuild.allow()) { reportRecoveryExhausted(code); return }
   log.warn('[TomatoFloat] ' + code + ' — rebuilding float window (' + crashRebuild.count + '/' + CRASH_REBUILD_CAP + ' auto-rebuilds in the last 5min)')
-  try { if (win && !win.isDestroyed()) win.destroy() } catch (e) { /* already gone */ }
-  setTimeout(() => { try { module.exports.reopen() } catch (e) { log.warn('[TomatoFloat] handshake-failure rebuild failed', e) } }, 500)
+  // W79 F2: guarded destroy + delayed reopen (quit guard at arm time AND fire time)
+  floatReopen.destroyAndScheduleReopen(code)
 }
 
 /* ---- "user explicitly closed the float" marker (F12, 2026-09-24 adversarial-review round 2) ----
@@ -165,19 +175,49 @@ function rebuildAfterHandshakeFailure (code) {
  *                 dock() is deliberately NOT a close (undock restores the same session intent).
  *   open paths  → show() AND undock() clear the marker (IPC 'show-tomato-float' from SettingsModal /
  *                 TomatoPanel / TomatoBar, tray undock, auto-show itself — harmless no-op there). */
-const CLOSED_BY_USER_KEY = 'tomatoFloatClosedByUser'
+// W52 F2a: the marker key moved into the machine-local `sync.` namespace — isMachineLocalMetaKey
+// filters every sync.* key by prefix (shared/machine-local-keys.mjs), so the marker can never
+// again egress to a peer and suppress its auto-show (the legacy exact-match enumeration in that
+// churn-frozen file is no longer load-bearing). Legacy key is migrated one-shot (see below).
+const CLOSED_BY_USER_KEY = 'sync.tomatoFloatClosedByUser'
+const LEGACY_CLOSED_BY_USER_KEY = 'tomatoFloatClosedByUser'
+let legacyClosedMarkerMigrated = false
+
+/** W52 F2a one-time legacy-key migration: read the old marker, write the new sync.* key, delete
+ *  the legacy key — all through the bus, preserveStamp (main-process internal write). Runs on the
+ *  first close/open marker event after the update; the renderer auto-show gate keeps a legacy
+ *  fallback read for the window before that first event. A failure retries on the next event. */
+function migrateLegacyClosedMarker () {
+  if (legacyClosedMarkerMigrated) return
+  try {
+    const legacy = db.call('getMeta', LEGACY_CLOSED_BY_USER_KEY)
+    if (legacy == null) { legacyClosedMarkerMigrated = true; return }
+    bus.commit('meta', 'put', [CLOSED_BY_USER_KEY, legacy], { preserveStamp: true })
+    bus.commit('meta', 'delete', LEGACY_CLOSED_BY_USER_KEY, { preserveStamp: true })
+    legacyClosedMarkerMigrated = true
+    log.info('[TomatoFloat] legacy closed-marker key migrated to ' + CLOSED_BY_USER_KEY)
+  } catch (e) { log.warn('[TomatoFloat] legacy closed-marker migration failed (will retry on next marker event)', e) }
+}
 
 function setUserClosed (closed) {
   try {
     if (!db.isOpen()) return // DB not initialized yet (early startup / bare unit env): nothing to persist
-    db.call(closed ? 'setMeta' : 'deleteMeta', closed ? [CLOSED_BY_USER_KEY, '1'] : CLOSED_BY_USER_KEY)
+    migrateLegacyClosedMarker()
+    // W52 F2a: bus-routed write (external-db-watch cliSync receipt precedent) — a raw db.call
+    // setMeta/deleteMeta skipped the undo-barrier/ls-mirror hooks, so every float close surfaced
+    // to the external-write watcher as a foreign CLI write (spurious full reload + undo wipe).
+    bus.commit('meta', closed ? 'put' : 'delete', closed ? [CLOSED_BY_USER_KEY, '1'] : CLOSED_BY_USER_KEY, { preserveStamp: true })
   } catch (e) { log.warn('[TomatoFloat] persist closed-marker failed', e) }
 }
 
 function isUserClosed () {
   try {
     if (!db.isOpen()) return false
-    return db.call('getMeta', CLOSED_BY_USER_KEY) === '1'
+    migrateLegacyClosedMarker()
+    if (db.call('getMeta', CLOSED_BY_USER_KEY) === '1') return true
+    // Migration-window fallback: the legacy key still holds the marker until the first marker
+    // event triggers migrateLegacyClosedMarker (read-only read, never a direct write).
+    return !legacyClosedMarkerMigrated && db.call('getMeta', LEGACY_CLOSED_BY_USER_KEY) === '1'
   } catch (e) { return false }
 }
 /** Re-clamp bounds after wake-from-sleep / monitor unplug: in click-through state the float cannot even be
@@ -235,7 +275,10 @@ function dock () {
   stopDrag()
   stopHitPoll()
   applyIgnore(true)
-  if (win && !win.isDestroyed()) win.hide()
+  if (win && !win.isDestroyed()) {
+    try { win.webContents.setBackgroundThrottling(true) } catch {}
+    win.hide()
+  }
 }
 
 function undock () {
@@ -243,6 +286,7 @@ function undock () {
   setUserClosed(false) // re-opening via the tray is an explicit user open: the close marker must not survive it
   // Window never created (float disabled at startup) or destroyed: lazy-create via show(), otherwise the tray's "show float window" click would never respond (false affordance)
   if (!win || win.isDestroyed()) { module.exports.show(); return }
+  try { win.webContents.setBackgroundThrottling(false) } catch {}
   win.showInactive()
   // Fault-11 (D12 2026-10-01): the bare setBounds() → defaultBounds() → screen.getPrimaryDisplay()
   // chain threw out of the tray-menu click handler when the display unplug landed mid-undock —
@@ -273,10 +317,7 @@ function create () {
   win = new BrowserWindow({
     ...defaultBounds(),
 
-    // 2026-08-31 root cause confirmed: without backgroundColor, BrowserWindow defaults to white —
-    // the culprit behind pre-first-frame and corner/box white flashes. Transparent window + explicit
-    // fully transparent background (officially recommended) makes the rounded corners stable
-    transparent: true,
+    transparent: true, // explicit transparent bg avoids white corner flashes
     backgroundColor: '#00000000',
     skipTaskbar: true,
     useContentSize: true,
@@ -285,25 +326,11 @@ function create () {
     minimizable: false,
     maximizable: false,
     closable: false,
-    // 2026-09-02 root cause decision: focusable:false (non-activatable). Known regression in Electron
-    // 35/36/37 (electron#46882: a transparent frameless window gets its non-client area repainted by
-    // DWM on blur = a system title bar appears out of nowhere; the official fix #47386 only lands in v39)
-    // — a window that never activates never blurs, eliminating the trigger condition rather than patching it.
-    // Community testing on 35.x confirmed focusable:false yields no title bar. Side benefit: clicking the
-    // float no longer steals focus from the user's working window (a float shouldn't steal focus anyway).
-    // Cost: the float receives no keyboard input (only Escape closes menus; menus already have ✕/re-click
-    // to close, acceptable). Re-evaluate after upgrading to v39.
-    focusable: false,
+    focusable: false, // non-activatable: prevents DWM blur title-bar ghosting (electron#46882) and avoids stealing focus
     resizable: false,
     type: process.platform === 'win32' ? 'toolbar' : undefined,
-    // thickFrame:false removes WS_THICKFRAME: transparent frameless windows on Windows occasionally show DWM ghosting
-    // (a system title bar/minimize rectangle appears behind the window and only disappears after one drag); the root cause is the system border layer not repainting with the transparent pixels
-    thickFrame: false,
-    // roundedCorners:false (2026-09-02 third decision): Win11 native rounded corners = DWM compositing of a
-    // right-angle rectangle plus a corner mask; when a content transition (e.g. the abandon popover tf-pop)
-    // triggers full-window recompositing, the mask briefly fails → right-angle corners flash on the card
-    // (another manifestation of the electron#46882 family, confirmed by user screenshots). Rounded corners
-    // are handled by CSS instead: the card already draws its own --radius-lg corners + border, and with the
+    thickFrame: false, // removes WS_THICKFRAME to avoid transparent frameless DWM ghosting
+    // roundedCorners:false — Win11 native corner mask briefly fails during CSS transitions; CSS draws --radius-lg corners instead
     // native layer off the right-angle rectangle has no carrier. Cost: a very low probability of CSS corner
     // compositing failure falling back to right angles (historically covered by the native layer); less
     // frequent than this ghost, so worth the trade.
@@ -374,7 +401,8 @@ function create () {
     stopHitPoll()
     try { if (win && !win.isDestroyed()) win.destroy() } catch (e) { /* already gone */ } // 'closed' 会复位 win=null
     if (wasVisible && crashRebuild.allow()) {
-      setTimeout(() => { try { module.exports.reopen() } catch (e) { log.warn('[TomatoFloat] 崩溃重建失败', e) } }, 500)
+      // W79 F2: guarded destroy+delayed reopen, shared with the handshake-failure path above
+      floatReopen.destroyAndScheduleReopen('render-process-gone')
     } else if (wasVisible) {
       reportRecoveryExhausted('render-process-gone') // W16: structured one-shot report (logs in EN above)
       log.error('[TomatoFloat] 崩溃重建超限(' + CRASH_REBUILD_CAP + ' 次),浮窗不再自动重建,等待用户手动打开')
@@ -458,13 +486,7 @@ let lastIgnore = null
 /** Test-only getter (F10): pins that 'closed' resets the module-level panel state */
 function isPanelOpen () { return panelOpen }
 
-/** Hit-test pure function (exported for unit tests): whether the cursor is over an interactive area = the bottom card strip, or the whole window when an expanded layer is open */
-function isInsideHit (cursor, bounds, open, cardH) {
-  const inX = cursor.x >= bounds.x && cursor.x <= bounds.x + bounds.width
-  if (!inX) return false
-  if (open) return cursor.y >= bounds.y && cursor.y <= bounds.y + bounds.height
-  return cursor.y >= bounds.y + bounds.height - cardH && cursor.y <= bounds.y + bounds.height
-}
+const clampDrag = (x, y, h, open, area) => clampDragGeom(x, y, h, open, area, W, CARD_H)
 
 function applyIgnore (ignore) {
   if (ignore === lastIgnore) return
@@ -489,7 +511,6 @@ function stopHitPoll () {
 
 function startHitPoll () {
   if (hitTimer) { hitHiddenTicks = 0; return }
-  let ticks = 0
   hitHiddenTicks = 0
   hitTimer = setInterval(() => {
     if (!win || win.isDestroyed() || !win.isVisible()) {
@@ -498,10 +519,8 @@ function startHitPoll () {
     }
     hitHiddenTicks = 0
     try {
-      // Every ~4s flush the bounds in place: even with the trigger chain blocked, DWM ghost repaint
-      // (black frame/right-angle rectangle/title text) can still be brought in by occasional compositor
-      // repaints; periodically force-repaint the transparent layer to wipe the residue
-      if (++ticks % 100 === 0) flushPaint(win)
+      // Do NOT call flushPaint(win)/setBounds periodically here: 4s setBounds on a transparent D3D11
+      // window leaks DirectComposition swapchains (multi-GB gpu-process growth). Explicit transitions cover repaint.
       const cursor = screen.getCursorScreenPoint()
       const b = win.getBounds()
       const inside = isInsideHit(cursor, b, panelOpen, CARD_H)
@@ -509,35 +528,6 @@ function startHitPoll () {
       applyIgnore(!inside)
     } catch (e) { /* transient screen API errors must not break the poll */ }
   }, 40)
-}
-
-/** 拖拽夹紧纯函数(导出供单测):折叠态夹"可见卡片"贴 workArea(顶可达贴顶、底不没入任务栏),
-    展开态(整窗可见)维持夹窗口矩形+50px 保底。折叠/展开下边语义不对称会放卡片整个没入任务栏下方
-    (2026-09-05 回归审查 P1:顶修了底没修) */
-function clampDrag (x, y, h, open, area) {
-  const topPad = open ? 0 : (h - CARD_H)
-  const yMax = open ? area.y + area.height - Math.min(h, 50) : area.y + area.height - h
-  return {
-    x: Math.max(area.x, Math.min(x, area.x + area.width - Math.min(W, 100))),
-    y: Math.max(area.y - topPad, Math.min(y, yMax))
-  }
-}
-
-/** Union rectangle of all displays' work areas (common-practice a()); used to constrain drag positions */
-function workAreaUnion () {
-  try {
-    const displays = screen.getAllDisplays()
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-    for (const d of displays) {
-      const wa = d.workArea
-      x0 = Math.min(x0, wa.x); y0 = Math.min(y0, wa.y)
-      x1 = Math.max(x1, wa.x + wa.width); y1 = Math.max(y1, wa.y + wa.height)
-    }
-    return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
-  } catch (e) {
-    const wa = screen.getPrimaryDisplay().workArea
-    return { x: wa.x, y: wa.y, width: wa.width, height: wa.height }
-  }
 }
 
 /** After show, flush the bounds in place to force DWM to repaint the transparent layer (backstop for Windows transparent frameless ghosting) */
@@ -618,6 +608,10 @@ module.exports = {
   __forceWin (w) { win = w }, // C8 test seam: inject a stub window so the guarded path is reachable
   __clearWin () { win = null }, // C8 test seam
   __rebuildAfterHandshakeFailure: rebuildAfterHandshakeFailure, // W22 test seam: user-intent skip path
+  setQuitProbe: fn => floatReopen.setQuitProbe(fn), // W79 F2: index.js threads `() => quitting` (same predicate as securityLock/windowManager)
+  __floatReopen: floatReopen, // W79 F2 test seam: quit-guarded reopen tail (injectable delay)
+  REOPEN_DELAY_MS, // W79 F2: rebuild reopen delay constant
+  __resetClosedMarkerMigration () { legacyClosedMarkerMigrated = false }, // W52 F2a test seam: one-shot legacy-key migration
   /** Show (setBounds + showInactive if already created; common practice: do not steal focus) */
   show () {
     crashRebuild.reset() // C10: an explicit user open is the strongest health signal — refill rebuild slots
@@ -632,14 +626,20 @@ module.exports = {
     let w = win
     if (!w || w.isDestroyed()) w = create()
     safeReclamp() // recover float stranded outside the connected displays
-    if (!w.webContents.isLoadingMainFrame()) { w.showInactive(); flushPaint(w) }
+    if (!w.webContents.isLoadingMainFrame()) {
+      try { w.webContents.setBackgroundThrottling(false) } catch {}
+      w.showInactive(); flushPaint(w)
+    }
     else {
       // M2 P3 (2026-10-09): bound single handler — remove the previous did-finish-load closure
       // before appending the new one, so N reopens during one load fire the show exactly once.
       try { if (pendingLoadShow) w.webContents.removeListener('did-finish-load', pendingLoadShow) } catch { /* stale handler already gone */ }
       pendingLoadShow = () => {
         pendingLoadShow = null
-        if (w && !w.isDestroyed()) { w.showInactive(); flushPaint(w) }
+        if (w && !w.isDestroyed()) {
+          try { w.webContents.setBackgroundThrottling(false) } catch {}
+          w.showInactive(); flushPaint(w)
+        }
       }
       w.webContents.once('did-finish-load', pendingLoadShow)
     }
@@ -651,7 +651,10 @@ module.exports = {
     stopDrag()
     stopHitPoll()
     applyIgnore(true) // hidden = restore full click-through, avoiding residual clickable state before the next show
-    if (win && !win.isDestroyed()) win.hide()
+    if (win && !win.isDestroyed()) {
+      try { win.webContents.setBackgroundThrottling(true) } catch {}
+      win.hide()
+    }
     return true
   },
   /** Whether the float is currently visible (initializes the TomatoBar hover button's on state; nonexistent/destroyed counts as hidden) */

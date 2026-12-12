@@ -7,7 +7,7 @@
  * received remote timestamp so causality flows through sync, and (c) totally ordered
  * via (physical, logical, nodeId) with a stable tie-break.
  *
- * Rules (all enforced here, tested in tests/unit/sync/hlc.test.mjs):
+ * Rules (all enforced here, tested in tests/live/sync/tests/live/sync/hlc.test.mjs):
  *   1. local event:  now > physical -> physical = now, logical = 0; else logical++
  *   2. receive R:    physical' = max(now, physical, R.physical); logical resets to 0
  *                    iff physical advanced, else max(logical, R.logical) + 1

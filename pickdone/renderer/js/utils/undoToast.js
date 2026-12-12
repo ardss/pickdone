@@ -72,13 +72,22 @@ export function showUndoToast (messageFn, children, { type = 'success', onDismis
   }
   // Registered before messageFn so even an immediate onClose can't miss it
   activeToasts.add(controller)
-  const msg = messageFn({
-    type,
-    duration: 0, // timer is managed below so it can pause on hover
-    showClose: true,
-    message: h('span', children),
-    onClose: unregister
-  })
+  // [W38-F1] if messageFn throws (EP unavailable / degraded host), roll the controller back out
+  // of activeToasts (which also releases the shared key listeners) before rethrowing — otherwise
+  // the controller stays in the Set forever and the shared keyboard listeners never uninstall.
+  let msg
+  try {
+    msg = messageFn({
+      type,
+      duration: 0, // timer is managed below so it can pause on hover
+      showClose: true,
+      message: h('span', children),
+      onClose: unregister
+    })
+  } catch (err) {
+    unregister()
+    throw err
+  }
   // Patch close as well: plain-object message mocks and older EP builds may not honor onClose
   const origClose = msg && typeof msg.close === 'function' ? msg.close.bind(msg) : null
   if (origClose) {

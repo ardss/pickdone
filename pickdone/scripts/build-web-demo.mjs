@@ -52,7 +52,7 @@ copyTree(assetsSrc, assetsDst)
 // web 子路径下需改写为 ./assets/...,注意勿误伤协议相对的 "//assets"
 for (const f of walk(demoDir)) {
   if (!TEXT_EXT.has(path.extname(f))) continue
-  let text = fs.readFileSync(f, 'utf8')
+  const text = fs.readFileSync(f, 'utf8')
   const isCss = path.extname(f) === '.css'
   let next = rewriteText(text, isCss)
   if (!isCss) next = next
@@ -78,11 +78,17 @@ fs.copyFileSync(path.join(appRoot, 'browser-dev', 'todo-browser-shim.js'),
 const htmlPath = path.join(demoDir, 'index.html')
 let html = fs.readFileSync(htmlPath, 'utf8')
 html = html.replace('<title>拾事</title>', '<title>拾事 PickDone — 在线演示(虚拟数据)</title>')
+// The demo is an interactive mock: keep it out of search indexes (mirrored in the site copy).
+if (!/<meta name="robots"[^>]*noindex/.test(html)) {
+  html = html.replace('</title>', '</title>\n  <meta name="robots" content="noindex, nofollow">\n  <meta name="description" content="拾事 PickDone 交互式在线演示：加载虚拟数据的完整应用界面，无需安装即可体验任务、日程、番茄专注与统计复盘。">')
+}
+// Demo HTML injects small inline seed/badge scripts; allow inline scripts in the demo copy only.
+html = html.replace(/script-src\s+'self'\s+app:\/\/app/g, "script-src 'self' 'unsafe-inline'")
 if (!html.includes('PICKDONE-DEMO-INJECT')) {
   const inject = `
 <!-- PICKDONE-DEMO-INJECT:浏览器 shim(数据仅存 localStorage)+ 演示数据 + 角标 -->
 <style>
-#demo-badge{position:fixed;left:18px;bottom:18px;z-index:2147483000;display:flex;align-items:center;gap:10px;
+#demo-badge{position:fixed;right:18px;bottom:82px;z-index:2147483000;display:flex;align-items:center;gap:10px;
   background:#0c0e14ee;border:1px solid #2c3350;border-radius:999px;padding:9px 16px 9px 13px;
   font:12.5px/1.4 "Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;color:#b9c0d8;
   box-shadow:0 12px 40px #0009;backdrop-filter:blur(8px)}
@@ -143,7 +149,7 @@ if (!html.includes('PICKDONE-DEMO-INJECT')) {
   }
 })()
 </script>
-<script src="./demo-shim.js?v=${Date.now()}"></script>
+<script defer src="./demo-shim.js?v=${Date.now()}"></script>
 <script>
 // 演示专注记录:与 browser-dev 调试宿主同款注入(tomatoAppendMany 原子 op,幂等不双账),标签双语
 ;(function () {

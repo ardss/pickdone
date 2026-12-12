@@ -21,13 +21,14 @@ let realRoot = null
  * thumbnail grid fires many requests for the same dead key; one line is the signal.
  * recently, which is the case the log exists for (w31 P2 capacity cap).
  * Read-only relative to parsing: every branch's resolution semantics are untouched. */
-// w31 P2: keys embed a per-key fingerprint, so a LAN thumbnail grid serving
-// thousands of distinct dead keys would grow this Set without bound. Capped
-// with FIFO eviction (Set insertion order): the oldest tag is dropped first,
-// so an evicted key may warn again later — the once-per-key dedupe signal is
-// preserved for any key seen recently.
-const _NF_REASON_LOG_CAP = 512
+/* W61-F1 (2026-11-17) bounded dedup: the Set above is fed by tags derived from ARBITRARY,
+ * request-path-controlled keys, so a loop of unique 404 paths could grow main-process RSS
+ * without limit (the old structure was add-only, unlike senderRateBuckets' >64 sweep). Cap it:
+ * insertion-order array + Set; past the cap the OLDEST tags are dropped, so dedup semantics
+ * degrade to "dedup within a bounded window" — entirely sufficient for log-noise suppression. */
+const _NF_DEDUP_CAP = 512
 const _nfReasonLogged = new Set()
+const _nfReasonOrder = []
 function nfKeyTag (key) {
   const s = String(key || '')
   let h = 5381
@@ -37,11 +38,11 @@ function nfKeyTag (key) {
 function logNf (reason, key) {
   const tag = reason + '|' + nfKeyTag(key)
   if (_nfReasonLogged.has(tag)) return
-  if (_nfReasonLogged.size >= _NF_REASON_LOG_CAP) {
-    const oldest = _nfReasonLogged.values().next().value
-    if (oldest !== undefined) _nfReasonLogged.delete(oldest)
-  }
   _nfReasonLogged.add(tag)
+  _nfReasonOrder.push(tag)
+  if (_nfReasonOrder.length > _NF_DEDUP_CAP) {
+    for (const stale of _nfReasonOrder.splice(0, _nfReasonOrder.length - _NF_DEDUP_CAP)) _nfReasonLogged.delete(stale)
+  }
   const line = '[local://app://] 404 reason=' + reason + ' ' + nfKeyTag(key)
   try { require('electron-log').warn(line) } catch { try { console.warn(line) } catch { /* headless */ } }
 }
@@ -276,4 +277,4 @@ function localAttachmentHeaders (file) {
   return { mime: EXT_MIME[ext] || 'application/octet-stream', extraHeaders: {} }
 }
 
-module.exports = { handleAppProtocol, fileResponse, attachmentMimeFor, localAttachmentHeaders, isLocalBookkeepingFile, logNf, _nfReasonLoggedForTest: () => _nfReasonLogged } // fileResponse exported for unit tests (Content-Length invariant)
+module.exports = { handleAppProtocol, fileResponse, attachmentMimeFor, localAttachmentHeaders, isLocalBookkeepingFile, logNf, _NF_DEDUP_CAP, _nfReasonLogged, _nfReasonOrder } // fileResponse exported for unit tests (Content-Length invariant); logNf/_NF_* exported for the W61-F1 bounded-dedup regression test

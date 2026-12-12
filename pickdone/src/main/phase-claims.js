@@ -39,8 +39,17 @@ const CLAIM_TTL_MS = 30 * 1000
 // The only legitimate phase prefixes (see renderer/js/store/tomato.js claimPhase).
 const CLAIM_PHASE_RE = /^(startTomatoTime|startRestTime):\d+$/
 
+// W52 F2b: the TTL lease alone re-opened a double-completion window — a contender finishing
+// the SAME phase >30s late (background-throttled window) saw the expired lease, re-won the
+// CAS and double-booked the side effects. Completion is therefore recorded PERMANENTLY: the
+// success path calls markDone(phase) and every later claim of that phase loses forever.
+// Both stores stay bounded so a long-lived process cannot grow them without limit.
+const CLAIM_MAP_CAP = 500 // live leases (owners that died without releasing) — evict oldest
+const DONE_SET_CAP = 10000 // per-phase completion marks — evict oldest under churn
+
 function createPhaseClaims ({ tokenGen, ttlMs = CLAIM_TTL_MS, now = Date.now } = {}) {
   const claims = new Map() // phase -> { token, expiresAt }
+  const done = new Set() // phase -> permanently completed (W52 F2b)
   const nextToken = tokenGen || (() => Date.now().toString(36) + ':' + Math.random().toString(36).slice(2, 10))
   /** Lazily drop an expired lease so claim/isClaimed/release all see the same truth. */
   const live = (phase) => {
@@ -49,15 +58,28 @@ function createPhaseClaims ({ tokenGen, ttlMs = CLAIM_TTL_MS, now = Date.now } =
     if (now() >= entry.expiresAt) { claims.delete(phase); return false }
     return true
   }
+  const evictOldest = (s, cap) => { while (s.size >= cap) s.delete(s.keys().next().value) }
   return {
     /** Compare-and-set: exactly one caller per phase wins; the winner receives its owner token.
-     *  The claim is a lease — it expires after ttlMs even if the owner never releases (crash). */
+     *  The claim is a lease — it expires after ttlMs even if the owner never releases (crash).
+     *  W52 F2b: a phase carrying a persistent done-mark loses REGARDLESS of lease expiry. */
     claim (phase) {
       if (typeof phase !== 'string' || !CLAIM_PHASE_RE.test(phase)) return { won: false, token: null }
+      if (done.has(phase)) return { won: false, token: null }
       if (live(phase)) return { won: false, token: null }
       const token = nextToken()
+      evictOldest(claims, CLAIM_MAP_CAP)
       claims.set(phase, { token, expiresAt: now() + ttlMs })
       return { won: true, token }
+    },
+    /** W52 F2b: the SUCCESS path records the phase as permanently completed — a late contender
+     *  whose view of the 30s lease has expired can never re-win the same phase. Idempotent and
+     *  owner-agnostic (a completion marker, not a lock); also drops any live lease. */
+    markDone (phase) {
+      if (typeof phase !== 'string' || !CLAIM_PHASE_RE.test(phase)) return
+      evictOldest(done, DONE_SET_CAP)
+      done.add(phase)
+      claims.delete(phase)
     },
     /** Owner-checked release: a non-owner (wrong/absent token) can NEVER delete a live claim.
      *  An expired lease reads as already-released (false) — the owner's side effects are long gone. */
@@ -68,7 +90,11 @@ function createPhaseClaims ({ tokenGen, ttlMs = CLAIM_TTL_MS, now = Date.now } =
       return true
     },
     /** Test/inspection seam (expiry-aware). */
-    isClaimed (phase) { return live(phase) }
+    isClaimed (phase) { return live(phase) },
+    /** W52 F2b seams (tests). */
+    isDone (phase) { return typeof phase === 'string' && done.has(phase) },
+    doneCount () { return done.size },
+    size () { return claims.size }
   }
 }
 

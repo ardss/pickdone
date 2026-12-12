@@ -10,7 +10,7 @@
  * the lan-sync-bootstrap and the test harness keep their single require surface.
  */
 
-const { SYNC_OPLOG_KEEP, oplogKeepLimit } = require('./db-oplog') // D3 2026-09-24: oplog page size derives from the ring retention (was bare 10000s)
+const { SYNC_OPLOG_KEEP, oplogKeepLimit } = require('./db/oplog') // D3 2026-09-24: oplog page size derives from the ring retention (was bare 10000s)
 // Domain-1 F-A1 (2026-09-23): the machine-local setting predicate lives in
 // shared/machine-local-keys.mjs — single source; the manifest imports the same module.
 const { isMachineLocalSettingKey, isMachineLocalSourceRef } = require('../../shared/machine-local-keys.mjs')
@@ -169,8 +169,14 @@ function hydrateRow (state, ptr, cache) {
       return { ...base, updatedAt: ptr.ts, deleted: false, deletedAt: 0, data: { key: ptr.entityId, value: v } }
     }
     if (ptr.entity === 'tomato') {
-      const r = c.tomato(ptr.entityId)
+      // W41-F2 (P3): live-row-then-tombstone fallback (same TOMB_FALLBACK_LOOKUP shape the
+      // plan/filter arm uses below). tomatoAll filters deleted=0, so a locally soft-deleted
+      // tomato read as r=undefined and hydrated as a tombstone stamped with ptr.ts — the real
+      // deletion age carried by tomatoTombstones (deletedAt/updatedAt, D11-2) was discarded and
+      // a fabricated LWW age shipped to peers (plan/filter got this exact fix earlier).
+      const r = c.tomato(ptr.entityId) || c.tomatoTomb(ptr.entityId)
       if (!r) return { ...base, deleted: true, deletedAt: ptr.ts, data: null }
+      if (r.deletedAt) return { ...base, updatedAt: r.updatedAt || ptr.ts, deleted: true, deletedAt: r.deletedAt || ptr.ts, data: null }
       return { ...base, updatedAt: r.updatedAt || ptr.ts, deleted: false, deletedAt: 0, data: r }
     }
     if (ptr.entity === 'category') {
@@ -184,7 +190,10 @@ function hydrateRow (state, ptr, cache) {
       // exactly what the todo branch's D12 fix stopped). The ptr.ts fallback stays ONLY for the
       // row-gone case, where no stamp exists anywhere.
       if (!cat) return { ...base, updatedAt: ptr.ts, deleted: true, deletedAt: ptr.ts, data: null }
-      if (cat.deleted) return { ...base, updatedAt: cat.updatedAt || ptr.ts, deleted: true, deletedAt: cat.deletedAt || 0, data: null }
+      // W91 F3 (P3): legacy pre-D5 tombstones carry deletedAt=0 — shipping 0 egresses an
+      // effective LWW age of 0 (merge.mjs `??` does not skip 0) and loses to any inbound live
+      // row. Mirror the tomato/plan/filter branches: fall back to the pointer ts.
+      if (cat.deleted) return { ...base, updatedAt: cat.updatedAt || ptr.ts, deleted: true, deletedAt: cat.deletedAt || ptr.ts, data: null }
       return { ...base, updatedAt: cat.updatedAt || ptr.ts, deleted: false, deletedAt: 0, data: cat }
     }
     if (ptr.entity === 'plan' || ptr.entity === 'filter') {

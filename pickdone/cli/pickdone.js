@@ -16,8 +16,6 @@ const { runCategory, runTag, runProjects, runProject, runMilestone, runView } = 
 const { runSubtask, runAttachment, runSettings, runPlan, runRepeat } = require('./lib-schedule.cjs')
 const { runWork } = require('./lib-work.cjs') // pd20 P0-4: agent same-source work interface (context/episodes/handoff/add-episode/add-source)
 const dayjs = require('dayjs')
-const fs = require('fs')
-const path = require('path')
 // Single source: the App package version (CLI ships inside the same package)
 const CLI_VERSION = require('../package.json').version
 const RELEASES_API = 'https://api.github.com/repos/ardss/pickdone/releases/latest'
@@ -25,82 +23,13 @@ const RELEASES_API = 'https://api.github.com/repos/ardss/pickdone/releases/lates
 // Audit context: inject raw argv so every write lands one audit line
 lib.audit.setContext(process.argv.slice(2))
 
-/* ================= arg parsing ================= */
-const { HELP, VALUE_KEYS, assertKnownFlags } = require('./cli-help.cjs')
-function parseArgs (argv) {
-  const opts = { _: [] }
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]
-    if (a === '--json') opts.json = true
-    else if (a === '--help' || a === '-h') opts.help = true
-    else if (a === '--done') opts.done = true
-    else if (a === '--undone') opts.done = false
-    else if (a === '--no-date') opts.noDate = true
-    else if (a === '--all') opts.all = true
-    else if (a === '--yes') opts.yes = true
-    else if (a === '--yes-i-know') opts.yesIKnow = true
-    else if (a === '--force') opts.force = true
-    else if (a.startsWith('--')) {
-      const eq = a.indexOf('=')
-      if (eq > 0) { opts[a.slice(2, eq)] = a.slice(eq + 1); continue }
-      const key = a.slice(2)
-      const next = argv[i + 1]
-      if (VALUE_KEYS.includes(key) && (next === undefined || next.startsWith('--'))) {
-        throw new lib.CliError(`--${key} requires a value (use --${key}=<value> if the value itself starts with --)`, 'USAGE')
-      }
-      if (next !== undefined && !next.startsWith('--')) { opts[key] = next; i++ } else opts[key] = true
-    } else opts._.push(a)
-  }
-  return opts
-}
-
+/* ================= arg parsing / error envelope ================= */
+// Extracted to cli-entry-helpers.cjs (file-size gate): parseArgs (W69-F2 flag parity), the
+// process-level fail() envelope writer, and the `category cleanup-empty` output wrapper.
+const { HELP, assertKnownFlags } = require('./cli-help.cjs')
+const { parseArgs, fail, runCategoryCleanupEmpty, GATED_WRITE_SUBOPS, resolveWriteSub, preserveReminderAcrossDateClear } = require('./cli-entry-helpers.cjs')
 const { isDateClear, isReminderClear, fmtTodoLine, summarizeChanges } = require('./cli-format.cjs')
-function fail (e, command) {
-  // C1 fix 7: an INTERNAL error used to lose its stack — the JSON envelope only carries the
-  // message, so a bare "TypeError: cannot read properties of undefined" was undebuggable.
-  // stderr is the error channel regardless of --json, so the stack goes there always.
-  if (!(e instanceof lib.CliError) && e && e.stack) {
-    try { process.stderr.write(String(e.stack) + '\n') } catch { /* stderr gone */ }
-  }
-  // The error envelope mirrors the success side {ok:true,command,data}: AI parsers need one judgment path, not two
-  const base = { ok: false, command: command || null }
-  const envelope = e instanceof lib.CliError
-    ? { ...base, error: e.code, message: e.message }
-    : { ...base, error: 'INTERNAL', message: String(e && e.message || e) }
-  // F4 P3 (2026-10-18): console.error followed by a synchronous process.exit(1) could truncate
-  // the JSON envelope under a piped consumer (stderr buffered, process torn down before the
-  // flush) — the AI side then saw a half-envelope and misparsed it as success/silence. Write
-  // through stderr with a completion callback and exit only after the write drained; a safety
-  // timer covers a never-firing callback (closed fd).
-  const text = JSON.stringify(envelope) + '\n'
-  let exited = false
-  const exitOnce = () => { if (exited) return; exited = true; process.exit(1) }
-  try {
-    process.stderr.write(text, () => exitOnce())
-    const guard = setTimeout(exitOnce, 1000)
-    guard.unref?.()
-  } catch {
-    exitOnce()
-  }
-}
-
-/* ---- maint/d24 NEW: `category cleanup-empty` — hygiene tool for empty/whitespace-named categories.
-   Dry-run (default) lists the plan; --yes executes the re-point + tombstone after a JSON backup. ---- */
-function runCategoryCleanupEmpty ({ opts, lib, emit }) {
-  const repoint = opts.repoint != null && opts.repoint !== true ? String(opts.repoint) : undefined
-  const r = lib.cleanupEmptyCategories({ repoint, yes: !!opts.yes })
-  if (opts.json) return emit(r)
-  if (!r.junk.length) return console.log('no empty/whitespace-named categories — nothing to clean')
-  console.log('empty/whitespace-named categories:')
-  for (const c of r.junk) console.log('  ' + c.id + '\t"' + (c.name == null ? '' : c.name) + '"')
-  if (r.dryRun) {
-    console.log(`= dry run: would re-point ${r.taskCount} task(s) → ${r.targetId || '0 (unfiled)'} and tombstone ${r.junk.length} category row(s). Re-run with --yes to execute.`)
-    return
-  }
-  console.log(`✓ re-pointed ${r.taskCount} task(s) → ${r.targetId || '0 (unfiled)'}, tombstoned ${r.junk.length} empty category row(s)`)
-  if (r.backupFile) console.log('  backup: ' + r.backupFile)
-  return
-}
+const editDryMirror = require('./edit-dry-run.cjs') // W92 F3: edit dry-run mirror (size-gate split)
 
 /* ================= command dispatch ================= */
 async function main () {
@@ -118,33 +47,34 @@ async function main () {
   const opts = parseArgs(argv.slice(1))
   if (opts.help) { console.log(HELP); return }
   assertKnownFlags(lib.CliError, cmd, opts) // C1 fix 1: unknown flags fail with USAGE instead of being ignored
+  // W69-F2 fix 2: a negative --limit used to diverge per path — list silently fell back to the
+  // 200-row default while search passed it raw and db-rows blew up with a plain Error (INTERNAL
+  // + stack). Both paths now reject negatives up front at parse time (USAGE-class, same class as
+  // the other flag-value errors). 0 stays legal (B12 contract: db fails closed → zero rows).
+  if (opts.limit != null && opts.limit !== true && parseInt(opts.limit, 10) < 0) {
+    throw new lib.CliError('--limit must be >= 0; got ' + JSON.stringify(opts.limit), 'USAGE')
+  }
 
-  const WRITE_CMDS = ['add', 'edit', 'done', 'undo', 'delete', 'restore', 'subtask', 'repeat', 'events', 'deps', 'batch'] // events 入列让 --dry-run 真预览(原为死分支:永远真跑)
+  const WRITE_CMDS = ['add', 'edit', 'done', 'undo', 'delete', 'restore', 'subtask', 'repeat', 'events', 'deps', 'batch', 'sort'] // events 入列让 --dry-run 真预览(原为死分支:永远真跑); W61-F2: sort 入列让 --dry-run 真预览(原 gate 了但 dry 恒 false)
   // P0 isolation gate (structural root fix): without an explicit isolation dir the CLI's default
   // path IS the real user database (%APPDATA%/pickdone). Gate every write-side invocation at the
   // single dispatch point — the gate implementation itself lives in cli/lib.js
-  // (assertIsolationForWrite, same contract as e2e-walkthrough's assertIsolationEnv).
+  // (assertIsolationForWrite, same contract as the E2E fixtures' assertIsolatedTempDir).
   // --dry-run previews are read-only and pass; `open` is gated inside lib.launchApp (both spawn
   // branches) so a cold-start can never attach to the real DB either.
   // cli-2: `clean` is gated too — it bulk-deletes directories (system temp isolation dirs, repo
   // residue) and used to run its destructive pass with no gate and no confirmation at all.
-  const GATED_WRITE = new Set([...WRITE_CMDS, 'import', 'purge', 'sort', 'clean'])
-  const GATED_WRITE_SUBOPS = {
-    category: ['add', 'rename', 'move', 'rm', 'delete', 'cleanup-empty'],
-    tag: ['rename', 'rm', 'delete'],
-    view: ['add', 'rm', 'delete'],
-    plan: ['set', 'rm', 'remove'],
-    attachment: ['add', 'rm', 'remove'],
-    milestone: ['add', 'rm', 'link', 'unlink'],
-    settings: ['set'],
-    tomato: ['start', 'stop', 'attach', 'backfill'],
-    // pd20 (2026-11-05) P0-4: the work sub-commands that WRITE (episode/source recording) —
-    // reads (context/episodes/handoff) stay ungated.
-    work: ['add-episode', 'add-source']
-    // (sync not listed here: gated whole-command above — every sub-op writes a cliSyncCmd row)
-  }
+  // W61-F2 #1: `sort` moved into WRITE_CMDS — it was gated but NOT in WRITE_CMDS, so `const dry`
+  // below stayed false even with --dry-run and the case body ran the real sortTask write. Now
+  // --dry-run reaches the case and previews read-only (gate contract: dry passes, non-dry gates).
+  const GATED_WRITE = new Set([...WRITE_CMDS, 'import', 'purge', 'clean'])
+  // W80 (size-split): GATED_WRITE_SUBOPS + resolveWriteSub moved to cli-entry-helpers.cjs
   const isGatedWrite = (cmd, opts) => {
-    if (GATED_WRITE.has(cmd) && !opts['dry-run']) return true
+    // W93 F4: `clean` whitelists the --dry spelling (case body reads opts.dry) but this gate
+    // only honored --dry-run — the read-only preview `clean --dry` was blocked by
+    // ISOLATION_REQUIRED. Both spellings of the dry flag pass the gate for clean (only clean
+    // accepts --dry; every other gated command keeps the strict --dry-run contract).
+    if (GATED_WRITE.has(cmd) && !opts['dry-run'] && !(cmd === 'clean' && opts.dry)) return true
     const sub = opts._[0]
     if (cmd === 'tomato' && sub === 'record') return true // record fix/rm mutate the ledger directly
     if (cmd === 'project') return !!(opts.on || opts.off || opts.status !== undefined || opts.deadline !== undefined)
@@ -157,7 +87,9 @@ async function main () {
     // two positionals whose first is not `list` can only be the shortcut (the read forms are
     // bare `plan`, `plan list [date]` or `plan <date>` with a single positional)
     if (cmd === 'plan') return opts._.length >= 2 && sub !== 'list'
-    return !!(GATED_WRITE_SUBOPS[cmd] && GATED_WRITE_SUBOPS[cmd].includes(sub))
+    // W90 F2 (P3): `category cleanup-empty` without --yes is a pure read — exempt; --yes stays gated below.
+    if (cmd === 'category' && sub === 'cleanup-empty' && !opts.yes) return false
+    return !!(GATED_WRITE_SUBOPS[cmd] && GATED_WRITE_SUBOPS[cmd].includes(resolveWriteSub(cmd, opts)))
   }
   if (isGatedWrite(cmd, opts) && !opts.yesIKnow) lib.assertIsolationForWrite()
   const dry = !!opts['dry-run'] && WRITE_CMDS.includes(cmd)
@@ -179,9 +111,7 @@ async function main () {
     console.log(rows.map(t => fmtTodoLine(t, lunarOf)).join('\n'))
     console.log(`-- ${rows.length} task(s)`)
   }
-  // `text` carries a preformatted line for non-todo results (settings/plan/attachment ops return
-  // their own shapes — { key, value, previous } / { taskId, content, day, chips } / { taskId, removed });
-  // routing those through the todo template printed "✓ [ ]  undefined" + "taskId: undefined".
+  // `text` carries a preformatted line for non-todo results (settings/plan/attachment ops return their own shapes — { key, value, previous } / { taskId, content, day, chips } / { taskId, removed }); the todo template printed "✓ [ ]  undefined".
   const okMsg = (t, next, text) => {
     if (opts.json) console.log(JSON.stringify({ ok: true, command: cmd, data: t, next: next || [] }, null, 2))
     else {
@@ -210,12 +140,19 @@ async function main () {
       const validRange = ['today', 'tomorrow', 'week', 'next7d', 'overdue', 'future'].includes(first)
       const range = validRange ? first : (opts.all || view ? null : 'today')
       if (view && opts.on != null && opts.on !== true) throw new lib.CliError('--view and --on are mutually exclusive (--view owns the date window)', 'USAGE')
-      // Unknown first token must throw even with --all/--view: a typo like `list tommorow` previously
+      // Unknown first token must throw even with --all/--view/--on: a typo like `list tommorow` previously
       // fell through to today's list with exit 0 (silent wrong dataset for JSON/agent consumers).
-      const hasOn = opts.on != null && opts.on !== true
-      if (first && !validRange && !hasOn) throw new lib.CliError(`unknown range "${first}" (valid: today/tomorrow/week/next7d/overdue/future or --all or --on <date>)`)
+      // W92 F3: the --on escape hatch let `list <bad-token> --on <date>` silently IGNORE the typo —
+      // the --on window comes from opts.on, never from the first token, so a non-range first token
+      // is always a caller mistake.
+      if (first && !validRange) throw new lib.CliError(`unknown range "${first}" (valid: today/tomorrow/week/next7d/overdue/future or --all or --on <date>)`, 'USAGE') // W91-F2: the last bare CliError — every other input rejection carries a structured code
       // --on <date>: what's scheduled on one specific day (with times) — the "what should I slot at 11am tomorrow" view
       if (opts.on != null && opts.on !== true) {
+        // W61-F2 #2: the --on path used to silently drop --quad/--keyword/--done/--undone/--no-date (all declared in
+        // cli-help) — the caller believed the dataset was filtered. listOn has no such filters, so refuse the
+        // combination explicitly (USAGE) instead of returning a silently-wrong dataset. parseArgs maps --done/--undone → opts.done and --no-date → opts.noDate
+        const unsupported = ['quad', 'keyword', 'done', 'noDate'].filter(f => opts[f] !== undefined)
+        if (unsupported.length) throw new lib.CliError(`--on <date> does not combine with --${unsupported.join(' --')} (day timeline has no quad/keyword/done filters) — drop the flags or use plain list`, 'USAGE')
         let rows = lib.listOn(opts.on)
         // --lunar parity with the main list path (was silently ignored here) — additive JSON field only
         if (opts.lunar) rows = rows.map(t => ({ ...t, lunar: lib.lunarAnnotate(t) }))
@@ -232,22 +169,22 @@ async function main () {
         if (!['1', '2', '3', '4'].includes(q)) throw new lib.CliError('--quad accepts q1|q2|q3|q4', 'USAGE')
         quad = { important: q === '1' || q === '2' ? 1 : 0, urgent: q === '1' || q === '3' ? 1 : 0 }
       }
-      // --view pushes its conds into the fetch (dateMode/category/done/limit-500) so the row cap can't
-      // truncate matching tasks before filtering; applyViewConds remains the authoritative post-filter.
-      // Explicit inline flags win over the view's presets (a saved view is undone-only, but
-      // `list --view X --done` must show done tasks, not silently re-apply the view's done:false).
+      // --view pushes its conds into the fetch (dateMode/category/done/limit cap) so the row cap can't truncate
+      // matching tasks before filtering; applyViewConds stays the post-filter. Inline flags win over view presets (a saved view is undone-only, but `list --view X --done` must show done).
       const viewOpts = view ? lib.viewFetchOpts(view.conds) : null
       const doneOpt = opts.done !== undefined ? (opts.done === 'false' ? false : opts.done) : (view ? viewOpts.done : undefined)
       const noDateOpt = opts.noDate != null ? opts.noDate : (view ? viewOpts.noDate : undefined)
-      // --limit normalization: a bare/invalid --limit used to coerce to 1 row via Number(true)=NaN→slice(0,NaN)
-      // or 50 via parseInt(true); invalid values now fall back to the default cap on both paths
-      const limitN = Number.isFinite(parseInt(opts.limit, 10)) && parseInt(opts.limit, 10) > 0 ? parseInt(opts.limit, 10) : null
+      // --limit: pass the RAW value through to lib.listTodos (W69-F2 fix 1, B12 parity with the search path): an
+      // explicit 0 means zero rows (db.js fails closed), a bare/invalid flag falls back to the default cap —
+      // the old `> 0` truthy check folded an explicit 0 into the default, contradicting lib-tasks.cjs.
+      const limitN = (opts.limit !== undefined && opts.limit !== true) ? opts.limit : null
       let rows = lib.listTodos({
         range: view ? viewOpts.range : (quad ? null : range),
         done: doneOpt,
         noDate: noDateOpt,
         category: opts.category != null ? lib.resolveCategory(opts.category) : (view ? viewOpts.category : null),
-        keyword: opts.keyword, limit: limitN != null ? limitN : (view ? viewOpts.limit : undefined), quad
+        // W91-F2: with a view active the view's 5000 push-down cap ALWAYS governs the fetch — an explicit --limit rode the fetch and truncated BEFORE applyViewConds post-filtered (priority conds are not pushed down), silently dropping rows and the C2 sentinel; --limit slices after the post-filter (below). Without a view the raw --limit semantics are unchanged.
+        keyword: opts.keyword, limit: view ? viewOpts.limit : (limitN != null ? limitN : undefined), quad
       })
       if (view) {
         rows = lib.applyViewConds(view.conds, rows, { done: doneOpt === undefined ? false : doneOpt })
@@ -294,7 +231,7 @@ async function main () {
     }
     case 'category':
       if (opts._[0] === 'cleanup-empty') return runCategoryCleanupEmpty({ opts, lib, emit })
-      return runCategory({ opts, lib, emit })
+      return runCategory({ opts, lib, emit, emitNext }) // W69-F2 fix 7: emitNext forwarded so `category add --json` can carry next suggestions
     case 'tag': return runTag({ opts, lib, emit })
     case 'projects': return runProjects({ opts, lib, emit })
     case 'project-v2': return require('./run-project-v2.cjs')({ opts, lib, emit })
@@ -316,7 +253,9 @@ async function main () {
     case 'view': return runView({ opts, lib, emit, emitNext })
     case 'work': return runWork({ opts, lib, emit })
     case 'log': {
-      const entries = lib.readAuditLog({ n: Math.min(parseInt(opts.n, 10) || 20, 200), action: opts.action })
+      // W69-F2 fix 9: --n -5 inverted slice(-n) into a nearly-whole-log dump and --n 0 silently
+      // meant 20; clamp to [1, 200] (same bound as the old upper clamp)
+      const entries = lib.readAuditLog({ n: Math.max(1, Math.min(parseInt(opts.n, 10) || 20, 200)), action: opts.action })
       if (opts.json) return emit(entries)
       if (!entries.length) return console.log('(no audit entries)')
       console.log(entries.map(e => {
@@ -333,11 +272,18 @@ async function main () {
     /* ---- write ---- */
     case 'add': {
       // Preview must match real semantics: without --date, addTodo creates a no-date task (not today) — this previously misled AI decisions
-      if (dry) return emitNext({ dryRun: true, content: opts._.join(' '), date: opts.date || null, category: opts.category || null }, ['remove --dry-run to actually create'])
+      if (dry) {
+        // W91-F2: mirror the real addTodo guards (lib.js) so --dry-run fails with the same EMPTY_CONTENT/USAGE error the actual write would throw — the preview used to validate nothing, so input the real path rejects previewed clean and only died on the write. Date clear-words are a caller mistake here: a new task has no date to clear.
+        const dryContent = opts._.join(' ')
+        const rng = v => v == null || v === true || (Number(v) >= 0 && Number(v) <= 3)
+        if (!dryContent.trim()) throw new lib.CliError('task content required', 'EMPTY_CONTENT')
+        if (opts.date != null && opts.date !== true && isDateClear(opts.date)) throw new lib.CliError(`--date "${opts.date}" is a clear word; add has no date to clear — omit --date for a no-date (inbox) task`, 'USAGE')
+        if (!rng(opts.priority) || !rng(opts.difficulty)) throw new lib.CliError('priority/difficulty must be within 0-3 (App parity)', 'USAGE')
+        return emitNext({ dryRun: true, content: dryContent, date: opts.date || null, category: opts.category != null && opts.category !== true ? lib.resolveCategory(opts.category) : null }, ['remove --dry-run to actually create'])
+      }
       const content = opts._.join(' ')
-      // --after <taskId|keyword>: resolve to a real taskId up front (FS dependency edge). The raw string used
-      // to land in predecessors verbatim — a keyword or typo created a predecessor id that can never resolve,
-      // so the task read as "ready" forever. Unknown refs fail fast with a non-zero exit.
+      // --after <taskId|keyword>: resolve to a real taskId up front (FS dependency edge). The raw string used to
+      // land in predecessors verbatim — a keyword/typo read as "ready" forever; unknown refs fail fast non-zero.
       const afterRef = opts.after != null && opts.after !== true ? opts.after : null
       const afterIds = afterRef ? [lib.resolveTask(afterRef).taskId] : null
       let t = lib.addTodo({
@@ -349,9 +295,11 @@ async function main () {
         createTime: opts['created-at'] || null,
         after: afterIds
       })
+      // W92 F3: a bare `--estimate` parsed to true and was silently skipped (exit 0, no output) —
+      // mirror the edit twin's USAGE throw instead of a silent no-op.
+      if (opts.estimate === true) throw new lib.CliError('--estimate requires a value (0-20)', 'USAGE')
       if (opts.estimate != null && opts.estimate !== true) lib.setEstimate(t.taskId, opts.estimate)
-      // --deadline at creation (edit parity, same parser): reuses the patchTodo pipeline; --important/
-      // --urgent/--priority were already wired through lib.addTodo's quadrant derivation above.
+      // --deadline at creation (edit parity, same parser): reuses the patchTodo pipeline; --important/--urgent/--priority were already wired through lib.addTodo's quadrant derivation above.
       if (opts.deadline != null && opts.deadline !== true && !isDateClear(opts.deadline)) {
         t = lib.patchTodo(t.taskId, { deadlineTs: lib.parseDate(opts.deadline) }, { action: 'edit', note: 'deadline set at creation' })
       }
@@ -364,7 +312,8 @@ async function main () {
       return okMsg(t, hints)
     }
     case 'deps': {
-      // deps <task> list|add|rm [pred] — explicit dependency edges (FS: all preds done -> task ready)
+      // deps <task> list|add|rm [pred]; W90 F2 (P3): bare `deps` died TASK_NOT_FOUND 'undefined' — C1-fix-4 usage-first doctrine
+      if (!opts._[0]) throw new lib.CliError('usage: deps <taskId|keyword> [list|add|rm] [predecessor]', 'USAGE')
       const [target, verb, ...rest] = opts._
       const cur = lib.getTask(target)
       if (verb === 'list' || !verb) {
@@ -384,6 +333,16 @@ async function main () {
       if (!pred) throw new lib.CliError('deps ' + verb + ' needs a predecessor task id/keyword', 'USAGE')
       const pt = lib.getTask(pred)
       const curIds = lib.parsePredecessors(cur.predecessors)
+      // W61-F2 #1: the deps case ignored `dry` entirely — --dry-run fell through to the real
+      // patchTodo write on the caller's database. Preview instead (same validation, no write).
+      if (dry) {
+        if (verb !== 'add' && verb !== 'rm') throw new lib.CliError('unknown deps verb: ' + verb + ' (use list|add|rm)', 'USAGE')
+        if (verb === 'add' && curIds.includes(pt.taskId)) return okMsg(cur, ['already a predecessor: ' + pt.taskContent])
+        // W88 F2: mirror the real-run membership guard — without it the dry run previewed success
+        // while the actual run throws NOT_A_PREDECESSOR (dry/real divergence).
+        if (verb === 'rm' && !curIds.includes(pt.taskId)) throw new lib.CliError(pt.taskContent + ' (' + pt.taskId + ') is not a predecessor of ' + cur.taskContent + ' — nothing to remove (deps list to see the current edges)', 'NOT_A_PREDECESSOR')
+        return emitNext({ dryRun: true, taskId: cur.taskId, would: (verb === 'add' ? 'add predecessor ' : 'remove predecessor ') + pt.taskId, predecessor: { taskId: pt.taskId, content: pt.taskContent } }, ['remove --dry-run to actually run'])
+      }
       let next
       if (verb === 'add') {
         if (curIds.includes(pt.taskId)) return okMsg(cur, ['already a predecessor: ' + pt.taskContent])
@@ -436,6 +395,16 @@ async function main () {
     case 'sort': {
       const [target, pos, ...rest] = opts._
       if (!target || !pos) throw new lib.CliError('usage: sort <taskId|keyword> top|up|down|bottom|before <task2>|after <task2>  (order is scoped to the task\'s own day; use edit --date first to co-locate)', 'USAGE')
+      // W61-F2 #1: no dry branch existed — `sort --dry-run` executed the real sortTask write
+      // (and before this round it could not even reach here as dry, see WRITE_CMDS). Preview
+      // via lib.sortTask's dryRun mode: same computation/validation, nothing written.
+      if (dry) {
+        const r = lib.sortTask(target, pos, rest.join(' ') || undefined, { dryRun: true })
+        if (opts.json) return emitNext(r, ['remove --dry-run to actually run'])
+        console.log('= would move (dry run, nothing written). day order would be:')
+        r.dayOrder.forEach((c, i) => console.log(`  ${i + 1}. ${c}`))
+        return
+      }
       if (opts.json) {
         const r = lib.sortTask(target, pos, rest.join(' ') || undefined)
         return emit({ ...r, note: 'dayOrder shows ★ at the moved task' })
@@ -454,7 +423,9 @@ async function main () {
       if (r.skipped) {
         // Already-complete skip (review P2 2026-09-10, batch parity): nothing was written, no audit entry
         // C1 fix 8: emitNext already stamps the top-level ok/command — nesting them inside data made this envelope's shape diverge from every other done response
-        if (opts.json) return emitNext({ skipped: true, taskId: r.completed.taskId, completedAt: r.completed.completedAt, renewed: null, note: 'already complete — completedAt untouched' })
+        // W69-F2 fix 8: the already-complete envelope was missing the `next` field every other
+        // write envelope carries (emitNext's second arg is NOT optional in the JSON contract)
+        if (opts.json) return emitNext({ skipped: true, taskId: r.completed.taskId, completedAt: r.completed.completedAt, renewed: null, note: 'already complete — completedAt untouched' }, [])
         return console.log('= already complete: ' + r.completed.taskId + ' (nothing written, completedAt untouched)')
       }
       if (opts.json) {
@@ -478,26 +449,21 @@ async function main () {
       // C1 fix 4: usage check BEFORE the dry-run branch (same contract as `done`) — otherwise a
       // bare `edit --content x --dry-run` dies on resolveTask(undefined) with a raw INTERNAL
       if (!opts._[0]) throw new lib.CliError('usage: edit <taskId|keyword> [--content ..] [--desc ..] [--date ..|none] [--reminder ..] [--category ..] [--important 0|1] [--urgent 0|1] [--priority 0-3] [--deadline date|none] [--estimate 0-20] [--difficulty 0-3]', 'USAGE')
+      // B10-P3 (App parity EditPanel): priority/difficulty are bounded 0-3 (the add path validates the
+      // same bound in cli/lib.js addTodo). W42 F3: hoisted above the dry branch so --difficulty's
+      // dry-run mirror validates the same 0-3 bound as the real write.
+      const range3 = (v, name) => {
+        const n = parseInt(v, 10)
+        if (!(n >= 0 && n <= 3)) throw new lib.CliError(name + ' must be within 0-3 (App parity)', 'USAGE')
+        return n
+      }
       if (dry) {
-        const patch = {}
-        if (opts.content !== undefined) patch.taskContent = opts.content // C1 fix 5: presence check, not truthiness — an explicit value must show in the preview
-        if (opts.date !== undefined) patch.todoTime = isDateClear(opts.date) ? 0 : lib.parseDate(opts.date)
-        // B3/B13 (dry-run mirror): a reminder clear also drops the anchored rows (EditPanel onRemindersClear contract) — otherwise the dry-run patch would not show what the real write does
-        if (opts.reminder !== undefined) {
-          if (isReminderClear(opts.reminder)) { patch.reminderTime = 0; patch.reminderOffsets = []; patch.reminderExtra = [] } else patch.reminderTime = lib.parseDate(opts.reminder)
-        }
-        if (opts.important != null) patch.important = parseInt(opts.important, 10) ? 1 : 0
-        if (opts.urgent != null) patch.urgent = parseInt(opts.urgent, 10) ? 1 : 0
-        if (opts.priority != null) patch.priority = parseInt(opts.priority, 10)
-        // D17 dry-run mirror: the priority⇔important coupling below is part of the real write — the preview must equal it
-        if (opts.priority != null && opts.important == null) patch.important = parseInt(opts.priority, 10) === 3 ? 1 : 0
-        if (opts.important != null && opts.priority == null) patch.priority = parseInt(opts.important, 10) ? 3 : 1
-        // --deadline accepts the same clear words as --date/--reminder (isReminderClear: none|clear):
-        // `--deadline clear` used to fall through to parseDate and throw a raw parse error.
-        if (opts.deadline) patch.deadlineTs = isReminderClear(opts.deadline) ? 0 : lib.parseDate(opts.deadline)
-        // D19-DOM2 (#3) dry-run mirror: the dateless-task reminder backfill is part of the real write
-        lib.reminderDateBackfill(lib.resolveTask(opts._[0]), patch)
-        return emitNext({ dryRun: true, taskId: lib.resolveTask(opts._[0]).taskId, patch }, ['remove --dry-run to actually run'])
+        // W92 F3: the dry mirror lives in edit-dry-run.cjs (size-gate split) so the preview
+        // computes the same patch AND trailing sub-ops as the real write — including the
+        // empty-content USAGE guard and the --remind-offset/--remind-extra/--estimate sub-ops
+        // (under wouldApply), which the mirror used to drop entirely.
+        const { patch, target, wouldApply } = editDryMirror({ opts, lib, isDateClear, isReminderClear, range3 })
+        return emitNext({ dryRun: true, taskId: target.taskId, patch, ...(wouldApply ? { wouldApply } : {}) }, ['remove --dry-run to actually run'])
       }
       const dateClear = isDateClear(opts.date)
       const patch = {}
@@ -518,14 +484,8 @@ async function main () {
         if (isReminderClear(opts.reminder)) { patch.reminderTime = 0; patch.reminderOffsets = []; patch.reminderExtra = [] } else patch.reminderTime = lib.parseDate(opts.reminder)
       }
       if (opts.category !== undefined) patch.categoryId = lib.resolveCategory(opts.category) || 0
-      // B10-P3 (App parity EditPanel): priority/difficulty are bounded 0-3 — an unbounded value used
-      // to write a quadrant level the UI can never render. Loud CliError naming the allowed range
-      // (the add path validates the same bound in cli/lib.js addTodo).
-      const range3 = (v, name) => {
-        const n = parseInt(v, 10)
-        if (!(n >= 0 && n <= 3)) throw new lib.CliError(name + ' must be within 0-3 (App parity)', 'USAGE')
-        return n
-      }
+      // B10-P3 (App parity EditPanel): priority/difficulty are bounded 0-3 — range3 is hoisted
+      // above the dry branch so the preview validates the same bound.
       if (opts.important != null) patch.important = parseInt(opts.important, 10) ? 1 : 0
       if (opts.urgent != null) patch.urgent = parseInt(opts.urgent, 10) ? 1 : 0
       if (opts.priority != null) patch.priority = range3(opts.priority, 'priority')
@@ -558,6 +518,7 @@ async function main () {
       if (Object.keys(patch).length) lib.patchTodo(tid2, patch)
       // cleared/sub-ops reuse the same taskId — no re-resolution after a possible --content rename
       const cleared = dateClear ? lib.clearTodoDate(tid2) : null
+      preserveReminderAcrossDateClear({ cleared, opts, patch, lib, tid: tid2 }) // W90 F2 (P1): explicit --reminder wins the --date none clear
       const updated = lib.open().call('getById', tid2)
       // Timeline chips follow the task (UI moveTaskChips semantics, 2026-09-03 review): day change →
       // EXISTING chips migrate (times unchanged, no collapsing). D17: an edit never MINTS a chip —
@@ -572,8 +533,8 @@ async function main () {
         } catch (e) { console.error('[plan] chip follow-up failed (non-blocking):', e.message) }
       }
       // Documented no-op semantics: `--date none` on an already undated task = changed:0 (nothing written, no audit entry);
-      // only short-circuits when no trailing sub-op (remind-offset/extra/estimate) still needs processing
-      if (cleared && !cleared.changed && opts['remind-offset'] == null && opts['remind-extra'] == null && opts.estimate == null) {
+      // only short-circuits when no trailing sub-op still needs processing; W90 F2: an explicit --reminder HAS written — never report "nothing written"
+      if (cleared && !cleared.changed && opts.reminder === undefined && opts['remind-offset'] == null && opts['remind-extra'] == null && opts.estimate == null) {
         if (opts.json) return emitNext({ taskId: tid2, changed: 0, dateCleared: false, note: 'already undated — nothing written' }, ['get ' + tid2 + ' --json to read back'])
         console.log('= no change: task already has no date (still in the todo box)')
         return
@@ -602,7 +563,11 @@ async function main () {
         format: opts.format || 'auto',
         dryRun: !!opts['dry-run'],
         category: opts.category != null && opts.category !== true ? opts.category : null,
-        useLists: !opts.lists && !opts['no-lists']
+        // W64-F4 #2: `--lists` used to disable lists too (`!opts.lists && !opts['no-lists']` —
+        // both flags were equivalent). It is now the positive form: list names become categories
+        // by default, `--no-lists` opts out, `--lists` keeps it explicitly. No other caller reads
+        // opts.lists (grep-verified); the importer honors useLists truthiness only.
+        useLists: !opts['no-lists']
       })
       if (opts.json) {
         return emitNext(r, r.imported ? ['list --all --json to read back', 're-run the same command: duplicates are detected and skipped']
@@ -618,7 +583,19 @@ async function main () {
     case 'restore': {
       // C1 fix 4: usage check before the dry-run branch (INTERNAL on resolveTask(undefined) otherwise)
       if (!opts._[0]) throw new lib.CliError('usage: restore <taskId|keyword>', 'USAGE')
-      if (dry) return emitNext({ dryRun: true, taskId: lib.resolveTask(opts._[0]).taskId, would: 'restore from recycle' }, ['remove --dry-run to actually run'])
+      if (dry) {
+        // W93 F4: the dry preview now mirrors real restoreTodo — resolve against the RECYCLE
+        // pool and enforce the repeat-twin guard (REPEAT_TWIN_EXISTS, lib.js:377). The old
+        // live-pool preview resolved the WRONG task on keyword collisions and hid real refusals.
+        const t = lib.resolveTask(opts._[0], lib.recycleTasks())
+        if (t.repeatId && t.dayStart > 0) {
+          const twins = lib.liveTasks().filter(x => x && x.repeatId === t.repeatId && x.dayStart === t.dayStart && x.taskId !== t.taskId)
+          if (twins.length) {
+            throw new lib.CliError(`dry-run: restore of ${t.taskId} would be REFUSED — repeat group ${t.repeatId} already has a live instance on the same scheduled day (${t.dayStart}) (REPEAT_TWIN_EXISTS)`, 'REPEAT_TWIN_EXISTS')
+          }
+        }
+        return emitNext({ dryRun: true, taskId: t.taskId, content: t.taskContent, would: 'restore from recycle' }, ['remove --dry-run to actually run'])
+      }
       return okMsg(lib.restoreTodo(opts._[0]), ['list --all --json to read back'])
     }
     case 'open': {
@@ -636,16 +613,9 @@ async function main () {
     }
     case 'clean': {
       // Environment cleanup (same implementation as cli/env-clean.js): only touches regenerable test/dev residue, never real user data directories.
-      let appRoot = path.resolve(__dirname, '..')
-      let probe = __dirname
-      for (let i = 0; i < 6; i++) {
-        try {
-          if (JSON.parse(fs.readFileSync(path.join(probe, 'package.json'), 'utf8')).name === 'pickdone') { appRoot = probe; break }
-        } catch {}
-        const up = path.dirname(probe)
-        if (up === probe) break
-        probe = up
-      }
+      // W93 F4: the inline appRoot walk moved to env-clean.js findAppRoot() (one owner, and the
+      // entry file back under the 800-line structural gate).
+      const appRoot = require('./env-clean.js').findAppRoot()
       // cli-2 --yes opt-in: `clean` used to delete immediately on a bare invocation. Mirror `purge`:
       // --dry-run previews freely; the destructive pass needs explicit --yes (agents must have user
       // authorization before bulk rm, even of regenerable residue).
@@ -687,11 +657,11 @@ async function main () {
       return
     }
 
-    case 'subtask': return runSubtask({ opts, lib, emit })
-    case 'attachment': return runAttachment({ opts, lib, emit, okMsg })
+    case 'subtask': return runSubtask({ opts, lib, emit, emitNext, dry }) // W61-F2 #1: dry was not forwarded — --dry-run wrote for real
+    case 'attachment': return runAttachment({ opts, lib, emit, emitNext, okMsg })
     case 'settings': return runSettings({ opts, lib, emit, okMsg })
     case 'plan': return runPlan({ opts, lib, emit, okMsg })
-    case 'repeat': return runRepeat({ opts, lib, emit, emitNext })
+    case 'repeat': return runRepeat({ opts, lib, emit, emitNext, dry }) // W61-F2 #1: dry was not forwarded — --dry-run wrote for real
 
     /* ---- tomato command channel: write meta command → running App dispatches existing tomato action → writes back cliTomatoState ---- */
     case 'tomato': return runTomato({ opts, lib, emit, emitNext })
@@ -702,7 +672,13 @@ async function main () {
       if (opts._[0] !== 'import') throw new lib.CliError('usage: events import --file <events.json>', 'USAGE')
       const file = typeof opts.file === 'string' ? opts.file : null
       if (!file || !require('fs').existsSync(file)) throw new lib.CliError('bad --file "' + opts.file + '" (JSON array of events)', 'USAGE')
-      const events = JSON.parse(require('fs').readFileSync(file, 'utf8'))
+      // W61-F2 #3: malformed JSON used to surface as a raw SyntaxError → INTERNAL + stack, while
+      // the two neighboring failure modes (missing file / non-array) are structured USAGE-class
+      // errors. Parse failures get the same treatment, with the parser's own reason attached.
+      let events
+      try { events = JSON.parse(require('fs').readFileSync(file, 'utf8')) } catch (e) {
+        throw new lib.CliError('events file is not valid JSON: ' + String(e.message || e).split('\n')[0], 'BAD_JSON')
+      }
       // F4 fix (2026-10-15): a non-array JSON file (object, string, number) hit the dry-run preview
       // with a raw TypeError (events.length of undefined) → INTERNAL, while the REAL path threw the
       // structured EMPTY_EVENTS CliError from lib.importEvents. Validate BEFORE the dry-run split so
@@ -721,7 +697,6 @@ async function main () {
       if (result.failed.length) console.log(result.failed.map(f => '✗ ' + f.label + ': ' + f.error).join('\n'))
       return
     }
-
 
     case 'update': {
       // Compare local version against the latest GitHub release (no download here;
@@ -756,38 +731,62 @@ async function main () {
     }
 
     case 'skill': {
-      // Install the bundled SKILL.md so local AI agents (ZCode / Claude Code) discover the CLI.
-      if (argv[1] !== 'install') throw new lib.CliError('usage: skill install', 'USAGE')
-      const src = path.join(__dirname, 'SKILL.md')
-      if (!fs.existsSync(src)) throw new lib.CliError('SKILL.md not found next to pickdone.js', 'NOT_FOUND')
-      const content = fs.readFileSync(src, 'utf8')
-      const home = process.env.USERPROFILE || process.env.HOME
-      // F4 fix (2026-10-15): an empty/undefined home (both env vars unset — stripped-service
-      // contexts, sandboxed schedulers) hit path.join(undefined, ...) → raw TypeError → INTERNAL.
-      // Fail with a readable structured error instead.
-      if (!home || !String(home).trim()) throw new lib.CliError('cannot determine the home directory (USERPROFILE and HOME are both unset) — set one of them and retry skill install', 'NO_HOME')
-      const targets = [
-        path.join(home, '.zcode', 'skills', 'pickdone', 'SKILL.md'),
-        path.join(home, '.claude', 'skills', 'pickdone', 'SKILL.md'),
-        path.join(home, '.cursor', 'skills', 'pickdone', 'SKILL.md')
-      ]
-      const results = targets.map(dest => {
-        const exists = fs.existsSync(dest) && fs.readFileSync(dest, 'utf8') === content
-        if (!exists) {
-          fs.mkdirSync(path.dirname(dest), { recursive: true })
-          fs.writeFileSync(dest, content)
+      // Unified AI skill lifecycle (status / install / uninstall) via cli/lib-ai.cjs.
+      // W93 F4: the subcommand comes from opts._[0] (parsed positionals), not raw argv[1] —
+      // flags BEFORE the subcommand (`skill --json status`) put a flag token at argv[1] and
+      // USAGE-failed on a valid invocation.
+      const libAi = require('./lib-ai.cjs')
+      const sub = opts._[0]
+      if (sub === 'status') {
+        const st = libAi.getSkillStatus()
+        const policy = libAi.readAiPolicy(lib.userDataDir())
+        const data = { ...st, aiAllowWrite: policy.aiAllowWrite }
+        if (opts.json) return emit(data)
+        console.log(`AI write access: ${policy.aiAllowWrite ? 'enabled (Settings -> AI)' : 'read-only (default)'}`)
+        for (const t of st.targets) {
+          const mark = t.upToDate ? '✓ installed' : (t.installed ? '↻ outdated' : (t.detected ? '○ detected' : '· not installed'))
+          console.log(`${mark.padEnd(16)} ${t.id.padEnd(10)} ${t.dest || '(no home dir)'}`)
         }
-        return { dest, installed: !exists }
-      })
-      // Legacy install name from earlier builds — clean up so agents don't see a stale duplicate skill
-      for (const root of ['.zcode', '.claude']) {
-        // Install already succeeded at this point — a locked/EPERM legacy dir must not fail the whole command
-        try { fs.rmSync(path.join(home, root, 'skills', 'todo-cli'), { recursive: true, force: true }) } catch { /* note below */ }
+        return
       }
-      const data = { source: src, results }
-      if (opts.json) return emit(data)
-      for (const r of results) console.log(`${r.installed ? '✓ installed' : '• up to date'}  ${r.dest}`)
-      return
+      if (sub === 'install') {
+        try {
+          const data = libAi.installSkills({ targets: opts.targets })
+          if (opts.json) return emit(data)
+          for (const r of data.results) console.log(`${r.installed ? '✓ installed' : '• up to date'}  ${r.dest}`)
+          return
+        } catch (e) { throw new lib.CliError(e.message, e.code || 'INTERNAL') }
+      }
+      if (sub === 'uninstall') {
+        try {
+          const data = libAi.uninstallSkills({ targets: opts.targets })
+          if (opts.json) return emit(data)
+          for (const r of data.results) console.log(`${r.removed ? '✓ removed' : '· not present'}  ${r.dest}`)
+          return
+        } catch (e) { throw new lib.CliError(e.message, e.code || 'INTERNAL') }
+      }
+      throw new lib.CliError('usage: skill status|install|uninstall [--targets claude,codex,cursor,opencode,zcode,agents]', 'USAGE')
+    }
+
+    case 'mcp': {
+      // W93 F4: `config` is a positional subcommand — read it from opts._[0]. Raw argv[1]
+      // made `mcp --json config` MISS the config branch and start the blocking stdio server.
+      if (opts._[0] === 'config') {
+        const libAi = require('./lib-ai.cjs')
+        const policy = libAi.readAiPolicy(lib.userDataDir())
+        const data = libAi.buildMcpConfig({
+          client: opts.client || 'claude',
+          allowWrites: !!(opts['allow-writes'] || policy.aiAllowWrite)
+        })
+        if (opts.json) return emit(data)
+        console.log(`# Target file: ${data.fileHint}`)
+        console.log(data.toml || JSON.stringify(data.config, null, 2))
+        return
+      }
+      const { startServer } = await import('./mcp-server.mjs')
+      if (opts['allow-writes']) process.env.MCP_ALLOW_WRITES = '1'
+      startServer()
+      return new Promise(() => {}) // keep the process alive while the stdio loop runs
     }
 
     default:

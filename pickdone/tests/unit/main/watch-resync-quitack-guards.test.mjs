@@ -1,19 +1,17 @@
-/** Regression guards (originating from the round-4-review 2026-09-11 pre-release audit; renamed
- *  2026-09-24 from r4-review-guards.test.mjs to a domain name and grouped under main/): two main-process
- *  P1 fixes that previously had NO test — reverting either used to leave the suite green.
+/** Two main-process guards:
  *  Coverage:
  *   1. External-write watcher baseline resync (index.js resyncDbWatch, pure core in watch-baseline.js,
- *      gate = db.isWriteOp) — revert to "no resync on own writes" and the baseline test red-flags the
- *      write-op set the wiring depends on.
+ *      gate = db.isWriteOp) — the app re-baselines on its own writes; the baseline test red-flags
+ *      any change to the write-op set the wiring depends on.
  *   2. Quit-flush ack handshake (quit-ack.js tracker, wired in index.js will-quit / app-quitting-flush-ack)
  *      — stale-token rejection, sender dedup, zero-window fast path, per-round reset.
- *  (The third r4 guard, the CLI tomato stale-receipt pair, lives in tests/unit/cli/tomato-stale-receipt-guards.test.mjs.)
+ *  (The CLI tomato stale-receipt guard lives in tests/unit/cli/tomato-stale-receipt-guards.test.mjs.)
  * Run: node --test tests/unit/main/watch-resync-quitack-guards.test.mjs
  */
-import { test } from 'node:test'
+import { test } from 'vitest'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { readAnchor } from '../../lib/source-anchors.mjs'
+import { readAnchor } from '../../support/source-anchors.mjs'
 
 const require_ = createRequire(import.meta.url)
 

@@ -1,4 +1,4 @@
-<!-- Pre-submit checklist: npm run check:all green locally; attach screenshots for UI changes -->
+<!-- Pre-submit checklist: npm run ci green locally; attach screenshots for UI changes -->
 
 ## What changed
 
@@ -13,7 +13,7 @@
 
 ## Self-check
 
-- [ ] lint / unit tests / smoke pass locally (check:all)
+- [ ] lint / unit + integration / desktop E2E pass locally (`npm run ci`)
 - [ ] UI changes verified in both light and dark themes
-- [ ] i18n changes cover both zh-CN and en-US (check-i18n enforces this)
+- [ ] i18n changes cover both zh-CN and en-US
 - [ ] No new dependencies (or justified in the description)

@@ -21,11 +21,11 @@ const mergeCore = require('../../shared/sync-core/merge.mjs')
 const { scrubMilestoneBlob } = require('../../shared/milestone-gc.mjs')
 // Arch review 2026-09-22 rec #3: the ingress clamp window is the SHARED constant — the same // window/semantics as the command-bus explicit-stamp clamp (see stamp-clamp.js).
 const { STAMP_CLAMP_MS } = require('./stamp-clamp')
-const { SYNC_OPLOG_KEEP, oplogKeepLimit } = require('./db-oplog') // D3 2026-09-24: oplog page size derives from the ring retention (was bare 10000s)
+const { SYNC_OPLOG_KEEP, oplogKeepLimit } = require('./db/oplog') // D3 2026-09-24: oplog page size derives from the ring retention (was bare 10000s)
 // S4 adjudication layer (delete-vs-edit user-visible rulings) + the conflict-surfacing
 // helpers moved out of this file (meta conflict backup trio, S2 causal receive seam) to
 // honor the structure-size ratchet (only-split-never-grow).
-const adjudicate = require('./sync-adjudicate')
+const adjudicate = require('./sync/adjudicate')
 // F4 (2026-10-17): remote category tombstones must cascade saved filters like a local delete does
 // (renderer purgeFiltersForVictims / CLI deleteCategory P1-3) — the doomed-filter selection plus
 // the stamped catFiltersBak backup core lives in db-category-ops (store-free main-process core).
@@ -62,7 +62,7 @@ const META_CONFLICT_BACKUP_CAP = adjudicate.META_CONFLICT_BACKUP_CAP
 // uniqueness is per key namespace, so two counters are equivalent).
 let backupSeq = 0
 // rowContentDiffers lives in sync-apply-content.js (structure-size ratchet, verbatim move):
-const { rowContentDiffers } = require('./sync-apply-content')
+const { rowContentDiffers } = require('./sync/apply-content')
 // F1 (2026-10-21): array-shaped user-data meta blobs (projectMilestones:<catId>,
 // projectDocs:<catId>) used to sync whole-key LWW — concurrent adds meant the writer's blob
 // silently swallowed the loser's entries. Entry-level union merge in shared/blob-union-merge.mjs;
@@ -177,7 +177,7 @@ function clampSkew (row) {
 
 /** Content key for conflict-copy dedup + the dedup scan both live in sync-apply-content.js
  *  (D18 structure-size ratchet move; sync-apply.js re-exports them — tests import from here). */
-const { hasEquivalentConflictCopy } = require('./sync-apply-content')
+const { hasEquivalentConflictCopy } = require('./sync/apply-content')
 
 /**
  * S4: user-visible delete-vs-edit adjudication — thin delegate into ./sync-adjudicate.js.
@@ -286,11 +286,11 @@ function applyRowInner (state, incoming) {
     }
   } else if (entity === 'category') {
     // M1/M3 (2026-09-20): categoriesAllRows is the raw ROW table (tombstones included), so a
-    // LOCALLY deleted category takes part in LWW — previously it read as absent (getAllCategories
-    // hides deleted rows) and ANY inbound live row, even older, resurrected it.
+    // LOCALLY deleted category takes part in LWW — previously it read as absent and ANY inbound
+    // live row resurrected it. W91 F3 (P3): pre-D5 deletedAt=0 falls back to updatedAt (LWW).
     const r = cache.category(incoming.id)
     if (r && !r.deleted) localRow = { updatedAt: r.updatedAt || 0, deleted: false, deletedAt: 0, data: r }
-    else if (r) localRow = { updatedAt: r.updatedAt || 0, deleted: true, deletedAt: r.deletedAt || 0, data: null }
+    else if (r) localRow = { updatedAt: r.updatedAt || 0, deleted: true, deletedAt: r.deletedAt || r.updatedAt || 0, data: null }
   }
   // Symmetric tie-breaks (merge.mjs compareRecency): the local side must carry THIS device's
   // id so a full LWW tie resolves to the same winner on both peers instead of flip-flopping
@@ -306,7 +306,10 @@ function applyRowInner (state, incoming) {
   // tombstone instead of resurrecting.
   // S4: this keep used to be completely silent — record the explicit ruling + surface it
   // (flag-gated; flag off → byte-identical silence).
-  if ((entity === 'plan' || entity === 'filter' || entity === 'episode' || entity === 'source' || entity === 'tasksource' || entity === 'finding' || entity === 'decision') && localRow && localRow.deleted &&
+  // W40-F2 (P3): tomato joins the tie-keep branch — its local landing gate (db-tomato-ops
+  // tomatoAppendMany) is deliberately >= for LOCAL CI timing, so an exact-stamp stale replay
+  // that fell to generic LWW resurrected the deleted ledger row. Inbound side only.
+  if ((entity === 'plan' || entity === 'filter' || entity === 'tomato') && localRow && localRow.deleted &&
       incoming && !incoming.deleted && stampNum(localRow.deletedAt) >= stampNum(incoming.updatedAt)) {
     // W8 fix (2026-10-25): the guard was strict `>`, so an EXACT-STAMP tie (deletedAt ==
     // updatedAt — the peer edited at the same millisecond it (or a peer) deleted) fell through to
@@ -758,7 +761,7 @@ function consumeAppliedRound (state) {
 }
 
 // Flush/quarantine layer (busFor/busWrite/flushPendingWrites) moved to ./sync-apply-flush.js; readMaxOplogSeq/metaSnapshotRows to ./sync-apply-snapshot.cjs (size ratchet, re-exported bound below).
-const snapshotImpl = require('./sync-apply-snapshot.cjs')
+const snapshotImpl = require('./sync/apply-snapshot.cjs')
 const metaSnapshotRows = state => snapshotImpl.metaSnapshotRows(state, createHydrationCache, isMachineLocalMetaKey, isSyncBlobMetaKey)
 const readMaxOplogSeq = state => snapshotImpl.readMaxOplogSeq(state, SYNC_OPLOG_KEEP, oplogKeepLimit)
 // S2 causal receive seam: moved verbatim to ./sync-adjudicate.js (size ratchet) — re-exported

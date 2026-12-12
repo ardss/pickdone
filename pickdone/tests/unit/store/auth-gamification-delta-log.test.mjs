@@ -1,13 +1,13 @@
-/** Gamification delta-log contract tests (renderer/js/store/auth.js).
- *  The module header is the spec: own deltas are already inside the LS total (U1) so init folds
- *  ONLY peer keys; base-migration deltas fold as per-field max (idempotent); the folded-guard
- *  makes each peer delta fold exactly once (U2: only after a successful non-null read); peer
- *  subtotals fold per-generation (U9b: contribution = total − accounted − individually folded
- *  covered keys); the device compacts its own ≥7d deltas into a generation-growing subtotal;
- *  saveSnowGain dedups retries by dedupKey (maint-d7).
- * Run: node --test tests/unit/store/auth-gamification-delta-log.test.mjs */
-import '../../setup.mjs'
-import { test, beforeEach } from 'node:test'
+/**
+ * Gamification delta-log contract tests (renderer/js/store/auth.js).
+ * The module header is the spec: own deltas are already inside the LS total, so init folds ONLY peer keys; base-migration deltas fold as per-field max (idempotent); the folded guard makes each peer delta fold exactly once (only after a successful non-null read); peer subtotals fold per-generation (contribution = total - accounted - individually folded covered keys); the device compacts its own >=7d deltas into a generation-growing subtotal; saveSnowGain dedups retries by dedupKey.
+ * Run: node --test tests/unit/store/auth-gamification-delta-log.test.mjs
+ */
+import '../../support/shims.mjs'
+import { test, beforeEach, vi, afterEach } from 'vitest'
+
+// fake timers never leak from one test into the next
+afterEach(() => vi.useRealTimers())
 import assert from 'node:assert/strict'
 import mod from '../../../renderer/js/store/auth.js'
 
@@ -67,7 +67,7 @@ test('initGamification folds PEER deltas exactly once; a second init is a no-op 
   assert.equal(h.state.user.snow, 22)
 })
 
-test('U1: OWN delta keys are skipped at init (their value is already in the LS total)', async () => {
+test('OWN delta keys are skipped at init (their value is already in the LS total)', async () => {
   const h = makeHarness()
   // discover the generated device id, then plant an OWN delta in the shared index
   await mod.actions.initGamification(h.store) // also emits the one-time base migration
@@ -83,7 +83,7 @@ test('U1: OWN delta keys are skipped at init (their value is already in the LS t
   assert.equal(h.state.user.snow, s0, 'own delta not folded twice')
 })
 
-test('U2: a null (not-yet-synced) peer delta is retried on the next init, never marked folded', async () => {
+test('a null (not-yet-synced) peer delta is retried on the next init, never marked folded', async () => {
   const h = makeHarness()
   h.meta.set(INDEX_KEY, JSON.stringify([P + 'peerC:1']))
   // peerC:1 deliberately absent from meta → null read
@@ -108,7 +108,7 @@ test('base-migration deltas fold as per-field MAX (idempotent), not summed', asy
   assert.equal(h.state.user.tomatoGain, Math.max(2, 0, 9))
 })
 
-test('U9b peer subtotal: folds only the not-yet-accounted generation (guard subtraction)', async () => {
+test('peer subtotal: folds only the not-yet-accounted generation (guard subtraction)', async () => {
   const h = makeHarness()
   // device already folded gen1's contribution (30) and an individually-covered key (20)
   h.ls.setItem('gamification.folded', JSON.stringify({
@@ -126,7 +126,7 @@ test('U9b peer subtotal: folds only the not-yet-accounted generation (guard subt
   assert.equal(folded[sk].s, 30)
 })
 
-test('U9b compaction: own ≥7d increment deltas fold into a generation-growing subtotal', async () => {
+test('compaction: own ≥7d increment deltas fold into a generation-growing subtotal', async () => {
   const h = makeHarness()
   await mod.actions.initGamification(h.store) // emit base migration + seed device id
   const me = h.ls.getItem('gamification.deviceId')
@@ -181,7 +181,7 @@ test('subtotal payload: compacted list ages out past the retention window (bound
   assert.equal(subtotal.compactedTs[k1], undefined, 'aged cover-time entry dropped too')
 })
 
-test('peer subtotal: cumulative absorbed accounting is drift-free across generations even when the payload ages out entries (leak-gamification-subtotal-compacted-array)', async () => {
+test('peer subtotal: cumulative absorbed accounting is drift-free across generations even when the payload ages out entries', async () => {
   const h = makeHarness()
   const sk = P + 'pX:c'
   const k1 = P + 'pX:1'
@@ -213,7 +213,7 @@ test('peer subtotal: cumulative absorbed accounting is drift-free across generat
   assert.equal(folded3[sk].absorbed, 65, 'guard carries the cumulative accounted amount')
 })
 
-test('folded guard: guards absorbed into a subtotal generation are pruned once their meta rows are gone; live-meta guards are kept (leak-gamification-folded-ls-never-pruned)', async () => {
+test('folded guard: guards absorbed into a subtotal generation are pruned once their meta rows are gone; live-meta guards are kept', async () => {
   const h = makeHarness()
   const sk = P + 'pY:c'
   const k1 = P + 'pY:1' // meta deleted by the owner's compaction → guard becomes prunable
@@ -234,7 +234,7 @@ test('folded guard: guards absorbed into a subtotal generation are pruned once t
   assert.equal(h.state.user.snow, s0)
 })
 
-test('shared index: entries whose meta stays null past the grace window are pruned; readable entries never are (leak-gamification-index-dead-peers)', async () => {
+test('shared index: entries whose meta stays null past the grace window are pruned; readable entries never are', async () => {
   const h = makeHarness()
   const DAY = 86400000
   const deadKey = P + 'gone:1' // retired device — meta row never arrives
@@ -260,7 +260,7 @@ test('shared index: entries whose meta stays null past the grace window are prun
 })
 
 test('saveSnowGain: same dedupKey applied exactly once; bare-number legacy payload still works', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] }) // the batch flush is a real 60s timer — mock + tick so no real timer leaks into later tests
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }) // the batch flush is a real 60s timer — mock + tick so no real timer leaks into later tests
   const h = makeHarness()
   await mod.actions.saveSnowGain(h.store, { gain: 5, dedupKey: 'focus-k1' })
   assert.equal(h.state.user.snow, 15)
@@ -268,15 +268,15 @@ test('saveSnowGain: same dedupKey applied exactly once; bare-number legacy paylo
   assert.equal(h.state.user.snow, 15, 'duplicate dedupKey must not double-apply')
   await mod.actions.saveSnowGain(h.store, 3) // legacy bare-number payload
   assert.equal(h.state.user.snow, 18)
-  t.mock.timers.tick(60000) // flush the pending batch (5+3) and clear the module-level pending/timer
+  vi.advanceTimersByTime(60000) // flush the pending batch (5+3) and clear the module-level pending/timer
   assert.ok([...h.meta.keys()].some(k => k.startsWith('gamification.delta.')), 'batched delta emitted')
   // dedup guard is restart-stable (persisted to LS)
   assert.ok(JSON.parse(h.ls.getItem('gamification.gainDedup'))['focus-k1'])
-  t.mock.timers.reset()
+  vi.useRealTimers()
 })
 
-test('gain dedup: the in-memory guard is bounded — oldest keys are evicted and re-apply, recent keys still dedup (leak-gain-dedup-memory-set)', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+test('gain dedup: the in-memory guard is bounded — oldest keys are evicted and re-apply, recent keys still dedup', async t => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const h = makeHarness({ snow: 0, tomatoGain: 0 })
   for (let i = 0; i < 210; i++) await mod.actions.saveSnowGain(h.store, { gain: 1, dedupKey: 'k' + i })
   assert.equal(h.state.user.snow, 210)
@@ -284,20 +284,20 @@ test('gain dedup: the in-memory guard is bounded — oldest keys are evicted and
   assert.equal(h.state.user.snow, 210, 'recent dedupKey still dedups inside the bound')
   await mod.actions.saveSnowGain(h.store, { gain: 1, dedupKey: 'k0' }) // oldest — evicted past the 200 bound
   assert.equal(h.state.user.snow, 211, 'evicted oldest key re-applies: the memory guard is bounded')
-  t.mock.timers.tick(60000) // flush pending batch, clear module timer
-  t.mock.timers.reset()
+  vi.advanceTimersByTime(60000) // flush pending batch, clear module timer
+  vi.useRealTimers()
 })
 
 test('saveSnowGain batches increments into ≤1 delta per minute window (flush emits one delta)', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const h = makeHarness()
   await mod.actions.saveSnowGain(h.store, { gain: 2, dedupKey: 'b1' })
   await mod.actions.saveSnowGain(h.store, { gain: 3, dedupKey: 'b2' })
   assert.equal(h.state.user.snow, 15)
-  t.mock.timers.tick(60000) // batch window elapses → the pending flush emits ONE combined delta
+  vi.advanceTimersByTime(60000) // batch window elapses → the pending flush emits ONE combined delta
   const deltaKeys = [...h.meta.keys()].filter(k => k.startsWith(P) && !k.endsWith(':c') && k !== BASE_EMITTED_KEY)
   assert.equal(deltaKeys.length, 1, 'two gains inside the window batch into ONE delta')
   const payload = JSON.parse(h.meta.get(deltaKeys[0]))
   assert.deepEqual({ snow: payload.snow, tomatoGain: payload.tomatoGain }, { snow: 5, tomatoGain: 5 })
-  t.mock.timers.reset()
+  vi.useRealTimers()
 })
