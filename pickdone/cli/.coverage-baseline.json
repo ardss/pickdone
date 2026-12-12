@@ -1,0 +1,15 @@
+{
+  "_comment": "Coverage floor per platform@nodeMajor, whole percent, written by cli/check-coverage-ratchet.cjs --update-baseline from a green run and raised automatically afterwards. Never lower a value by hand: add tests. .vue files are outside the reading (no test mounts a component).",
+  "baselines": {
+    "linux@node22": {
+      "lines": 84,
+      "branches": 85,
+      "functions": 84
+    },
+    "win32@node22": {
+      "lines": 84,
+      "branches": 85,
+      "functions": 84
+    }
+  }
+}
