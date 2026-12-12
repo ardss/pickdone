@@ -295,3 +295,114 @@ test('logger flush: rejected sendToMain promise re-queues entries for the next s
     delete globalThis.window
   }
 })
+
+/* ---------- #15b logger: info/warn levels, the retained error ring, global capture ---------- */
+
+import { trackPendingTimers } from '../../support/timers.mjs'
+
+test('logger info/warn buffer through the same flush channel; the error ring retains only errors', async () => {
+  const timers = trackPendingTimers()
+  const loggerPath = path.join(ROOT, 'renderer/js/utils/logger.js')
+  const sent = []
+  const consoles = []
+  globalThis.window = {
+    todoAPI: { logWrite: entries => { sent.push(...entries); return Promise.resolve(true) } }
+  }
+  const origLog = console.log; const origWarn = console.warn; const origErr = console.error
+  console.log = (...a) => consoles.push(['log', a.join(' ')])
+  console.warn = (...a) => consoles.push(['warn', a.join(' ')])
+  console.error = (...a) => consoles.push(['error', a.join(' ')])
+  try {
+    const mod = await import(pathToFileURL(loggerPath))
+    const { logger } = mod
+    // the ring is module state shared with earlier tests in this file — assert on the DELTA
+    const ringBefore = logger.recentErrors()
+    logger.info('render boot done')
+    logger.warn('slow ipc roundtrip')
+    // neither info nor warn may enter the retained error ring
+    assert.deepEqual(logger.recentErrors(), ringBefore, 'info/warn never enter the diagnostic error ring')
+    logger.error('render crash', 'TypeError: x\n  at y') // error goes to BOTH channels
+    const ringMsgs = logger.recentErrors().map(e => e.msg)
+    assert.equal(ringMsgs[ringMsgs.length - 1], 'render crash', 'the newest error wins the ring tail')
+    assert.ok(!ringMsgs.some(m => m.includes('render boot done') || m.includes('slow ipc')),
+      'no info/warn entry ever entered the ring')
+    logger.flush()
+    assert.equal(sent.length, 3, 'all three buffered entries are delivered on flush')
+    assert.deepEqual(sent.map(e => [e.level, e.msg]), [
+      ['info', 'render boot done'],
+      ['warn', 'slow ipc roundtrip'],
+      ['error', 'render crash']
+    ], 'each entry keeps its level and message')
+    assert.equal(sent[2].stack, 'TypeError: x\n  at y', 'the error entry carries the stack')
+    assert.equal(sent[0].stack, '', 'info entries carry no stack')
+    assert.ok(consoles.some(c => c[0] === 'log' && c[1].includes('render boot done')), 'info mirrors to console.log')
+    assert.ok(consoles.some(c => c[0] === 'warn' && c[1].includes('slow ipc')), 'warn mirrors to console.warn')
+    assert.ok(consoles.some(c => c[0] === 'error' && c[1].includes('render crash')), 'error mirrors to console.error')
+    assert.ok(sent.every(e => typeof e.ts === 'string' && !Number.isNaN(Date.parse(e.ts))), 'entries are stamped')
+  } finally {
+    console.log = origLog; console.warn = origWarn; console.error = origErr
+    timers.clearAll()
+    delete globalThis.window
+  }
+})
+
+test('the retained error ring is capped at 30 entries (oldest dropped)', async () => {
+  const timers = trackPendingTimers()
+  const loggerPath = path.join(ROOT, 'renderer/js/utils/logger.js')
+  globalThis.window = { todoAPI: { logWrite: () => Promise.resolve(true) } }
+  try {
+    const mod = await import(pathToFileURL(loggerPath))
+    const { logger } = mod
+    const ringBefore = logger.recentErrors().map(e => e.msg)
+    for (let i = 1; i <= 32; i++) logger.error('err-' + i)
+    const ring = logger.recentErrors()
+    assert.equal(ring.length, 30, 'the ring holds at most 30 entries')
+    // 32 pushes on a 30-cap ring fully replace it: whatever was there before is gone, oldest first
+    assert.deepEqual(ring.map(e => e.msg), Array.from({ length: 30 }, (_, i) => 'err-' + (i + 3)),
+      'exactly the newest 30 entries remain (err-1 and err-2 dropped)')
+    assert.ok(ring.every(e => !ringBefore.includes(e.msg)), 'no pre-existing entry survived 32 pushes')
+    assert.notEqual(logger.recentErrors(), ring, 'recentErrors returns a snapshot copy, not the live ring')
+  } finally {
+    timers.clearAll()
+    delete globalThis.window
+  }
+})
+
+test('installGlobalErrorCapture funnels window error + unhandledrejection into logger.error', async () => {
+  const timers = trackPendingTimers()
+  const loggerPath = path.join(ROOT, 'renderer/js/utils/logger.js')
+  const listeners = {}
+  globalThis.window = {
+    todoAPI: { logWrite: () => Promise.resolve(true) },
+    addEventListener: (name, fn) => { listeners[name] = fn },
+    removeEventListener: () => {}
+  }
+  const origErr = console.error
+  console.error = () => {}
+  try {
+    const mod = await import(pathToFileURL(loggerPath))
+    mod.installGlobalErrorCapture()
+    assert.equal(typeof listeners.error, 'function', 'the error listener is registered')
+    assert.equal(typeof listeners.unhandledrejection, 'function', 'the rejection listener is registered')
+    listeners.error({ message: 'uncaught sync boom', error: { stack: 'at render (app.js:1)' } })
+    // a rejection whose reason carries a stack reports the stack, not just the message
+    const r = new Error('async boom')
+    r.stack = 'at promise (app.js:2)'
+    listeners.unhandledrejection({ reason: r })
+    // a reason without stack/message degrades to String(reason)
+    listeners.unhandledrejection({ reason: 42 })
+    // the ring is module state shared with earlier tests in this file — the three captures are the TAIL
+    const msgs = mod.logger.recentErrors().map(e => e.msg)
+    const mine = msgs.slice(-3)
+    assert.ok(msgs.length >= 3, 'all three captures entered the ring')
+    assert.ok(mine[0].includes('uncaught sync boom') && mine[0].includes('at render (app.js:1)'),
+      'the window error entry carries message + truncated stack')
+    assert.equal(mine[1], 'unhandledrejection: at promise (app.js:2)', 'the rejection entry prefers the reason stack')
+    assert.equal(mine[2], 'unhandledrejection: 42', 'a stack-less primitive reason stringifies')
+    mod.logger.flush()
+  } finally {
+    console.error = origErr
+    timers.clearAll()
+    delete globalThis.window
+  }
+})

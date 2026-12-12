@@ -147,3 +147,219 @@ test('the 13th decoded entry evicts the oldest; a cache hit refreshes recency', 
   assert.equal(decoded.get('k-new').id, 99, 'the new entry is cached')
   decoded.clear()
 })
+
+/* ---------- [NP] startNoise / stopNoise / invalidate playback path ----------
+ * The real WebAudio graph is unavailable under Node, so a FakeAudioContext stands in for
+ * window.AudioContext and fetch is stubbed: the player decodes my fake bytes through the REAL
+ * decode/cache/seamless/start chain and only the browser primitives are faked. */
+
+class FakeAudioContext {
+  constructor () {
+    this.state = 'suspended' // the resume branch of audioCtx() must run once
+    this.destination = {}
+    this.resumes = 0
+  }
+
+  async resume () { this.resumes++; this.state = 'running' }
+
+  createBuffer (numberOfChannels, length, sampleRate) {
+    const chans = Array.from({ length: numberOfChannels }, () => new Float32Array(length))
+    return {
+      numberOfChannels, length, sampleRate,
+      getChannelData: c => chans[c]
+    }
+  }
+
+  createBufferSource () {
+    return { buffer: null, loop: false, started: 0, connect () { return { connect () {} } }, start () { this.started++ } }
+  }
+
+  createGain () { return { gain: { value: 0 }, connect () { return { connect () {} } } } }
+}
+
+/** A 1s @3kHz mono buffer whose energy JUMPS at the fade start: after makeSeamless the tail must
+ *  be a cross-fade of that jump with the head (no hard seam at the loop point). */
+function rawJumpBuffer () {
+  const L = 3000; const sampleRate = 3000
+  const data = new Float32Array(L)
+  for (let i = 0; i < L; i++) data[i] = i < 2250 ? 0.1 : 0.9
+  return {
+    numberOfChannels: 1, length: L, sampleRate, duration: 1,
+    getChannelData: () => data
+  }
+}
+
+// ONE shared fake context for the whole section: noisePlayer caches its AudioContext at module
+// level, so every install must hand back the same instance or the cached one goes stale.
+const sharedCtx = new FakeAudioContext()
+
+function installAudioStubs ({ decode = rawJumpBuffer, fetchImpl = null } = {}) {
+  const fetchLog = []
+  const prevCtxCtor = globalThis.window.AudioContext
+  const prevFetch = globalThis.fetch
+  globalThis.window.AudioContext = function () { return sharedCtx }
+  globalThis.fetch = fetchImpl || (async url => {
+    fetchLog.push(String(url))
+    return { arrayBuffer: async () => new ArrayBuffer(8) }
+  })
+  const prevDecode = sharedCtx.decodeAudioData
+  sharedCtx.decodeAudioData = async () => decode()
+  return { ctx: sharedCtx, fetchLog, restore () { globalThis.window.AudioContext = prevCtxCtor; globalThis.fetch = prevFetch; sharedCtx.decodeAudioData = prevDecode } }
+}
+
+test('startNoise decodes through the registry URL, resumes a suspended ctx, cross-fades and starts a seamless loop', async () => {
+  const { decoded, getCurrent } = noisePlayer._testInternals
+  decoded.clear()
+  const x = installAudioStubs()
+  const { fetchLog } = x
+  try {
+    await noisePlayer.startNoise('rain', 0.55)
+    const cur = getCurrent()
+    assert.ok(cur, 'a playing slot exists after start')
+    assert.equal(cur.key, 'rain')
+    assert.equal(cur.src.started, 1, 'the buffer source started exactly once')
+    assert.equal(cur.gain.gain.value, 0.55, 'the requested volume is applied')
+    assert.deepEqual(fetchLog, ['app://app/assets/media/rain.mp3'], 'preset ids resolve through the media registry URL')
+    assert.equal(x.ctx.resumes, 1, 'a suspended AudioContext is resumed')
+    assert.equal(x.ctx.state, 'running')
+    const cached = decoded.get('rain')
+    assert.ok(cached, 'the decode result is cached under the key')
+    assert.equal(cached.length, 3000, 'the seamless ring keeps the original length')
+    const ch = cached.getChannelData(0)
+    assert.ok(Math.abs(ch[2250] - 0.9) < 1e-6, 'cross-fade starts at the raw tail value (fade weight 0)')
+    assert.ok(ch[2999] < 0.11 && ch[2999] > 0.09, 'cross-fade ends at the head value — the loop point is seamless')
+    assert.ok(ch[2500] > 0.1 && ch[2500] < 0.9, 'the middle of the fade region is a blend of tail and head')
+  } finally {
+    noisePlayer.stopNoise()
+    decoded.clear()
+    x.restore()
+  }
+})
+
+test('startNoise on the SAME key only syncs the volume (clamped to 0..1), never restarts', async () => {
+  const { decoded, getCurrent } = noisePlayer._testInternals
+  decoded.clear()
+  const x = installAudioStubs()
+  try {
+    await noisePlayer.startNoise('whitenoise', 0.2)
+    const first = getCurrent()
+    await noisePlayer.startNoise('whitenoise', 2) // > 1 must clamp to 1
+    assert.equal(getCurrent(), first, 'the same sound keeps its source node (no replay)')
+    assert.equal(first.gain.gain.value, 1, 'volume above 1 clamps to the maximum')
+    await noisePlayer.startNoise('whitenoise', -3) // < 0 must clamp to 0
+    assert.equal(first.gain.gain.value, 0, 'negative volume clamps to silence')
+    assert.equal(first.src.started, 1, 'still only one start')
+  } finally {
+    noisePlayer.stopNoise()
+    decoded.clear()
+    x.restore()
+  }
+})
+
+test('an unknown preset id (and a legacy file: key) never plays and never fetches', async () => {
+  const { decoded, getCurrent } = noisePlayer._testInternals
+  decoded.clear()
+  const warnings = []
+  const prevWarn = console.warn
+  console.warn = (...a) => warnings.push(a.map(String).join(' '))
+  const x = installAudioStubs()
+  const { fetchLog } = x
+  try {
+    await noisePlayer.startNoise('not-a-preset')
+    await noisePlayer.startNoise('file:C://old-custom.mp3')
+    assert.equal(getCurrent(), null, 'no playing slot for an unknown id')
+    assert.deepEqual(fetchLog, [], 'unknown ids resolve to no URL: nothing is fetched')
+    assert.ok(warnings.some(w => w.includes('legacy custom audio path')), 'the legacy file: key warns about re-selection')
+  } finally {
+    console.warn = prevWarn
+    decoded.clear()
+    x.restore()
+  }
+})
+
+test('local: custom keys play from the local:// protocol with the name URL-encoded', async () => {
+  const { decoded, getCurrent } = noisePlayer._testInternals
+  decoded.clear()
+  const x = installAudioStubs()
+  try {
+    await noisePlayer.startNoise('local:my rain file', 0.5)
+    assert.deepEqual(x.fetchLog, ['local://my%20rain%20file'], 'local keys map to the local:// protocol, name encoded')
+    assert.equal(getCurrent().key, 'local:my rain file')
+  } finally {
+    noisePlayer.stopNoise()
+    decoded.clear()
+    x.restore()
+  }
+})
+
+test('a decode failure warns and leaves nothing playing', async () => {
+  const { decoded, getCurrent } = noisePlayer._testInternals
+  decoded.clear()
+  const warnings = []
+  const prevWarn = console.warn
+  console.warn = (...a) => warnings.push(a.map(String).join(' '))
+  const x = installAudioStubs()
+  globalThis.fetch = async () => { throw new Error('storage gone') }
+  try {
+    await noisePlayer.startNoise('rain')
+    assert.equal(getCurrent(), null, 'a failed decode never starts playback')
+    assert.ok(warnings.some(w => w.includes('[noise] load failed') && w.includes('rain')), 'the failure is warned with the key')
+    assert.equal(decoded.has('rain'), false, 'the failed decode is not cached')
+  } finally {
+    console.warn = prevWarn
+    decoded.clear()
+    x.restore()
+  }
+})
+
+test('a start finished while a newer start owns playback never starts (token guard)', async () => {
+  const { decoded, getCurrent } = noisePlayer._testInternals
+  decoded.clear()
+  let releaseA
+  const gateA = new Promise(r => { releaseA = r })
+  // 'rain' parks in the decode await; 'whitenoise' is a real preset so its decode resolves at once
+  const x = installAudioStubs({
+    fetchImpl: async url => ({
+      arrayBuffer: () => (String(url).includes('rain') ? gateA : Promise.resolve(new ArrayBuffer(8)))
+    })
+  })
+  try {
+    const slow = noisePlayer.startNoise('rain') // parked decoding
+    const fast = noisePlayer.startNoise('whitenoise') // stopNoise() invalidates the parked one
+    releaseA()
+    await Promise.all([slow, fast])
+    const cur = getCurrent()
+    assert.equal(cur && cur.key, 'whitenoise', 'only the newest start owns playback')
+    assert.equal(cur.src.started, 1, 'the stale decode never started a source')
+    assert.equal(decoded.has('rain'), true, 'the stale decode still cached its work (only playback is stale-guarded)')
+  } finally {
+    noisePlayer.stopNoise()
+    decoded.clear()
+    x.restore()
+  }
+})
+
+test('invalidate drops the cached decode; invalidating the playing key also stops it', async () => {
+  const { decoded, getCurrent } = noisePlayer._testInternals
+  decoded.clear()
+  const x = installAudioStubs()
+  const { fetchLog } = x
+  try {
+    await noisePlayer.startNoise('rain', 0.5)
+    assert.equal(decoded.get('rain').length, 3000)
+    noisePlayer.default.invalidate('rain')
+    assert.equal(decoded.has('rain'), false, 'the cache entry is dropped')
+    assert.equal(getCurrent(), null, 'the playing slot for that key is stopped')
+    const after = fetchLog.length
+    await noisePlayer.startNoise('rain', 0.5)
+    assert.equal(fetchLog.length, after + 1, 'the next start RE-decodes (fetches) — no stale audio resurrected')
+    assert.equal(decoded.size, 1, 'one cache entry after the re-decode')
+    noisePlayer.default.invalidate() // no key = everything
+    assert.equal(decoded.size, 0, 'the whole decode cache is cleared')
+    assert.equal(getCurrent(), null)
+  } finally {
+    noisePlayer.stopNoise()
+    decoded.clear()
+    x.restore()
+  }
+})

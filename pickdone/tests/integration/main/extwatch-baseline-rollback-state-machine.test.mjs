@@ -50,6 +50,12 @@ process.on('exit', () => { Module._load = origLoad })
 // copy src/main AND shared/ so relative requires (settings-hot-sync -> ../../shared/...) resolve
 fs.cpSync(path.join(ROOT, 'src', 'main'), path.join(TMP, 'src', 'main'), { recursive: true })
 fs.cpSync(path.join(ROOT, 'shared'), path.join(TMP, 'shared'), { recursive: true })
+// the sandbox lives outside the app tree, so a bare `require('dayjs')` (db/rows.js, tomato-ops…)
+// would not resolve: point node_modules at the real app's (still stubbed through Module._load)
+fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(TMP, 'node_modules'), 'junction')
+// db.js resolves its sqlite driver as <app>/vendor/... from its own __dirname — the sandbox db
+// module needs the same vendor tree or it cannot open a handle at all
+fs.symlinkSync(path.join(ROOT, 'vendor'), path.join(TMP, 'vendor'), 'junction')
 
 const { createExternalDbWatch, seedTomatoWatermark, CLI_SLOT_ABANDON_TTL_MS } = require(path.join(TMP, 'src', 'main', 'external-db-watch.js'))
 
@@ -287,4 +293,132 @@ test('tomato fresh command forward: a live slot command reaches the main window 
   assert.equal(sends[0][1].action, 'start')
   assert.ok(logLines.some(([, m]) => m.includes('番茄命令已转发渲染端')), 'the forward is logged')
   watcher.stopForQuit()
+})
+
+/* ---------- CLI sync command channel + slot cleanup through the REAL bus ---------- */
+// The sandbox copy of src/main keeps its own db.js/command-bus.js; wire a real in-memory sqlite
+// into the sandbox db module so the channel's clearCmd / receipt writes go through the real
+// compare-and-delete commits (the `meta` table + the atomic cliSyncSeq counter are real SQL).
+const sandboxDb = require(path.join(TMP, 'src', 'main', 'db.js'))
+const sandboxBus = require(path.join(TMP, 'src', 'main', 'command-bus'))
+const syncOps = require(path.join(TMP, 'src', 'main', 'db-sync-ops'))
+
+function openSandboxDb () {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'w29-extwatch-db-'))
+  // a valid 64-hex key file, so the sandbox db opens ENCRYPTED exactly like the app does
+  fs.writeFileSync(path.join(dir, 'db.key'), 'a'.repeat(64))
+  sandboxDb.init(dir)
+  // a fake LAN sync node: read-only status + a peer to unpair (no transport is touched)
+  syncOps.register({
+    syncGetStatus: () => ({ enabled: true, listening: false, peers: [{ deviceId: 'peer-1' }] }),
+    syncUnpairPeer: p => ({ ok: true, deviceId: p && p.deviceId }),
+  })
+  // the sandbox's own handle IS the "main process db" here: route the watcher's meta reads
+  // through it (the outer dbm fake is the hand-written meta store of the other tests), and
+  // point userData at the db dir so the watch baseline reads a real file
+  dbm.call = (op, k) => sandboxDb.call(op, k)
+  ELECTRON_STUB.app.getPath = () => dir
+  return dir
+}
+function closeSandboxDb () {
+  syncOps.reset()
+  delete dbm.call // back to the hand-written meta store for the next test
+  ELECTRON_STUB.app.getPath = () => UD
+  try { if (sandboxDb.isOpen()) sandboxDb.close() } catch { /* already closed */ }
+}
+
+test('CLI sync channel: a queued cliSyncCmd dispatches through db-sync-ops, writes the receipt, and the slot is compare-and-deleted', async () => {
+  resetRecorders()
+  openSandboxDb()
+  try {
+    const seq = sandboxDb.call('nextCliSyncSeq')
+    sandboxBus.commit('meta', 'put', ['cliSyncCmd', JSON.stringify({ action: 'status', seq })], { preserveStamp: true })
+    // the sandbox's own db handle IS the "main process db" here: route the watcher's meta reads
+    // through it (the outer dbm fake above is the hand-written meta store of the other tests)
+    const watcher = createExternalDbWatch(makeDeps())
+    watcher.watchDbForExternalWrites()
+    // the startup baseline is the JUST-WRITTEN todos.db (it postdates the queued command), so
+    // force one disarmed tick: it ARMS the baseline and still runs the command forwarders
+    watcher.__pollChangeForTests()
+    await new Promise(r => setTimeout(r, 20)) // the channel awaits the slot delete in its finally
+    const receipt = JSON.parse(sandboxDb.call('getMeta', 'cliSyncState'))
+    assert.equal(receipt.seq, seq)
+    assert.equal(receipt.ok, true)
+    assert.equal(receipt.action, 'status')
+    assert.equal(receipt.status.enabled, true, 'the status receipt carries the dispatched syncGetStatus payload')
+    assert.equal(sandboxDb.call('getMeta', 'cliSyncCmd'), null, 'the handled slot was cleared (no restart replay)')
+    // a second poll tick sees the empty slot and writes no new receipt
+    const receiptRaw = sandboxDb.call('getMeta', 'cliSyncState')
+    watcher.__pollChangeForTests()
+    assert.equal(sandboxDb.call('getMeta', 'cliSyncState'), receiptRaw, 'an empty slot produces no second receipt')
+    watcher.stopForQuit()
+  } finally { closeSandboxDb() }
+})
+
+test('CLI sync channel: unpair dispatches and its receipt reports the peer; the slot never replays', async () => {
+  resetRecorders()
+  openSandboxDb()
+  try {
+    const seq = sandboxDb.call('nextCliSyncSeq')
+    sandboxBus.commit('meta', 'put', ['cliSyncCmd', JSON.stringify({ action: 'unpair', seq, deviceId: 'peer-1' })], { preserveStamp: true })
+    const watcher = createExternalDbWatch(makeDeps())
+    watcher.watchDbForExternalWrites()
+    watcher.__pollChangeForTests() // arm the baseline, then forward the queued command
+    await new Promise(r => setTimeout(r, 20))
+    const receipt = JSON.parse(sandboxDb.call('getMeta', 'cliSyncState'))
+    assert.equal(receipt.action, 'unpair')
+    assert.deepEqual(receipt.result, { ok: true, deviceId: 'peer-1' }, 'the unpair result rides the receipt verbatim')
+    assert.equal(sandboxDb.call('getMeta', 'cliSyncCmd'), null)
+    watcher.stopForQuit()
+  } finally { closeSandboxDb() }
+})
+
+test('tomato slot cleanup: a forwarded command is compare-and-deleted from the real meta table; a newer slot is never eaten', () => {
+  resetRecorders()
+  openSandboxDb()
+  try {
+    const sends = []
+    mainWin = { webContents: { send: (ch, cmd) => sends.push([ch, cmd]) } }
+    const watcher = createExternalDbWatch(makeDeps())
+    watcher.watchDbForExternalWrites()
+    sandboxBus.commit('meta', 'put', ['cliTomatoCmd', JSON.stringify({ action: 'start', seq: 1, at: Date.now() })], { preserveStamp: true })
+    watcher.__pollTickForTests()
+    assert.equal(sends.length, 1, 'the command was forwarded')
+    assert.equal(sandboxDb.call('getMeta', 'cliTomatoCmd'), null, 'the forwarded slot was cleared through the bus')
+
+    // a POISONED slot is cleared by exact raw comparison
+    sandboxBus.commit('meta', 'put', ['cliTomatoCmd', '{broken json'], { preserveStamp: true })
+    watcher.__pollTickForTests()
+    assert.equal(sandboxDb.call('getMeta', 'cliTomatoCmd'), null, 'the poisoned payload was compare-and-deleted')
+    assert.ok(logLines.some(([, m]) => m.includes('不可解析 payload')), 'the poisoned slot is surfaced in the log')
+
+    // a command that was REPLACED by a newer one before cleanup is not eaten: forward seq 2,
+    // then a slot holding seq 3 must survive the older handler's cleanup window
+    sandboxBus.commit('meta', 'put', ['cliTomatoCmd', JSON.stringify({ action: 'stop', seq: 2, at: Date.now() })], { preserveStamp: true })
+    watcher.__pollTickForTests()
+    const newer = JSON.stringify({ action: 'attach', seq: 3, at: Date.now() })
+    sandboxBus.commit('meta', 'put', ['cliTomatoCmd', newer], { preserveStamp: true })
+    // the next tick forwards seq 3 and clears it (it IS the handled command)
+    watcher.__pollTickForTests()
+    assert.deepEqual(sends.map(([, c]) => c.seq), [1, 2, 3], 'each distinct seq was forwarded exactly once')
+    assert.equal(sandboxDb.call('getMeta', 'cliTomatoCmd'), null)
+    watcher.stopForQuit()
+  } finally { closeSandboxDb() }
+})
+
+/* ---------- resync hooks ---------- */
+test('currentResyncDbWatch/resyncExternalWatch: null before start, live after, best-effort after stop', () => {
+  resetRecorders()
+  fs.writeFileSync(DB, 'db'); fs.writeFileSync(WAL, 'w')
+  const watcher = createExternalDbWatch(makeDeps())
+  assert.equal(watcher.currentResyncDbWatch(), null, 'no watcher yet → null (hctx parity shape)')
+  assert.doesNotThrow(() => watcher.resyncExternalWatch(), 'resync before start is a silent no-op')
+  watcher.watchDbForExternalWrites()
+  const resync = watcher.currentResyncDbWatch()
+  assert.equal(typeof resync, 'function', 'a started watcher exposes its re-baseline hook')
+  assert.doesNotThrow(() => watcher.resyncExternalWatch())
+  watcher.stopForQuit()
+  assert.equal(watcher.currentResyncDbWatch(), null, 'stop clears the hook')
+  assert.doesNotThrow(() => watcher.resyncExternalWatch(), 'resync after stop stays a silent no-op')
+  assert.doesNotThrow(() => watcher.stopForQuit(), 'stop is idempotent')
 })
